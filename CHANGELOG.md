@@ -40,6 +40,20 @@ old-kind remediation staged here: the pre-redesign mining-specific kinds
 
 ### Changed
 
+- **Per-SNP package layout (no root package).** The SDK is reshaped from the
+  `sharenote` root package plus the `event` subpackage into one package per
+  Sharenote Proposal, mirroring the nmilat convention: `snp01` (the core "Proof
+  of Energy" — the Z-arithmetic merged with the core Sharenote `1733` event, the
+  Algorithm Registry, and the SNOT §Preimage Serialization codec), `snp02`
+  Identity (`10500`), `snp03` Work Offer (`1734`), `snp04` Accounting (`1735`),
+  and `snp05` Telemetry (`20500`). Cross-package code imports
+  `github.com/soprinter/go-sharenote/snp01`. This is a pure structural move — no
+  behaviour, API-surface, or logic change. The event-layer SNP numbers shift +1
+  accordingly (Identity SNP-01→02, Work Offer SNP-02→03, Accounting SNP-03→04,
+  Telemetry SNP-04→05); SNP-10/11 are unchanged. The cross-SDK arithmetic parity
+  fixtures stay at the repo-root `testdata/` (the canonical source the JS and
+  Python SDKs read by path); the redesign conformance vectors move into each
+  package's own `testdata/` (`snp01-identity.json` is renamed `snp02-identity.json`).
 - **Labels are emitted lowercase** (NIP-SN §Wire Conventions "MUST emit
   lowercase"): `Note.Label` / `Note.String` now return `34z10`, and the float
   `+1e-9` epsilon in the label derivation is dropped in favour of the exact
