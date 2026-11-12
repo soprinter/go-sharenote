@@ -16,7 +16,7 @@ func mustHash(t *testing.T, hexstr string) *big.Int {
 }
 
 // TestLargestRemainderSplitGolden reproduces the normative reward split of
-// vectors/accounting-split.json (NIP-SN §Z-Arithmetic / A6): reward 1_000_000
+// vectors/accounting-split.json (SNP-01 §Z-Arithmetic / A6): reward 1_000_000
 // apportioned across three sha256d proof hashes must yield exactly
 // 337008 / 483328 / 179664, and the slices MUST sum to the reward.
 func TestLargestRemainderSplitGolden(t *testing.T) {

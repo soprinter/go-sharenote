@@ -9,14 +9,14 @@ import (
 
 // splitHeadroomBits is the fixed-point headroom (2**128) of a proof weight. It
 // is far beyond any realizable reward, so the integer weights never lose
-// precision at the rounding boundary (NIP-SN §Z-Arithmetic).
+// precision at the rounding boundary (SNP-01 §Z-Arithmetic).
 const splitHeadroomBits = 128
 
 // Weight returns the fixed-point difficulty weight of a proof hash H:
 //
 //	w = floor(2**256 * 2**128 / H)
 //
-// the integer basis of every reward apportionment (NIP-SN §Z-Arithmetic, A6). It
+// the integer basis of every reward apportionment (SNP-01 §Z-Arithmetic, A6). It
 // is proportional to the proof's realized value D = 2**256/H, scaled by 2**128 of
 // headroom. H MUST be a positive 256-bit integer — the proof hash **recomputed**
 // from a note's content (§Wire Conventions), never read from a tag. A slice
@@ -32,7 +32,7 @@ func Weight(h *big.Int) (*big.Int, error) {
 
 // LargestRemainderSplit apportions an integer reward across slices by their
 // fixed-point integer weights using the deterministic fixed-point
-// largest-remainder method of NIP-SN §Z-Arithmetic / A6, so every watchtower
+// largest-remainder method of SNP-01 §Z-Arithmetic / A6, so every watchtower
 // computes the identical slices and the result sums **exactly** to reward:
 //
 //  1. Floor — give slice i the integer ⌊reward·wᵢ / W⌋, with W = Σ wᵢ.
@@ -108,7 +108,7 @@ func LargestRemainderSplit(reward *big.Int, weights, tieKeys []*big.Int) ([]*big
 
 // SplitReward apportions reward across one-note-per-slice recipients, given each
 // slice's single proof hash H. It computes every weight with [Weight] and
-// tie-breaks by H ascending (NIP-SN §Z-Arithmetic), returning the per-slice
+// tie-breaks by H ascending (SNP-01 §Z-Arithmetic), returning the per-slice
 // integer amounts, which sum **exactly** to reward. For a recipient that
 // contributed several notes, sum its per-note weights and call
 // [LargestRemainderSplit] directly with the slice's smallest contributing H as

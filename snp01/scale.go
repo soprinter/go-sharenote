@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// scaleBits is the fixed-point scale of the denomination scale table (NIP-SN
+// scaleBits is the fixed-point scale of the denomination scale table (SNP-01
 // §Z-Arithmetic): every entry S[cc] is 2**(48 - cc/100) rounded half away from
 // zero, so target(z,cc) = (2**(256-z) * S[cc]) >> 48.
 const scaleBits = 48
@@ -16,7 +16,7 @@ const scaleBits = 48
 // (vectors/scale-table.json): S[cc] = round_half_away(2**(48 - cc/100)), with
 // S[0] = 2**48. It is authored once and read at runtime — never recomputed with
 // exp2 — so every platform resolves a label to the identical target with no
-// floating-point divergence (NIP-SN §Z-Arithmetic).
+// floating-point divergence (SNP-01 §Z-Arithmetic).
 var scaleTable = [100]int64{
 	281474976710656, 279530687024667, 277599827528556, 275682305453224, 273778028670377,
 	271886905688097, 270008845646447, 268143758313103, 266291554079025, 264452143954145,
@@ -44,7 +44,7 @@ var scaleTable = [100]int64{
 var two256 = new(big.Int).Lsh(big.NewInt(1), 256)
 
 // labelTargetInt returns the canonical 256-bit target of a denomination label
-// (z, cc): target(z,cc) = (2**(256-z) * S[cc]) >> 48 (NIP-SN §Z-Arithmetic,
+// (z, cc): target(z,cc) = (2**(256-z) * S[cc]) >> 48 (SNP-01 §Z-Arithmetic,
 // "label -> target"). It assumes 1 <= z <= 256 and 0 <= cc <= 99; callers that
 // accept untrusted input validate the range first (see [LabelToTarget]).
 func labelTargetInt(z, cc int) *big.Int {
@@ -54,7 +54,7 @@ func labelTargetInt(z, cc int) *big.Int {
 }
 
 // targetLabelInt resolves a 256-bit target to its canonical denomination
-// components (z, cc) by the exact integer map (NIP-SN §Z-Arithmetic,
+// components (z, cc) by the exact integer map (SNP-01 §Z-Arithmetic,
 // "target -> label"): z = floor(log2(2**256/T)) with the exact power-of-two
 // correction, then cc = max{ c in [0,99] : target(z,c) >= T }. There is no
 // 1e-9 epsilon (a removed float-era artifact); the result is bit-identical to
@@ -112,7 +112,7 @@ func parseZcc(label string) (z, cc int, err error) {
 }
 
 // LabelToTarget returns the canonical 256-bit integer target that a denomination
-// label resolves to, by the exact integer map of NIP-SN §Z-Arithmetic
+// label resolves to, by the exact integer map of SNP-01 §Z-Arithmetic
 // (target(z,cc) = (2**(256-z)·S[cc]) >> 48). Parsing accepts any case; the
 // emitted form elsewhere is lowercase (§Wire Conventions). z must be in [1,255]
 // — z = 0 overflows 32 bytes and is rejected — and cc in [0,99]. This is the
@@ -135,7 +135,7 @@ func LabelToTarget(label string) (*big.Int, error) {
 }
 
 // TargetToLabel renders a 256-bit integer target as its canonical lowercase
-// denomination label "NNzcc" (NIP-SN §Z-Arithmetic, "target -> label"; §Wire
+// denomination label "NNzcc" (SNP-01 §Z-Arithmetic, "target -> label"; §Wire
 // Conventions "MUST emit lowercase"). The label is display/routing only and
 // never verifies or values a proof (A2).
 func TargetToLabel(target *big.Int) string {
@@ -145,7 +145,7 @@ func TargetToLabel(target *big.Int) string {
 
 // DifficultyToLabel renders an exact continuous difficulty D as its canonical
 // lowercase denomination label, via the effective target floor(2**256 / D)
-// (NIP-SN §Z-Arithmetic). This is the display label of an aggregated, deduped
+// (SNP-01 §Z-Arithmetic). This is the display label of an aggregated, deduped
 // D-sum (SNP-04 `total`): the exact D is authoritative, the label a lossy
 // projection (A2). A non-positive difficulty yields "0z00".
 func DifficultyToLabel(d *big.Rat) string {

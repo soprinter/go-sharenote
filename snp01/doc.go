@@ -13,7 +13,7 @@
 // # Exact arithmetic
 //
 // Aggregating notes happens in linear difficulty space, not in log space:
-// 1Z00 + 1Z00 == 2Z00, not "2Z00" by string concatenation. The NIP-SN spec
+// 1Z00 + 1Z00 == 2Z00, not "2Z00" by string concatenation. The SNP-01 spec
 // (§Z-Arithmetic, rule A1) forbids using float64 as a sequential accumulator,
 // because IEEE-754 precision loss silently drops fractional hashes when summing
 // millions of micro-shares and reopens the halt-early attack.
@@ -28,21 +28,21 @@
 // # Labels
 //
 // A label is derived from a target or difficulty by the canonical integer map
-// of NIP-SN §Z-Arithmetic ([LabelToTarget], [TargetToLabel], [DifficultyToLabel]),
+// of SNP-01 §Z-Arithmetic ([LabelToTarget], [TargetToLabel], [DifficultyToLabel]),
 // with no floating-point divergence across platforms. Labels are emitted in
 // lowercase ("34z10") per §Wire Conventions; [ParseLabel] accepts any case.
 //
 // # Reward splitting
 //
 // [LargestRemainderSplit] (and the convenience [SplitReward]) implement the
-// fixed-point largest-remainder apportionment of NIP-SN §Z-Arithmetic / A6, so a
+// fixed-point largest-remainder apportionment of SNP-01 §Z-Arithmetic / A6, so a
 // reward splits exactly (Σ == reward) and bit-identically on every watchtower.
 //
 // # Building events
 //
 // The core Sharenote proof (kind 1733) is built, parsed, and verified in this
 // package ([Sharenote], [EvaluateSharenote], [VerifySharenote], the Algorithm
-// Registry, and the §Preimage Serialization codec). The other redesigned NIP-SN
+// Registry, and the §Preimage Serialization codec). The other redesigned SNP-01
 // event kinds live in sibling per-SNP packages:
 //
 //   - github.com/soprinter/go-sharenote/snp02 — Identity (kind 10500)

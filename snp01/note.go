@@ -150,8 +150,8 @@ func (n Note) Cents() int {
 
 // Label returns the canonical denomination label, e.g. "34z10". The label is a
 // pricing-bucket floor: it declares that the note carries at least that many
-// bits of entropy and MUST NOT be used to verify a target (NIP-SN rule A2). It
-// is emitted in lowercase per NIP-SN §Wire Conventions ("MUST emit lowercase");
+// bits of entropy and MUST NOT be used to verify a target (SNP-01 rule A2). It
+// is emitted in lowercase per SNP-01 §Wire Conventions ("MUST emit lowercase");
 // [ParseLabel] still accepts any case.
 func (n Note) Label() string {
 	z, c := n.components()
@@ -163,7 +163,7 @@ func (n Note) String() string { return n.Label() }
 
 // Difficulty returns the note's exact continuous difficulty D = 2**bits as a
 // rational. The returned value is a fresh copy the caller may mutate. This is
-// the authoritative quantity for accounting (NIP-SN §Z-Arithmetic); prefer it
+// the authoritative quantity for accounting (SNP-01 §Z-Arithmetic); prefer it
 // to [Note.DifficultyFloat] whenever values are summed or compared exactly.
 func (n Note) Difficulty() *big.Rat {
 	return n.difficultyRat()
@@ -352,7 +352,7 @@ func bitsFromDifficultyRat(difficulty *big.Rat) (float64, error) {
 
 // canonicalDifficulty returns the exact continuous difficulty of the canonical
 // denomination (z, cc): D = 2**256 / target(z,cc), so that deriving the label
-// back from D is the exact integer round-trip of NIP-SN §Z-Arithmetic (no float
+// back from D is the exact integer round-trip of SNP-01 §Z-Arithmetic (no float
 // boundary drift). For a whole-Z denomination this is exactly 2**z. For a z
 // outside the representable target range it falls back to the float difficulty.
 func canonicalDifficulty(z, cc int) *big.Rat {
@@ -378,7 +378,7 @@ func (n Note) components() (z, cents int) {
 }
 
 // componentsFromDifficulty resolves an exact continuous difficulty D to the
-// canonical (z, cents) denomination components by the integer map of NIP-SN
+// canonical (z, cents) denomination components by the integer map of SNP-01
 // §Z-Arithmetic: it forms the effective target T = floor(2**256 / D) and
 // resolves it with [targetLabelInt] (cc is the greatest canonical denomination
 // whose target still admits T). Labels are display only and never verify or
@@ -394,7 +394,7 @@ func componentsFromDifficulty(d *big.Rat) (z, cents int) {
 }
 
 // componentsFromBits derives the canonical (z, cents) denomination components
-// from a Z-bit value by the exact integer map of NIP-SN §Z-Arithmetic, with no
+// from a Z-bit value by the exact integer map of SNP-01 §Z-Arithmetic, with no
 // +1e-9 epsilon (a removed float-era artifact). It converts bits to the exact
 // effective target and resolves it with [targetLabelInt]; prefer [Note.components]
 // on a real note, which uses the stored exact difficulty.

@@ -6,7 +6,7 @@ import (
 )
 
 // Add returns the exact serial combination of n with others: the notes'
-// continuous difficulties are summed in linear space (NIP-SN §Z-Arithmetic),
+// continuous difficulties are summed in linear space (SNP-01 §Z-Arithmetic),
 // not their labels. The sum is accumulated as a [math/big.Rat] and rounded to a
 // label exactly once, so the result is independent of input order and free of
 // the float64 drift a running total would introduce. Called with no arguments
@@ -77,7 +77,7 @@ func (n Note) Ratio(other Note) (float64, error) {
 // Work is an exact accumulator of proof-of-work in linear difficulty space,
 // backed by [math/big.Rat]. It is the right tool for summing many shares — a
 // block's whole pool total, or one address's slice — without the float64 drift
-// that NIP-SN rule A1 forbids on accounting paths.
+// that SNP-01 rule A1 forbids on accounting paths.
 //
 // The zero Work is an empty accumulator (difficulty 0). Add notes with
 // [Work.Add], recover a denomination with [Work.Note], and slice a reward with
@@ -116,7 +116,7 @@ func (w *Work) Note() (Note, error) {
 }
 
 // Payout returns this accumulator's exact proportional slice of amount under the
-// NIP-SN payout law
+// SNP-01 payout law
 //
 //	payout = amount * (this work / total work)
 //

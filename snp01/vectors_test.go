@@ -9,7 +9,7 @@ import (
 )
 
 // These are the cross-SDK conformance vectors shared by the Go, JS, and Python
-// Sharenote implementations (NIP-SN §Z-Arithmetic). They are the behavioural
+// Sharenote implementations (SNP-01 §Z-Arithmetic). They are the behavioural
 // contract: the arithmetic here must produce byte-identical labels and
 // difficulties. The fixture file is consumed verbatim and never modified.
 

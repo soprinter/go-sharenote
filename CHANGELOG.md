@@ -6,7 +6,7 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Migration to the redesigned NIP-SN "proof of energy" family (GOSN-0003/0004/0005),
+Migration to the redesigned SNP-01 "proof of energy" family (GOSN-0003/0004/0005),
 reproducing the `nips/vectors/` conformance set. This supersedes the earlier
 old-kind remediation staged here: the pre-redesign mining-specific kinds
 (35500-35515, 10520/10521) are **removed** from the protocol.
@@ -18,7 +18,7 @@ old-kind remediation staged here: the pre-redesign mining-specific kinds
   `DifficultyToLabel`, and the published scale table `S[0..99]` — matching
   `vectors/check.py` across the full `z ∈ [1,247]` bijection (GOSN-0004). The
   normative fixed-point largest-remainder split `LargestRemainderSplit` /
-  `SplitReward` / `Weight` (NIP-SN §Z-Arithmetic / A6): slices sum **exactly** to
+  `SplitReward` / `Weight` (SNP-01 §Z-Arithmetic / A6): slices sum **exactly** to
   the reward, ties broken by proof hash `H` ascending; it reproduces the golden
   `337008 / 483328 / 179664` of `accounting-split.json` (GOSN-0005). `Work.Payout`
   is unchanged (a floor-proportional slice — **not** a split).
@@ -54,7 +54,7 @@ old-kind remediation staged here: the pre-redesign mining-specific kinds
   fixtures stay at the repo-root `testdata/` (the canonical source the JS and
   Python SDKs read by path); the redesign conformance vectors move into each
   package's own `testdata/` (`snp01-identity.json` is renamed `snp02-identity.json`).
-- **Labels are emitted lowercase** (NIP-SN §Wire Conventions "MUST emit
+- **Labels are emitted lowercase** (SNP-01 §Wire Conventions "MUST emit
   lowercase"): `Note.Label` / `Note.String` now return `34z10`, and the float
   `+1e-9` epsilon in the label derivation is dropped in favour of the exact
   integer `target → label` map (GOSN-0004). `ParseLabel` still accepts any case;
@@ -72,12 +72,12 @@ old-kind remediation staged here: the pre-redesign mining-specific kinds
 
 Baseline of the redesigned, domain-oriented public API. The SDK is now
 organised around what Sharenote users do — exact Z-arithmetic and building or
-parsing NIP-SN Nostr events — instead of the old spec-numbered `snipXX`
+parsing SNP-01 Nostr events — instead of the old spec-numbered `snipXX`
 packages. This release replaces the previous surface wholesale.
 
 ### Added
 
-- Cohesive top-level package `sharenote` for the NIP-SN Z-arithmetic: the
+- Cohesive top-level package `sharenote` for the SNP-01 Z-arithmetic: the
   strongly typed, zero-value-friendly `Note` denomination, exact `math/big.Rat`
   aggregation (`Note.Add`, `Sum`, `Note.Sub`, `Note.Scale`, `Note.Ratio`), the
   `Work` accumulator, and `Work.Payout` implementing the proportional payout law
@@ -89,7 +89,7 @@ packages. This release replaces the previous surface wholesale.
   `Note.Probability`, `Note.RequiredHashrate`, `Note.Estimate`, the
   `Reliability` presets, `FormatHashrate`, `ParseHashrate`, and
   `FormatProbability`.
-- Sub-package `sharenote/event` with builders and parsers for every NIP-SN kind
+- Sub-package `sharenote/event` with builders and parsers for every SNP-01 kind
   — miner identity (10520), pool identity (10521), unpaid/settled invoices
   (35500/35501), hashrate telemetry (35502), pending/finalized/payment shares
   (35503/35504/35505), raw sharenote / AuxPoW (35510), and operator messaging
@@ -100,9 +100,9 @@ packages. This release replaces the previous surface wholesale.
 
 ### Changed
 
-- Event builders and parsers now follow the consolidated **NIP-SN** spec
+- Event builders and parsers now follow the consolidated **SNP-01** spec
   exactly. In particular the raw sharenote (35510) and identity (10520/10521)
-  events were rebuilt around the NIP-SN tag formats; the identity kinds moved
+  events were rebuilt around the SNP-01 tag formats; the identity kinds moved
   from the former 35506/35507 to 10520/10521.
 
 ### Removed

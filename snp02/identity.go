@@ -20,7 +20,7 @@ type Endpoint struct {
 }
 
 // Addr is an advisory settlement address ["addr", <system>, <address>]; System
-// is a decimal chain/system id (NIP-SN §Wire Conventions).
+// is a decimal chain/system id (SNP-01 §Wire Conventions).
 type Addr struct {
 	System  string
 	Address string
@@ -153,7 +153,7 @@ type Standing struct {
 }
 
 // Label renders the standing's display label via the effective target
-// floor(2**256 / DSum) (NIP-SN §Z-Arithmetic, target → label). Zero standing is
+// floor(2**256 / DSum) (SNP-01 §Z-Arithmetic, target → label). Zero standing is
 // "0z00".
 func (s Standing) Label() string {
 	if s.DSum == nil || s.DSum.Sign() <= 0 {

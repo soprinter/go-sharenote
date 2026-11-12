@@ -10,7 +10,7 @@ import (
 	"github.com/ohstr/nmilat/nip01"
 )
 
-// Sharenote is a generic kind-1733 proof of energy (NIP-SN §Sharenote): the
+// Sharenote is a generic kind-1733 proof of energy (SNP-01 §Sharenote): the
 // committed SNOT [Preimage] plus the OPTIONAL advisory pointers. Its `content`
 // is the lowercase hex of the preimage; its proof hash H is recomputed from that
 // content and carries no tag.
@@ -81,7 +81,7 @@ func ParseSharenote(ev *nip01.Event) (Sharenote, error) {
 	return s, nil
 }
 
-// EvaluateSharenote applies NIP-SN A1 checks 2–4 (canonical re-hash, work, and
+// EvaluateSharenote applies SNP-01 A1 checks 2–4 (canonical re-hash, work, and
 // attribution) to a kind-1733 event and returns the verdict with the recomputed
 // proof hash H. It does NOT check the event signature (check 1) — a consumer
 // that needs the full gate uses [VerifySharenote]; a watchtower that verified
@@ -193,7 +193,7 @@ var snidMarker = []byte("SNID") // 53 4E 49 44
 // the coinbase scriptSig. It returns ATTRIBUTED only when the branch folds to the
 // header root AND the committed pubkey equals the event signer; a missing
 // coinbase/commitment, a branch that does not fold to the root, or a committed
-// identity that is not the signer is a fail-closed REJECT (NIP-SN A1 default).
+// identity that is not the signer is a fail-closed REJECT (SNP-01 A1 default).
 //
 // The coinbase is transaction index 0, so every fold concatenates the sibling on
 // the right: acc = sha256d(acc ‖ sibling). All hashes stay in the chain's internal
@@ -274,7 +274,7 @@ func toInt(h []byte, littleEndian bool) *big.Int {
 	return new(big.Int).SetBytes(r)
 }
 
-// VerifySharenote is the full NIP-SN A1 gate on a kind-1733 event: it checks the
+// VerifySharenote is the full SNP-01 A1 gate on a kind-1733 event: it checks the
 // event's NIP-01 signature (check 1 / A4) and then [EvaluateSharenote] (checks
 // 2–4), returning the verdict and the recomputed proof hash H. A signature that
 // does not verify is a REJECT.

@@ -151,7 +151,7 @@ func (a Aggregate) VerifyTotal(hashes []*big.Int) error {
 
 // Slice is one `split` allocation: a recipient/item, its amount in base units,
 // and the ids of the Sharenotes whose weights back it (1+). The notes are the
-// authoritative basis; no weight is carried on the wire (NIP-SN A6).
+// authoritative basis; no weight is carried on the wire (SNP-01 A6).
 type Slice struct {
 	Recipient string
 	Amount    *big.Int
@@ -234,7 +234,7 @@ func ParseSplit(ev *nip01.Event) (Split, error) {
 
 // Verify recomputes the fixed-point largest-remainder allocation from each
 // slice's backing-note proof hashes and checks that **every** slice amount
-// reproduces and that the amounts sum to the reward (NIP-SN A6): a cooked split
+// reproduces and that the amounts sum to the reward (SNP-01 A6): a cooked split
 // that still sums to reward but redistributes a unit is rejected per-amount.
 // hashesBySlice[i] are the recomputed proof hashes H of slice i's notes (a slice
 // with several notes sums their weights; its tie-key is its smallest H).

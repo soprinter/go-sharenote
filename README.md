@@ -1,8 +1,8 @@
 # go-sharenote
 
-The reference Go SDK for [Sharenote](https://snp01.xyz), the NIP-SN
+The reference Go SDK for [Sharenote](https://snp01.xyz), the SNP-01
 proof-of-work bearer-note protocol. It gives you the exact Z-arithmetic that
-makes notes comparable and summable, and builders and parsers for every NIP-SN
+makes notes comparable and summable, and builders and parsers for every SNP-01
 Nostr event.
 
 > Pure standard library plus `golang.org/x/crypto` and `github.com/ohstr/nmilat`.
@@ -31,7 +31,7 @@ package. Cross-package references import `.../snp01`.
 A [`Note`](https://pkg.go.dev/github.com/soprinter/go-sharenote#Note) is a
 denomination of proof-of-work in Z-bits — the base-2 log of its continuous
 difficulty. Its label (e.g. `34z10`) is a pricing-bucket floor, never a
-verification value. Labels are emitted in lowercase (NIP-SN §Wire Conventions);
+verification value. Labels are emitted in lowercase (SNP-01 §Wire Conventions);
 `ParseLabel` accepts any case.
 
 ```go
@@ -54,7 +54,7 @@ fmt.Println(snp01.FormatHashrate(hr))
 
 ### Exact accounting, never `float64`
 
-NIP-SN rule A1 forbids using `float64` as a sequential accumulator: summing
+SNP-01 rule A1 forbids using `float64` as a sequential accumulator: summing
 millions of micro-shares in IEEE-754 silently drops fractional hashes. Every
 `Note` keeps its exact difficulty as a `math/big.Rat`, and all aggregation
 (`Add`, `Sum`, `Sub`, `Scale`, and the `Work` accumulator) stays exact — a label
@@ -70,7 +70,7 @@ payout, _ := alpha.Payout(&pool, big.NewInt(312_500_000)) // exact base units
 ```
 
 To apportion a reward across recipients exactly, use the normative fixed-point
-largest-remainder split (NIP-SN §Z-Arithmetic / A6) — `Work.Payout` is a
+largest-remainder split (SNP-01 §Z-Arithmetic / A6) — `Work.Payout` is a
 floor-proportional slice that drops the rounding leftover and is **not** a split:
 
 ```go
@@ -79,7 +79,7 @@ amounts, _ := snp01.SplitReward(big.NewInt(1_000_000), hashes)
 // amounts sum EXACTLY to the reward; ties broken by H ascending.
 ```
 
-## Building & verifying NIP-SN events (`snp01`–`snp05`)
+## Building & verifying SNP-01 events (`snp01`–`snp05`)
 
 The per-SNP packages cover the redesigned "proof of energy" family: Sharenote
 `1733` (`snp01`), Identity `10500` (`snp02`), Work Offer `1734` (`snp03`),
@@ -115,7 +115,7 @@ mining-specific kinds (35500–35515, 10520/10521) were removed from the protoco
 
 ## Migration from the `snipXX` packages (0.1.x → 0.2.0)
 
-The spec-numbered packages are gone. The old numbering mapped to NIP-SN domain
+The spec-numbered packages are gone. The old numbering mapped to SNP-01 domain
 concepts as follows.
 
 | Old (`0.1.x`) | New (current) |
@@ -146,7 +146,7 @@ The old `event` package was migrated off the pre-redesign mining-specific kinds
 onto the "proof of energy" family and split into per-SNP packages. The old types
 and kinds are **removed**:
 
-| Removed (pre-redesign) | New (NIP-SN redesign) |
+| Removed (pre-redesign) | New (SNP-01 redesign) |
 |------------------------|-----------------------|
 | `event.RawSharenote` (kind 35510, header + AuxPoW `w`) | `snp01.Sharenote` + `snp01.VerifySharenote` (kind 1733, SNOT preimage → A1 verdict) |
 | — | `snp03.WorkOffer` (kind 1734, SNP-03; `OfferBinding` + `VerifyShare`) |

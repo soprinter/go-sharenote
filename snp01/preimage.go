@@ -9,14 +9,14 @@ import (
 )
 
 // snotMagic domain-separates a Sharenote preimage from a bare block header or
-// arbitrary data hashed under the same function (NIP-SN §Preimage Serialization).
+// arbitrary data hashed under the same function (SNP-01 §Preimage Serialization).
 var snotMagic = []byte("SNOT") // 53 4E 4F 54
 
 // PreimageVersion is the only §Preimage Serialization layout this SDK encodes
 // (version 1). An unknown version on the wire ⇒ SKIP (A1), never reject-as-fraud.
 const PreimageVersion = 1
 
-// Preimage is the decoded NIP-SN §Preimage Serialization record — the
+// Preimage is the decoded SNP-01 §Preimage Serialization record — the
 // fixed-schema, length-prefixed binary artifact a generic Sharenote commits and
 // hashes. The event's content is its lowercase hex.
 type Preimage struct {
@@ -81,7 +81,7 @@ func writeU16Prefixed(b *bytes.Buffer, data []byte) {
 // ParsePreimage decodes canonical §Preimage Serialization bytes. It enforces the
 // anti-ambiguity property: exactly one preimage maps to one record, so **any
 // trailing bytes** after the nonce, a bad MAGIC, or a truncated field is a
-// non-canonical REJECT (NIP-SN §Preimage Serialization). It does not look up the
+// non-canonical REJECT (SNP-01 §Preimage Serialization). It does not look up the
 // algorithm; an unknown version is returned as a typed error the caller SKIPs.
 func ParsePreimage(data []byte) (Preimage, error) {
 	var p Preimage
@@ -142,7 +142,7 @@ func readU16Prefixed(data []byte, o int, field string) ([]byte, int, error) {
 
 // SkipError marks a condition a verifier MUST treat as SKIP (cannot evaluate),
 // never reject-as-fraud: an unknown preimage version or an unregistered
-// algorithm (NIP-SN A1).
+// algorithm (SNP-01 A1).
 type SkipError struct{ reason string }
 
 func (e *SkipError) Error() string { return "event: SKIP: " + e.reason }

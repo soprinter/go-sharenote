@@ -4,7 +4,7 @@ import (
 	"errors"
 )
 
-// The redesigned NIP-SN event kinds (§Event Kinds). Kind numbers are pinned.
+// The redesigned SNP-01 event kinds (§Event Kinds). Kind numbers are pinned.
 const (
 	KindSharenote  = 1733  // regular, immutable; the core proof of energy
 	KindWorkOffer  = 1734  // regular, immutable; issued work / challenge (SNP-03)
@@ -19,7 +19,7 @@ const SchemaVersion = "1"
 // ErrNilEvent is returned by the Parse functions when passed a nil event.
 var ErrNilEvent = errors.New("event: nil event")
 
-// Verdict is the NIP-SN A1 outcome of verifying a Sharenote: whether a proof is
+// Verdict is the SNP-01 A1 outcome of verifying a Sharenote: whether a proof is
 // valid energy, and whether that energy is attributable to a Nostr identity.
 type Verdict int
 
@@ -41,7 +41,7 @@ const (
 	VerdictAttributed
 )
 
-// String renders the verdict as its NIP-SN name.
+// String renders the verdict as its SNP-01 name.
 func (v Verdict) String() string {
 	switch v {
 	case VerdictAttributed:

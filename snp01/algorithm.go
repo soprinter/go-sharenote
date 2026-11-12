@@ -7,7 +7,7 @@ import (
 	"golang.org/x/crypto/scrypt"
 )
 
-// Algorithm is a fully-specified proof-of-work function from the NIP-SN Algorithm
+// Algorithm is a fully-specified proof-of-work function from the SNP-01 Algorithm
 // Registry. The entry fixes everything a verifier needs to be deterministic and
 // self-describing: the digest over the hashed artifact, the digest→integer
 // orientation for the core compare, whether identity is committed inside the
@@ -18,7 +18,7 @@ type Algorithm struct {
 	ID string
 	// CommitsIdentity reports whether the minter's identity is committed inside
 	// the hashed artifact. It defaults true for generic algorithms (fail-closed,
-	// NIP-SN §Algorithm Registry) and is false only for an explicitly
+	// SNP-01 §Algorithm Registry) and is false only for an explicitly
 	// header-class entry.
 	CommitsIdentity bool
 	// HeaderClass is true iff the hashed artifact is a foreign-chain block header
@@ -47,7 +47,7 @@ func sha256d(b []byte) ([]byte, error) {
 
 func scryptHash(n int) func([]byte) ([]byte, error) {
 	return func(b []byte) ([]byte, error) {
-		// NIP-SN scrypt entries hash the artifact with salt = the artifact
+		// SNP-01 scrypt entries hash the artifact with salt = the artifact
 		// itself, N, r=1, p=1, dkLen=32 (matches vectors/check.py).
 		return scrypt.Key(b, b, n, 1, 1, 32)
 	}
@@ -69,7 +69,7 @@ var registry = map[string]Algorithm{
 
 // LookupAlgorithm returns the registry entry for a lowercase algorithm id. The
 // second result is false for an unregistered id — which a verifier treats as
-// SKIP (cannot evaluate), never reject-as-fraud (NIP-SN A1).
+// SKIP (cannot evaluate), never reject-as-fraud (SNP-01 A1).
 func LookupAlgorithm(id string) (Algorithm, bool) {
 	a, ok := registry[id]
 	return a, ok
