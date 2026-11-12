@@ -6,39 +6,53 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-SDK remediation to the frozen cross-SDK validation contract — behaviour parity
-with the JS and Python SDKs on every input, not just the conformance vectors.
+Migration to the redesigned NIP-SN "proof of energy" family (GOSN-0003/0004/0005),
+reproducing the `nips/vectors/` conformance set. This supersedes the earlier
+old-kind remediation staged here: the pre-redesign mining-specific kinds
+(35500-35515, 10520/10521) are **removed** from the protocol.
 
 ### Added
 
-- Coordinate-equality validation (NIP-SN A7/A9/A10): `Invoice` and `Share` now
-  retain the on-wire `HeightHash`/`ShareID`, and `Validate` recomputes and
-  rejects a forged `d`/`h` coordinate that an earlier build silently discarded.
-- Full raw-sharenote verification (A14): `RawSharenote.Validate(primaryChainID)`
-  checks the byte-reversed double-SHA256 of `dd` against `d` (clause 1) **and**
-  that the hash clears the leading-zero bound implied by `z` (clause 2, the
-  previously-missing check), enforces the declared primary chain is present and
-  first, and `ParseRawSharenote` now rejects a `w` tag without exactly six
-  elements and a `dd` that is not the last tag.
-- Re-added planning helpers for surface parity with JS/Python:
-  `MaxZBitsForHashrate`, `HashrateRangeForNote` (+ `HashrateRange`),
-  `PlanSharenoteFromHashrate` (+ `Plan`), and `EstimateNotes`.
-- The shared edge (`sdk_edge_tests.json`, D1–D4) and negative
-  (`validation_tests.json`) fixtures are wired into `go test`, with a sha256
-  guard pinning all three fixtures and a forged-coordinate regression test.
+- **Exact `label↔target` map and reward split (`sharenote`).** A canonical
+  integer `label↔target` lattice — `LabelToTarget`, `TargetToLabel`,
+  `DifficultyToLabel`, and the published scale table `S[0..99]` — matching
+  `vectors/check.py` across the full `z ∈ [1,247]` bijection (GOSN-0004). The
+  normative fixed-point largest-remainder split `LargestRemainderSplit` /
+  `SplitReward` / `Weight` (NIP-SN §Z-Arithmetic / A6): slices sum **exactly** to
+  the reward, ties broken by proof hash `H` ascending; it reproduces the golden
+  `337008 / 483328 / 179664` of `accounting-split.json` (GOSN-0005). `Work.Payout`
+  is unchanged (a floor-proportional slice — **not** a split).
+- **Redesigned `event` package (GOSN-0003).** Builders, parsers, and verifiers
+  for the five new kinds: Sharenote `1733` (SNOT §Preimage Serialization,
+  `EvaluateSharenote` / `VerifySharenote` returning the A1 verdict
+  `{ATTRIBUTED, UNATTRIBUTED, REJECT, SKIP}`), Work Offer `1734` (SNP-02;
+  `OfferBinding` + `VerifyShare` proof-of-templates), Accounting `1735`
+  (`aggregate` | `split` | `payout` by the `acct` tag, SNP-03; `Split.Verify`
+  rejects a cooked split per-amount, A6), Identity `10500` (SNP-01; `#g`
+  discovery + `ComputeStanding`), and Telemetry `20500` (SNP-04; self-describing
+  sub-fields, omit-rej-when-zero, ignore-unknown). An Algorithm Registry
+  (`sha256d`, `scrypt-1024/2048`, header-class `sha256d-btcheader[-id]`) fixes
+  each entry's digest, orientation, and `commits_identity`.
+- The redesign conformance vectors are vendored into `event/testdata/` and
+  reproduced in `go test`: `sharenote-1733`, `sharenote-cli-cases`,
+  `accounting-split`, `watchtower-accept-reject`, `snp01-identity`,
+  `telemetry-20500`, `work-offer`.
 
 ### Changed
 
-- Kind 35505 (Share Payment) now **requires** an explicit `chain` tag (A13 /
-  decision D5): the silent auto-injection of `"15"` is dropped and a missing
-  chain is an error. The `"15"` default remains only for the optional `chain`
-  on 35503/35504.
-- Telemetry worker (`w:<name>`) tags are sorted alphabetically by the builder
-  (decision D6).
-- Amount/fee/threshold documentation now says "the coin's base unit" (satoshi
-  only as an example), per decision D8; on-wire tag names are unchanged.
-- README: removed the phantom `sharenote.Estimate`, completed the migration
-  table for the re-added planning helpers, and documented all three fixtures.
+- **Labels are emitted lowercase** (NIP-SN §Wire Conventions "MUST emit
+  lowercase"): `Note.Label` / `Note.String` now return `34z10`, and the float
+  `+1e-9` epsilon in the label derivation is dropped in favour of the exact
+  integer `target → label` map (GOSN-0004). `ParseLabel` still accepts any case;
+  `FromComponents` now carries the exact canonical difficulty so a label is an
+  exact round-trip.
+
+### Removed
+
+- The pre-redesign `event` types and kinds — `RawSharenote` (35510),
+  `Invoice`/`Share` (35500-35505), `MinerIdentity`/`PoolIdentity` (10520/10521),
+  `Telemetry` (35502), `OperatorMessage` (35515) — and the obsolete
+  old-kind `validation_tests.json` fixture (operator messaging moves to NIP-17).
 
 ## [0.2.0] - 2026-11-02
 

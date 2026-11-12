@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -51,7 +52,12 @@ func loadVectors(t *testing.T) []vectorCase {
 
 func assertNote(t *testing.T, name string, got Note, want vectorNote) {
 	t.Helper()
-	if got.Label() != want.Label {
+	// Labels are compared case-insensitively: the frozen cross-SDK fixture
+	// predates the §Wire Conventions "MUST emit lowercase" rule and carries
+	// uppercase "Z", while Note.Label now emits lowercase (GOSN-0004). The
+	// label *value* (z, cents) is the contract; its case is normalised here so
+	// the fixture bytes stay frozen (TestFixtureChecksums).
+	if !strings.EqualFold(got.Label(), want.Label) {
 		t.Fatalf("%s: label = %s, want %s", name, got.Label(), want.Label)
 	}
 	if !roughlyEqual(got.Bits(), want.ZBits) {

@@ -23,9 +23,22 @@
 // on explicit display and planning helpers ([Note.Probability],
 // [Note.RequiredHashrate], [FormatHashrate], …), never on the accounting path.
 //
+// # Labels
+//
+// A label is derived from a target or difficulty by the canonical integer map
+// of NIP-SN §Z-Arithmetic ([LabelToTarget], [TargetToLabel], [DifficultyToLabel]),
+// with no floating-point divergence across platforms. Labels are emitted in
+// lowercase ("34z10") per §Wire Conventions; [ParseLabel] accepts any case.
+//
+// # Reward splitting
+//
+// [LargestRemainderSplit] (and the convenience [SplitReward]) implement the
+// fixed-point largest-remainder apportionment of NIP-SN §Z-Arithmetic / A6, so a
+// reward splits exactly (Σ == reward) and bit-identically on every watchtower.
+//
 // # Building events
 //
-// The Nostr event kinds that carry Sharenote identity, telemetry, pool
-// accounting, and raw merged-mining proofs live in the sub-package
-// github.com/soprinter/go-sharenote/event.
+// The redesigned NIP-SN event kinds — the Sharenote proof (1733), Work Offer
+// (1734), Accounting (1735), Identity (10500), and Telemetry (20500) — are built,
+// parsed, and verified in the sub-package github.com/soprinter/go-sharenote/event.
 package sharenote

@@ -11,7 +11,7 @@ import (
 func ExampleParseLabel() {
 	n, _ := sharenote.ParseLabel("34.10Z")
 	fmt.Println(n.Label(), n.Z(), n.Cents())
-	// Output: 34Z10 34 10
+	// Output: 34z10 34 10
 }
 
 func ExampleSum() {
@@ -22,14 +22,14 @@ func ExampleSum() {
 		sharenote.MustParseLabel("29Z50"),
 	)
 	fmt.Println(total.Label())
-	// Output: 30Z50
+	// Output: 30z50
 }
 
 func ExampleNote_Scale() {
 	// Scaling multiplies the continuous difficulty: 10Z00 x 8 = 2^10 * 8 = 2^13.
 	n, _ := sharenote.MustParseLabel("10Z00").Scale(8)
 	fmt.Println(n.Label())
-	// Output: 13Z00
+	// Output: 13z00
 }
 
 func ExampleWork() {
@@ -51,7 +51,7 @@ func ExampleFromHashrate() {
 	// The hardest note a 1 TH/s rig can expect to mint every 5 seconds.
 	n, _ := sharenote.FromHashrate(1e12, 5*time.Second)
 	fmt.Println(n.Label())
-	// Output: 42Z18
+	// Output: 42z18
 }
 
 func ExampleFormatHashrate() {

@@ -3,225 +3,182 @@ package event
 import (
 	"errors"
 	"fmt"
-	"sort"
-	"strconv"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 )
 
-const workerPrefix = "w:"
-
-// Worker is one mining worker's telemetry snapshot, carried as a "w:<name>" tag
-// of "key:value" sub-fields. Hashrate ("h:") is required; the rest are optional,
-// and CountRejected is omitted when zero.
-type Worker struct {
-	// Name is the worker identifier, used as the tag key suffix.
-	Name string
-	// Hashrate is the worker's EMA-adjusted hash rate in H/s, as a string.
-	Hashrate string
-	// MinDenomination is the minimum difficulty actively assigned ("sn:").
-	MinDenomination string
-	// MeanSharenote is the mean difficulty achieved ("msn:").
-	MeanSharenote string
-	// CountAccepted is the count of accepted sharenotes ("csn:").
-	CountAccepted uint64
-	// CountRejected is the count of rejected sharenotes ("crsn:"); omitted when 0.
-	CountRejected uint64
-	// MeanTimeSec is the mean seconds between accepted shares ("mt:").
-	MeanTimeSec string
-	// LastAcceptedUnix is the Unix timestamp of the last valid share ("lsn:").
-	LastAcceptedUnix int64
-	// UserAgent is the mining software's user agent ("ua:").
-	UserAgent string
+// knownUnitFields are the sub-field prefixes a Telemetry unit defines (SNP-04);
+// any other prefix is kept in [Unit.Unknown] (ignore-unknown, never reject).
+var knownUnitFields = map[string]struct{}{
+	"rate": {}, "msn": {}, "n": {}, "rej": {}, "last": {}, "ua": {},
 }
 
-// Telemetry is a miner's live hashrate snapshot (kind 35502). All data travels
-// in tags, so the event content is empty; the event carries no "d" tag, so a
-// miner's latest telemetry replaces the prior one. Exactly one of TotalHashrate
-// (aggregate "all" tag) or SingleHashrate (single-worker "h" tag) must be set.
+// Unit is one machine's live stats inside a Telemetry gauge (SNP-04). All values
+// are advisory display strings; a zero `rej:` is omitted on the wire and read
+// back as "" (meaning zero).
+type Unit struct {
+	ID      string
+	Rate    string // rate: units/s (REQUIRED)
+	MSN     string // msn: mean-difficulty label
+	N       string // n: accepted count
+	Rej     string // rej: rejected count (omitted when zero)
+	Last    string // last: Unix seconds of the last accepted proof
+	UA      string // ua: software-agent string (may contain colons)
+	Unknown map[string]string
+}
+
+// Telemetry is a kind-20500 live work-rate gauge (SNP-04): advisory, ephemeral,
+// never valued or verified. `content` is empty; every value rides a tag.
 type Telemetry struct {
-	// Address is the chain address of the mining operation ("a" tag, required).
-	Address string
-	// TotalHashrate is the aggregate EMA-adjusted hash rate across all workers,
-	// in H/s. When set it produces the "all" tag.
-	TotalHashrate string
-	// SingleHashrate is one worker's hash rate when there is no aggregate. When
-	// TotalHashrate is empty and this is set it produces the "h" tag.
-	SingleHashrate string
-	// MeanSharenote is the inline mean-sharenote label on the "all"/"h" tag.
-	MeanSharenote string
-	// Workers are the per-worker snapshots, emitted in the given order.
-	Workers []Worker
+	// Algorithm is the algorithm the rate is measured in (`g`, exactly one).
+	Algorithm string
+	// HasTotal marks a `rate` total present; TotalRate/TotalMSN carry it.
+	HasTotal  bool
+	TotalRate string
+	TotalMSN  string
+	// Units are the per-machine snapshots (0+).
+	Units []Unit
 }
 
-// Event builds the kind 35502 event. Content is empty. It errors if Address is
-// missing or if neither TotalHashrate nor SingleHashrate is set.
-func (t Telemetry) Event() (*nostr.Event, error) {
-	tags, err := t.tags()
-	if err != nil {
-		return nil, err
+// Event builds the ephemeral kind-20500 event. At least one of a total rate or a
+// unit MUST be present. A unit omits any empty sub-field (and a zero `rej:`).
+func (t Telemetry) Event() (*nip01.Event, error) {
+	if t.Algorithm == "" {
+		return nil, errors.New("event: telemetry needs exactly one algorithm (g)")
 	}
-	return &nostr.Event{Kind: KindHashrate, Tags: tags}, nil
-}
-
-func (t Telemetry) tags() (nostr.Tags, error) {
-	if t.Address == "" {
-		return nil, errors.New("event: telemetry address is required")
+	if !t.HasTotal && len(t.Units) == 0 {
+		return nil, errors.New("event: telemetry needs at least one of a rate total or a unit")
 	}
-	if t.TotalHashrate == "" && t.SingleHashrate == "" {
-		return nil, errors.New("event: telemetry needs either a total or a single hashrate")
-	}
-	tags := make(nostr.Tags, 0, 2+len(t.Workers))
-	tags = append(tags, nostr.Tag{"a", t.Address})
-
-	var rate nostr.Tag
-	if t.TotalHashrate != "" {
-		rate = nostr.Tag{"all", t.TotalHashrate}
-	} else {
-		rate = nostr.Tag{"h", t.SingleHashrate}
-	}
-	if t.MeanSharenote != "" {
-		rate = append(rate, "msn:"+t.MeanSharenote)
-	}
-	tags = append(tags, rate)
-
-	// Worker tags are sorted alphabetically by name for determinism (NIP-SN rule
-	// A15 / decision D6). The input slice is left untouched.
-	workers := append([]Worker(nil), t.Workers...)
-	sort.SliceStable(workers, func(i, j int) bool { return workers[i].Name < workers[j].Name })
-	for _, w := range workers {
-		if tag := w.tag(); tag != nil {
-			tags = append(tags, tag)
+	tags := [][]string{{"v", SchemaVersion}, {"g", t.Algorithm}}
+	if t.HasTotal {
+		rate := []string{"rate", t.TotalRate}
+		if t.TotalMSN != "" {
+			rate = append(rate, "msn:"+t.TotalMSN)
 		}
+		tags = append(tags, rate)
 	}
-	return tags, nil
+	for _, u := range t.Units {
+		if strings.TrimSpace(u.ID) == "" {
+			return nil, errors.New("event: telemetry unit id must be non-empty")
+		}
+		tag := []string{"unit", u.ID}
+		tag = appendSub(tag, "rate", u.Rate)
+		tag = appendSub(tag, "msn", u.MSN)
+		tag = appendSub(tag, "n", u.N)
+		tag = appendSub(tag, "rej", u.Rej) // omitted when "" (zero)
+		tag = appendSub(tag, "last", u.Last)
+		tag = appendSub(tag, "ua", u.UA)
+		tags = append(tags, tag)
+	}
+	return &nip01.Event{Kind: KindTelemetry, Content: "", Tags: tags}, nil
 }
 
-func (w Worker) tag() nostr.Tag {
-	name := strings.TrimSpace(w.Name)
-	if name == "" {
-		return nil
+func appendSub(tag []string, prefix, value string) []string {
+	if value == "" {
+		return tag
 	}
-	tag := nostr.Tag{workerPrefix + name}
-	if w.Hashrate != "" {
-		tag = append(tag, "h:"+w.Hashrate)
-	}
-	if w.MinDenomination != "" {
-		tag = append(tag, "sn:"+w.MinDenomination)
-	}
-	if w.MeanSharenote != "" {
-		tag = append(tag, "msn:"+w.MeanSharenote)
-	}
-	tag = append(tag, "csn:"+strconv.FormatUint(w.CountAccepted, 10))
-	if w.CountRejected > 0 {
-		tag = append(tag, "crsn:"+strconv.FormatUint(w.CountRejected, 10))
-	}
-	if w.MeanTimeSec != "" {
-		tag = append(tag, "mt:"+w.MeanTimeSec)
-	}
-	if w.LastAcceptedUnix != 0 {
-		tag = append(tag, "lsn:"+strconv.FormatInt(w.LastAcceptedUnix, 10))
-	}
-	if w.UserAgent != "" {
-		tag = append(tag, "ua:"+w.UserAgent)
-	}
-	return tag
+	return append(tag, prefix+":"+value)
 }
 
-// ParseTelemetry extracts a [Telemetry] from a kind 35502 event, checking the
-// kind and that the required "a" tag is present.
-func ParseTelemetry(ev *nostr.Event) (Telemetry, error) {
+// ParseTelemetry decodes a kind-20500 event per the self-describing sub-field
+// grammar (SNP-04): a `rate`/`unit` tag's element [1] is positional (the total,
+// or the unit id); elements [2…] are `<prefix>:<value>` sub-fields split on the
+// **first** colon (so a `ua:` value may itself contain colons). An unknown
+// sub-field prefix or an unknown top-level tag is ignored, never rejected.
+func ParseTelemetry(ev *nip01.Event) (Telemetry, error) {
 	if ev == nil {
 		return Telemetry{}, ErrNilEvent
 	}
-	if ev.Kind != KindHashrate {
-		return Telemetry{}, fmt.Errorf("event: expected kind %d, got %d", KindHashrate, ev.Kind)
+	if ev.Kind != KindTelemetry {
+		return Telemetry{}, fmt.Errorf("event: expected kind %d, got %d", KindTelemetry, ev.Kind)
 	}
 	var t Telemetry
 	for _, tag := range ev.Tags {
 		if len(tag) == 0 {
 			continue
 		}
-		key := tag[0]
-		switch {
-		case key == "a" && len(tag) >= 2:
-			t.Address = tag[1]
-		case key == "all" && len(tag) >= 2:
-			t.TotalHashrate = tag[1]
-			if msn := inlineField(tag[2:], "msn:"); msn != "" {
-				t.MeanSharenote = msn
+		switch tag[0] {
+		case "g":
+			if t.Algorithm == "" && len(tag) > 1 {
+				t.Algorithm = tag[1]
 			}
-		case key == "h" && len(tag) >= 2:
-			t.SingleHashrate = tag[1]
-			if t.MeanSharenote == "" {
-				t.MeanSharenote = inlineField(tag[2:], "msn:")
+		case "rate":
+			if t.HasTotal {
+				continue // keep the first
 			}
-		case strings.HasPrefix(key, workerPrefix):
-			name := strings.TrimPrefix(key, workerPrefix)
-			if name == "" {
+			t.HasTotal = true
+			if len(tag) > 1 {
+				t.TotalRate = tag[1]
+			}
+			for _, el := range tag[2:] {
+				if k, v, ok := splitSub(el); ok && k == "msn" {
+					t.TotalMSN = v
+				}
+			}
+		case "unit":
+			if len(tag) < 2 || tag[1] == "" {
 				continue
 			}
-			t.Workers = append(t.Workers, parseWorker(name, tag[1:]))
+			u := Unit{ID: tag[1], Unknown: map[string]string{}}
+			for _, el := range tag[2:] {
+				k, v, ok := splitSub(el)
+				if !ok {
+					continue
+				}
+				if _, known := knownUnitFields[k]; !known {
+					u.Unknown[k] = v
+					continue
+				}
+				switch k {
+				case "rate":
+					u.Rate = v
+				case "msn":
+					u.MSN = v
+				case "n":
+					u.N = v
+				case "rej":
+					u.Rej = v
+				case "last":
+					u.Last = v
+				case "ua":
+					u.UA = v
+				}
+			}
+			t.Units = append(t.Units, u)
 		}
-	}
-	if t.Address == "" {
-		return Telemetry{}, errors.New("event: telemetry is missing its \"a\" tag")
 	}
 	return t, nil
 }
 
-func parseWorker(name string, fields []string) Worker {
-	w := Worker{Name: name}
-	for _, f := range fields {
-		k, v, ok := strings.Cut(f, ":")
-		if !ok {
-			continue
-		}
-		switch k {
-		case "h":
-			w.Hashrate = v
-		case "sn":
-			w.MinDenomination = v
-		case "msn":
-			w.MeanSharenote = v
-		case "csn":
-			w.CountAccepted, _ = strconv.ParseUint(v, 10, 64)
-		case "crsn":
-			w.CountRejected, _ = strconv.ParseUint(v, 10, 64)
-		case "mt":
-			w.MeanTimeSec = v
-		case "lsn":
-			w.LastAcceptedUnix, _ = strconv.ParseInt(v, 10, 64)
-		case "ua":
-			w.UserAgent = v
-		}
-	}
-	return w
-}
-
-func inlineField(fields []string, prefix string) string {
-	for _, f := range fields {
-		if strings.HasPrefix(f, prefix) {
-			return strings.TrimPrefix(f, prefix)
-		}
-	}
-	return ""
-}
-
-// Validate applies NIP-SN rule A15: exactly one "a" tag and exactly one of the
-// "all" or "h" hashrate tags, and every worker must report a hashrate.
+// Validate applies the SNP-04 shape checks (T3/T5): exactly one algorithm, at
+// least one of a rate total or a unit, and every unit carries a non-empty id and
+// a `rate:`. The gauge is never valued (T2).
 func (t Telemetry) Validate() error {
-	if t.Address == "" {
-		return errors.New("event: telemetry address is required")
+	if t.Algorithm == "" {
+		return errors.New("event: telemetry needs exactly one algorithm (g)")
 	}
-	if (t.TotalHashrate == "") == (t.SingleHashrate == "") {
-		return errors.New("event: telemetry needs exactly one of a total or single hashrate")
+	if !t.HasTotal && len(t.Units) == 0 {
+		return errors.New("event: telemetry needs at least one of a rate total or a unit")
 	}
-	for _, w := range t.Workers {
-		if w.Hashrate == "" {
-			return fmt.Errorf("event: worker %q is missing its hashrate", w.Name)
+	for _, u := range t.Units {
+		if u.ID == "" {
+			return errors.New("event: telemetry unit id must be non-empty")
+		}
+		if u.Rate == "" {
+			return fmt.Errorf("event: telemetry unit %q is missing its rate:", u.ID)
 		}
 	}
 	return nil
+}
+
+// splitSub splits a sub-field element on its first colon: the prefix is
+// everything before it, the value everything after (which may contain further
+// colons). An element with no colon is not a sub-field.
+func splitSub(el string) (prefix, value string, ok bool) {
+	i := strings.IndexByte(el, ':')
+	if i < 0 {
+		return "", "", false
+	}
+	return el[:i], el[i+1:], true
 }

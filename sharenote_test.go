@@ -14,13 +14,13 @@ func TestParseLabelVariants(t *testing.T) {
 		wantCents int
 		wantLabel string
 	}{
-		{"34Z10", 34, 10, "34Z10"},
-		{"34Z 10CZ", 34, 10, "34Z10"},
-		{"34.10Z", 34, 10, "34Z10"},
-		{"34.1Z", 34, 10, "34Z10"},
-		{"34z", 34, 0, "34Z00"},
-		{"34Z", 34, 0, "34Z00"},
-		{"33.537Z", 33, 53, "33Z53"},
+		{"34Z10", 34, 10, "34z10"},
+		{"34Z 10CZ", 34, 10, "34z10"},
+		{"34.10Z", 34, 10, "34z10"},
+		{"34.1Z", 34, 10, "34z10"},
+		{"34z", 34, 0, "34z00"},
+		{"34Z", 34, 0, "34z00"},
+		{"33.537Z", 33, 53, "33z53"},
 	}
 	for _, tc := range cases {
 		n, err := ParseLabel(tc.in)
@@ -41,8 +41,8 @@ func TestParseLabelVariants(t *testing.T) {
 
 func TestZeroNoteIsValid(t *testing.T) {
 	var n Note
-	if n.Label() != "0Z00" {
-		t.Fatalf("zero note label = %q, want 0Z00", n.Label())
+	if n.Label() != "0z00" {
+		t.Fatalf("zero note label = %q, want 0z00", n.Label())
 	}
 	if n.Probability() != 1 {
 		t.Fatalf("zero note probability = %v, want 1", n.Probability())
@@ -61,8 +61,8 @@ func TestFromBitsPreservesPrecision(t *testing.T) {
 	if !roughlyEqual(n.Bits(), raw) {
 		t.Fatalf("bits = %v, want %v", n.Bits(), raw)
 	}
-	if n.Label() != "33Z53" {
-		t.Fatalf("label = %q, want 33Z53", n.Label())
+	if n.Label() != "33z53" {
+		t.Fatalf("label = %q, want 33z53", n.Label())
 	}
 }
 
@@ -79,8 +79,8 @@ func TestFromComponentsAndCentBits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.Label() != "34Z10" {
-		t.Fatalf("label = %q, want 34Z10", n.Label())
+	if n.Label() != "34z10" {
+		t.Fatalf("label = %q, want 34z10", n.Label())
 	}
 	if _, err := FromComponents(-1, 0); err == nil {
 		t.Fatal("expected error for negative Z")
@@ -94,8 +94,8 @@ func TestFromComponentsAndCentBits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cb.Label() != "34Z10" {
-		t.Fatalf("FromCentBits label = %q, want 34Z10", cb.Label())
+	if cb.Label() != "34z10" {
+		t.Fatalf("FromCentBits label = %q, want 34z10", cb.Label())
 	}
 	if _, err := FromCentBits(-1); err == nil {
 		t.Fatal("expected error for negative cent-bits")
@@ -165,8 +165,8 @@ func TestCompactRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.Label() != "57Z12" {
-		t.Fatalf("FromCompact label = %q, want 57Z12", n.Label())
+	if n.Label() != "57z12" {
+		t.Fatalf("FromCompact label = %q, want 57z12", n.Label())
 	}
 	compact, err := MustParseLabel("57Z12").Compact()
 	if err != nil {
@@ -176,8 +176,8 @@ func TestCompactRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if back.Label() != "57Z12" {
-		t.Fatalf("compact round trip = %q, want 57Z12", back.Label())
+	if back.Label() != "57z12" {
+		t.Fatalf("compact round trip = %q, want 57z12", back.Label())
 	}
 	for _, bad := range []string{"abc", "zzzzzzzz", "19000000"} {
 		if _, err := FromCompact(bad); err == nil {
@@ -204,8 +204,8 @@ func TestExactArithmeticNoFloatDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Label() != "3Z00" || sum.Difficulty().Cmp(big.NewRat(8, 1)) != 0 {
-		t.Fatalf("2Z00+2Z00 = %s (%s), want 3Z00 (8)", sum.Label(), sum.Difficulty().RatString())
+	if sum.Label() != "3z00" || sum.Difficulty().Cmp(big.NewRat(8, 1)) != 0 {
+		t.Fatalf("2Z00+2Z00 = %s (%s), want 3z00 (8)", sum.Label(), sum.Difficulty().RatString())
 	}
 
 	// Adding a tiny note to a huge one keeps the tiny contribution; a float64
@@ -249,8 +249,8 @@ func TestSubClampsToZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.Label() != "0Z00" {
-		t.Fatalf("clamp label = %q, want 0Z00", n.Label())
+	if n.Label() != "0z00" {
+		t.Fatalf("clamp label = %q, want 0z00", n.Label())
 	}
 }
 
@@ -259,15 +259,15 @@ func TestScaleSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doubled.Label() != "3Z00" || doubled.Difficulty().Cmp(big.NewRat(8, 1)) != 0 {
-		t.Fatalf("scale by 2 = %s, want 3Z00", doubled.Label())
+	if doubled.Label() != "3z00" || doubled.Difficulty().Cmp(big.NewRat(8, 1)) != 0 {
+		t.Fatalf("scale by 2 = %s, want 3z00", doubled.Label())
 	}
 	zero, err := MustParseLabel("10Z00").Scale(0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if zero.Label() != "0Z00" {
-		t.Fatalf("scale by 0 = %q, want 0Z00", zero.Label())
+	if zero.Label() != "0z00" {
+		t.Fatalf("scale by 0 = %q, want 0z00", zero.Label())
 	}
 	// Sub-unit difficulty is outside the representable range (no clamp).
 	if _, err := MustParseLabel("1Z00").Scale(0.25); err == nil {
@@ -363,8 +363,8 @@ func TestPlanning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if back.Label() != "33Z53" {
-		t.Fatalf("FromHashrate label = %q, want 33Z53", back.Label())
+	if back.Label() != "33z53" {
+		t.Fatalf("FromHashrate label = %q, want 33z53", back.Label())
 	}
 	// Error paths.
 	if _, err := n.RequiredHashrate(0); err == nil {

@@ -110,8 +110,7 @@ func FromBits(bits float64) (Note, error) {
 	if bits < 0 {
 		return Note{}, errors.New("sharenote: bits must be non-negative")
 	}
-	z, cents := componentsFromBits(bits)
-	return Note{bits: bits, diff: exactDifficulty(z, cents, bits)}, nil
+	return Note{bits: bits, diff: exactDifficulty(bits)}, nil
 }
 
 // FromComponents returns the Note for a whole-Z value z and a centi-bit value
@@ -122,7 +121,7 @@ func FromComponents(z, cents int) (Note, error) {
 	}
 	c := clampCents(cents)
 	bits := float64(z) + float64(c)*CentBitStep
-	return Note{bits: bits, diff: exactDifficulty(z, c, bits)}, nil
+	return Note{bits: bits, diff: canonicalDifficulty(z, c)}, nil
 }
 
 // FromCentBits returns the Note for a total centi-bit count, e.g. 3410 yields
@@ -139,22 +138,24 @@ func (n Note) Bits() float64 { return n.bits }
 
 // Z returns the whole-Z component of the note's label.
 func (n Note) Z() int {
-	z, _ := componentsFromBits(n.bits)
+	z, _ := n.components()
 	return z
 }
 
 // Cents returns the centi-bit component of the note's label, in [0, 99].
 func (n Note) Cents() int {
-	_, c := componentsFromBits(n.bits)
+	_, c := n.components()
 	return c
 }
 
-// Label returns the canonical denomination label, e.g. "34Z10". The label is a
+// Label returns the canonical denomination label, e.g. "34z10". The label is a
 // pricing-bucket floor: it declares that the note carries at least that many
-// bits of entropy and MUST NOT be used to verify a target (NIP-SN rule A2).
+// bits of entropy and MUST NOT be used to verify a target (NIP-SN rule A2). It
+// is emitted in lowercase per NIP-SN §Wire Conventions ("MUST emit lowercase");
+// [ParseLabel] still accepts any case.
 func (n Note) Label() string {
-	z, c := componentsFromBits(n.bits)
-	return fmt.Sprintf("%dZ%02d", z, c)
+	z, c := n.components()
+	return fmt.Sprintf("%dz%02d", z, c)
 }
 
 // String implements [fmt.Stringer], returning the canonical label.
@@ -185,8 +186,8 @@ func (n Note) ExpectedHashes() float64 { return math.Exp2(n.bits) }
 // is harder, and 0 if they share the same label. Notes are compared by whole-Z
 // first, then by centi-bits, matching how denomination labels sort.
 func (n Note) Cmp(other Note) int {
-	nz, nc := componentsFromBits(n.bits)
-	oz, oc := componentsFromBits(other.bits)
+	nz, nc := n.components()
+	oz, oc := other.components()
 	switch {
 	case nz != oz:
 		if nz < oz {
@@ -282,15 +283,15 @@ func FromCompact(nbits string) (Note, error) {
 
 // --- internal exact-maths helpers (shared with arith.go) ---
 
-// exactDifficulty returns the exact continuous difficulty (2**bits) for the
-// given components. Whole-Z notes have a power-of-two difficulty representable
-// exactly as 2**z; fractional notes have an irrational difficulty, so the exact
-// rational value of the float64 2**bits is used. Keeping the difficulty as a
-// *big.Rat lets the aggregation paths sum, subtract, and scale without float64
-// accumulation error and round to a label exactly once at the end.
-func exactDifficulty(z, cents int, bits float64) *big.Rat {
-	if z >= 0 && cents == 0 && bits == float64(z) {
-		return new(big.Rat).SetInt(new(big.Int).Lsh(big.NewInt(1), uint(z)))
+// exactDifficulty returns the exact continuous difficulty (2**bits). A whole-Z
+// value has a power-of-two difficulty representable exactly as 2**z; a
+// fractional value has an irrational difficulty, so the exact rational value of
+// the float64 2**bits is used. Keeping the difficulty as a *big.Rat lets the
+// aggregation paths sum, subtract, and scale without float64 accumulation error
+// and round to a label exactly once at the end.
+func exactDifficulty(bits float64) *big.Rat {
+	if bits >= 0 && bits == math.Floor(bits) {
+		return new(big.Rat).SetInt(new(big.Int).Lsh(big.NewInt(1), uint(int64(bits))))
 	}
 	d := math.Exp2(bits)
 	if !isFinite(d) || d <= 0 {
@@ -308,8 +309,7 @@ func (n Note) difficultyRat() *big.Rat {
 	if n.diff != nil {
 		return new(big.Rat).Set(n.diff)
 	}
-	z, c := componentsFromBits(n.bits)
-	return exactDifficulty(z, c, n.bits)
+	return exactDifficulty(n.bits)
 }
 
 // noteFromRat returns the Note whose exact difficulty is r, carrying r forward
@@ -350,16 +350,56 @@ func bitsFromDifficultyRat(difficulty *big.Rat) (float64, error) {
 	return float64(exp) + math.Log2(m), nil
 }
 
-// componentsFromBits derives the (z, cents) label components from a Z-bit value,
-// applying the pricing-floor epsilon (+1e-9) and clamping cents to [0, 99].
-func componentsFromBits(bits float64) (z, cents int) {
-	z = int(math.Floor(bits))
-	if z < 0 {
-		z = 0
+// canonicalDifficulty returns the exact continuous difficulty of the canonical
+// denomination (z, cc): D = 2**256 / target(z,cc), so that deriving the label
+// back from D is the exact integer round-trip of NIP-SN §Z-Arithmetic (no float
+// boundary drift). For a whole-Z denomination this is exactly 2**z. For a z
+// outside the representable target range it falls back to the float difficulty.
+func canonicalDifficulty(z, cc int) *big.Rat {
+	if z >= 1 && z <= 255 && cc >= 0 && cc <= 99 {
+		if t := labelTargetInt(z, cc); t.Sign() > 0 {
+			return new(big.Rat).SetFrac(two256, t)
+		}
 	}
-	fractional := bits - float64(z)
-	rawCents := int(math.Floor((fractional / CentBitStep) + 1e-9))
-	return z, clampCents(rawCents)
+	return exactDifficulty(float64(z) + float64(cc)*CentBitStep)
+}
+
+// components returns the note's canonical (z, cents) denomination components,
+// derived from its exact continuous difficulty (the stored *big.Rat when
+// present) via [componentsFromDifficulty]. Preferring the exact difficulty over
+// the float Z-bit value makes a constructed note's label an exact round-trip and
+// an aggregated D-sum's label bit-identical to vectors/check.py. The zero-value
+// Note carries no stored difficulty, so it falls back to [componentsFromBits].
+func (n Note) components() (z, cents int) {
+	if n.diff == nil {
+		return componentsFromBits(n.bits)
+	}
+	return componentsFromDifficulty(n.diff)
+}
+
+// componentsFromDifficulty resolves an exact continuous difficulty D to the
+// canonical (z, cents) denomination components by the integer map of NIP-SN
+// §Z-Arithmetic: it forms the effective target T = floor(2**256 / D) and
+// resolves it with [targetLabelInt] (cc is the greatest canonical denomination
+// whose target still admits T). Labels are display only and never verify or
+// value a proof (A2).
+func componentsFromDifficulty(d *big.Rat) (z, cents int) {
+	if d == nil || d.Sign() <= 0 {
+		return 0, 0
+	}
+	// T = floor(2**256 / D) = floor(2**256 * Den / Num).
+	t := new(big.Int).Mul(two256, d.Denom())
+	t.Quo(t, d.Num())
+	return targetLabelInt(t)
+}
+
+// componentsFromBits derives the canonical (z, cents) denomination components
+// from a Z-bit value by the exact integer map of NIP-SN §Z-Arithmetic, with no
+// +1e-9 epsilon (a removed float-era artifact). It converts bits to the exact
+// effective target and resolves it with [targetLabelInt]; prefer [Note.components]
+// on a real note, which uses the stored exact difficulty.
+func componentsFromBits(bits float64) (z, cents int) {
+	return componentsFromDifficulty(exactDifficulty(bits))
 }
 
 func targetToCompact(target *big.Int) (uint32, error) {

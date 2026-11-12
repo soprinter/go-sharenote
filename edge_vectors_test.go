@@ -15,19 +15,18 @@ import (
 // three SDKs vendor byte-identical copies; this guard fails loudly if any copy
 // drifts, so the fixtures stay the single source of truth.
 const (
-	snip00SHA256     = "757e00bcb92c8db6d26d1ee8fc0df94bd06ff9887d20a8baf1e1c7a460a4379e"
-	sdkEdgeSHA256    = "dde47c42dd2292171d2f0ef6529fcf59370595456a52f1a5cc5e695605b48cea"
-	validationSHA256 = "36d915d63756c9fd8eaa05a9400581b8c442a5b819a33e76ec91763b5bb7d445"
+	snip00SHA256  = "757e00bcb92c8db6d26d1ee8fc0df94bd06ff9887d20a8baf1e1c7a460a4379e"
+	sdkEdgeSHA256 = "dde47c42dd2292171d2f0ef6529fcf59370595456a52f1a5cc5e695605b48cea"
 )
 
-// TestFixtureChecksums pins the three shared fixtures so an accidental edit to a
-// frozen file is caught immediately (keeps the snip00 guard and adds the two new
-// fixtures).
+// TestFixtureChecksums pins the shared arithmetic fixtures so an accidental edit
+// to a frozen file is caught immediately. (The pre-redesign validation_tests.json
+// fixture — old-kind events 35500-35515 — was retired with the event-layer
+// migration to the 1733/1734/1735/10500/20500 kinds; see CHANGELOG.)
 func TestFixtureChecksums(t *testing.T) {
 	cases := []struct{ file, want string }{
 		{"testdata/snip00_tests.json", snip00SHA256},
 		{"testdata/sdk_edge_tests.json", sdkEdgeSHA256},
-		{"testdata/validation_tests.json", validationSHA256},
 	}
 	for _, tc := range cases {
 		data, err := os.ReadFile(tc.file)
@@ -139,7 +138,10 @@ func runLabelFromZBitsVector(t *testing.T, tc edgeCase) {
 	if err != nil {
 		t.Fatalf("FromBits(%v): %v", in.ZBits, err)
 	}
-	if n.Label() != want.Label || n.Z() != want.Z || n.Cents() != want.Cents {
+	// Label compared case-insensitively: the frozen fixture carries uppercase
+	// "Z"; Note.Label now emits lowercase (GOSN-0004). The (z, cents) value is
+	// the contract.
+	if !strings.EqualFold(n.Label(), want.Label) || n.Z() != want.Z || n.Cents() != want.Cents {
 		t.Fatalf("%s: got %s (z=%d cents=%d), want %s (z=%d cents=%d)",
 			tc.Name, n.Label(), n.Z(), n.Cents(), want.Label, want.Z, want.Cents)
 	}
@@ -192,7 +194,7 @@ func runCombineVector(t *testing.T, tc edgeCase) {
 	}
 	final := results[in.ResultStep]
 
-	if final.Label() != want.Label {
+	if !strings.EqualFold(final.Label(), want.Label) {
 		t.Fatalf("%s: label = %s, want %s", tc.Name, final.Label(), want.Label)
 	}
 	// The discriminating assertion (contract §6.6): the exact difficulty.

@@ -5,7 +5,7 @@ proof-of-work bearer-note protocol. It gives you the exact Z-arithmetic that
 makes notes comparable and summable, and builders and parsers for every NIP-SN
 Nostr event.
 
-> Pure standard library plus `golang.org/x/crypto` and `github.com/nbd-wtf/go-nostr`.
+> Pure standard library plus `golang.org/x/crypto` and `github.com/ohstr/nmilat`.
 
 ## Install
 
@@ -17,28 +17,29 @@ go get github.com/soprinter/go-sharenote
 
 | Import | What it does |
 |--------|--------------|
-| `github.com/soprinter/go-sharenote` | The Z-arithmetic: the `Note` denomination, exact difficulty/target maths, aggregation, and the `Work` accumulator for pool accounting. |
-| `github.com/soprinter/go-sharenote/event` | Builders and parsers for the NIP-SN event kinds (identity, telemetry, invoices, shares, raw sharenotes, operator messaging). |
+| `github.com/soprinter/go-sharenote` | The Z-arithmetic: the `Note` denomination, exact difficulty/target maths, the canonical `label↔target` map, aggregation, the `Work` accumulator, and the normative `LargestRemainderSplit`. |
+| `github.com/soprinter/go-sharenote/event` | Builders, parsers, and verifiers for the redesigned NIP-SN event kinds — Sharenote `1733`, Work Offer `1734`, Accounting `1735`, Identity `10500`, Telemetry `20500`. |
 
 ## Z-arithmetic (`sharenote`)
 
 A [`Note`](https://pkg.go.dev/github.com/soprinter/go-sharenote#Note) is a
 denomination of proof-of-work in Z-bits — the base-2 log of its continuous
-difficulty. Its label (e.g. `34Z10`) is a pricing-bucket floor, never a
-verification value.
+difficulty. Its label (e.g. `34z10`) is a pricing-bucket floor, never a
+verification value. Labels are emitted in lowercase (NIP-SN §Wire Conventions);
+`ParseLabel` accepts any case.
 
 ```go
 import "github.com/soprinter/go-sharenote"
 
 n, _ := sharenote.ParseLabel("34.10Z")
-fmt.Println(n.Label(), n.Z(), n.Cents()) // 34Z10 34 10
+fmt.Println(n.Label(), n.Z(), n.Cents()) // 34z10 34 10
 
 // Aggregation happens in linear difficulty space, not by label.
 total, _ := sharenote.Sum(
     sharenote.MustParseLabel("29Z50"),
     sharenote.MustParseLabel("29Z50"),
 )
-fmt.Println(total.Label()) // 30Z50
+fmt.Println(total.Label()) // 30z50
 
 // Planning helpers are explicitly float (display only).
 hr, _ := n.RequiredHashrate(5*time.Second, sharenote.WithConfidence(0.95))
@@ -62,32 +63,44 @@ pool.AddRat(alpha.Rat()).AddRat(betaWork.Rat())
 payout, _ := alpha.Payout(&pool, big.NewInt(312_500_000)) // exact base units
 ```
 
-## Building NIP-SN events (`event`)
+To apportion a reward across recipients exactly, use the normative fixed-point
+largest-remainder split (NIP-SN §Z-Arithmetic / A6) — `Work.Payout` is a
+floor-proportional slice that drops the rounding leftover and is **not** a split:
 
-Each domain type builds a `*nostr.Event` (you set `CreatedAt` and sign it), and
-each `Parse*` function validates the kind and required tags. Deeper
-§Validation-Constraints checks live on the `Validate` methods.
+```go
+hashes := []*big.Int{h1, h2, h3}                 // recomputed proof hashes H
+amounts, _ := sharenote.SplitReward(big.NewInt(1_000_000), hashes)
+// amounts sum EXACTLY to the reward; ties broken by H ascending.
+```
+
+## Building & verifying NIP-SN events (`event`)
+
+The `event` package covers the redesigned "proof of energy" family: Sharenote
+`1733`, Work Offer `1734`, Accounting `1735`, Identity `10500`, Telemetry
+`20500`. Each domain type builds a `*nip01.Event` (you set `CreatedAt` and sign
+it) and a `Parse*`/verify function returns the typed value or the A1 verdict.
 
 ```go
 import "github.com/soprinter/go-sharenote/event"
 
-inv := event.Invoice{
-    Height:    843000, // HeightHash ("d" tag) is derived for you
-    BlockHash: blockHash,
-    Amount:    312_500_000,
-    Workers:   128,
-    Shares:    "58Z42",
+// Verify a kind-1733 Sharenote → the A1 verdict
+// {ATTRIBUTED, UNATTRIBUTED, REJECT, SKIP}.
+verdict, h, _ := event.VerifySharenote(relayEvent)
+if verdict == event.VerdictAttributed {
+    // h is the recomputed proof hash; its value is D = 2^256 / to_int(h).
 }
-ev, _ := inv.UnpaidEvent() // kind 35500, ready to sign
 
-got, _ := event.ParseShare(relayEvent) // kind + required-tag checked
-_ = got.Validate(event.KindPendingShare)
+// Recompute a reward split and reject a cooked one (SNP-03 / A6).
+split, _ := event.ParseSplit(relayEvent)
+_ = split.Verify(hashesBySlice) // non-nil ⇒ amounts don't reproduce → reject
 ```
 
-Event kinds covered: miner identity `10520`, pool identity `10521`, unpaid /
-settled invoice `35500` / `35501`, hashrate telemetry `35502`, pending /
-finalized / payment share `35503` / `35504` / `35505`, raw sharenote / AuxPoW
-`35510`, and operator messaging `35515`.
+Event kinds covered: Sharenote `1733` (generic SNOT preimage; header-class
+Tier-1 is UNATTRIBUTED), Work Offer `1734` (binding derivation +
+proof-of-templates), Accounting `1735` (`aggregate` | `split` | `payout` by the
+`acct` tag), Identity `10500` (discovery + computed standing), Telemetry
+`20500`. The pre-redesign mining-specific kinds (35500–35515, 10520/10521) were
+removed from the protocol.
 
 ## Migration from the `snipXX` packages (0.1.x → 0.2.0)
 
@@ -115,13 +128,20 @@ concepts as follows.
 | `snip00.EstimateNote` / `BillEstimate` | `Note.Estimate` / `sharenote.EstimateNotes` (batch) |
 | `snip00.HumaniseHashrate` / `ParseHashrate` | `sharenote.FormatHashrate` / `ParseHashrate` |
 | `snip00.ReliabilityOften95` (enum) | `sharenote.ReliabilityOften` (value) |
-| `snip02.Hashrate` / `NewHashrateEvent` | `event.Telemetry` / `Telemetry.Event` |
-| `snip03.Invoice` / `NewInvoiceEvent` / `NewSettledInvoiceEvent` | `event.Invoice` / `Invoice.UnpaidEvent` / `Invoice.SettledEvent` |
-| `snip03.Share` / `New{Pending,Finalized,SharePayment}Event` | `event.Share` / `Share.{Pending,Finalized,Payment}Event` |
-| `snip03.Transaction` | `event.Settlement` |
-| `snip03.ComputeHeightHash` / `ComputePendingShareID` / `ComputePaymentShareID` | `event.HeightHash` / `PendingShareID` / `FinalizedShareID` |
-| `snip04.Sharenote` / `NewZBitEvent` (kind 35510) | `event.RawSharenote` / `RawSharenote.Event` (NIP-SN tag format) |
-| `snip05.MinerIdentity` / `PoolIdentity` (kinds 35506/35507) | `event.MinerIdentity` / `event.PoolIdentity` (kinds 10520/10521) |
+
+### Event layer: redesigned kinds
+
+The `event` package was migrated off the pre-redesign mining-specific kinds onto
+the "proof of energy" family. The old types and kinds are **removed**:
+
+| Removed (pre-redesign) | New (NIP-SN redesign) |
+|------------------------|-----------------------|
+| `event.RawSharenote` (kind 35510, header + AuxPoW `w`) | `event.Sharenote` + `event.VerifySharenote` (kind 1733, SNOT preimage → A1 verdict) |
+| — | `event.WorkOffer` (kind 1734, SNP-02; `OfferBinding` + `VerifyShare`) |
+| `event.Invoice` / `event.Share` (35500–35505) | `event.Aggregate` / `event.Split` / `event.Payout` (kind 1735, SNP-03; `Split.Verify` reproduces A6) |
+| `event.MinerIdentity` / `event.PoolIdentity` (10520/10521) | `event.Identity` (kind 10500, SNP-01; `ComputeStanding`) |
+| `event.Telemetry` (kind 35502) | `event.Telemetry` (kind 20500, SNP-04; self-describing sub-fields) |
+| `event.OperatorMessage` (35515) | removed — use NIP-17 encrypted DMs |
 
 ## Testing
 
@@ -129,17 +149,20 @@ concepts as follows.
 go build ./... && go test ./... && go vet ./...
 ```
 
-The cross-SDK conformance fixtures live in `testdata/` and are asserted against
-the public API, byte-for-byte identical across the Go, JS, and Python SDKs (a
-sha256 guard pins each one):
+The cross-SDK arithmetic fixtures live in `testdata/` (a sha256 guard pins each),
+and the redesigned-kind conformance vectors live in `event/testdata/`
+(byte-identical copies of `nips/vectors/*.json`):
 
-- `snip00_tests.json` — §Z-Arithmetic vectors (labels, combine, difference,
-  scale, ratio).
-- `sdk_edge_tests.json` — the D1–D4 edge vectors (comparison ordering,
+- `testdata/snip00_tests.json` — §Z-Arithmetic vectors (labels, combine,
+  difference, scale, ratio).
+- `testdata/sdk_edge_tests.json` — the D1–D4 edge vectors (comparison ordering,
   near-integer carry, exact fold composition, `int64` round-trip).
-- `validation_tests.json` — forged/invalid events every `Validate` MUST reject
-  plus genuine controls it MUST accept (coordinate equality A7/A9/A10, raw
-  header hash + leading-zero bound A14, 35505 `chain` A13, identity/telemetry).
+- `event/testdata/*.json` — the NIP-SN redesign vectors: `sharenote-1733`,
+  `sharenote-cli-cases`, `accounting-split`, `watchtower-accept-reject`,
+  `snp01-identity`, `telemetry-20500`, `work-offer`. The `sharenote`
+  `LargestRemainderSplit` and `label↔target` maps are checked against the same
+  vectors. (The pre-redesign `validation_tests.json`, which pinned the removed
+  35500-series kinds, was retired with the migration.)
 
 ## License
 
