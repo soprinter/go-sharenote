@@ -195,6 +195,16 @@ func TestVectorOutcomes(t *testing.T) {
 				t.Errorf("%v: %v", w["case"], g)
 			}
 		}
+		gnp, wnp := got["no_price"].(map[string]any), want["no_price"].(map[string]any)
+		if gnp["status"] != wnp["status"] || !reflect.DeepEqual(gnp["mcp"], wnp["mcp"]) || len(list(wnp, "calls")) == 0 {
+			t.Errorf("no_price: %v", gnp)
+		}
+		for i, c := range list(wnp, "calls") {
+			g, w := list(gnp, "calls")[i].(map[string]any), c.(map[string]any)
+			if g["case"] != w["case"] || g["status"] != w["status"] || g["price_header"] != w["price_header"] {
+				t.Errorf("%v: %v", w["case"], g)
+			}
+		}
 	})
 	t.Run("extra", func(t *testing.T) {
 		got := outcomes(t, filepath.Join("..", "..", "scripts", "parity", "extra.json"))

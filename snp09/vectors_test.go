@@ -3,12 +3,14 @@ package snp09
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/soprinter/go-sharenote/v2/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 type vecFile struct {
@@ -33,6 +35,27 @@ type vecFile struct {
 		Error    *string
 		NowEpoch uint32 `json:"now_epoch"`
 		Size     uint64
+	}
+	NoPrice noPriceVec `json:"no_price"`
+}
+
+// noPriceVec is a service past its last epoch: its HTTP status and MCP error, and calls on one epoch state.
+type noPriceVec struct {
+	Status int
+	MCP    json.RawMessage
+	E0     int64
+	Period int64
+	Price  struct {
+		G   string
+		Z   string
+		Max uint64
+	}
+	Calls []struct {
+		Case        string
+		Now         int64
+		Notes       []string
+		Status      int
+		PriceHeader *string `json:"price_header"`
 	}
 }
 
@@ -182,4 +205,56 @@ func TestVectorsScheduleEdges(t *testing.T) {
 			t.Errorf("%s: %+v, %v; want %+v", c.Case, w, err, a)
 		}
 	}
+}
+
+// TestVectorsNoPrice runs the calls of a service past its last epoch: Epochs.Window refusing gives a nil offer, so
+// ErrNoPrice and StatusNoPrice; otherwise the window's offer through Pay.
+func TestVectorsNoPrice(t *testing.T) {
+	v := load(t)
+	np := v.NoPrice
+	if np.Status != StatusNoPrice || len(np.Calls) == 0 {
+		t.Fatal(np.Status, len(np.Calls))
+	}
+	var want map[string]any
+	b, _ := json.Marshal(NewMCPNoPrice())
+	if err := json.Unmarshal(np.MCP, &want); err != nil || len(want) != 2 || want["code"] != float64(MCPNoPriceCode) || want["message"] != MCPNoPriceMessage {
+		t.Fatalf("%s, want %s", b, np.MCP)
+	}
+	if _, _, err := ParseMCPError(np.MCP); !errors.Is(err, ErrNoPrice) {
+		t.Fatal(err)
+	}
+	e := &Epochs{Schedule: Schedule{E0: np.E0, Period: np.Period}}
+	ver := &Verifier{Origin: v.Origin, Spent: &memSpent{}}
+	for _, c := range np.Calls {
+		status, header := noPriceCall(t, e, ver, np, c.Now, c.Notes)
+		if status != c.Status || (c.PriceHeader == nil) != (header == "") || (c.PriceHeader != nil && *c.PriceHeader != header) {
+			t.Errorf("%s: %d %q, want %d %v", c.Case, status, header, c.Status, c.PriceHeader)
+		}
+	}
+}
+
+// noPriceCall answers one call at now: the status, and the price header of a 402.
+func noPriceCall(t *testing.T, e *Epochs, ver *Verifier, np noPriceVec, now int64, notes []string) (int, string) {
+	t.Helper()
+	var o *Offer
+	w, err := e.Window(time.Unix(now, 0))
+	if err == nil {
+		z, _ := snp01.ParseZBit(np.Price.Z)
+		o = &Offer{Prices: []Price{{Algorithm: np.Price.G, ZBit: z}},
+			Service: Service{Epoch: w.Epoch, Until: w.Until, Period: uint64(np.Period), Max: np.Price.Max, Size: DefaultSize}}
+	} else if !errors.Is(err, ErrEpochRange) {
+		t.Fatal(err)
+	}
+	_, err = ver.Pay(context.Background(), o, w, &Call{Notes: notes}, time.Unix(now, 0))
+	var r *Refusal
+	switch {
+	case err == nil:
+		return 200, ""
+	case errors.Is(err, ErrNoPrice):
+		return StatusNoPrice, ""
+	case errors.Is(err, ErrUnpaid), errors.As(err, &r):
+		return 402, o.String()
+	}
+	t.Fatal(err)
+	return 0, ""
 }

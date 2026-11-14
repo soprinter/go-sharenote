@@ -679,3 +679,52 @@ func TestMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestNoPrice: past the last epoch a service has no price (SNP-09 §Epochs): a nil offer gives ErrNoPrice, paid or
+// not, and spends nothing; a valid session still covers the call; over MCP the 503 error, which a client recognises.
+func TestNoPrice(t *testing.T) {
+	f := newFixture(t, false)
+	ctx := context.Background()
+	e := &Epochs{Schedule: Schedule{E0: 0, Period: 1}}
+	if _, err := e.Window(time.Unix(1<<32, 0)); !errors.Is(err, ErrEpochRange) {
+		t.Fatal(err)
+	}
+	n := f.note(t, 4, 7)
+	for _, c := range []*Call{{}, {Notes: hexes(n)}} {
+		if _, err := f.ver.Pay(ctx, nil, Window{}, c, now); !errors.Is(err, ErrNoPrice) {
+			t.Fatal(err)
+		}
+	}
+	if err := f.pay(&Call{Notes: hexes(n)}); err != nil {
+		t.Fatal("the note was spent without a price:", err)
+	}
+	s := &memSessions{tokens: map[string]time.Time{"live": now.Add(time.Minute), "old": now}}
+	if ch, err := f.ver.Charge(ctx, nil, Window{}, &Call{}, "live", s, now); err != nil || !ch.Covered {
+		t.Fatal(ch, err)
+	}
+	for _, tok := range []string{"old", "unknown", ""} {
+		if _, err := f.ver.Charge(ctx, nil, Window{}, &Call{Notes: hexes(f.note(t, 4, 7))}, tok, s, now); !errors.Is(err, ErrNoPrice) {
+			t.Fatal(tok, err)
+		}
+	}
+	if _, err := f.ver.Charge(ctx, nil, Window{}, &Call{}, "live", nil, now); !errors.Is(err, ErrNoPrice) {
+		t.Fatal(err)
+	}
+	if StatusNoPrice != 503 {
+		t.Fatal(StatusNoPrice)
+	}
+	b, _ := json.Marshal(NewMCPNoPrice())
+	if string(b) != `{"code":503,"message":"Service Unavailable"}` {
+		t.Fatal(string(b))
+	}
+	for _, s := range []string{string(b), `{"code":503,"message":"x","data":{"prices":"x"}}`} {
+		if _, _, err := ParseMCPError([]byte(s)); !errors.Is(err, ErrNoPrice) {
+			t.Errorf("%s: %v", s, err)
+		}
+	}
+	for _, s := range []string{`{"code":"503"}`, `{"code":500}`, `{"message":"Service Unavailable"}`} {
+		if _, _, err := ParseMCPError([]byte(s)); !errors.Is(err, ErrMCPError) {
+			t.Errorf("%s: %v", s, err)
+		}
+	}
+}

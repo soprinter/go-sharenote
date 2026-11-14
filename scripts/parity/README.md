@@ -130,6 +130,10 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `payments`: per case, `{"case", "status", "error", "check"}` — run in order against one spent-set, with `size` and
   `now_epoch` as given; `status` 200 or 402, `error` the `Sharenote-Error` value or `null`, `check` the check (1–10)
   that answered or `null`.
+- `no_price`: `{"status", "mcp", "calls"}` — `status` the HTTP status of a service with no price (503) and `mcp` the
+  JSON-RPC error the SDK builds for it; `calls`, per case `{"case", "status", "price_header"}`, run in order on one
+  epoch state (`e0`, `period`) and one spent-set: 503 once no epoch can be advertised, paid or not, else the price
+  (`g`, `z`, `max`) for that window through the service checks; `price_header` the header of a 402, else `null`.
 
 ### `extra.json`
 
@@ -153,3 +157,4 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `time_roll` | `template_time`, `time` | `in_range` — whether `time` lies in the rolling range, `template_time` to `template_time` + 600 |
 | `epochs` | `e0`, `period`, `steps`: each `{"now"}` (Unix seconds) or `{"recover": h}` | `valid` — the schedule; `steps` (none when invalid): per step, fed in order to one fresh epoch state, `{"ok", "highest"}` for a recovery — whether it was taken (a floor `h + 2` that cannot be advertised is refused, the floor unchanged) — or `{"advertised", "highest"}` for the window at `now`: `{"epoch", "until", "accepting"}`, `null` when there is none to advertise (nothing changes); `highest` the highest epoch issued after the step |
 | `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |
+| `mcp_error` | `error` (a JSON-RPC error object) | `no_price` — the client reads it as the 503 of a service with no price (code 503); `valid` — it reads it as a 402 with a usable price |

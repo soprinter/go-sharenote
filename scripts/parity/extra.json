@@ -4063,6 +4063,95 @@
      "now": 0
     }
    ]
+  },
+  {
+   "case": "mcp error: the 503 of a service with no price",
+   "error": {
+    "code": 503,
+    "message": "Service Unavailable"
+   },
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: 503 with another message",
+   "error": {
+    "code": 503,
+    "message": "unavailable"
+   },
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: 503 with data: still no price",
+   "error": {
+    "code": 503,
+    "data": {
+     "origin": "https://api.example",
+     "prices": [
+      {
+       "epoch": 7,
+       "g": "sha256d",
+       "max": 16,
+       "period": 3600,
+       "until": 1731003600,
+       "z": "12z00"
+      }
+     ]
+    },
+    "message": "Service Unavailable"
+   },
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 with a price",
+   "error": {
+    "code": 402,
+    "data": {
+     "origin": "https://api.example",
+     "prices": [
+      {
+       "epoch": 7,
+       "g": "sha256d",
+       "max": 16,
+       "period": 3600,
+       "until": 1731003600,
+       "z": "12z00"
+      }
+     ]
+    },
+    "message": "Payment Required"
+   },
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 without data",
+   "error": {
+    "code": 402,
+    "message": "Payment Required"
+   },
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: code 503 as a string",
+   "error": {
+    "code": "503",
+    "message": "Service Unavailable"
+   },
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: code 500",
+   "error": {
+    "code": 500,
+    "message": "Service Unavailable"
+   },
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: no code",
+   "error": {
+    "message": "Service Unavailable"
+   },
+   "kind": "mcp_error"
   }
  ]
 }

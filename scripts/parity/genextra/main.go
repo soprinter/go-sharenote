@@ -518,6 +518,26 @@ func generate(w io.Writer) error {
 		add("epochs: "+c.name, "epochs", obj{"e0": c.e0, "period": c.period, "steps": c.steps})
 	}
 
+	// SNP-09 §Epochs, §MCP: a client reads a JSON-RPC error — the 503 of a service with no price (by its code), or a
+	// 402 with a usable price.
+	price402 := obj{"code": 402, "message": "Payment Required", "data": obj{"origin": "https://api.example",
+		"prices": []obj{{"g": "sha256d", "z": "12z00", "epoch": 7, "until": 1731003600, "period": 3600, "max": 16}}}}
+	for _, c := range []struct {
+		name string
+		err  any
+	}{
+		{"the 503 of a service with no price", obj{"code": 503, "message": "Service Unavailable"}},
+		{"503 with another message", obj{"code": 503, "message": "unavailable"}},
+		{"503 with data: still no price", obj{"code": 503, "message": "Service Unavailable", "data": price402["data"]}},
+		{"a 402 with a price", price402},
+		{"a 402 without data", obj{"code": 402, "message": "Payment Required"}},
+		{"code 503 as a string", obj{"code": "503", "message": "Service Unavailable"}},
+		{"code 500", obj{"code": 500, "message": "Service Unavailable"}},
+		{"no code", obj{"message": "Service Unavailable"}},
+	} {
+		add("mcp error: "+c.name, "mcp_error", obj{"error": c.err})
+	}
+
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", " ")

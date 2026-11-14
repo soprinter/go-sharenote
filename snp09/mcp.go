@@ -53,12 +53,33 @@ func NewMCPError(origin string, o *Offer, reason string) MCPError {
 	return e
 }
 
+// MCP constants of a service with no price (SNP-09 §Epochs).
+const (
+	MCPNoPriceCode    = 503
+	MCPNoPriceMessage = "Service Unavailable"
+)
+
+// MCPNoPrice is the JSON-RPC error of a service with no price: code and message, without data.
+type MCPNoPrice struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// NewMCPNoPrice returns the 503 JSON-RPC error of a service with no price (ErrNoPrice).
+func NewMCPNoPrice() MCPNoPrice { return MCPNoPrice{Code: MCPNoPriceCode, Message: MCPNoPriceMessage} }
+
 // ErrMCPError is returned for a JSON-RPC error that is not a usable SNP-09 402.
 var ErrMCPError = errors.New("snp09: not an SNP-09 402 JSON-RPC error")
 
 // ParseMCPError decodes the JSON-RPC error and returns it with its offer (keyed and session are HTTP-only, so
-// false and 0).
+// false and 0). An error whose code is 503 gives ErrNoPrice: the service has no price, so the client does not pay.
 func ParseMCPError(b []byte) (MCPError, Offer, error) {
+	var head struct {
+		Code *int `json:"code"`
+	}
+	if json.Unmarshal(b, &head) == nil && head.Code != nil && *head.Code == MCPNoPriceCode {
+		return MCPError{}, Offer{}, ErrNoPrice
+	}
 	var e MCPError
 	if err := json.Unmarshal(b, &e); err != nil || e.Code != MCPCode {
 		return MCPError{}, Offer{}, ErrMCPError

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"slices"
 	"time"
 
@@ -95,14 +96,26 @@ type Verifier struct {
 	Spent  SpentSet
 }
 
+// StatusNoPrice is the HTTP status of a service with no price: 503 Service Unavailable, without Sharenote-Price.
+const StatusNoPrice = http.StatusServiceUnavailable
+
+// ErrNoPrice is a service with no price — no epoch left to advertise (Epochs.Window or Epochs.Recover returned
+// ErrEpochRange): it accepts no payment and answers each charged call that no session covers StatusNoPrice, without
+// Sharenote-Price; over MCP, NewMCPNoPrice (SNP-09 §Epochs). ParseMCPError returns it for that answer.
+var ErrNoPrice = errors.New("snp09: no epoch left to advertise: no price, answer 503 without Sharenote-Price")
+
 // ErrUnpaid is a call without Sharenote notes: it is unpaid, not refused, and gets a 402 with the price and no
 // Sharenote-Error (SNP-09 §Service checks).
 var ErrUnpaid = errors.New("snp09: no Sharenote notes: unpaid, answer 402 with the price and no Sharenote-Error")
 
-// Pay returns ErrUnpaid for a call without notes. Otherwise it runs service checks 1–10 in order, stopping at the
+// Pay returns ErrNoPrice for a nil offer: the service has no price, so the call is answered StatusNoPrice, paid or
+// not, and nothing is spent. It returns ErrUnpaid for a call without notes. Otherwise it runs service checks 1–10 in order, stopping at the
 // first failure, and on success records every note as spent atomically. Checks 1–9 hash no work and record
 // nothing; when check 10 fails, the notes whose work already passed are recorded. A note taken by a concurrent call fails the whole payment with `spent`.
 func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now time.Time) (*Payment, error) {
+	if o == nil {
+		return nil, ErrNoPrice
+	}
 	if len(c.Notes) == 0 {
 		return nil, ErrUnpaid
 	}

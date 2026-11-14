@@ -21,7 +21,8 @@ var (
 	// ErrEpochSchedule is returned for a schedule that fails Validate.
 	ErrEpochSchedule = errors.New("snp09: epoch schedule out of range: E0 at least 0, period at least 1 second, " +
 		"E0 + period at most 2^53 − 1")
-	// ErrEpochRange is returned for an epoch whose number is at least 2^32 or whose until is above 2^53 − 1.
+	// ErrEpochRange is returned for an epoch whose number is at least 2^32 or whose until is above 2^53 − 1. A
+	// service whose Window returns it has no price (ErrNoPrice): it passes a nil offer to Charge or Pay.
 	ErrEpochRange = errors.New("snp09: epoch out of range: number at least 2^32 or until above 2^53 − 1")
 )
 

@@ -6,6 +6,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-11-14
+
+Follows snps SNP-09 answer past the last epoch (M0.19; `vectors/snp09.json` gains `no_price`): a service with no
+epoch to advertise answers each charged call that no session covers `503 Service Unavailable`, without
+`Sharenote-Price`; over MCP `{"code": 503, "message": "Service Unavailable"}`. Byte-identical outcomes with
+sharenotejs and sharenotelib on every vector file and `scripts/parity/extra.json`.
+
+### Added
+
+- `snp09.ErrNoPrice` and `snp09.StatusNoPrice` (503): a service whose `Epochs.Window` returns `ErrEpochRange` has
+  no price.
+- `snp09.Verifier.Pay` and `Charge` take a nil offer as a service with no price: `ErrNoPrice`, paid or not, nothing
+  spent; `Charge` still serves a call a valid session token covers.
+- `snp09.NewMCPNoPrice`, `MCPNoPrice`, `MCPNoPriceCode`, `MCPNoPriceMessage`: the 503 JSON-RPC error, without `data`.
+- `snp09.ParseMCPError` returns `ErrNoPrice` for a JSON-RPC error whose code is 503 (was: `ErrMCPError`), so a
+  client tells "no price" from a malformed 402.
+- `cmd/sharenote-vectors`: the `no_price` outcome of `snp09.json` and the `mcp_error` case kind of `extra.json`;
+  `scripts/parity`: `mcp_error` cases (the 503 by its code, a 402 with a price, near misses).
+
 ## [2.7.1] - 2026-11-14
 
 Follows snps SNP-09 epoch schedule (M0.18; `vectors/snp09.json` gains `schedule_edges`), the rule 2.7.0 settled in

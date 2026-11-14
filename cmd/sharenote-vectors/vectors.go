@@ -940,6 +940,20 @@ func snp09File(b []byte) (obj, error) {
 			NowEpoch uint32 `json:"now_epoch"`
 			Size     uint64
 		}
+		NoPrice struct {
+			E0     int64
+			Period int64
+			Price  struct {
+				G   string
+				Z   string
+				Max uint64
+			}
+			Calls []struct {
+				Case  string
+				Now   int64
+				Notes []string
+			}
+		} `json:"no_price"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -994,5 +1008,38 @@ func snp09File(b []byte) (obj, error) {
 		res["case"] = c.Case
 		payments = append(payments, res)
 	}
-	return obj{"price": price, "price_edges": edges, "schedule_edges": sched, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments}, nil
+	// A service past its last epoch: Window refusing gives a nil offer, so ErrNoPrice and StatusNoPrice.
+	np := v.NoPrice
+	z, err := snp01.ParseZBit(np.Price.Z)
+	if err != nil {
+		return nil, err
+	}
+	ep := &snp09.Epochs{Schedule: snp09.Schedule{E0: np.E0, Period: np.Period}}
+	npVer := &snp09.Verifier{Origin: v.Origin, Spent: memSpent{}}
+	calls := []any{}
+	for _, c := range np.Calls {
+		var off *snp09.Offer
+		w, err := ep.Window(time.Unix(c.Now, 0))
+		if err == nil {
+			off = &snp09.Offer{Prices: []snp09.Price{{Algorithm: np.Price.G, ZBit: z}}, Service: snp09.Service{Epoch: w.Epoch,
+				Until: w.Until, Period: uint64(np.Period), Max: np.Price.Max, Size: snp09.DefaultSize}}
+		}
+		res := obj{"case": c.Case, "status": snp09.StatusNoPrice, "price_header": nil}
+		if off != nil {
+			if res, err = payOutcome(npVer, off, w.Epoch, c.Notes); err != nil {
+				return nil, err
+			}
+			delete(res, "error")
+			delete(res, "check")
+			res["case"], res["price_header"] = c.Case, nil
+			if res["status"] == 402 {
+				res["price_header"] = off.String()
+			}
+		} else if _, err := npVer.Pay(context.Background(), nil, w, &snp09.Call{Notes: c.Notes}, time.Unix(c.Now, 0)); !errors.Is(err, snp09.ErrNoPrice) {
+			return nil, fmt.Errorf("no price: %v", err)
+		}
+		calls = append(calls, res)
+	}
+	return obj{"price": price, "price_edges": edges, "schedule_edges": sched, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments,
+		"no_price": obj{"status": snp09.StatusNoPrice, "mcp": snp09.NewMCPNoPrice(), "calls": calls}}, nil
 }
