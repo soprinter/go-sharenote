@@ -502,6 +502,11 @@
    "url": "http://api.example/"
   },
   {
+   "case": "payable \"http\\u017f://api.example/\"",
+   "kind": "origin",
+   "url": "httpſ://api.example/"
+  },
+  {
    "case": "payable \"https:api.example\"",
    "kind": "origin",
    "url": "https:api.example"

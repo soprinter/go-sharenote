@@ -160,7 +160,7 @@ func generate(w io.Writer) error {
 		"https://a.0x7f/", "https://example.0x7g/", "https://1.example/", "https://[::1]/", "https://[2001:db8::1]:8443/",
 		"https://user@api.example/", "https://user:pw@api.example/", "https://b%C3%BCcher.example/",
 		"https://api.example\tx/", "https://api.example\\x/", "https://api .example/", "https://api.example/a b",
-		"https://api.example\u00a0/", "http://api.example/", "https:api.example", "https://api.example:0443/",
+		"https://api.example\u00a0/", "http://api.example/", "httpſ://api.example/", "https:api.example", "https://api.example:0443/",
 		"https://api.example:/", "https://api.example:65536/", "https://api.example:+443/", "https://a:b:443/",
 		"https://aẞb.example/", "https://\U0002EBF0.example/", "https://xn--8g0n.example/",
 		"https://\U000105C0.example/", "https://xn--4u8c.example/", "https://bücher.example:8443/x",

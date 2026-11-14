@@ -41,7 +41,7 @@ func Origin(rawURL string) (string, error) {
 		return "", ErrOrigin
 	}
 	scheme, rest, ok := strings.Cut(rawURL, ":")
-	if !ok || !strings.EqualFold(scheme, "https") {
+	if !ok || len(scheme) != 5 || strings.ToLower(scheme) != "https" { // ASCII only: no Unicode case folding (ſ, K)
 		return "", ErrOrigin
 	}
 	rest, ok = strings.CutPrefix(rest, "//")

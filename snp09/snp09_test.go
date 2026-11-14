@@ -113,7 +113,7 @@ func TestOrigin(t *testing.T) {
 	}
 	// URLs that are not payable, and hosts the pinned UTS #46 processing refuses (internal/uts46 tests every rule).
 	for _, in := range []string{"ftp://x.example", "http://api.example", "/relative", "https://", "https:api.example",
-		"https:/api.example", "mailto:a@b", "::", "https://#x", "https://:443",
+		"https:/api.example", "httpſ://api.example", "HTTPſ://api.example", "mailto:a@b", "::", "https://#x", "https://:443",
 		"https://127.0.0.1", "https://127.0.0.1:8080", "https://127.1", "https://0x7f.1", "https://0X7F.1",
 		"https://2130706433", "https://a.0x", "https://a.0x7F", "https://１２７.０.０.１", "https://[::1]",
 		"https://[2001:db8::1]:443/", "https://[v1.x]", "https://user@api.example", "https://user:pw@api.example",
