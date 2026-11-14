@@ -37,7 +37,8 @@ Follows the snps clarifications "from the SDK redesign" and "batch 2" (M0.9), an
   ask's progress status carries `progress` only once it has notes; `ParseStatus` enforces the status shape — `g`
   and `z` exactly while queued or running, `queue` exactly while queued, `rate` only while running, `progress` with
   at least one note.
-- `snp09`: `Verifier.Pay` returns `ErrUnpaid` for a call without notes (was a refusal `amount` at check 8).
+- `snp09`: empty `;` parameters in `Sharenote-Price` are skipped (RFC 9110 §5.6.6; were a syntax error);
+  `Verifier.Pay` returns `ErrUnpaid` for a call without notes (was a refusal `amount` at check 8).
 
 ### Deprecated
 

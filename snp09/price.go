@@ -151,6 +151,9 @@ func parseOnePrice(elem string) (Price, Service, error) {
 	have := map[string]bool{}
 	for _, f := range strings.Split(elem, ";") {
 		f = trimOWS(f)
+		if f == "" {
+			continue // an empty parameter (RFC 9110 §5.6.6)
+		}
 		k, v, ok := strings.Cut(f, "=")
 		if !ok || k == "" {
 			return p, s, ErrPriceSyntax

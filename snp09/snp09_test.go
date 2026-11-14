@@ -75,6 +75,10 @@ func TestParsePriceEdges(t *testing.T) {
 			t.Errorf("%q: %v, want %v", h, err, want)
 		}
 	}
+	// Empty parameters are skipped (RFC 9110 §5.6.6), unknown keys ignored even when repeated.
+	if o4, err := ParsePrice(strings.Replace(ok, ";z=12z00", ";; z=12z00 ; ;", 1) + ";;x=1;x=2"); err != nil || o4.String() != ok {
+		t.Fatal(o4, err)
+	}
 	if _, err := ParsePrice(strings.Replace(ok, "g=sha256d", "g=scrypt-aux", 1) + ";size=2048"); err != nil {
 		t.Fatal("-aux with size 2048:", err)
 	}

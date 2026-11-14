@@ -374,6 +374,27 @@
    "kind": "price"
   },
   {
+   "case": "price: unknown key repeated, ignored",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;colour=blue;colour=red"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: empty parameters skipped",
+   "header": [
+    "g=sha256d;;z=12z00; ;;epoch=7;until=1731003600;period=3600;max=16;"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: session 0",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=0"
+   ],
+   "kind": "price"
+  },
+  {
    "case": "price: -aux with size 2048",
    "header": [
     "g=sha256d-aux;z=12z00;epoch=7;until=1731003600;period=3600;max=16;size=2048"
