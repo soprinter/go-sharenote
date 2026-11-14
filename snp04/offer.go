@@ -1,0 +1,293 @@
+package snp04
+
+import (
+	"encoding/hex"
+	"math/big"
+	"slices"
+	"strconv"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	_ "github.com/soprinter/go-sharenote/v2/snp02" // registers the -aux ids in the SNP-01 registry
+)
+
+// KindOffer is the kind of a work offer.
+const KindOffer = 1726
+
+// MaxVia is the largest kind a via tag may name.
+const MaxVia = 65535
+
+// Payment methods an offer's method tags may name.
+const (
+	MethodLightning = "lightning"
+	MethodOnChain   = "onchain"
+)
+
+// Rule is a validity condition of an offer (SNP-04 §The offer). Its text is the condition, as the vectors name it.
+type Rule string
+
+// The validity rules, in the order Parse checks them.
+const (
+	RuleSigned       Rule = "a signed kind:1726 event"
+	RuleOneG         Rule = "exactly one g"
+	RuleOneZ         Rule = "exactly one z"
+	RuleRelay        Rule = "at least one relay"
+	RuleOneReward    Rule = "at most one reward"
+	RuleOneCloses    Rule = "at most one closes"
+	RuleOneTarget    Rule = "at most one target"
+	RuleWellFormed   Rule = "every listed tag well-formed"
+	RuleOnePerMethod Rule = "one method tag per method"
+	RuleOnePerVia    Rule = "one via tag per kind"
+	RuleMethodReward Rule = "method with reward only"
+	RuleViaTarget    Rule = "via with target only"
+)
+
+// InvalidError is an invalid offer: the first rule it breaks.
+type InvalidError struct {
+	Rule   Rule
+	Detail string
+}
+
+func (e *InvalidError) Error() string {
+	if e.Detail == "" {
+		return "snp04: invalid offer: " + string(e.Rule)
+	}
+	return "snp04: invalid offer: " + string(e.Rule) + ": " + e.Detail
+}
+
+func invalid(r Rule, detail string) error { return &InvalidError{Rule: r, Detail: detail} }
+
+// RuleOf returns the rule an error of ParseOffer names, or "" for nil or another error.
+func RuleOf(err error) Rule {
+	if e, ok := err.(*InvalidError); ok {
+		return e.Rule
+	}
+	return ""
+}
+
+// Reward is the offer's reward: Amount units of Unit, the smallest indivisible unit.
+type Reward struct {
+	Amount *big.Int
+	Unit   string
+}
+
+// Offer is a work offer. ID and Issuer are set by ParseOffer; Build signs with the key it is given.
+type Offer struct {
+	ID        string
+	Issuer    string
+	CreatedAt nostr.Timestamp
+	Algorithm string
+	Min       snp01.ZBit
+	Reward    *Reward
+	Methods   []string
+	Closes    *uint64 // Unix seconds; nil when the offer has no close time
+	Target    string  // 64 hex event id; "" when the offer rewards work bound to itself
+	Via       []int
+	Relays    []string
+	Template  string
+}
+
+// Event returns the unsigned offer: tags g, z, reward, method…, closes, target, via…, relay…; content the template.
+func (o *Offer) Event() nostr.Event {
+	tags := nostr.Tags{{"g", o.Algorithm}, {"z", o.Min.String()}}
+	if o.Reward != nil {
+		tags = append(tags, nostr.Tag{"reward", o.Reward.Amount.String(), o.Reward.Unit})
+	}
+	for _, m := range o.Methods {
+		tags = append(tags, nostr.Tag{"method", m})
+	}
+	if o.Closes != nil {
+		tags = append(tags, nostr.Tag{"closes", strconv.FormatUint(*o.Closes, 10)})
+	}
+	if o.Target != "" {
+		tags = append(tags, nostr.Tag{"target", o.Target})
+	}
+	for _, v := range o.Via {
+		tags = append(tags, nostr.Tag{"via", strconv.Itoa(v)})
+	}
+	for _, r := range o.Relays {
+		tags = append(tags, nostr.Tag{"relay", r})
+	}
+	return nostr.Event{Kind: KindOffer, CreatedAt: o.CreatedAt, Tags: tags, Content: o.Template}
+}
+
+// Build signs the offer and parses the result, so it never returns an invalid offer.
+func (o *Offer) Build(secretKey string) (nostr.Event, *Offer, error) {
+	ev := o.Event()
+	if err := ev.Sign(secretKey); err != nil {
+		return nostr.Event{}, nil, err
+	}
+	parsed, err := ParseOffer(&ev)
+	if err != nil {
+		return nostr.Event{}, nil, err
+	}
+	return ev, parsed, nil
+}
+
+// ParseOffer validates a kind:1726 event and returns the offer, or an *InvalidError naming the first rule it breaks:
+// a signed kind:1726 event; exactly one g (a registry id) and one z (a canonical Z-bit); at least one relay (wss); at
+// most one reward (positive decimal and a unit), closes (decimal Unix seconds) and target (a 64-hex event id); method
+// tags lightning or onchain, one per method, with reward only; via tags (decimal kinds up to 65535), one per kind,
+// with target only. Tags not listed do not affect validity.
+func ParseOffer(ev *nostr.Event) (*Offer, error) {
+	if ev.Kind != KindOffer {
+		return nil, invalid(RuleSigned, "kind "+strconv.Itoa(ev.Kind))
+	}
+	if err := evt.CheckSigned(ev); err != nil {
+		return nil, invalid(RuleSigned, err.Error())
+	}
+	counts := []struct {
+		name string
+		ok   func(int) bool
+		rule Rule
+	}{
+		{"g", func(n int) bool { return n == 1 }, RuleOneG},
+		{"z", func(n int) bool { return n == 1 }, RuleOneZ},
+		{"relay", func(n int) bool { return n >= 1 }, RuleRelay},
+		{"reward", func(n int) bool { return n <= 1 }, RuleOneReward},
+		{"closes", func(n int) bool { return n <= 1 }, RuleOneCloses},
+		{"target", func(n int) bool { return n <= 1 }, RuleOneTarget},
+	}
+	for _, c := range counts {
+		if n := evt.Count(ev, c.name); !c.ok(n) {
+			return nil, invalid(c.rule, strconv.Itoa(n)+" "+c.name+" tags")
+		}
+	}
+	o := &Offer{ID: ev.ID, Issuer: ev.PubKey, CreatedAt: ev.CreatedAt, Template: ev.Content}
+	bad := func(t nostr.Tag) error { return invalid(RuleWellFormed, fmtTag(t)) }
+	for _, t := range ev.Tags {
+		if len(t) == 0 {
+			continue
+		}
+		switch t[0] {
+		case "g":
+			if len(t) < 2 {
+				return nil, bad(t)
+			}
+			if _, ok := snp01.Lookup(t[1]); !ok {
+				return nil, bad(t)
+			}
+			o.Algorithm = t[1]
+		case "z":
+			z, err := zbit(t)
+			if err != nil {
+				return nil, bad(t)
+			}
+			o.Min = z
+		case "reward":
+			if len(t) < 3 || !evt.IsPositiveDecimal(t[1]) || t[2] == "" {
+				return nil, bad(t)
+			}
+			amount, _ := new(big.Int).SetString(t[1], 10)
+			o.Reward = &Reward{Amount: amount, Unit: t[2]}
+		case "method":
+			if len(t) < 2 || t[1] != MethodLightning && t[1] != MethodOnChain {
+				return nil, bad(t)
+			}
+			if slices.Contains(o.Methods, t[1]) {
+				return nil, invalid(RuleOnePerMethod, t[1])
+			}
+			o.Methods = append(o.Methods, t[1])
+		case "closes":
+			if len(t) < 2 {
+				return nil, bad(t)
+			}
+			v, ok := evt.ParseDecimal(t[1])
+			if !ok {
+				return nil, bad(t)
+			}
+			o.Closes = &v
+		case "target":
+			if len(t) < 2 || !evt.IsHex64(t[1]) {
+				return nil, bad(t)
+			}
+			o.Target = t[1]
+		case "via":
+			if len(t) < 2 {
+				return nil, bad(t)
+			}
+			v, ok := evt.ParseDecimal(t[1])
+			if !ok || v > MaxVia {
+				return nil, bad(t)
+			}
+			if slices.Contains(o.Via, int(v)) {
+				return nil, invalid(RuleOnePerVia, t[1])
+			}
+			o.Via = append(o.Via, int(v))
+		case "relay":
+			if len(t) < 2 || !evt.IsWSS(t[1]) {
+				return nil, bad(t)
+			}
+			o.Relays = append(o.Relays, t[1])
+		}
+	}
+	if len(o.Methods) > 0 && o.Reward == nil {
+		return nil, invalid(RuleMethodReward, "")
+	}
+	if len(o.Via) > 0 && o.Target == "" {
+		return nil, invalid(RuleViaTarget, "")
+	}
+	return o, nil
+}
+
+func zbit(t nostr.Tag) (snp01.ZBit, error) {
+	if len(t) < 2 {
+		return snp01.ZBit{}, snp01.ErrZBitSyntax
+	}
+	return snp01.ParseZBit(t[1])
+}
+
+func fmtTag(t nostr.Tag) string { return "[" + joinQuoted(t) + "]" }
+
+func joinQuoted(t nostr.Tag) string {
+	s := ""
+	for i, x := range t {
+		if i > 0 {
+			s += ","
+		}
+		s += strconv.Quote(x)
+	}
+	return s
+}
+
+// Rewards reports what the offer rewards: work bound to the offer itself (neither target nor via), to its target
+// (target only), or to events of a via kind referencing the target.
+func (o *Offer) Rewards() Mode {
+	switch {
+	case o.Target == "":
+		return ModeOffer
+	case len(o.Via) == 0:
+		return ModeTarget
+	}
+	return ModeVia
+}
+
+// Mode is what an offer rewards work bound to.
+type Mode int
+
+// The three modes of SNP-04 §Answering an offer.
+const (
+	ModeOffer Mode = iota
+	ModeTarget
+	ModeVia
+)
+
+// Binding returns the binding a note must commit for ModeOffer (the offer's id) and ModeTarget (the target's id).
+// For ModeVia the binding is each referencing event's own id, so ok is false.
+func (o *Offer) Binding() (b []byte, ok bool) {
+	var id string
+	switch o.Rewards() {
+	case ModeOffer:
+		id = o.ID
+	case ModeTarget:
+		id = o.Target
+	default:
+		return nil, false
+	}
+	b, err := hex.DecodeString(id)
+	return b, err == nil
+}
+
+// Expected is the offer's z target: notes must have a target at most this one.
+func (o *Offer) Expected() *big.Int { return o.Min.Target() }
