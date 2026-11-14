@@ -66,8 +66,9 @@ type Progress struct {
 	Weight *big.Int
 }
 
-// Status is a kind:1729 status. G and Z are set for queued and running asks (defaults resolved), Queue (1 = next) for
-// queued ones, Reason for refused and failed ones; Progress and Rate are optional.
+// Status is a kind:1729 status. G and Z are set exactly for queued and running asks (defaults resolved), Queue for
+// queued ones (its place in the queue order, the running ask being 1), Reason for refused and failed ones; Progress
+// is set once the ask has notes, Rate only while running, both optional.
 type Status struct {
 	D        string
 	E        string // rumor id of the version applied
@@ -120,8 +121,9 @@ type ParsedStatus struct {
 	ProgressZ     string
 }
 
-// ParseStatus reads a kind:1729 rumor: d, e, state required; g and z required for queued and running; queue for
-// queued; reason for refused and failed, from the state's codes.
+// ParseStatus reads a kind:1729 rumor: d, e, state required; g and z present exactly for queued and running; queue
+// exactly for queued; progress (at least one note, a Z-bit) in any state; rate only for running; reason exactly for
+// refused and failed, from the state's codes.
 func ParseStatus(r *nostr.Event) (ParsedStatus, error) {
 	var p ParsedStatus
 	if r.Kind != KindStatus {
@@ -150,9 +152,14 @@ func ParseStatus(r *nostr.Event) (ParsedStatus, error) {
 	if p.State = State(st); !ok || !p.State.valid() {
 		return bad("state")
 	}
-	p.G, _ = one("g")
-	p.Z, _ = one("z")
-	if p.State == Queued || p.State == Running {
+	live := p.State == Queued || p.State == Running
+	var hasG, hasZ bool
+	p.G, hasG = one("g")
+	p.Z, hasZ = one("z")
+	if hasG != live || hasZ != live {
+		return bad("g and z are sent exactly while queued or running")
+	}
+	if live {
 		if p.G == "" || !snp01.ValidAlgorithmID(p.G) {
 			return bad("g")
 		}
@@ -160,25 +167,32 @@ func ParseStatus(r *nostr.Event) (ParsedStatus, error) {
 			return bad("z")
 		}
 	}
-	if q, has := one("queue"); has {
+	q, hasQ := one("queue")
+	if hasQ != (p.State == Queued) {
+		return bad("queue is sent exactly while queued")
+	}
+	if hasQ {
 		n, ok := evt.ParseDecimal(q)
 		if !ok || n == 0 || n > 1<<31 {
 			return bad("queue")
 		}
 		p.Queue = int(n)
 	}
-	if p.State == Queued && p.Queue == 0 {
-		return bad("queue missing")
-	}
 	if t, has := evt.First(r, "progress"); has {
-		n, ok := evt.ParseDecimal(t[min(1, len(t)-1)])
-		if len(t) < 3 || !ok {
+		if len(t) < 3 {
 			return bad("progress")
 		}
-		if _, err := snp01.ParseZBit(t[2]); err != nil && t[2] != "" {
+		n, ok := evt.ParseDecimal(t[1])
+		if !ok || n == 0 {
+			return bad("progress: at least one note")
+		}
+		if _, err := snp01.ParseZBit(t[2]); err != nil {
 			return bad("progress Z-bit")
 		}
 		p.ProgressNotes, p.ProgressZ = n, t[2]
+	}
+	if evt.Count(r, "rate") > 0 && p.State != Running {
+		return bad("rate is sent only while running")
 	}
 	if v, has := one("rate"); has {
 		if !evt.IsDecimal(v) {

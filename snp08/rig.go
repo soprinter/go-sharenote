@@ -52,8 +52,9 @@ const (
 	Silent Effect = iota
 	// AnswerFinal: the ask is final; the rig answers with its final status again.
 	AnswerFinal
-	// Refuse: the version is refused with Reason. A refused first version becomes a final entry (Next); a refused
-	// later version leaves the ask as it was (Next is nil).
+	// Refuse: the version is refused with Reason. A refused first version becomes a final entry (Next), except
+	// queue-full, which is not kept so the owner may send the ask again; a refused later version leaves the ask as
+	// it was (Next is nil).
 	Refuse
 	// Accept: the version is applied; Next is the updated or new entry.
 	Accept
@@ -96,7 +97,7 @@ func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Dec
 	}
 	refuse := func(r Reason) Decision {
 		dec := Decision{Effect: Refuse, Reason: r, Version: v}
-		if cur == nil && evt.IsHex64(d) {
+		if cur == nil && evt.IsHex64(d) && r != ReasonQueueFull {
 			dec.Next = &Entry{Owner: v.Owner, D: d, State: Refused, Reason: r, Version: v}
 		}
 		return dec
@@ -354,18 +355,17 @@ func (r *Rig) Get(owner, d string) (Entry, bool) {
 	return *a, true
 }
 
-// Progress returns the running ask's progress status, for the periodic progress a rig sends while running.
+// Progress returns the running ask's status for the periodic progress a rig sends while running; it carries
+// progress once the ask has notes.
 func (r *Rig) Progress() (Status, bool) {
 	a := r.head
 	if a == nil {
 		return Status{}, false
 	}
 	st := r.status(a, a.Version.ID, Running, "")
-	p := a.Progress
-	if p.Weight == nil {
-		p.Weight = new(big.Int)
+	if a.Progress.Notes > 0 {
+		st.Progress = &Progress{Notes: a.Progress.Notes, Weight: new(big.Int).Set(a.Progress.Weight)}
 	}
-	st.Progress = &Progress{Notes: p.Notes, Weight: new(big.Int).Set(p.Weight)}
 	return st, true
 }
 

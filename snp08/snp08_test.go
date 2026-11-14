@@ -120,8 +120,8 @@ func TestApply(t *testing.T) {
 		if dec.Effect != tc.effect || dec.Reason != tc.reason {
 			t.Errorf("%s: %v %v", tc.name, dec.Effect, dec.Reason)
 		}
-		if dec.Effect == Refuse && (tc.cur == nil) != (dec.Next != nil) {
-			t.Errorf("%s: a refused first version is final, a refused update leaves the ask", tc.name)
+		if dec.Effect == Refuse && (tc.cur == nil && tc.reason != ReasonQueueFull) != (dec.Next != nil) {
+			t.Errorf("%s: a refused first version is final except queue-full, a refused update leaves the ask", tc.name)
 		}
 	}
 	// Ties on created_at go to the larger rumor id.
@@ -166,16 +166,21 @@ func TestRigLifecycle(t *testing.T) {
 		t.Fatal(got)
 	}
 	rig.Ask(rumor(bob, 2, baseTags(dB, 100)...), 2)
-	// The queue is full: a third ask is refused, and that refusal is final.
+	// The queue is full: a third ask is refused queue-full, which is not kept: the same ask is refused again
+	// while the queue stays full, naming the new rumor, and is not held.
 	got := rig.Ask(rumor(bob, 3, baseTags(dC, 100)...), 3)
 	if len(got) != 1 || got[0].Reason != ReasonQueueFull {
 		t.Fatal(got)
 	}
-	if again := rig.Ask(rumor(bob, 4, baseTags(dC, 100)...), 4); len(again) != 1 || again[0].State != Refused || again[0].Reason != ReasonQueueFull {
-		t.Fatal("refused first version is final", again)
+	r4 := rumor(bob, 4, baseTags(dC, 100)...)
+	if again := rig.Ask(r4, 4); len(again) != 1 || again[0].State != Refused || again[0].Reason != ReasonQueueFull || again[0].E != r4.GetID() {
+		t.Fatal("queue-full is not kept", again)
 	}
-	// Progress of the running ask.
-	if st, ok := rig.Progress(); !ok || st.Progress.Notes != 0 || st.D != dA {
+	if _, held := rig.Get(bob, dC); held {
+		t.Fatal("a queue-full refusal is not kept")
+	}
+	// Progress of the running ask: no progress tag before it has notes.
+	if st, ok := rig.Progress(); !ok || st.Progress != nil || st.D != dA || st.State != Running {
 		t.Fatal(st)
 	}
 	w := snp01.MustParseZBit("12z00").Weight()
@@ -360,6 +365,7 @@ func TestStatusRumor(t *testing.T) {
 		{D: dA, E: e, State: Queued, G: "scrypt-aux", Z: "12z00", Queue: 2},
 		{D: dA, E: e, State: Running, G: "scrypt-aux", Z: "12z00", Rate: big.NewInt(12345), Progress: &Progress{Notes: 2, Weight: snp01.MustParseZBit("12z00").Weight()}},
 		{D: dA, E: e, State: Done},
+		{D: dA, E: e, State: Done, Progress: &Progress{Notes: 1, Weight: snp01.MustParseZBit("12z00").Weight()}},
 		{D: dA, E: e, State: Failed, Reason: ReasonStopped},
 		{D: dA, E: e, State: Refused, Reason: ReasonOverLimit},
 	}
@@ -379,6 +385,11 @@ func TestStatusRumor(t *testing.T) {
 		"refused no reason":    {D: dA, E: e, State: Refused},
 		"failed refused code":  {D: dA, E: e, State: Failed, Reason: ReasonQueueFull},
 		"reason on done":       {D: dA, E: e, State: Done, Reason: ReasonStopped},
+		"g and z on done":      {D: dA, E: e, State: Done, G: "scrypt-aux", Z: "12z00"},
+		"g on refused":         {D: dA, E: e, State: Refused, G: "scrypt-aux", Reason: ReasonOverLimit},
+		"queue on running":     {D: dA, E: e, State: Running, G: "scrypt-aux", Z: "12z00", Queue: 1},
+		"rate on queued":       {D: dA, E: e, State: Queued, G: "scrypt-aux", Z: "12z00", Queue: 1, Rate: big.NewInt(1)},
+		"progress of 0 notes":  {D: dA, E: e, State: Done, Progress: &Progress{Notes: 0, Weight: snp01.MustParseZBit("1z00").Weight()}},
 	}
 	for name, s := range bad {
 		r := s.Rumor(bob, 5)
