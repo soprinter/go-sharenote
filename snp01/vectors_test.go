@@ -1,149 +1,184 @@
 package snp01
 
 import (
-	"encoding/json"
-	"math"
-	"os"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"math/big"
 	"strings"
 	"testing"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
 )
 
-// These are the cross-SDK conformance vectors shared by the Go, JS, and Python
-// Sharenote implementations (SNP-01 §Z-Arithmetic). They are the behavioural
-// contract: the arithmetic here must produce byte-identical labels and
-// difficulties. The fixture file is consumed verbatim and never modified.
-
-const vectorTolerance = 1e-6
-
-func roughlyEqual(a, b float64) bool {
-	return math.Abs(a-b) <= vectorTolerance*math.Abs(b)
+type vecFile struct {
+	Scale struct {
+		S0, S50, S99 uint64
+		Table        string `json:"sha256_of_table"`
+	}
+	ZBits []struct {
+		ZBit, Target, Weight string
+	} `json:"zbits"`
+	Readback []struct{ Target, ZBit string }
+	Adding   []struct {
+		Notes        []string
+		Weight, ZBit string
+	}
+	Records []struct {
+		Case, Record, Verdict, Section string
+	}
+	WorkedExample struct{ Record, H, Target, Verdict string } `json:"worked_example"`
+	Events        []struct {
+		Case    string
+		Event   nostr.Event
+		Verdict string
+	}
+	Split []struct {
+		Reward int64
+		Notes  []string
+		Shares []int64
+	}
 }
 
-type vectorNote struct {
-	Label      string  `json:"label"`
-	ZBits      float64 `json:"z_bits"`
-	Difficulty float64 `json:"difficulty"`
+func load(t *testing.T) vecFile {
+	var v vecFile
+	vectors.Load(t, "snp01.json", &v)
+	return v
 }
 
-type vectorCase struct {
-	Name      string          `json:"name"`
-	Operation string          `json:"operation"`
-	Inputs    json.RawMessage `json:"inputs"`
-	Expected  json.RawMessage `json:"expected"`
-}
-
-func loadVectors(t *testing.T) []vectorCase {
+func mustHex(t testing.TB, s string) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/snip00_tests.json")
+	b, err := hex.DecodeString(s)
 	if err != nil {
-		t.Fatalf("read vectors: %v", err)
+		t.Fatal(err)
 	}
-	var file struct {
-		Cases []vectorCase `json:"cases"`
-	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		t.Fatalf("unmarshal vectors: %v", err)
-	}
-	if len(file.Cases) == 0 {
-		t.Fatal("no vector cases loaded")
-	}
-	return file.Cases
+	return b
 }
 
-func assertNote(t *testing.T, name string, got Note, want vectorNote) {
-	t.Helper()
-	// Labels are compared case-insensitively: the frozen cross-SDK fixture
-	// predates the §Wire Conventions "MUST emit lowercase" rule and carries
-	// uppercase "Z", while Note.Label now emits lowercase (GOSN-0004). The
-	// label *value* (z, cents) is the contract; its case is normalised here so
-	// the fixture bytes stay frozen (TestFixtureChecksums).
-	if !strings.EqualFold(got.Label(), want.Label) {
-		t.Fatalf("%s: label = %s, want %s", name, got.Label(), want.Label)
+func TestVectorsScale(t *testing.T) {
+	v := load(t)
+	if Scale(0) != v.Scale.S0 || Scale(50) != v.Scale.S50 || Scale(99) != v.Scale.S99 {
+		t.Fatalf("checkpoints: %d %d %d", Scale(0), Scale(50), Scale(99))
 	}
-	if !roughlyEqual(got.Bits(), want.ZBits) {
-		t.Fatalf("%s: bits = %v, want %v", name, got.Bits(), want.ZBits)
+	parts := make([]string, 100)
+	for i := range parts {
+		parts[i] = fmt.Sprint(Scale(i))
 	}
-	if want.Difficulty > 0 && !roughlyEqual(got.DifficultyFloat(), want.Difficulty) {
-		t.Fatalf("%s: difficulty = %v, want %v", name, got.DifficultyFloat(), want.Difficulty)
+	sum := sha256.Sum256([]byte(strings.Join(parts, ",")))
+	if hex.EncodeToString(sum[:]) != v.Scale.Table {
+		t.Fatalf("table hash %x", sum)
 	}
 }
 
-func TestConformanceVectors(t *testing.T) {
-	for _, tc := range loadVectors(t) {
-		tc := tc
-		t.Run(tc.Name, func(t *testing.T) {
-			switch tc.Operation {
-			case "add":
-				var inputs []vectorNote
-				var want vectorNote
-				mustJSON(t, tc.Inputs, &inputs)
-				mustJSON(t, tc.Expected, &want)
-				notes := make([]Note, len(inputs))
-				for i, in := range inputs {
-					notes[i] = MustParseLabel(in.Label)
-				}
-				got, err := Sum(notes...)
-				if err != nil {
-					t.Fatalf("Sum: %v", err)
-				}
-				assertNote(t, tc.Name, got, want)
+func TestVectorsZBits(t *testing.T) {
+	for _, c := range load(t).ZBits {
+		z, err := ParseZBit(c.ZBit)
+		if err != nil {
+			t.Fatal(c.ZBit, err)
+		}
+		if got := fmt.Sprintf("%064x", z.Target()); got != c.Target {
+			t.Errorf("%s target %s want %s", c.ZBit, got, c.Target)
+		}
+		if got := z.Weight().String(); got != c.Weight {
+			t.Errorf("%s weight %s want %s", c.ZBit, got, c.Weight)
+		}
+		if back, _ := FromTarget(z.Target()); z.Z <= 247 && back != z { // exact reversal holds for z ≤ 247
+			t.Errorf("%s reads back as %s", c.ZBit, back)
+		}
+	}
+}
 
-			case "subtract":
-				var inputs struct {
-					Minuend    vectorNote `json:"minuend"`
-					Subtrahend vectorNote `json:"subtrahend"`
-				}
-				var want vectorNote
-				mustJSON(t, tc.Inputs, &inputs)
-				mustJSON(t, tc.Expected, &want)
-				got, err := MustParseLabel(inputs.Minuend.Label).Sub(MustParseLabel(inputs.Subtrahend.Label))
-				if err != nil {
-					t.Fatalf("Sub: %v", err)
-				}
-				assertNote(t, tc.Name, got, want)
+func TestVectorsReadback(t *testing.T) {
+	for _, c := range load(t).Readback {
+		tg, _ := new(big.Int).SetString(c.Target, 16)
+		z, err := FromTarget(tg)
+		if err != nil || z.String() != c.ZBit {
+			t.Errorf("target %s: %v %v want %s", c.Target, z, err, c.ZBit)
+		}
+	}
+}
 
-			case "scale":
-				var inputs struct {
-					Note   vectorNote `json:"note"`
-					Factor float64    `json:"factor"`
-				}
-				var want vectorNote
-				mustJSON(t, tc.Inputs, &inputs)
-				mustJSON(t, tc.Expected, &want)
-				got, err := MustParseLabel(inputs.Note.Label).Scale(inputs.Factor)
-				if err != nil {
-					t.Fatalf("Scale: %v", err)
-				}
-				assertNote(t, tc.Name, got, want)
+func TestVectorsAdding(t *testing.T) {
+	for _, c := range load(t).Adding {
+		sum := new(big.Int)
+		for _, s := range c.Notes {
+			sum.Add(sum, MustParseZBit(s).Weight())
+		}
+		z, err := FromWeight(sum)
+		if sum.String() != c.Weight || err != nil || z.String() != c.ZBit {
+			t.Errorf("%v: %s %v %v, want %s %s", c.Notes, sum, z, err, c.Weight, c.ZBit)
+		}
+	}
+}
 
-			case "divide":
-				var inputs struct {
-					Numerator   vectorNote `json:"numerator"`
-					Denominator vectorNote `json:"denominator"`
-				}
-				var want struct {
-					Ratio float64 `json:"ratio"`
-				}
-				mustJSON(t, tc.Inputs, &inputs)
-				mustJSON(t, tc.Expected, &want)
-				got, err := MustParseLabel(inputs.Numerator.Label).Ratio(MustParseLabel(inputs.Denominator.Label))
-				if err != nil {
-					t.Fatalf("Ratio: %v", err)
-				}
-				if !roughlyEqual(got, want.Ratio) {
-					t.Fatalf("%s: ratio = %v, want %v", tc.Name, got, want.Ratio)
-				}
+func TestVectorsRecords(t *testing.T) {
+	for _, c := range load(t).Records {
+		_, err := Verify(mustHex(t, c.Record))
+		if got := VerdictOf(err).String(); got != c.Verdict {
+			t.Errorf("%s: %s (%v), want %s", c.Case, got, err, c.Verdict)
+		}
+		// The check named by the vector is the one that decided.
+		var want int
+		fmt.Sscanf(c.Section, "Verification check %d", &want)
+		if e, ok := err.(*Error); want != 0 && (!ok || e.Check != want) {
+			t.Errorf("%s: decided by %v, want check %d", c.Case, err, want)
+		}
+	}
+}
 
-			default:
-				t.Fatalf("unknown operation %q", tc.Operation)
+func TestVectorsWorkedExample(t *testing.T) {
+	w := load(t).WorkedExample
+	n, err := Verify(mustHex(t, w.Record))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hex.EncodeToString(n.H[:]) != w.H || fmt.Sprintf("%064x", n.ZBit.Target()) != w.Target {
+		t.Fatalf("H %x target %x", n.H, n.ZBit.Target())
+	}
+	if n.ZBit.String() != "20z00" || n.Algorithm != AlgSHA256D || len(n.Binding) != 0 {
+		t.Fatalf("fields %+v", n.Record)
+	}
+	// Re-encoding the parsed record gives the same bytes.
+	b, err := n.Record.MarshalBinary()
+	if err != nil || hex.EncodeToString(b) != w.Record {
+		t.Fatalf("re-encode %x %v", b, err)
+	}
+}
+
+func TestVectorsEvents(t *testing.T) {
+	for _, c := range load(t).Events {
+		ev := c.Event
+		_, err := AcceptEvent(&ev)
+		if got := VerdictOf(err).String(); got != c.Verdict {
+			t.Errorf("%s: %s (%v), want %s", c.Case, got, err, c.Verdict)
+		}
+	}
+	// The builder reproduces the valid event exactly.
+	valid := load(t).Events[0].Event
+	ev, err := NoteEvent(mustHex(t, valid.Content), valid.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.ID != valid.ID || ev.String() != valid.String() {
+		t.Fatalf("built %s\nwant  %s", ev, valid)
+	}
+}
+
+func TestVectorsSplit(t *testing.T) {
+	for _, c := range load(t).Split {
+		rs := make([]Recipient, len(c.Notes))
+		for i, s := range c.Notes {
+			rs[i] = Recipient{Weight: MustParseZBit(s).Weight(), MinH: [32]byte{byte(i)}}
+		}
+		got, err := Split(big.NewInt(c.Reward), rs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range got {
+			if got[i].Int64() != c.Shares[i] {
+				t.Fatalf("shares %v want %v", got, c.Shares)
 			}
-		})
-	}
-}
-
-func mustJSON(t *testing.T, raw json.RawMessage, v any) {
-	t.Helper()
-	if err := json.Unmarshal(raw, v); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+		}
 	}
 }

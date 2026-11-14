@@ -1,97 +1,95 @@
 package snp01
 
 import (
-	"errors"
+	"encoding/hex"
+
+	"github.com/nbd-wtf/go-nostr"
 )
 
-// The redesigned SNP-01 event kinds (§Event Kinds). Kind numbers are pinned.
-const (
-	KindSharenote  = 1733  // regular, immutable; the core proof of energy
-	KindWorkOffer  = 1734  // regular, immutable; issued work / challenge (SNP-03)
-	KindAccounting = 1735  // regular, immutable; aggregate | split | payout (SNP-04)
-	KindIdentity   = 10500 // replaceable; role-neutral discovery profile (SNP-02)
-	KindTelemetry  = 20500 // ephemeral; live advisory work-rate gauge (SNP-05)
+// KindNote is the kind of the unsigned event a note travels in.
+const KindNote = 1723
+
+// Check 6 failures (the event envelope); each is REJECT.
+var (
+	ErrEventKind    = &Error{Verdict: Reject, Check: 6, Reason: "kind is not 1723"}
+	ErrEventContent = &Error{Verdict: Reject, Check: 6, Reason: "content is not the record in lowercase hex"}
+	ErrEventTags    = &Error{Verdict: Reject, Check: 6, Reason: "tags are not exactly the g/z/b tags of the record"}
+	ErrEventPubKey  = &Error{Verdict: Reject, Check: 6, Reason: "pubkey is not the record's identity"}
+	ErrEventID      = &Error{Verdict: Reject, Check: 6, Reason: "id is not the NIP-01 hash of the event"}
 )
 
-// SchemaVersion is the current event schema version carried on the ["v", …] tag.
-const SchemaVersion = "1"
+// Tags returns the note's mirrored tags: exactly one g, one z, and one b when the binding is non-empty.
+func (n *Note) Tags() nostr.Tags { return recordTags(&n.Record) }
 
-// ErrNilEvent is returned by the Parse functions when passed a nil event.
-var ErrNilEvent = errors.New("event: nil event")
-
-// Verdict is the SNP-01 A1 outcome of verifying a Sharenote: whether a proof is
-// valid energy, and whether that energy is attributable to a Nostr identity.
-type Verdict int
-
-const (
-	// VerdictReject — dropped fail-closed: a bad signature, a non-canonical
-	// preimage, invalid energy (H does not clear target), or a committed
-	// identity that is not the signer. Never merely left uncredited.
-	VerdictReject Verdict = iota
-	// VerdictSkip — the verifier cannot evaluate the note (unknown preimage
-	// version or unregistered algorithm). MUST NOT be treated as fraud.
-	VerdictSkip
-	// VerdictUnattributed — valid energy whose identity is bound only by the
-	// event signature (a header-class Tier-1 share). Every per-identity use
-	// (reputation, payout, single-use) MUST reject it.
-	VerdictUnattributed
-	// VerdictAttributed — valid energy AND the algorithm's identity binding
-	// verifies and equals the signer. The only verdict a per-identity use
-	// accepts.
-	VerdictAttributed
-)
-
-// String renders the verdict as its SNP-01 name.
-func (v Verdict) String() string {
-	switch v {
-	case VerdictAttributed:
-		return "ATTRIBUTED"
-	case VerdictUnattributed:
-		return "UNATTRIBUTED"
-	case VerdictReject:
-		return "REJECT"
-	case VerdictSkip:
-		return "SKIP"
-	default:
-		return "UNKNOWN"
+func recordTags(r *Record) nostr.Tags {
+	tags := nostr.Tags{{"g", r.Algorithm}, {"z", r.ZBit.String()}}
+	if len(r.Binding) > 0 {
+		tags = append(tags, nostr.Tag{"b", hex.EncodeToString(r.Binding)})
 	}
+	return tags
 }
 
-// --- shared tag helpers ---
+// Event returns the note's unsigned kind:1723 event (SNP-01 §The event): pubkey the identity, content the record in
+// lowercase hex, the g/z/b tags, and the NIP-01 id. It has no sig.
+func (n *Note) Event(createdAt nostr.Timestamp) nostr.Event {
+	ev := nostr.Event{
+		PubKey:    hex.EncodeToString(n.Identity[:]),
+		CreatedAt: createdAt,
+		Kind:      KindNote,
+		Tags:      n.Tags(),
+		Content:   hex.EncodeToString(n.Raw),
+	}
+	ev.ID = ev.GetID()
+	return ev
+}
 
-func findTag(tags [][]string, key string) []string {
-	for _, t := range tags {
-		if len(t) > 0 && t[0] == key {
-			return t
+// NoteEvent verifies raw and returns its kind:1723 event. Only an ATTRIBUTED note is published.
+func NoteEvent(raw []byte, createdAt nostr.Timestamp) (nostr.Event, error) {
+	n, err := Verify(raw)
+	if err != nil {
+		return nostr.Event{}, err
+	}
+	return n.Event(createdAt), nil
+}
+
+// AcceptEvent is a relay's admission of a kind:1723 event: record checks 1–5 over the content, then the envelope
+// (check 6): pubkey equals identity, and the tags are exactly one g, one z and — iff the binding is non-empty — one
+// b, each with two elements, matching the record; the id must be the event's NIP-01 hash. A sig, if any, is ignored.
+func AcceptEvent(ev *nostr.Event) (Note, error) {
+	if ev.Kind != KindNote {
+		return Note{}, ErrEventKind
+	}
+	if !IsLowerHex(ev.Content) {
+		return Note{}, ErrEventContent
+	}
+	raw, _ := hex.DecodeString(ev.Content)
+	n, err := Verify(raw)
+	if err != nil {
+		return Note{}, err
+	}
+	want := n.Tags()
+	if len(ev.Tags) != len(want) {
+		return Note{}, ErrEventTags
+	}
+	for _, w := range want {
+		found := 0
+		for _, t := range ev.Tags {
+			if len(t) == 2 && t[0] == w[0] {
+				if t[1] != w[1] {
+					return Note{}, ErrEventTags
+				}
+				found++
+			}
+		}
+		if found != 1 {
+			return Note{}, ErrEventTags
 		}
 	}
-	return nil
-}
-
-func findAllTags(tags [][]string, key string) [][]string {
-	var out [][]string
-	for _, t := range tags {
-		if len(t) > 0 && t[0] == key {
-			out = append(out, t)
-		}
+	if ev.PubKey != hex.EncodeToString(n.Identity[:]) {
+		return Note{}, ErrEventPubKey
 	}
-	return out
-}
-
-func countTags(tags [][]string, key string) int {
-	n := 0
-	for _, t := range tags {
-		if len(t) > 0 && t[0] == key {
-			n++
-		}
+	if !ev.CheckID() {
+		return Note{}, ErrEventID
 	}
-	return n
-}
-
-func tagValue(tags [][]string, key string) string {
-	t := findTag(tags, key)
-	if len(t) < 2 {
-		return ""
-	}
-	return t[1]
+	return n, nil
 }

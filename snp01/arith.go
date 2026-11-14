@@ -1,143 +1,118 @@
 package snp01
 
 import (
+	"bytes"
 	"errors"
 	"math/big"
+	"slices"
 )
 
-// Add returns the exact serial combination of n with others: the notes'
-// continuous difficulties are summed in linear space (SNP-01 §Z-Arithmetic),
-// not their labels. The sum is accumulated as a [math/big.Rat] and rounded to a
-// label exactly once, so the result is independent of input order and free of
-// the float64 drift a running total would introduce. Called with no arguments
-// it returns n unchanged.
-//
-// For example 1Z00 + 1Z00 == 2Z00 (difficulty 2 + 2 == 4), never "2Z00" by
-// concatenation.
-func (n Note) Add(others ...Note) (Note, error) {
-	total := n.difficultyRat()
-	for _, o := range others {
-		total.Add(total, o.difficultyRat())
-	}
-	return noteFromRat(total)
+// Errors of sums and splits.
+var (
+	ErrMixedAlgorithms = errors.New("snp01: notes in different algorithms must not be summed")
+	ErrSplitReward     = errors.New("snp01: reward must be a non-negative integer")
+	ErrSplitWeights    = errors.New("snp01: split needs recipients with non-negative weights summing above 0")
+	ErrSplitTie        = errors.New("snp01: two recipients share a smallest H, so the tie-break is undefined")
+)
+
+// Tally sums notes of one algorithm exactly, each (algorithm, H) once (SNP-01 §Adding notes). The zero value is not
+// usable; use NewTally.
+type Tally struct {
+	algorithm string
+	seen      map[Key]struct{}
+	weight    big.Int
+	minH      [32]byte
 }
 
-// Sum returns the exact serial combination of all notes, as [Note.Add] does. It
-// errors if notes is empty.
-func Sum(notes ...Note) (Note, error) {
-	if len(notes) == 0 {
-		return Note{}, errors.New("sharenote: Sum needs at least one note")
-	}
-	return notes[0].Add(notes[1:]...)
+// NewTally returns an empty tally for notes in algorithm.
+func NewTally(algorithm string) *Tally {
+	return &Tally{algorithm: algorithm, seen: make(map[Key]struct{})}
 }
 
-// Sub returns the note whose continuous difficulty is n's minus other's, using
-// exact rational arithmetic. The result is clamped to the zero note when the
-// difference is zero or negative.
-func (n Note) Sub(other Note) (Note, error) {
-	diff := new(big.Rat).Sub(n.difficultyRat(), other.difficultyRat())
-	return noteFromRat(diff)
+// Algorithm returns the tally's algorithm.
+func (t *Tally) Algorithm() string { return t.algorithm }
+
+// Add counts n once: it returns false, with no change, when its key was already counted, and ErrMixedAlgorithms when
+// n is in another algorithm. The caller passes only ATTRIBUTED notes (Verify).
+func (t *Tally) Add(n *Note) (bool, error) {
+	if n.Algorithm != t.algorithm {
+		return false, ErrMixedAlgorithms
+	}
+	k := n.Key()
+	if _, dup := t.seen[k]; dup {
+		return false, nil
+	}
+	if len(t.seen) == 0 || bytes.Compare(n.H[:], t.minH[:]) < 0 {
+		t.minH = n.H
+	}
+	t.seen[k] = struct{}{}
+	t.weight.Add(&t.weight, n.ZBit.Weight())
+	return true, nil
 }
 
-// Scale returns the note whose continuous difficulty is n's multiplied by
-// factor, using exact rational arithmetic. factor must be finite and
-// non-negative. A factor of 0 yields the zero note. Scale does not clamp:
-// driving the difficulty below one hash (negative Z-bits) is outside the
-// representable range and is reported as an error rather than snapped to 0Z00.
-func (n Note) Scale(factor float64) (Note, error) {
-	if !isFinite(factor) {
-		return Note{}, errors.New("sharenote: factor must be finite")
-	}
-	if factor < 0 {
-		return Note{}, errors.New("sharenote: factor must be >= 0")
-	}
-	if factor == 0 {
-		return FromBits(0)
-	}
-	fr := new(big.Rat).SetFloat64(factor)
-	if fr == nil {
-		return Note{}, errors.New("sharenote: factor must be finite")
-	}
-	scaled := new(big.Rat).Mul(n.difficultyRat(), fr)
-	return noteFromRat(scaled)
+// Count returns the number of distinct notes counted.
+func (t *Tally) Count() int { return len(t.seen) }
+
+// Has reports whether the note with key k was counted.
+func (t *Tally) Has(k Key) bool { _, ok := t.seen[k]; return ok }
+
+// Weight returns the exact sum of the counted notes' weights.
+func (t *Tally) Weight() *big.Int { return new(big.Int).Set(&t.weight) }
+
+// MinH returns the smallest H counted, the split tie-breaker; ok is false for an empty tally.
+func (t *Tally) MinH() (h [32]byte, ok bool) { return t.minH, len(t.seen) > 0 }
+
+// ZBit reads the total back as a Z-bit. Compare amounts by Weight, never by the read-back Z-bit.
+func (t *Tally) ZBit() (ZBit, error) { return FromWeight(&t.weight) }
+
+// Recipient is one party of a reward split: the summed weight of its notes and the smallest H among them.
+type Recipient struct {
+	Weight *big.Int
+	MinH   [32]byte
 }
 
-// Ratio returns the ratio of n's continuous difficulty to other's, computed
-// with exact rational arithmetic and rounded to float64 once. It errors if
-// other has non-positive difficulty.
-func (n Note) Ratio(other Note) (float64, error) {
-	den := other.difficultyRat()
-	if den.Sign() <= 0 {
-		return 0, errors.New("sharenote: division by zero-difficulty note")
+// Split divides reward among recipients in proportion to their weights (SNP-01 §Splitting a reward):
+// s_i = ⌊R·w_i/W⌋, r_i = R·w_i mod W, and the L = R − Σs_i leftover units go one each to the largest r_i, ties to
+// the smaller MinH read as an integer. The amounts, in recipient order, add up to exactly reward.
+func Split(reward *big.Int, recipients []Recipient) ([]*big.Int, error) {
+	if reward == nil || reward.Sign() < 0 {
+		return nil, ErrSplitReward
 	}
-	ratio, _ := new(big.Rat).Quo(n.difficultyRat(), den).Float64()
-	return ratio, nil
-}
-
-// Work is an exact accumulator of proof-of-work in linear difficulty space,
-// backed by [math/big.Rat]. It is the right tool for summing many shares — a
-// block's whole pool total, or one address's slice — without the float64 drift
-// that SNP-01 rule A1 forbids on accounting paths.
-//
-// The zero Work is an empty accumulator (difficulty 0). Add notes with
-// [Work.Add], recover a denomination with [Work.Note], and slice a reward with
-// [Work.Payout].
-type Work struct {
-	r big.Rat
-}
-
-// Add adds note's exact continuous difficulty to the accumulator and returns the
-// receiver, so calls can be chained.
-func (w *Work) Add(note Note) *Work {
-	w.r.Add(&w.r, note.difficultyRat())
-	return w
-}
-
-// AddRat adds an exact difficulty r to the accumulator and returns the receiver.
-func (w *Work) AddRat(r *big.Rat) *Work {
-	if r != nil {
-		w.r.Add(&w.r, r)
+	var total big.Int
+	for _, r := range recipients {
+		if r.Weight == nil || r.Weight.Sign() < 0 {
+			return nil, ErrSplitWeights
+		}
+		total.Add(&total, r.Weight)
 	}
-	return w
-}
-
-// Rat returns the accumulated difficulty as a fresh, mutable rational.
-func (w *Work) Rat() *big.Rat {
-	return new(big.Rat).Set(&w.r)
-}
-
-// IsZero reports whether no (positive) work has been accumulated.
-func (w *Work) IsZero() bool { return w.r.Sign() <= 0 }
-
-// Note converts the accumulated work into its denomination. An empty
-// accumulator yields the zero note.
-func (w *Work) Note() (Note, error) {
-	return noteFromRat(w.Rat())
-}
-
-// Payout returns this accumulator's exact proportional slice of amount under the
-// SNP-01 payout law
-//
-//	payout = amount * (this work / total work)
-//
-// computed with exact rational arithmetic and floored to a whole number of the
-// coin's base unit (its smallest unit; satoshis on Bitcoin, for example). total
-// must be a superset of this work and carry positive difficulty. Flooring every
-// recipient's slice guarantees the slices never exceed the invoice total,
-// satisfying the share-sum conservation rule (A11).
-func (w *Work) Payout(total *Work, amount *big.Int) (*big.Int, error) {
-	if amount == nil {
-		return nil, errors.New("sharenote: amount must not be nil")
+	if total.Sign() == 0 {
+		return nil, ErrSplitWeights
 	}
-	if total == nil || total.r.Sign() <= 0 {
-		return nil, errors.New("sharenote: total work must be positive")
+	amounts := make([]*big.Int, len(recipients))
+	rems := make([]*big.Int, len(recipients))
+	left := new(big.Int).Set(reward)
+	for i, r := range recipients {
+		p := new(big.Int).Mul(reward, r.Weight)
+		amounts[i], rems[i] = new(big.Int).QuoRem(p, &total, new(big.Int))
+		left.Sub(left, amounts[i])
 	}
-	// share = amount * w / total, as an exact rational.
-	share := new(big.Rat).SetInt(amount)
-	share.Mul(share, &w.r)
-	share.Quo(share, &total.r)
-	// Floor to an integer: Num / Denom truncates toward zero, and shares are
-	// non-negative, so that is the floor.
-	out := new(big.Int).Quo(share.Num(), share.Denom())
-	return out, nil
+	order := make([]int, len(recipients))
+	for i := range order {
+		order[i] = i
+	}
+	rank := func(a, b int) int {
+		if c := rems[b].Cmp(rems[a]); c != 0 {
+			return c
+		}
+		return bytes.Compare(recipients[a].MinH[:], recipients[b].MinH[:])
+	}
+	slices.SortStableFunc(order, rank)
+	l := int(left.Int64()) // L < number of recipients
+	if l > 0 && l < len(order) && rank(order[l-1], order[l]) == 0 {
+		return nil, ErrSplitTie // the last leftover unit would go to one of two indistinguishable recipients
+	}
+	for _, i := range order[:l] {
+		amounts[i].Add(amounts[i], big.NewInt(1))
+	}
+	return amounts, nil
 }
