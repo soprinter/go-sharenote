@@ -3,6 +3,7 @@ package nip98
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,7 +97,11 @@ func TestBuildWith(t *testing.T) {
 			if err := e.Sign(sk); err != nil {
 				return err
 			}
-			e.Sig = e.Sig[:len(e.Sig)-2] + "00"
+			last := "00" // always a different last byte, so the signature never stays valid
+			if strings.HasSuffix(e.Sig, last) {
+				last = "01"
+			}
+			e.Sig = e.Sig[:len(e.Sig)-2] + last
 			return nil
 		},
 		"no signature": func(ctx context.Context, e *nostr.Event) error { e.PubKey = pk; return nil },
