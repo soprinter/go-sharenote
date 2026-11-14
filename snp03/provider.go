@@ -71,8 +71,8 @@ func (p *Provider) PriceIn(algorithm string) (Price, bool) {
 }
 
 // ParseProvider validates a kind:31724 event: a valid signature, exactly one d, exactly one https url, one or more
-// g (a registry id and a Z-bit, one per algorithm), exactly one max (decimal), and price tags (decimal amount, a unit,
-// a registry id, a Z-bit) at most one per algorithm.
+// g (a registry id and a Z-bit, one per algorithm), exactly one max (decimal, at least 1), and price tags (decimal
+// amount, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm listed in g.
 func ParseProvider(ev *nostr.Event) (Provider, error) {
 	d, err := checkHead(ev, KindProvider)
 	if err != nil {
@@ -107,6 +107,9 @@ func ParseProvider(ev *nostr.Event) (Provider, error) {
 	if p.MaxNotes, ok = evt.ParseDecimal(max); !ok {
 		return Provider{}, fail(ErrMax, "%s does not fit 64 bits", max)
 	}
+	if p.MaxNotes < 1 {
+		return Provider{}, fail(ErrMax, "max is 0, want at least 1")
+	}
 	for _, t := range evt.All(ev, "price") {
 		if len(t) < 5 || !evt.IsDecimal(t[1]) || t[2] == "" || !registered(t[3]) {
 			return Provider{}, fail(ErrPrice, "%v", t)
@@ -114,6 +117,9 @@ func ParseProvider(ev *nostr.Event) (Provider, error) {
 		z, err := snp01.ParseZBit(t[4])
 		if err != nil {
 			return Provider{}, fail(ErrPrice, "%v: %v", t, err)
+		}
+		if _, listed := p.MinedIn(t[3]); !listed {
+			return Provider{}, fail(ErrPrice, "a price for %s, which no g tag lists", t[3])
 		}
 		if _, dup := p.PriceIn(t[3]); dup {
 			return Provider{}, fail(ErrPrice, "two prices for %s", t[3])

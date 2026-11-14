@@ -29,10 +29,11 @@ type Pay struct {
 	Destinations []Destination // in order of preference
 	Min          *Min
 	Relays       []string
+	Content      string // a description for people, or empty
 	CreatedAt    nostr.Timestamp
 }
 
-// Event returns the unsigned announcement: tags d, pay…, min, relay…; content empty.
+// Event returns the unsigned announcement: tags d, pay…, min, relay…; content the description.
 func (p *Pay) Event() nostr.Event {
 	tags := nostr.Tags{{"d", p.D}}
 	for _, d := range p.Destinations {
@@ -44,7 +45,7 @@ func (p *Pay) Event() nostr.Event {
 	for _, r := range p.Relays {
 		tags = append(tags, nostr.Tag{"relay", r})
 	}
-	return nostr.Event{Kind: KindPay, CreatedAt: p.CreatedAt, Tags: tags, Content: ""}
+	return nostr.Event{Kind: KindPay, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
 }
 
 // Build signs the announcement and checks it validates.
@@ -75,7 +76,7 @@ func Filter(identity, chain string) nostr.Filter {
 // ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
 // pay tags (["pay","lightning",<address or LNURL>] or ["pay","onchain",<address>]; lightning only when d is
 // "lightning"; never a destination carrying a secret such as a wallet connection), at most one min (decimal amount
-// and a unit), relay tags in wss, and empty content.
+// and a unit) and relay tags in wss. Content is a description, or empty.
 func ParsePay(ev *nostr.Event) (Pay, error) {
 	d, err := checkHead(ev, KindPay)
 	if err != nil {
@@ -84,10 +85,7 @@ func ParsePay(ev *nostr.Event) (Pay, error) {
 	if d != Lightning && !IsChainID(d) {
 		return Pay{}, fail(ErrD, "d %q is neither a chain id nor lightning", d)
 	}
-	if ev.Content != "" {
-		return Pay{}, fail(ErrContent, "a Pay announcement has empty content")
-	}
-	p := Pay{PubKey: ev.PubKey, D: d, CreatedAt: ev.CreatedAt}
+	p := Pay{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt}
 	for _, t := range evt.All(ev, "pay") {
 		if len(t) < 3 || t[2] == "" {
 			return Pay{}, fail(ErrPayTag, "%v", t)

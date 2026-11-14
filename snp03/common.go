@@ -58,8 +58,12 @@ var (
 	ErrPayTag    = &Error{Rule: "pay tags"}
 	ErrMin       = &Error{Rule: "at most one min"}
 	ErrRelay     = &Error{Rule: "relay tags"}
-	ErrContent   = &Error{Rule: "content"}
 )
+
+// ErrContent is no longer returned: a Pay announcement's content may be a description (SNP-03).
+//
+// Deprecated: kept so code naming it still compiles; nothing returns it.
+var ErrContent = &Error{Rule: "content"}
 
 func fail(rule *Error, format string, a ...any) error {
 	return &Error{Rule: rule.Rule, Detail: fmt.Sprintf(format, a...)}

@@ -155,6 +155,8 @@ func TestProviderRules(t *testing.T) {
 		"price no unit":   {set(d, u, g, m, nostr.Tag{"price", "1", "", "sha256d", "16z00"}), ErrPrice},
 		"price short":     {set(d, u, g, m, nostr.Tag{"price", "1", "sat", "sha256d"}), ErrPrice},
 		"price bad z-bit": {set(d, u, g, m, nostr.Tag{"price", "1", "sat", "sha256d", "0z00"}), ErrPrice},
+		"price unlisted":  {set(d, u, g, m, nostr.Tag{"price", "1", "sat", "scrypt", "16z00"}), ErrPrice},
+		"max 0":           {set(d, u, g, nostr.Tag{"max", "0"}), ErrMax},
 	}
 	for name, c := range cases {
 		e := mutate(t, v.Provider, provSK, c.f)
@@ -228,7 +230,6 @@ func TestPayRules(t *testing.T) {
 		want *Error
 	}{
 		"d neither":            {set(nostr.Tag{"d", "bitcoin"}, p), ErrD},
-		"content":              {func(e *nostr.Event) { e.Content = "pay me" }, ErrContent},
 		"no pay":               {set(d, m), ErrPayTag},
 		"unknown method":       {set(d, nostr.Tag{"pay", "paypal", "x"}), ErrPayTag},
 		"empty destination":    {set(d, nostr.Tag{"pay", "onchain", ""}), ErrPayTag},
@@ -248,6 +249,11 @@ func TestPayRules(t *testing.T) {
 	}
 	e := mutate(t, v.Pay, aliceSK, set(d, nostr.Tag{"pay", "onchain", "addr"}, p, r, r))
 	if pay, err := ParsePay(&e); err != nil || len(pay.Destinations) != 2 || len(pay.Relays) != 2 {
+		t.Fatal(err)
+	}
+	// Content may describe the payee, and round-trips.
+	e = mutate(t, v.Pay, aliceSK, func(e *nostr.Event) { e.Content = "pay me" })
+	if pay, err := ParsePay(&e); err != nil || pay.Content != "pay me" || pay.Event().Content != "pay me" {
 		t.Fatal(err)
 	}
 }
