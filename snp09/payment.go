@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"golang.org/x/net/idna"
+	"github.com/soprinter/go-sharenote/v2/internal/uts46"
 )
 
 // BindingSize is the size of a payment note's binding: SHA-256(origin) then the epoch.
@@ -27,8 +27,10 @@ func Binding(origin string, epoch uint32) [BindingSize]byte {
 // ErrOrigin is returned by Origin for a URL with no serializable origin.
 var ErrOrigin = errors.New("snp09: URL has no http(s) origin")
 
-// Origin serializes a URL's origin as RFC 6454 §6.2: lowercase scheme and host, the host as an IDNA A-label, the
-// default port omitted — `https://api.example`. A caller passes the URL that returned the 402.
+// Origin serializes a URL's origin as RFC 6454 §6.2: lowercase scheme and host, the host as an IDNA A-label (UTS #46
+// non-transitional with CheckHyphens, CheckBidi, CheckJoiners, UseSTD3ASCIIRules and VerifyDnsLength; NV8 and XV8
+// code points refused), the default port omitted — `https://api.example`. A caller passes the URL that returned
+// the 402.
 func Origin(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" || u.Opaque != "" {
@@ -50,10 +52,9 @@ func Origin(rawURL string) (string, error) {
 			host = "[" + strings.ToLower(host) + "]"
 		}
 	} else {
-		if host, err = idna.Lookup.ToASCII(host); err != nil || host == "" {
+		if host, err = uts46.ToASCII(host); err != nil {
 			return "", ErrOrigin
 		}
-		host = strings.ToLower(host)
 	}
 	if p := u.Port(); p != "" && p != def {
 		host += ":" + p

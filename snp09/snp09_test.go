@@ -108,7 +108,10 @@ func TestOrigin(t *testing.T) {
 			t.Errorf("%s: %q %v, want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"ftp://x.example", "/relative", "https://", "mailto:a@b", "::"} {
+	// Hosts the pinned UTS #46 processing refuses (internal/uts46 tests every rule).
+	for _, in := range []string{"ftp://x.example", "/relative", "https://", "mailto:a@b", "::",
+		"https://under_score.example", "https://-lead.example", "https://ab--cd.example", "https://☃.example",
+		"https://xn--n3h.example", "https://a..b", "https://api.example./", "https://" + strings.Repeat("a", 64) + ".example"} {
 		if _, err := Origin(in); !errors.Is(err, ErrOrigin) {
 			t.Errorf("%s: %v", in, err)
 		}
