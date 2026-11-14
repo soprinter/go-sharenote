@@ -470,9 +470,20 @@ func snp04File(b []byte) (obj, error) {
 func snp05File(b []byte) (obj, error) {
 	var v struct {
 		Offer      nip01.Event
-		RelayNotes []string `json:"relay_notes"`
+		RelayNotes []string  `json:"relay_notes"`
+		ShownAt    []*uint64 `json:"relay_shown_at"`
 		Receipts   []struct {
 			Case    string
+			Receipt nip01.Event
+		}
+		Cutoffs []struct {
+			Case    string
+			Receipt nip01.Event
+			ShownAt []*uint64 `json:"shown_at"`
+		}
+		Malformed []struct {
+			Case    string
+			Offer   *nip01.Event
 			Receipt nip01.Event
 		}
 		Equivocation struct{ Receipts []nip01.Event }
@@ -488,17 +499,29 @@ func snp05File(b []byte) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := make([]snp05.Found, len(v.RelayNotes))
-	for i, h := range v.RelayNotes {
-		if found[i].Record, err = unhex(h); err != nil {
-			return nil, err
+	foundAt := func(shown []*uint64) ([]snp05.Found, error) {
+		if len(shown) != len(v.RelayNotes) {
+			return nil, fmt.Errorf("%d shown times for %d relay notes", len(shown), len(v.RelayNotes))
 		}
+		found := make([]snp05.Found, len(v.RelayNotes))
+		for i, h := range v.RelayNotes {
+			if found[i].Record, err = unhex(h); err != nil {
+				return nil, err
+			}
+			found[i].Shown = shown[i]
+		}
+		return found, nil
 	}
-	kinds := func(r *snp05.Receipt) []string {
+	found, err := foundAt(v.ShownAt)
+	if err != nil {
+		return nil, err
+	}
+	audit := func(r *snp05.Receipt, found []snp05.Found) []string {
 		k := snp05.Audit(o, r, found).Kinds()
 		sort.Strings(k)
 		return k
 	}
+	kinds := func(r *snp05.Receipt) []string { return audit(r, found) }
 	var receipts []any
 	for _, c := range v.Receipts {
 		r, err := snp05.ParseReceipt(&c.Receipt, o)
@@ -506,6 +529,33 @@ func snp05File(b []byte) (obj, error) {
 			return nil, fmt.Errorf("%s: %w", c.Case, err)
 		}
 		receipts = append(receipts, obj{"case": c.Case, "findings": kinds(r)})
+	}
+	var cutoffs []any
+	for _, c := range v.Cutoffs {
+		r, err := snp05.ParseReceipt(&c.Receipt, o)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		fs, err := foundAt(c.ShownAt)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		cutoffs = append(cutoffs, obj{"case": c.Case, "cutoff": snp05.Cutoff(o, r), "findings": audit(r, fs)})
+	}
+	var malformed []any
+	for _, c := range v.Malformed {
+		of := o
+		if c.Offer != nil {
+			if of, err = snp04.ParseOffer(c.Offer); err != nil {
+				return nil, fmt.Errorf("%s: %w", c.Case, err)
+			}
+		}
+		_, err := snp05.ParseReceipt(&c.Receipt, of)
+		var me *snp05.MalformedError
+		if err != nil && !errors.As(err, &me) {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		malformed = append(malformed, obj{"case": c.Case, "malformed": err != nil})
 	}
 	a, err := snp05.ParseReceipt(&v.Equivocation.Receipts[0], o)
 	if err != nil {
@@ -529,6 +579,8 @@ func snp05File(b []byte) (obj, error) {
 	}
 	return obj{
 		"receipts":            receipts,
+		"cutoffs":             cutoffs,
+		"malformed":           malformed,
 		"equivocation":        obj{"equivocated": snp05.Equivocated(a, bb), "second_receipt_alone": kinds(bb)},
 		"destination_request": obj{"owed_msat": owed.Int64(), "invoices": invoices},
 	}, nil

@@ -20,12 +20,13 @@ const (
 	FalseNotes   FindingKind = "provably false: notes"   // a listed note does not answer the offer, or a key is listed twice
 	FalsePay     FindingKind = "provably false: pay"     // pay weights or tie-breakers differ from the listed notes
 	Unverified   FindingKind = "unverified"              // a listed note is found nowhere
-	Omission     FindingKind = "omission"                // a note that answers the offer is not listed
+	Omission     FindingKind = "omission"                // a note that answers the offer, on its relays before the cutoff, is not listed
+	Late         FindingKind = "late"                    // a note that answers the offer, not known on its relays before the cutoff, is not listed
 	Consistent   FindingKind = "consistent"              // no finding
 	Equivocation FindingKind = "equivocated"             // see Equivocated
 )
 
-// Finding is one audit outcome; Key names the note for Omission, FalseNotes and Unverified.
+// Finding is one audit outcome; Key names the note for Omission, Late, FalseNotes and Unverified.
 type Finding struct {
 	Kind FindingKind
 	Key  snp01.Key
@@ -75,10 +76,15 @@ func (r *Report) Kinds() []string {
 }
 
 // Omitted returns the keys of the omitted notes.
-func (r *Report) Omitted() []snp01.Key {
+func (r *Report) Omitted() []snp01.Key { return r.keys(Omission) }
+
+// Late returns the keys of the late notes: left out, and not known on the offer's relays before the cutoff.
+func (r *Report) Late() []snp01.Key { return r.keys(Late) }
+
+func (r *Report) keys(kind FindingKind) []snp01.Key {
 	var out []snp01.Key
 	for _, f := range r.Findings {
-		if f.Kind == Omission {
+		if f.Kind == kind {
 			out = append(out, f.Key)
 		}
 	}
@@ -86,15 +92,18 @@ func (r *Report) Omitted() []snp01.Key {
 }
 
 // Found is a note an auditor holds — from the offer's relays or from a worker — with, for an offer with via, the event
-// it is bound to.
+// it is bound to, and Shown: the earliest time, Unix seconds, the auditor knows it was on one of the offer's relays (a
+// relay's OK when it was published there, or a fetch from there); nil when it does not know.
 type Found struct {
 	Record   []byte
 	ViaEvent *nip01.Event
+	Shown    *uint64
 }
 
 type pooled struct {
 	note    snp01.Note
 	answers bool
+	shown   *uint64 // the earliest of the note's known times
 }
 
 // Audit checks receipt r of offer o against the notes the auditor found, and returns every finding:
@@ -103,7 +112,8 @@ type pooled struct {
 //   - no key may be listed twice, and every listed note found must answer the offer;
 //   - when every listed note is found, the weights and smallest H recomputed per identity must equal the pay tags;
 //     a listed note found nowhere leaves the receipt unverified instead;
-//   - each found note that answers the offer and is not listed is an omission.
+//   - each found note that answers the offer and is not listed is an omission when shown on the offer's relays before
+//     the receipt's Cutoff, else late: no auditor can know when the issuer first saw it.
 func Audit(o *snp04.Offer, r *Receipt, found []Found) *Report {
 	rep := &Report{}
 	add := func(k FindingKind, key snp01.Key) { rep.Findings = append(rep.Findings, Finding{Kind: k, Key: key}) }
@@ -128,10 +138,13 @@ func Audit(o *snp04.Offer, r *Receipt, found []Found) *Report {
 		}
 		_, err := snp04.Answer(o, f.Record, f.ViaEvent)
 		k := n.Key()
-		if prev, ok := pool[k]; ok && prev.answers {
+		prev, ok := pool[k]
+		shown := earliest(prev.shown, f.Shown)
+		if ok && prev.answers {
+			pool[k] = pooled{note: prev.note, answers: true, shown: shown}
 			continue
 		}
-		pool[k] = pooled{note: n, answers: err == nil}
+		pool[k] = pooled{note: n, answers: err == nil, shown: shown}
 	}
 	missing := false
 	for _, k := range sortedKeys(listed) {
@@ -152,12 +165,25 @@ func Audit(o *snp04.Offer, r *Receipt, found []Found) *Report {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+	cutoff := Cutoff(o, r)
 	for _, k := range keys {
-		if pool[k].answers && !listed[k] {
+		p := pool[k]
+		switch {
+		case !p.answers || listed[k]:
+		case p.shown != nil && *p.shown < cutoff:
 			add(Omission, k)
+		default:
+			add(Late, k)
 		}
 	}
 	return rep
+}
+
+func earliest(a, b *uint64) *uint64 {
+	if a == nil || b != nil && *b < *a {
+		return b
+	}
+	return a
 }
 
 // amountsFollow recomputes the split of the receipt's reward over its own weights and min H.

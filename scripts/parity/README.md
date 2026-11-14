@@ -91,7 +91,10 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 ### `snp05.json`
 
 - `receipts`: per case, `{"case", "findings": [kind…]}` — the audit's finding kinds, sorted, deduplicated
-  (`["consistent"]` when none).
+  (`["consistent"]` when none), each relay note shown at its `relay_shown_at`.
+- `cutoffs`: per case, `{"case", "cutoff", "findings": [kind…]}` — the receipt's cutoff (a number) and the audit's
+  finding kinds with each relay note shown at the case's `shown_at` (`null`: unknown).
+- `malformed`: per case, `{"case", "malformed"}` — the receipt parsed against the case's `offer`, else the file's.
 - `equivocation`: `{"equivocated", "second_receipt_alone": [kind…]}`.
 - `destination_request`: `{"owed_msat", "invoices": [{"case", "pay"}…]}` — `owed_msat` a number from the parsed
   request (its id computed first); `pay` when the HRP is on `lnbc` and for exactly the amount owed.

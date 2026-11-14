@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
+	"strconv"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
@@ -14,6 +15,9 @@ import (
 
 // KindReceipt is the kind of a payout receipt.
 const KindReceipt = 1727
+
+// MaxClosed is the largest `closed` value: a decimal without leading zeros, at most 2^53 − 1.
+const MaxClosed = 1<<53 - 1
 
 // Pay is a receipt's `pay` tag: one identity's amount, the weight of its counted notes and their smallest H.
 type Pay struct {
@@ -35,6 +39,22 @@ type Receipt struct {
 	Reward    snp04.Reward
 	Pays      []Pay
 	Notes     []snp01.Key // in tag order, repeats kept (a repeat is a finding)
+	// Closed is when the issuer stopped counting, Unix seconds (`closed`), for an offer without closes; nil when
+	// the receipt has none.
+	Closed *uint64
+}
+
+// Cutoff is when the issuer stopped counting for receipt r of offer o (SNP-05 §The receipt): the offer's closes,
+// else the receipt's closed, never later than its created_at, which is the cutoff when there is neither.
+func Cutoff(o *snp04.Offer, r *Receipt) uint64 {
+	at := r.CreatedAt
+	switch {
+	case o.Closes != nil:
+		at = min(at, *o.Closes)
+	case r.Closed != nil:
+		at = min(at, *r.Closed)
+	}
+	return at
 }
 
 // MalformedError is a receipt auditors ignore (SNP-05 §The receipt, Malformed).
@@ -46,7 +66,7 @@ func malformed(format string, a ...any) error {
 	return &MalformedError{Reason: fmt.Sprintf(format, a...)}
 }
 
-// Event returns the unsigned receipt: e, reward, pay…, n…; content empty.
+// Event returns the unsigned receipt: e, reward, pay…, n…, then closed when set; content empty.
 func (r *Receipt) Event() nip01.Event {
 	tags := [][]string{{"e", r.OfferID}, {"reward", r.Reward.Amount.String(), r.Reward.Unit}}
 	for _, p := range r.Pays {
@@ -55,12 +75,16 @@ func (r *Receipt) Event() nip01.Event {
 	for _, k := range r.Notes {
 		tags = append(tags, []string{"n", k.String()})
 	}
+	if r.Closed != nil {
+		tags = append(tags, []string{"closed", strconv.FormatUint(*r.Closed, 10)})
+	}
 	return nip01.Event{Kind: KindReceipt, CreatedAt: r.CreatedAt, Tags: tags, Content: ""}
 }
 
 // NewReceipt computes the true receipt of offer o over the counted notes: the offer's reward, one pay per identity
 // with its split amount, weight and smallest H, and one n per counted note. It fails when nothing is counted (a
-// receipt exists only once a note is) or the offer has no reward.
+// receipt exists only once a note is) or the offer has no reward. For an offer without closes, set Closed to when
+// counting stopped (SNP-05: the issuer SHOULD).
 func NewReceipt(o *snp04.Offer, counted *snp04.Contributions, createdAt uint64) (*Receipt, error) {
 	shares, err := counted.Split()
 	if err != nil {
@@ -91,7 +115,8 @@ func (r *Receipt) Build(secretKey string, o *snp04.Offer) (nip01.Event, *Receipt
 // content, an offer without a reward, or a tag missing, repeated where it must be unique, or not in form — e exactly
 // once and the offer's id; reward exactly once, a positive decimal and a unit; pay one or more, each a valid x-only
 // identity, a decimal amount, a decimal weight of at least 1 and a 64-hex min H, no two sharing an identity or a min
-// H; n one or more, each `<algorithm>:<64 hex H>`. Extra elements and unlisted tags are ignored.
+// H; n one or more, each `<algorithm>:<64 hex H>`; closed at most once, only when the offer has no closes, a
+// decimal without leading zeros of at most MaxClosed. Extra elements and unlisted tags are ignored.
 func ParseReceipt(ev *nip01.Event, o *snp04.Offer) (*Receipt, error) {
 	if ev.Kind != KindReceipt {
 		return nil, malformed("kind %d", ev.Kind)
@@ -147,6 +172,22 @@ func ParseReceipt(ev *nip01.Event, o *snp04.Offer) (*Receipt, error) {
 	}
 	if len(r.Notes) == 0 {
 		return nil, malformed("no n tag")
+	}
+	switch cl := evt.All(ev, "closed"); {
+	case len(cl) == 0:
+	case o.Closes != nil:
+		return nil, malformed("closed while the offer has closes")
+	case len(cl) > 1:
+		return nil, malformed("closed repeated")
+	default:
+		v, ok := uint64(0), len(cl[0]) >= 2
+		if ok {
+			v, ok = evt.ParseDecimal(cl[0][1])
+		}
+		if !ok || v > MaxClosed {
+			return nil, malformed("closed is not a decimal of at most 2^53 - 1")
+		}
+		r.Closed = &v
 	}
 	return r, nil
 }

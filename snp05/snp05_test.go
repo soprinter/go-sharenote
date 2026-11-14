@@ -18,12 +18,26 @@ import (
 
 type vecFile struct {
 	Offer      nip01.Event
-	RelayNotes []string `json:"relay_notes"`
+	RelayNotes []string  `json:"relay_notes"`
+	ShownAt    []*uint64 `json:"relay_shown_at"`
 	Receipts   []struct {
 		Case    string
 		Receipt nip01.Event
 		Expect  []string
 		Omitted []string
+	}
+	Cutoffs []struct {
+		Case    string
+		Receipt nip01.Event
+		ShownAt []*uint64 `json:"shown_at"`
+		Cutoff  uint64
+		Expect  []string
+	}
+	Malformed []struct {
+		Case      string
+		Offer     *nip01.Event
+		Receipt   nip01.Event
+		Malformed bool
 	}
 	Equivocation struct {
 		Receipts []nip01.Event
@@ -58,16 +72,114 @@ func offerOf(t testing.TB, v vecFile) *snp04.Offer {
 	return o
 }
 
-func found(t testing.TB, v vecFile) []Found {
+func found(t testing.TB, v vecFile) []Found { return foundAt(t, v, v.ShownAt) }
+
+// foundAt is the relay notes, each shown on the offer's relays at shown[i] (nil: unknown).
+func foundAt(t testing.TB, v vecFile, shown []*uint64) []Found {
+	if len(shown) != len(v.RelayNotes) {
+		t.Fatalf("%d shown times for %d notes", len(shown), len(v.RelayNotes))
+	}
 	out := make([]Found, len(v.RelayNotes))
 	for i, h := range v.RelayNotes {
 		b, err := hex.DecodeString(h)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out[i] = Found{Record: b}
+		out[i] = Found{Record: b, Shown: shown[i]}
 	}
 	return out
+}
+
+// The cutoff is closes, else closed, never after created_at; a note left out is an omission only when shown on the
+// offer's relays before it, else late.
+func TestVectorCutoffs(t *testing.T) {
+	v := load(t)
+	o := offerOf(t, v)
+	for _, c := range v.Cutoffs {
+		r, err := ParseReceipt(&c.Receipt, o)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Case, err)
+		}
+		if got := Cutoff(o, r); got != c.Cutoff {
+			t.Errorf("%s: cutoff %d, want %d", c.Case, got, c.Cutoff)
+		}
+		rep := Audit(o, r, foundAt(t, v, c.ShownAt))
+		want := append([]string{}, c.Expect...)
+		sort.Strings(want)
+		if got := rep.Kinds(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, want %v", c.Case, got, want)
+		}
+		if late := len(rep.Late()) == 1; late != (want[0] == "late") || rep.ProvablyFalse() {
+			t.Errorf("%s: late %v", c.Case, rep.Late())
+		}
+	}
+}
+
+func TestVectorMalformedClosed(t *testing.T) {
+	v := load(t)
+	for _, c := range v.Malformed {
+		o := offerOf(t, v)
+		if c.Offer != nil {
+			var err error
+			if o, err = snp04.ParseOffer(c.Offer); err != nil {
+				t.Fatalf("%s: %v", c.Case, err)
+			}
+		}
+		r, err := ParseReceipt(&c.Receipt, o)
+		var me *MalformedError
+		if errors.As(err, &me) != c.Malformed || !c.Malformed && (err != nil || r.Closed == nil) {
+			t.Errorf("%s: %v", c.Case, err)
+		}
+	}
+}
+
+// A built receipt carries closed, and parses back; on an offer with closes it is malformed.
+func TestBuildClosed(t *testing.T) {
+	v := load(t)
+	o := offerOf(t, v)
+	c := snp04.NewContributions(o)
+	for _, f := range found(t, v) {
+		if _, err := c.Add(f.Record, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := NewReceipt(o, c, 1731003600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := uint64(1731001800)
+	r.Closed = &closed
+	ev, parsed, err := r.Build(sk(issuerSK), o)
+	if err != nil || parsed.Closed == nil || *parsed.Closed != closed || Cutoff(o, parsed) != closed {
+		t.Fatal(err, parsed)
+	}
+	if last := ev.Tags[len(ev.Tags)-1]; !reflect.DeepEqual(last, []string{"closed", "1731001800"}) {
+		t.Fatal(last)
+	}
+	if Equivocated(parsed, r) {
+		t.Fatal("closed is not compared")
+	}
+	withCloses := *o
+	closes := uint64(1731002000)
+	withCloses.Closes = &closes
+	var me *MalformedError
+	if _, err := ParseReceipt(&ev, &withCloses); !errors.As(err, &me) {
+		t.Fatal(err)
+	}
+	// With closes, the cutoff is closes, never after created_at.
+	if Cutoff(&withCloses, &Receipt{CreatedAt: 1731003600}) != closes || Cutoff(&withCloses, &Receipt{CreatedAt: 1731001000}) != 1731001000 {
+		t.Fatal("cutoff with closes")
+	}
+	// A note known at several times counts by its earliest.
+	r2, _ := ParseReceipt(&v.Cutoffs[2].Receipt, o) // closed; Carol's note shown at it
+	at := func(n uint64) *uint64 { return &n }
+	fs := append(foundAt(t, v, v.Cutoffs[2].ShownAt), foundAt(t, v, []*uint64{nil, nil, nil, at(closed - 1)})[3])
+	if r2.Closed == nil || *r2.Closed != 1731001800 {
+		t.Fatal(r2.Closed)
+	}
+	if got := Audit(o, r2, fs).Kinds(); !reflect.DeepEqual(got, []string{"omission"}) {
+		t.Fatal(got)
+	}
 }
 
 func TestVectorReceipts(t *testing.T) {

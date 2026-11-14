@@ -18,7 +18,7 @@ One package per SNP, the same names in every SDK:
 | `snp02` | Z-Chain | `sha256d-aux` / `scrypt-aux` (registered into `snp01` on import), the z-chain header and hash, slot of chain id `0x534E`, aux trees and branches, the 44-byte commitment, coinbase parsing, the proof layout, merged-note build and verify, hashrate from shares |
 | `snp03` | Announcement | provider (`31724`), NSP (`31725`) and pay (`31726`) announcements: build, parse, validate, addresses, expiration; withdrawal by kind:5 deletion (`Live`) |
 | `snp04` | Work Offer | the `kind:1726` offer: build and validity rules, the answering checks (incl. `target` / `via`), contributions and the reward split |
-| `snp05` | Payout Receipts | the `kind:1727` receipt with `pay` and `n` tags, the audit with every finding (provably false, equivocation, unverified, omission), the destination-request DM and the BOLT11 exact-amount rule |
+| `snp05` | Payout Receipts | the `kind:1727` receipt with `pay`, `n` and `closed` tags and its cutoff, the audit with every finding (provably false, equivocation, unverified, omission, late), the destination-request DM and the BOLT11 exact-amount rule |
 | `snp06` | Mining Providers | order (`1724`), quote (`1725`) and status (`1731`) rumors over relays; the cost cap and the quote check on the BOLT11 amount; the provider's `Decide` and order book (`Provider`), the customer's view (`Customer`), and the delivery checks |
 | `snp07` | Node Service Providers | the `snp07.v1.Templates` gRPC service (generated in `snp07/snp07v1`), job assembly from a template, client checks 1–4, NIP-98 call authentication |
 | `snp08` | Ask | ask (`1728`), status (`1729`), report request and report (`1730`); `Apply` and the `Rig` queue engine; NIP-59 gift wrap (nmilat `nip59`) |

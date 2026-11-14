@@ -6,6 +6,32 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-11-14
+
+Follows snps SNP-05's receipt `closed` and late notes (M10.6; `vectors/snp05.json` gains `relay_shown_at`, `cutoffs`
+and `malformed`): a receipt of an offer without `closes` may say when the issuer stopped counting, and a note left
+out is an omission only when shown on the offer's relays before the receipt's cutoff. Byte-identical outcomes with
+sharenotejs 5.1.0 and sharenotelib 6.1.0 on every vector file and `scripts/parity/extra.json`.
+
+### Added
+
+- `snp05.Receipt.Closed` (`closed`, Unix seconds), written by `Event` as the last tag; `snp05.MaxClosed`
+  ($2^{53}-1$). `ParseReceipt` reads it and returns a `*MalformedError` for a `closed` repeated, without a value, not
+  a decimal without leading zeros of at most `MaxClosed`, or on an offer with `closes`.
+- `snp05.Cutoff(offer, receipt)`: the offer's `closes`, else the receipt's `closed`, never later than its
+  `created_at`.
+- `snp05.Found.Shown`: the earliest time the auditor knows the note was on one of the offer's relays, `nil` when
+  unknown; a note found several times counts by its earliest.
+- `snp05.Late` (`"late"`) and `Report.Late()`.
+- `cmd/sharenote-vectors`: the `cutoffs` and `malformed` outcomes of `snp05.json`; `receipts` audited with
+  `relay_shown_at`.
+
+### Changed
+
+- `snp05.Audit`: an unlisted note that answers the offer is an `Omission` only when its `Shown` is before the
+  receipt's `Cutoff`; otherwise — at or after it, or `nil` — it is `Late`. Before, every such note was an omission;
+  callers that passed no `Shown` now get `Late`.
+
 ## [3.0.0] - 2026-11-14
 
 Follows snps SNP-06 redesigned on relays only and SNP-03's provider announcement without `url` (M13.1, D-N), and
