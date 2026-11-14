@@ -3,5 +3,6 @@
 // It provides the three rumors — the ask (kind 1728), the status (kind 1729), and the report request and report
 // (kind 1730) — with build, parse and validate; the rig's state machine (Apply for one ask's versions, and Rig, the
 // queue engine equivalent to the reference model snps/vectors/ref/ask.py); and NIP-59 gift wrap helpers over NIP-44
-// that enforce SNP-08's rule that a seal's author is its rumor's author.
+// that enforce SNP-08's rule that a seal's author is its rumor's author, with a Sealer (a key that may keep its
+// secret, such as a keyring or a NIP-46 signer) or a plain secret key.
 package snp08

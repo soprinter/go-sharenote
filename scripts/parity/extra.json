@@ -2953,6 +2953,640 @@
    ]
   },
   {
+   "case": "rig: the largest valid expiration is 2^53 - 1",
+   "kind": "rig",
+   "rig": {
+    "algorithms": [
+     "scrypt-aux"
+    ],
+    "default_z": "12z00",
+    "max_queue": 8,
+    "owners": {
+     "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102": 1
+    }
+   },
+   "steps": [
+    {
+     "case": "expiration 2^64: dropped",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "18446744073709551616"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "expiration 2^63: dropped",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "9223372036854775808"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "expiration 2^62: dropped",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "4611686018427387904"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "expiration 2^53: dropped",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "9007199254740992"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "expiration 2^53 - 1: A runs",
+     "input": {
+      "kind": "ask",
+      "now": 1001,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1001,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "9007199254740991"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "A, newer, expiring at 2^53: dropped, A as it was",
+     "input": {
+      "kind": "ask",
+      "now": 1002,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1002,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "9007199254740992"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ],
+        [
+         "b",
+         "00"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "B refused, kept until 2^53 - 1",
+     "input": {
+      "kind": "ask",
+      "now": 1003,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1003,
+       "tags": [
+        [
+         "d",
+         "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        [
+         "expiration",
+         "9007199254740991"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ],
+        [
+         "g",
+         "sha256d-aux"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "B again: the refusal is final",
+     "input": {
+      "kind": "ask",
+      "now": 1004,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1004,
+       "tags": [
+        [
+         "d",
+         "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        [
+         "expiration",
+         "5000"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "A cancelled",
+     "input": {
+      "kind": "ask",
+      "now": 1005,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1005,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "1005"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "rig: an ended ask is kept until its expiration and may be forgotten at it",
+   "kind": "rig",
+   "rig": {
+    "algorithms": [
+     "scrypt-aux"
+    ],
+    "default_z": "12z00",
+    "max_queue": 8,
+    "owners": {
+     "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102": 1
+    }
+   },
+   "steps": [
+    {
+     "case": "A wants 12z00 until 1100",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "1100"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ],
+        [
+         "want",
+         "12z00"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "A mines a 12z00 note: done",
+     "input": {
+      "kind": "mined",
+      "now": 1001,
+      "weight": "1393796574908163946345982392040522594123776"
+     }
+    },
+    {
+     "case": "B refused until 1200",
+     "input": {
+      "kind": "ask",
+      "now": 1002,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1002,
+       "tags": [
+        [
+         "d",
+         "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        [
+         "expiration",
+         "1200"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ],
+        [
+         "g",
+         "sha256d-aux"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "forget at 1099: A kept",
+     "input": {
+      "kind": "forget",
+      "now": 1099
+     }
+    },
+    {
+     "case": "A again: done again",
+     "input": {
+      "kind": "ask",
+      "now": 1099,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1099,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "1100"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ],
+        [
+         "want",
+         "12z00"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "forget at 1100: A forgotten",
+     "input": {
+      "kind": "forget",
+      "now": 1100
+     }
+    },
+    {
+     "case": "A again, expiring at 1100: received expired, not held, dropped",
+     "input": {
+      "kind": "ask",
+      "now": 1100,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1100,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "1100"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ],
+        [
+         "want",
+         "12z00"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "A again until 1300: a first version, runs",
+     "input": {
+      "kind": "ask",
+      "now": 1101,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1101,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "1300"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "forget at 1199: B kept",
+     "input": {
+      "kind": "forget",
+      "now": 1199
+     }
+    },
+    {
+     "case": "B again: still refused",
+     "input": {
+      "kind": "ask",
+      "now": 1199,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1199,
+       "tags": [
+        [
+         "d",
+         "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        [
+         "expiration",
+         "1200"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "forget at 1200: B forgotten, the running A kept",
+     "input": {
+      "kind": "forget",
+      "now": 1200
+     }
+    },
+    {
+     "case": "B again until 1300: a first version, queued",
+     "input": {
+      "kind": "ask",
+      "now": 1200,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1200,
+       "tags": [
+        [
+         "d",
+         "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        [
+         "expiration",
+         "1300"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "forget at 1300: live asks are not forgotten",
+     "input": {
+      "kind": "forget",
+      "now": 1300
+     }
+    },
+    {
+     "case": "at 1300 A and B are done",
+     "input": {
+      "kind": "tick",
+      "now": 1300
+     }
+    }
+   ]
+  },
+  {
+   "case": "report request expiring at 1",
+   "kind": "report_request",
+   "rumor": {
+    "kind": 1730,
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1000,
+    "tags": [
+     [
+      "expiration",
+      "1"
+     ]
+    ],
+    "content": ""
+   }
+  },
+  {
+   "case": "report request expiring at 9007199254740991",
+   "kind": "report_request",
+   "rumor": {
+    "kind": 1730,
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1000,
+    "tags": [
+     [
+      "expiration",
+      "9007199254740991"
+     ]
+    ],
+    "content": ""
+   }
+  },
+  {
+   "case": "report request expiring at 9007199254740992",
+   "kind": "report_request",
+   "rumor": {
+    "kind": 1730,
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1000,
+    "tags": [
+     [
+      "expiration",
+      "9007199254740992"
+     ]
+    ],
+    "content": ""
+   }
+  },
+  {
+   "case": "report request expiring at 4611686018427387904",
+   "kind": "report_request",
+   "rumor": {
+    "kind": 1730,
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1000,
+    "tags": [
+     [
+      "expiration",
+      "4611686018427387904"
+     ]
+    ],
+    "content": ""
+   }
+  },
+  {
+   "case": "report request expiring at 18446744073709551616",
+   "kind": "report_request",
+   "rumor": {
+    "kind": 1730,
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1000,
+    "tags": [
+     [
+      "expiration",
+      "18446744073709551616"
+     ]
+    ],
+    "content": ""
+   }
+  },
+  {
+   "case": "report request expiring at 0100",
+   "kind": "report_request",
+   "rumor": {
+    "kind": 1730,
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1000,
+    "tags": [
+     [
+      "expiration",
+      "0100"
+     ]
+    ],
+    "content": ""
+   }
+  },
+  {
    "case": "invoice lnbc2220n on lnbc",
    "hrp": "lnbc2220n",
    "kind": "invoice",

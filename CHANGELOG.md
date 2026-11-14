@@ -6,6 +6,33 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-11-14
+
+Follows snps SNP-08 expiration bound and forgetting (M6.4; `vectors/snp08.json` updated), and gift wraps over a key
+that keeps its secret (M6.5). Additive within v2: `Wrap` / `Unwrap` keep their signatures and become thin wrappers
+over `WrapWith` / `UnwrapWith`. Byte-identical outcomes with sharenotejs and sharenotelib on every vector file and
+`scripts/parity/extra.json`.
+
+### Added
+
+- `snp08.Sealer`: a key that signs and holds NIP-44 v2 conversations (`PublicKey`, `Sign`, `Encrypt`, `Decrypt`);
+  `snp08.WrapWith(ctx, rumor, sender Sealer, recipient, opt)` and `snp08.UnwrapWith(ctx, wrap, recipient Sealer)`,
+  which wrap the sealer's error (such as a locked keyring) with `%w`. `snp08.SecretKey` / `NewSecretKey` is the
+  Sealer of a plain hex secret key.
+- `snp08.MaxExpiration` (2^53 − 1) and `snp08.ParseExpiration`.
+- `scripts/parity`: a `forget` rig step and a `report_request` case kind, with cases for the expiration bound and
+  forgetting.
+
+### Changed
+
+- An `expiration` above 2^53 − 1 is not valid (SNP-08 §Expiration): `ParseAsk` and `ParseReportRequest` reject it
+  and `Apply` / `Rig.Ask` drop an ask carrying it; the bound was 2^62.
+- `snp08.Rig.Prune` forgets a final ask once its expiration has come (expiration ≤ now); it waited one second more.
+- `snp08.Unwrap` (through `UnwrapWith`) requires the wrap's `p` tag to name the recipient, and `Wrap` refuses a
+  recipient that is not an x-only key before sealing.
+- `internal/vectors`: the snps sync test reads `$SNPS_DIR`, else `../snps`, as sharenotejs and sharenotelib do.
+- `VERSION` was left at v2.2.0 by 2.3.0; it now follows the release.
+
 ## [2.3.0] - 2026-11-14
 
 Follows snps SNP-08 progress and expiration (M6.3, from hashub's asks engine; `vectors/snp08.json` updated).

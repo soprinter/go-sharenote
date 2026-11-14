@@ -72,7 +72,7 @@ type Decision struct {
 
 // Apply decides what one received kind:1728 rumor does to the ask it names — SNP-08 §Versions, §Lifecycle and
 // §Expiration, without the queue: the author must be an owner; a rumor without a valid d (64 lowercase hex) or
-// expiration (a decimal) is dropped, since no status could name it and nothing would bound keeping it; a rumor
+// expiration (ParseExpiration) is dropped, since no status could name it and nothing would bound keeping it; a rumor
 // received expired is dropped unless it
 // updates a held ask; a final ask answers with its final status again; an older or equal version is ignored; tags
 // must be valid; g resolves against the rig's algorithms; b, g and identity are fixed; expiration may be bounded
@@ -153,8 +153,8 @@ func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Dec
 func peek(r *nostr.Event) (d string, exp int64, ok bool) {
 	d, _ = evt.Value(r, "d")
 	if v, has := evt.Value(r, "expiration"); has {
-		if n, isNum := evt.ParseDecimal(v); isNum && n <= 1<<62 {
-			return d, int64(n), true
+		if n, valid := ParseExpiration(v); valid {
+			return d, n, true
 		}
 	}
 	return d, 0, false
@@ -390,10 +390,11 @@ func (r *Rig) Progress() (Status, bool) {
 	return r.status(a, a.Version.ID, Running, ""), true
 }
 
-// Prune forgets final asks whose expiration has passed: a rig keeps each ask's state until its expiration.
+// Prune forgets final asks whose expiration has come (at or before now): a rig keeps each ask's state until its
+// expiration and may forget it from then on.
 func (r *Rig) Prune(now int64) {
 	for k, a := range r.asks {
-		if a.State.Final() && a.Version.Expiration < now {
+		if a.State.Final() && a.Version.Expiration <= now {
 			delete(r.asks, k)
 		}
 	}

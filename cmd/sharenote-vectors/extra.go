@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 
@@ -136,6 +137,9 @@ func extraCaseOut(c extraCase) (obj, error) {
 	case "status":
 		_, err := snp08.ParseStatus(c.Rumor)
 		return obj{"valid": err == nil}, nil
+	case "report_request":
+		_, err := snp08.ParseReportRequest(c.Rumor, 0)
+		return obj{"valid": err == nil || errors.Is(err, snp08.ErrRequestExpired)}, nil
 	case "rig":
 		var v rigFile
 		if err := json.Unmarshal(c.Rig, &v.Rig); err != nil {

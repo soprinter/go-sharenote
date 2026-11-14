@@ -807,6 +807,8 @@ func runRig(v rigFile) ([]any, error) {
 			got = rig.Mined(w, in.Now)
 		case "stop":
 			got = rig.Stop(in.Owner, in.D, in.Now)
+		case "forget":
+			rig.Prune(in.Now)
 		case "progress":
 			if st, ok := rig.Progress(); ok {
 				got = []snp08.Status{st}

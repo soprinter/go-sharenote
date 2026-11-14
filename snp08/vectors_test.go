@@ -81,6 +81,8 @@ func TestVectorsRig(t *testing.T) {
 			got = rig.Mined(w, in.Now)
 		case "stop":
 			got = rig.Stop(in.Owner, in.D, in.Now)
+		case "forget":
+			rig.Prune(in.Now)
 		default:
 			t.Fatalf("%s: input kind %q", s.Case, in.Kind)
 		}

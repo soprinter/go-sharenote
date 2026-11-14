@@ -35,6 +35,20 @@ type Ask struct {
 	Priority   int64
 }
 
+// MaxExpiration is the largest valid expiration, of an ask or a report request: 2^53 - 1, which every common integer
+// type holds exactly (SNP-08 §Expiration).
+const MaxExpiration = 1<<53 - 1
+
+// ParseExpiration reads an expiration tag value: unix seconds as a decimal without leading zeros, at most
+// MaxExpiration.
+func ParseExpiration(v string) (int64, bool) {
+	n, ok := evt.ParseDecimal(v)
+	if !ok || n > MaxExpiration {
+		return 0, false
+	}
+	return int64(n), true
+}
+
 // ErrInvalidTag is wrapped by every ParseAsk failure: the rig refuses such an ask with reason invalid-tag.
 var ErrInvalidTag = errors.New("snp08: invalid-tag")
 
@@ -42,7 +56,7 @@ var ErrInvalidTag = errors.New("snp08: invalid-tag")
 var ErrKind = errors.New("snp08: wrong rumor kind")
 
 // ParseAsk reads a kind:1728 rumor. Every tag of the table must be well-formed: d 64 lowercase hex, expiration a
-// decimal, b lowercase hex, each relay a wss URL, want and z canonical Z-bits, g a lowercase ASCII id, identity a
+// valid expiration (ParseExpiration), b lowercase hex, each relay a wss URL, want and z canonical Z-bits, g a lowercase ASCII id, identity a
 // valid x-only key, priority an integer; d, expiration and b are required and each tag but relay appears at most
 // once. The rumor's id is computed, not read.
 func ParseAsk(r *nostr.Event) (Ask, error) {
@@ -80,11 +94,11 @@ func ParseAsk(r *nostr.Event) (Ask, error) {
 			}
 			a.D = v
 		case "expiration":
-			n, ok := evt.ParseDecimal(v)
-			if !ok || n > 1<<62 {
-				return bad("expiration is not a decimal")
+			n, ok := ParseExpiration(v)
+			if !ok {
+				return bad("expiration is not a decimal of at most 2^53 - 1")
 			}
-			a.Expiration = int64(n)
+			a.Expiration = n
 		case "b":
 			if !evt.IsLowerHex(v) || len(v) > 2*snp01.MaxField {
 				return bad("b is not lowercase hex")

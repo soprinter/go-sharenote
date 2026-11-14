@@ -7,10 +7,14 @@ import (
 	"testing"
 )
 
-// TestInSyncWithSNPs fails when the copied vectors differ from the snps repository checked out next to this one.
-// It is skipped only when that checkout is absent; scripts/check-vectors.sh is the same check for CI.
+// TestInSyncWithSNPs fails when the copied vectors differ from the snps repository checked out at $SNPS_DIR, else
+// next to this one. It is skipped only when that checkout is absent; scripts/check-vectors.sh is the same check for CI.
 func TestInSyncWithSNPs(t *testing.T) {
-	src := filepath.Join(Dir(), "..", "..", "..", "snps", "vectors")
+	snps := os.Getenv("SNPS_DIR")
+	if snps == "" {
+		snps = filepath.Join(Dir(), "..", "..", "..", "snps")
+	}
+	src := filepath.Join(snps, "vectors")
 	if _, err := os.Stat(src); err != nil {
 		t.Skipf("snps checkout not found at %s", src)
 	}

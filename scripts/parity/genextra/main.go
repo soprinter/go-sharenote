@@ -408,6 +408,47 @@ func generate(w io.Writer) error {
 		},
 	})
 
+	add("rig: the largest valid expiration is 2^53 - 1", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
+		"steps": []obj{
+			step("expiration 2^64: dropped", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "18446744073709551616")}),
+			step("expiration 2^63: dropped", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "9223372036854775808")}),
+			step("expiration 2^62: dropped", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "4611686018427387904")}),
+			step("expiration 2^53: dropped", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "9007199254740992")}),
+			step("expiration 2^53 - 1: A runs", obj{"kind": "ask", "now": 1001, "rumor": expTag(d1, 1001, "9007199254740991")}),
+			step("A, newer, expiring at 2^53: dropped, A as it was", obj{"kind": "ask", "now": 1002, "rumor": expTag(d1, 1002, "9007199254740992", nostr.Tag{"b", "00"})}),
+			step("B refused, kept until 2^53 - 1", obj{"kind": "ask", "now": 1003, "rumor": expTag(d2, 1003, "9007199254740991", nostr.Tag{"g", "sha256d-aux"})}),
+			step("B again: the refusal is final", obj{"kind": "ask", "now": 1004, "rumor": ask(d2, 1004, 5000)}),
+			step("A cancelled", obj{"kind": "ask", "now": 1005, "rumor": ask(d1, 1005, 1005)}),
+		},
+	})
+
+	add("rig: an ended ask is kept until its expiration and may be forgotten at it", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
+		"steps": []obj{
+			step("A wants 12z00 until 1100", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1100, nostr.Tag{"want", "12z00"})}),
+			step("A mines a 12z00 note: done", obj{"kind": "mined", "now": 1001, "weight": w12}),
+			step("B refused until 1200", obj{"kind": "ask", "now": 1002, "rumor": ask(d2, 1002, 1200, nostr.Tag{"g", "sha256d-aux"})}),
+			step("forget at 1099: A kept", obj{"kind": "forget", "now": 1099}),
+			step("A again: done again", obj{"kind": "ask", "now": 1099, "rumor": ask(d1, 1099, 1100, nostr.Tag{"want", "12z00"})}),
+			step("forget at 1100: A forgotten", obj{"kind": "forget", "now": 1100}),
+			step("A again, expiring at 1100: received expired, not held, dropped", obj{"kind": "ask", "now": 1100, "rumor": ask(d1, 1100, 1100, nostr.Tag{"want", "12z00"})}),
+			step("A again until 1300: a first version, runs", obj{"kind": "ask", "now": 1101, "rumor": ask(d1, 1101, 1300)}),
+			step("forget at 1199: B kept", obj{"kind": "forget", "now": 1199}),
+			step("B again: still refused", obj{"kind": "ask", "now": 1199, "rumor": ask(d2, 1199, 1200)}),
+			step("forget at 1200: B forgotten, the running A kept", obj{"kind": "forget", "now": 1200}),
+			step("B again until 1300: a first version, queued", obj{"kind": "ask", "now": 1200, "rumor": ask(d2, 1200, 1300)}),
+			step("forget at 1300: live asks are not forgotten", obj{"kind": "forget", "now": 1300}),
+			step("at 1300 A and B are done", obj{"kind": "tick", "now": 1300}),
+		},
+	})
+
+	// SNP-08: a report request's expiration has the ask's bound.
+	for _, exp := range []string{"1", "9007199254740991", "9007199254740992", "4611686018427387904", "18446744073709551616", "0100"} {
+		add("report request expiring at "+exp, "report_request", obj{"rumor": nostr.Event{Kind: 1730, PubKey: owner, CreatedAt: 1000,
+			Tags: nostr.Tags{{"expiration", exp}}}})
+	}
+
 	// SNP-05: an invoice on the issuer's network for exactly the amount owed.
 	for _, i := range []struct {
 		hrp, network string

@@ -29,7 +29,7 @@ var (
 	ErrRequestExpired = errors.New("snp08: report request received expired: dropped without answer")
 )
 
-// ParseReportRequest reads a request: one expiration (a decimal), at most one every (a decimal of at least 60), and
+// ParseReportRequest reads a request: one expiration (ParseExpiration), at most one every (a decimal of at least 60), and
 // no e tag (that marks a report). A request received at or after its expiration is ErrRequestExpired.
 func ParseReportRequest(r *nostr.Event, now int64) (ReportRequest, error) {
 	if r.Kind != KindReport {
@@ -41,11 +41,11 @@ func ParseReportRequest(r *nostr.Event, now int64) (ReportRequest, error) {
 		return bad("an e tag marks a report, not a request")
 	}
 	exp, ok := evt.Value(r, "expiration")
-	n, okd := evt.ParseDecimal(exp)
-	if !ok || !okd || evt.Count(r, "expiration") != 1 || n > 1<<62 {
+	n, valid := ParseExpiration(exp)
+	if !ok || !valid || evt.Count(r, "expiration") != 1 {
 		return bad("expiration")
 	}
-	q.Expiration = int64(n)
+	q.Expiration = n
 	if c := evt.Count(r, "every"); c > 1 {
 		return bad("every repeated")
 	} else if c == 1 {

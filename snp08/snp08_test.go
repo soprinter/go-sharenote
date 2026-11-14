@@ -53,6 +53,7 @@ func TestParseAsk(t *testing.T) {
 		"uppercase d":         {{"d", strings.ToUpper(dA)}, {"expiration", "100"}, {"b", bind}},
 		"expiration not num":  {{"d", dA}, {"expiration", "soon"}, {"b", bind}},
 		"expiration leading0": {{"d", dA}, {"expiration", "0100"}, {"b", bind}},
+		"expiration 2^53":     {{"d", dA}, {"expiration", "9007199254740992"}, {"b", bind}},
 		"b not hex":           {{"d", dA}, {"expiration", "100"}, {"b", "xyz"}},
 		"two d":               append(baseTags(dA, 100), nostr.Tag{"d", dA}),
 		"relay http":          append(baseTags(dA, 100), nostr.Tag{"relay", "https://r.example"}),
@@ -107,6 +108,8 @@ func TestApply(t *testing.T) {
 		{"expiration not a decimal: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "soon"}, nostr.Tag{"b", bind}), 0, Silent, ""},
 		{"expiration with a sign: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "+5000"}, nostr.Tag{"b", bind}), 0, Silent, ""},
 		{"expiration with a leading zero: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "05000"}, nostr.Tag{"b", bind}), 0, Silent, ""},
+		{"expiration above 2^53 - 1: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "9007199254740992"}, nostr.Tag{"b", bind}), 0, Silent, ""},
+		{"expiration 2^53 - 1: accepted", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "9007199254740991"}, nostr.Tag{"b", bind}), 0, Accept, ""},
 		{"update without a valid expiration: dropped", nil, cur, rumor(alice, 11, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "later"}, nostr.Tag{"b", bind}), 0, Silent, ""},
 		{"invalid tag", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "5000"}), 0, Refuse, ReasonInvalidTag},
 		{"ambiguous", func(c *Config) { c.Algorithms = []string{"scrypt-aux", "sha256d-aux"} }, nil, rumor(alice, 10, baseTags(dA, 5000)...), 0, Refuse, ReasonAmbiguousAlgorithm},
@@ -237,13 +240,13 @@ func TestRigLifecycle(t *testing.T) {
 	if e, ok := rig.Get(bob, dB); !ok || e.State != Done {
 		t.Fatal(e)
 	}
-	rig.Prune(100)
+	rig.Prune(99)
 	if _, ok := rig.Get(bob, dB); !ok {
 		t.Fatal("kept until its expiration")
 	}
-	rig.Prune(101)
+	rig.Prune(100)
 	if _, ok := rig.Get(bob, dB); ok {
-		t.Fatal("pruned after expiration")
+		t.Fatal("forgotten once its expiration has come")
 	}
 	// An ask with want that expires first ends expired.
 	rig.Ask(rumor(alice, 200, append(baseTags(dD, 300), nostr.Tag{"want", "30z00"})...), 200)
@@ -451,6 +454,7 @@ func TestReportRequest(t *testing.T) {
 		"two every":       {{"expiration", "100"}, {"every", "60"}, {"every", "60"}},
 		"no expiration":   {{"every", "60"}},
 		"two expirations": {{"expiration", "100"}, {"expiration", "100"}},
+		"expiration 2^53": {{"expiration", "9007199254740992"}},
 		"an e tag":        {{"expiration", "100"}, {"e", strings.Repeat("e", 64)}},
 	} {
 		ev := nostr.Event{Kind: KindReport, PubKey: alice, Tags: tags}
@@ -656,9 +660,13 @@ func TestRigRefusedFirstKeptUntilExpiration(t *testing.T) {
 	if sts := rig.Ask(rumor(bob, 11, baseTags(dA, 500)...), 101); len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonInvalidTag {
 		t.Fatal("answered with the final refusal again", sts)
 	}
-	rig.Prune(501)
+	rig.Prune(499)
+	if _, ok := rig.Get(bob, dA); !ok {
+		t.Fatal("kept until its expiration")
+	}
+	rig.Prune(500)
 	if _, ok := rig.Get(bob, dA); ok {
-		t.Fatal("pruned after its expiration")
+		t.Fatal("forgotten at its expiration")
 	}
 	dB := strings.Repeat("b", 64)
 	if sts := rig.Ask(rumor(bob, 12, nostr.Tag{"d", dB}, nostr.Tag{"expiration", "soon"}, nostr.Tag{"b", bind}), 502); len(sts) != 0 {

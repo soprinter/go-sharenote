@@ -112,7 +112,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `steps`: per step, `{"case", "statuses": [status…]}` — a rig built from `rig`, the steps fed in order. A status has
   the keys `d`, `e`, `state` and only those of `g`, `z`, `queue` (number), `progress` (`[notes, zbit]`), `rate`
   (string), `reason` that it carries. A `mined` step is one note of that weight; a weight below 1z00's is no note
-  and changes nothing. Once an ask has notes, every status for it carries `progress`.
+  and changes nothing. Once an ask has notes, every status for it carries `progress`. A `forget` step forgets every
+  ended ask whose expiration has come (expiration ≤ `now`) and has no statuses.
 
 ### `snp09.json`
 
@@ -139,6 +140,7 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |
 | `delivery` | `orders` (SNP-06 order bodies), `deliveries`: [{`order`: index into `orders`, `record`: hex}] — one checker per order, one received store for all | `checks`: per delivery the failing delivery check (1–4) or `null` |
 | `status` | `rumor` | `valid` |
+| `report_request` | `rumor` | `valid` — well-formed (a request received expired is still well-formed) |
 | `rig` | `rig` (as in snp08.json), `steps` (as in snp08.json; an input `kind` may also be `progress`: the running ask's progress status, none when nothing runs) | `steps`: per step `{"case", "statuses"}` |
 | `invoice` | `hrp`, `network`, `owed_msat` | `pay` |
 | `block_zbit` | `bits` (compact, a number), `zbit` | `max` — the largest Z-bit whose target is at least the parent target of `bits`, `clamped` — `zbit` clamped to it (SNP-07 §Blocks); each `null` when no Z-bit reaches the target |

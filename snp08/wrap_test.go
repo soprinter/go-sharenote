@@ -1,6 +1,7 @@
 package snp08
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -141,4 +142,79 @@ func forgeWrap(t *testing.T, rumor nostr.Event, sealer, recipient string) nostr.
 		t.Fatal(err)
 	}
 	return w
+}
+
+// keyring is a Sealer that never exposes its secret and can be locked, as a keyring or a NIP-46 signer would be.
+type keyring struct {
+	key    SecretKey
+	locked bool
+}
+
+var errLocked = errors.New("key locked")
+
+func (k *keyring) PublicKey() string { return k.key.PublicKey() }
+
+func (k *keyring) Sign(ctx context.Context, e *nostr.Event) error {
+	if k.locked {
+		return errLocked
+	}
+	return k.key.Sign(ctx, e)
+}
+
+func (k *keyring) Encrypt(ctx context.Context, peer, plaintext string) (string, error) {
+	if k.locked {
+		return "", errLocked
+	}
+	return k.key.Encrypt(ctx, peer, plaintext)
+}
+
+func (k *keyring) Decrypt(ctx context.Context, peer, ciphertext string) (string, error) {
+	if k.locked {
+		return "", errLocked
+	}
+	return k.key.Decrypt(ctx, peer, ciphertext)
+}
+
+func TestWrapWithSealer(t *testing.T) {
+	ctx := context.Background()
+	ownerKey, _ := NewSecretKey(nostr.GeneratePrivateKey())
+	rigSecret := nostr.GeneratePrivateKey()
+	rigKey, _ := NewSecretKey(rigSecret)
+	owner, rig := &keyring{key: ownerKey}, &keyring{key: rigKey}
+	r := Ask{Owner: owner.PublicKey(), CreatedAt: 1731000000, D: dA, Expiration: 1731086400, Binding: []byte{0xcd}}.Rumor()
+	w, err := WrapWith(ctx, r, owner, rig.PublicKey(), WrapOptions{Expiration: 1731086400})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The two constructions are one: the hex-key Unwrap opens a WrapWith wrap, UnwrapWith a Wrap wrap.
+	if got, err := Unwrap(&w, rigSecret); err != nil || got.ID != r.ID {
+		t.Fatal(got, err)
+	}
+	w2, err := Wrap(r, ownerKey.secret, rig.PublicKey(), WrapOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := UnwrapWith(ctx, &w2, rig); err != nil || got.ID != r.ID || got.PubKey != owner.PublicKey() {
+		t.Fatal(got, err)
+	}
+	// A locked key fails, its error kept.
+	rig.locked = true
+	if _, err := UnwrapWith(ctx, &w, rig); !errors.Is(err, ErrWrap) || !errors.Is(err, errLocked) {
+		t.Fatal(err)
+	}
+	owner.locked = true
+	if _, err := WrapWith(ctx, r, owner, rig.PublicKey(), WrapOptions{}); !errors.Is(err, errLocked) {
+		t.Fatal(err)
+	}
+	owner.locked, rig.locked = false, false
+	// A wrap naming another recipient in its p tag is not addressed to this key.
+	if _, err := UnwrapWith(ctx, &w, owner); !errors.Is(err, ErrWrap) {
+		t.Fatal(err)
+	}
+	if _, err := WrapWith(ctx, r, owner, "not a key", WrapOptions{}); err == nil {
+		t.Fatal("a recipient that is no x-only key")
+	}
+	if _, err := Unwrap(&w, "zz"); !errors.Is(err, ErrWrap) {
+		t.Fatal(err)
+	}
 }
