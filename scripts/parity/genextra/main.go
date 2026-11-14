@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"strconv"
 	"strings"
@@ -282,6 +283,11 @@ func generate(w io.Writer) error {
 		{"done", nostr.Tags{{"state", "done"}}},
 		{"done with progress", nostr.Tags{{"state", "done"}, {"progress", "1", "12z00"}}},
 		{"done with progress of 0 notes", nostr.Tags{{"state", "done"}, {"progress", "0", "12z00"}}},
+		{"done with progress of an empty Z-bit", nostr.Tags{{"state", "done"}, {"progress", "1", ""}}},
+		{"done with progress of 0z00", nostr.Tags{{"state", "done"}, {"progress", "1", "0z00"}}},
+		{"done with progress of 1z00", nostr.Tags{{"state", "done"}, {"progress", "1", "1z00"}}},
+		{"queued with progress", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "2"}, {"progress", "3", "14z00"}}},
+		{"refused with progress", nostr.Tags{{"state", "refused"}, {"progress", "1", "12z00"}, {"reason", "immutable"}}},
 		{"done with g and z", nostr.Tags{{"state", "done"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
 		{"expired with a reason", nostr.Tags{{"state", "expired"}, {"reason", "stopped"}}},
 		{"failed, stopped", nostr.Tags{{"state", "failed"}, {"reason", "stopped"}}},
@@ -353,6 +359,52 @@ func generate(w io.Writer) error {
 			step("C until 2000, queued", obj{"kind": "ask", "now": 1002, "rumor": ask(d3, 1002, 2000)}),
 			step("at 1010 A and B end, B never runs; C runs", obj{"kind": "tick", "now": 1010}),
 			step("C mines a note", obj{"kind": "mined", "now": 1011, "weight": w12}),
+		},
+	})
+
+	w1 := snp01.MustParseZBit("1z00").Weight()
+	add("rig: progress on every status once an ask has notes; a weight below 1z00 is no note", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
+		"steps": []obj{
+			step("A wants 14z00", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 5000, nostr.Tag{"want", "14z00"})}),
+			step("a weight of 1: no note", obj{"kind": "mined", "now": 1001, "weight": "1"}),
+			step("a weight just below 1z00: no note", obj{"kind": "mined", "now": 1001, "weight": new(big.Int).Sub(w1, big.NewInt(1)).String()}),
+			step("progress: none yet", obj{"kind": "progress", "now": 1002}),
+			step("A mines a 1z00 note", obj{"kind": "mined", "now": 1003, "weight": w1.String()}),
+			step("A mines a 12z00 note", obj{"kind": "mined", "now": 1004, "weight": w12}),
+			step("progress: two notes", obj{"kind": "progress", "now": 1005}),
+			step("B with priority 1 preempts A: A queued with its progress", obj{"kind": "ask", "now": 1006, "rumor": ask(d2, 1006, 5000, nostr.Tag{"priority", "1"})}),
+			step("A, newer, changing the binding: refused with A's progress", obj{"kind": "ask", "now": 1007, "rumor": nostr.Event{Kind: 1728, PubKey: owner,
+				CreatedAt: 1007, Tags: nostr.Tags{{"d", d1}, {"expiration", "5000"}, {"b", "00"}, {"want", "14z00"}}}}),
+			step("A, newer, extending its expiration: queued with its progress", obj{"kind": "ask", "now": 1008, "rumor": ask(d1, 1008, 5500, nostr.Tag{"want", "14z00"})}),
+			step("the operator stops B: A runs with its progress", obj{"kind": "stop", "now": 1009, "owner": owner, "d": d2}),
+			step("A mines a 14z50 note: done with its progress", obj{"kind": "mined", "now": 1010, "weight": snp01.MustParseZBit("14z50").Weight().String()}),
+			step("A again: done again, with its progress", obj{"kind": "ask", "now": 1011, "rumor": ask(d1, 1011, 6000)}),
+		},
+	})
+
+	expTag := func(dd string, created int64, exp string, extra ...nostr.Tag) nostr.Event {
+		return nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: nostr.Timestamp(created),
+			Tags: append(nostr.Tags{{"d", dd}, {"expiration", exp}, {"b", strings.Repeat("cd", 32)}}, extra...)}
+	}
+	add("rig: an ask without a valid expiration is dropped; a refused first version stays final", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
+		"steps": []obj{
+			step("no expiration", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
+				Tags: nostr.Tags{{"d", d1}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("expiration soon", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "soon")}),
+			step("expiration +5000", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "+5000")}),
+			step("expiration 05000", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "05000")}),
+			step("expiration -1", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "-1")}),
+			step("expiration empty", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "")}),
+			step("expiration 1.5e3", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "1.5e3")}),
+			step("no invalid version was kept: A is a first version and runs", obj{"kind": "ask", "now": 1001, "rumor": ask(d1, 1001, 1100)}),
+			step("A, newer, without a valid expiration: dropped, A as it was", obj{"kind": "ask", "now": 1002, "rumor": expTag(d1, 1002, "later", nostr.Tag{"b", "00"})}),
+			step("B with an invalid tag before its expiration: refused", obj{"kind": "ask", "now": 1003, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1003,
+				Tags: nostr.Tags{{"d", d2}, {"want", "x"}, {"expiration", "5000"}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("B again, valid: the refusal is final", obj{"kind": "ask", "now": 1004, "rumor": ask(d2, 1004, 5000)}),
+			step("A ends at 1100; B again: still refused", obj{"kind": "ask", "now": 1100, "rumor": ask(d2, 1100, 5000)}),
+			step("A again, newer, without a valid expiration: dropped, even though final", obj{"kind": "ask", "now": 1101, "rumor": expTag(d1, 1101, "x")}),
 		},
 	})
 

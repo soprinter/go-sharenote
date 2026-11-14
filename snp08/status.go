@@ -66,9 +66,22 @@ type Progress struct {
 	Weight *big.Int
 }
 
+// minNoteWeight is the weight of 1z00, the smallest note (SNP-01: z ≥ 1).
+var minNoteWeight = snp01.ZBit{Z: 1}.Weight()
+
+// ZBit is the progress tag's Z-bit: the weight read back (SNP-01 §Adding notes). It is false when the progress has
+// no notes, or a weight no sum of notes has — below 1z00's — or beyond the read-back range; such progress is no tag.
+func (p Progress) ZBit() (snp01.ZBit, bool) {
+	if p.Notes == 0 || p.Weight == nil || p.Weight.Cmp(minNoteWeight) < 0 {
+		return snp01.ZBit{}, false
+	}
+	z, err := snp01.FromWeight(p.Weight)
+	return z, err == nil
+}
+
 // Status is a kind:1729 status. G and Z are set exactly for queued and running asks (defaults resolved), Queue for
 // queued ones (its place in the queue order, the running ask being 1), Reason for refused and failed ones; Progress
-// is set once the ask has notes, Rate only while running, both optional.
+// is set on every status once the ask has notes, Rate only while running, optional.
 type Status struct {
 	D        string
 	E        string // rumor id of the version applied
@@ -81,7 +94,8 @@ type Status struct {
 	Reason   Reason
 }
 
-// Rumor returns the status as a kind:1729 rumor from rig.
+// Rumor returns the status as a kind:1729 rumor from rig. A Progress that reads back as no Z-bit (Progress.ZBit) is
+// no progress tag, so the rumor is always one ParseStatus accepts for a well-formed status.
 func (s Status) Rumor(rig string, createdAt nostr.Timestamp) nostr.Event {
 	r := nostr.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindStatus, Content: "",
 		Tags: nostr.Tags{{"d", s.D}, {"e", s.E}, {"state", string(s.State)}}}
@@ -95,11 +109,9 @@ func (s Status) Rumor(rig string, createdAt nostr.Timestamp) nostr.Event {
 		r.Tags = append(r.Tags, nostr.Tag{"queue", strconv.Itoa(s.Queue)})
 	}
 	if s.Progress != nil {
-		z := ""
-		if zb, err := snp01.FromWeight(s.Progress.Weight); err == nil {
-			z = zb.String()
+		if z, ok := s.Progress.ZBit(); ok {
+			r.Tags = append(r.Tags, nostr.Tag{"progress", strconv.FormatUint(s.Progress.Notes, 10), z.String()})
 		}
-		r.Tags = append(r.Tags, nostr.Tag{"progress", strconv.FormatUint(s.Progress.Notes, 10), z})
 	}
 	if s.Rate != nil {
 		r.Tags = append(r.Tags, nostr.Tag{"rate", s.Rate.String()})

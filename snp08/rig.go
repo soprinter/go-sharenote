@@ -71,8 +71,9 @@ type Decision struct {
 }
 
 // Apply decides what one received kind:1728 rumor does to the ask it names — SNP-08 §Versions, §Lifecycle and
-// §Expiration, without the queue: the author must be an owner; a rumor without a valid d (64 lowercase hex) is
-// dropped, since no status could name it; a rumor received expired is dropped unless it
+// §Expiration, without the queue: the author must be an owner; a rumor without a valid d (64 lowercase hex) or
+// expiration (a decimal) is dropped, since no status could name it and nothing would bound keeping it; a rumor
+// received expired is dropped unless it
 // updates a held ask; a final ask answers with its final status again; an older or equal version is ignored; tags
 // must be valid; g resolves against the rig's algorithms; b, g and identity are fixed; expiration may be bounded
 // (over-limit); a new ask is refused queue-full when live already holds MaxQueue asks. cur is the held entry or nil.
@@ -85,12 +86,12 @@ func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Dec
 		return Decision{Effect: Silent}
 	}
 	d, exp, hasExp := peek(rumor)
-	if !evt.IsHex64(d) {
+	if !evt.IsHex64(d) || !hasExp {
 		return Decision{Effect: Silent}
 	}
 	v, perr := ParseAsk(rumor)
-	v.D = d
-	if hasExp && exp <= now && cur == nil {
+	v.D, v.Expiration = d, exp // a refused first version is kept until its expiration
+	if exp <= now && cur == nil {
 		return Decision{Effect: Silent, Version: v}
 	}
 	if cur != nil && cur.State.Final() {
@@ -147,8 +148,8 @@ func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Dec
 	return Decision{Effect: Accept, Version: v, Next: &next}
 }
 
-// peek reads d and expiration leniently, before validation: the rig needs them to find the ask and to drop a rumor
-// received expired whatever its other tags.
+// peek reads d and expiration before the other tags: the rig needs them to find the ask, to drop a rumor received
+// expired whatever its other tags, and to keep a refused first version until its expiration.
 func peek(r *nostr.Event) (d string, exp int64, ok bool) {
 	d, _ = evt.Value(r, "d")
 	if v, has := evt.Value(r, "expiration"); has {
@@ -207,6 +208,8 @@ func (r *Rig) queue() []*Entry {
 	return q
 }
 
+// status is a status for a: g and z while queued or running, queue while queued, and progress on every status
+// once a has notes (SNP-08 §The status).
 func (r *Rig) status(a *Entry, versionID string, state State, reason Reason) Status {
 	st := Status{D: a.D, E: versionID, State: state, Reason: reason}
 	if state == Queued || state == Running {
@@ -214,6 +217,9 @@ func (r *Rig) status(a *Entry, versionID string, state State, reason Reason) Sta
 	}
 	if state == Queued {
 		st.Queue = slices.Index(r.queue(), a) + 1
+	}
+	if a.Progress.Notes > 0 {
+		st.Progress = &Progress{Notes: a.Progress.Notes, Weight: new(big.Int).Set(a.Progress.Weight)}
 	}
 	return st
 }
@@ -270,6 +276,10 @@ func (r *Rig) Ask(rumor *nostr.Event, now int64) []Status {
 	case Refuse:
 		if dec.Next != nil {
 			r.asks[k] = dec.Next
+			return append(out, r.status(dec.Next, dec.Version.ID, Refused, dec.Reason))
+		}
+		if cur != nil { // a refused later version leaves the ask as it was; its status carries the ask's progress
+			return append(out, r.status(cur, dec.Version.ID, Refused, dec.Reason))
 		}
 		return append(out, Status{D: d, E: dec.Version.ID, State: Refused, Reason: dec.Reason})
 	}
@@ -310,11 +320,12 @@ func (r *Rig) Tick(now int64) []Status {
 }
 
 // Mined adds one new note's SNP-01 weight to the running ask's progress (the caller counts each proof once); the ask
-// is done when its progress reaches the weight of want. Expired asks end first (Tick).
+// is done when its progress reaches the weight of want. A weight below 1z00's is no note's and adds nothing (SNP-01:
+// z ≥ 1). Expired asks end first (Tick).
 func (r *Rig) Mined(weight *big.Int, now int64) []Status {
 	out := r.Tick(now)
 	a := r.head
-	if a == nil {
+	if a == nil || weight == nil || weight.Cmp(minNoteWeight) < 0 {
 		return out
 	}
 	if a.Progress.Weight == nil {
@@ -369,18 +380,14 @@ func (r *Rig) Get(owner, d string) (Entry, bool) {
 	return *a, true
 }
 
-// Progress returns the running ask's status for the periodic progress a rig sends while running; it carries
-// progress once the ask has notes.
+// Progress returns the running ask's status for the periodic progress a rig sends while running; like every status,
+// it carries progress once the ask has notes.
 func (r *Rig) Progress() (Status, bool) {
 	a := r.head
 	if a == nil {
 		return Status{}, false
 	}
-	st := r.status(a, a.Version.ID, Running, "")
-	if a.Progress.Notes > 0 {
-		st.Progress = &Progress{Notes: a.Progress.Notes, Weight: new(big.Int).Set(a.Progress.Weight)}
-	}
-	return st, true
+	return r.status(a, a.Version.ID, Running, ""), true
 }
 
 // Prune forgets final asks whose expiration has passed: a rig keeps each ask's state until its expiration.

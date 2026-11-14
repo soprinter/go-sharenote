@@ -6,6 +6,32 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-11-14
+
+Follows snps SNP-08 progress and expiration (M6.3, from hashub's asks engine; `vectors/snp08.json` updated).
+Byte-identical outcomes with sharenotejs and sharenotelib on every vector file and `scripts/parity/extra.json`.
+
+### Changed
+
+- `snp08.Rig`: once an ask has notes every status for it carries `Progress` — queued after preemption, refused later
+  version, done, expired, failed, and a final status answered again — not only the periodic `Progress()` status.
+- `snp08.Apply` / `Rig.Ask`: an ask without a valid `expiration` (a decimal) is dropped without a status, like one
+  without a valid `d`, whatever the ask's state; it was refused `invalid-tag`.
+- `snp08.Rig.Mined`: a weight below 1z00's is no note and adds nothing (SNP-01: z ≥ 1).
+
+### Fixed
+
+- `snp08.Status.Rumor` wrote an empty progress Z-bit (which `ParseStatus` rejects) for a progress below 1z00, of no
+  notes, or beyond the read-back range; such progress is now no tag, so `Rumor` writes only what `ParseStatus`
+  accepts.
+- A refused first version kept `Expiration` 0 when an invalid tag preceded its `expiration`, so `Rig.Prune`
+  forgot it at once; it is now kept, final, until its expiration.
+- `snp09`: the scheme is compared in ASCII, not by Unicode case folding (`httpſ://` no longer passes as `https`).
+
+### Added
+
+- `snp08.Progress.ZBit`: the progress tag's read-back Z-bit, false when the progress is no tag.
+
 ## [2.2.0] - 2026-11-14
 
 Follows the snps clarifications "batch 4" and SNP-07 time rolling (snps `main` 9d22a4e, 3b50fac; no vector

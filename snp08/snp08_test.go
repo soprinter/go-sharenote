@@ -103,6 +103,11 @@ func TestApply(t *testing.T) {
 		{"short d: dropped", nil, nil, rumor(alice, 10, baseTags("ab", 5000)...), 0, Silent, ""},
 		{"uppercase d: dropped", nil, nil, rumor(alice, 10, baseTags(strings.ToUpper(dA), 5000)...), 0, Silent, ""},
 		{"valueless d: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d"}, nostr.Tag{"expiration", "5000"}, nostr.Tag{"b", bind}), 0, Silent, ""},
+		{"no expiration: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"b", bind}), 0, Silent, ""},
+		{"expiration not a decimal: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "soon"}, nostr.Tag{"b", bind}), 0, Silent, ""},
+		{"expiration with a sign: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "+5000"}, nostr.Tag{"b", bind}), 0, Silent, ""},
+		{"expiration with a leading zero: dropped", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "05000"}, nostr.Tag{"b", bind}), 0, Silent, ""},
+		{"update without a valid expiration: dropped", nil, cur, rumor(alice, 11, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "later"}, nostr.Tag{"b", bind}), 0, Silent, ""},
 		{"invalid tag", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "5000"}), 0, Refuse, ReasonInvalidTag},
 		{"ambiguous", func(c *Config) { c.Algorithms = []string{"scrypt-aux", "sha256d-aux"} }, nil, rumor(alice, 10, baseTags(dA, 5000)...), 0, Refuse, ReasonAmbiguousAlgorithm},
 		{"unsupported", nil, nil, rumor(alice, 10, append(baseTags(dA, 5000), nostr.Tag{"g", "sha256d"})...), 0, Refuse, ReasonUnsupportedAlgorithm},
@@ -146,6 +151,15 @@ func TestApply(t *testing.T) {
 	done.State = Done
 	if Apply(&c, &done, rumor(alice, 1, baseTags(dA, 5000)...), now, 0).Effect != AnswerFinal {
 		t.Fatal("final")
+	}
+	// ... but a rumor without a valid expiration is dropped before anything, like one without a valid d.
+	if Apply(&c, &done, rumor(alice, 99, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "x"}, nostr.Tag{"b", bind}), now, 0).Effect != Silent {
+		t.Fatal("no valid expiration on a final ask")
+	}
+	// A refused first version keeps its expiration, even when an invalid tag precedes it.
+	ref := Apply(&c, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"want", "20"}, nostr.Tag{"expiration", "5000"}, nostr.Tag{"b", bind}), now, 0)
+	if ref.Effect != Refuse || ref.Reason != ReasonInvalidTag || ref.Next == nil || ref.Next.Version.Expiration != 5000 {
+		t.Fatal("refused first version expiration", ref)
 	}
 	// Apply never modifies cur.
 	before := *cur
@@ -393,7 +407,6 @@ func TestStatusRumor(t *testing.T) {
 		"g on refused":         {D: dA, E: e, State: Refused, G: "scrypt-aux", Reason: ReasonOverLimit},
 		"queue on running":     {D: dA, E: e, State: Running, G: "scrypt-aux", Z: "12z00", Queue: 1},
 		"rate on queued":       {D: dA, E: e, State: Queued, G: "scrypt-aux", Z: "12z00", Queue: 1, Rate: big.NewInt(1)},
-		"progress of 0 notes":  {D: dA, E: e, State: Done, Progress: &Progress{Notes: 0, Weight: snp01.MustParseZBit("1z00").Weight()}},
 	}
 	for name, s := range bad {
 		r := s.Rumor(bob, 5)
@@ -524,5 +537,137 @@ func TestTickEndsAllExpiredFirst(t *testing.T) {
 	}
 	if rig.Head() != nil {
 		t.Fatal("nothing runs")
+	}
+}
+
+// TestStatusProgressTag: Rumor writes progress only when it reads back as a Z-bit, at least 1z00 (SNP-01: z ≥ 1);
+// ParseStatus rejects a progress tag of no notes or no Z-bit.
+func TestStatusProgressTag(t *testing.T) {
+	e := strings.Repeat("e", 64)
+	w1 := snp01.MustParseZBit("1z00").Weight()
+	below := new(big.Int).Sub(w1, big.NewInt(1))
+	for _, tc := range []struct {
+		name string
+		p    *Progress
+		tag  string // "" when no progress tag is written
+	}{
+		{"one 1z00 note", &Progress{Notes: 1, Weight: w1}, "1z00"},
+		{"two 12z00 notes", &Progress{Notes: 2, Weight: new(big.Int).Mul(snp01.MustParseZBit("12z00").Weight(), big.NewInt(2))}, "13z00"},
+		{"below 1z00", &Progress{Notes: 1, Weight: below}, ""},
+		{"weight 1", &Progress{Notes: 1, Weight: big.NewInt(1)}, ""},
+		{"weight 0", &Progress{Notes: 1, Weight: new(big.Int)}, ""},
+		{"nil weight", &Progress{Notes: 1}, ""},
+		{"no notes", &Progress{Notes: 0, Weight: w1}, ""},
+		{"beyond the read-back range", &Progress{Notes: 1, Weight: new(big.Int).Lsh(big.NewInt(1), 400)}, ""},
+	} {
+		s := Status{D: dA, E: e, State: Done, Progress: tc.p}
+		r := s.Rumor(bob, 5)
+		p, err := ParseStatus(&r)
+		if err != nil {
+			t.Fatalf("%s: Rumor wrote a status ParseStatus rejects: %v", tc.name, err)
+		}
+		if p.ProgressZ != tc.tag || (tc.tag != "") != (p.ProgressNotes == tc.p.Notes && p.ProgressNotes > 0) {
+			t.Errorf("%s: progress %d %q, want %q", tc.name, p.ProgressNotes, p.ProgressZ, tc.tag)
+		}
+	}
+	for name, tag := range map[string]nostr.Tag{
+		"0 notes":           {"progress", "0", "12z00"},
+		"empty Z-bit":       {"progress", "1", ""},
+		"0z00":              {"progress", "1", "0z00"},
+		"no Z-bit":          {"progress", "1"},
+		"notes not decimal": {"progress", "x", "12z00"},
+	} {
+		r := nostr.Event{Kind: KindStatus, Tags: nostr.Tags{{"d", dA}, {"e", e}, {"state", "done"}, tag}}
+		if _, err := ParseStatus(&r); !errors.Is(err, ErrStatus) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestRigProgressOnEveryStatus: once an ask has notes every status for it carries progress — preempted, refused
+// later version, done, answered final again; a weight below 1z00 is no note.
+func TestRigProgressOnEveryStatus(t *testing.T) {
+	rig, _ := NewRig(cfg())
+	w12 := snp01.MustParseZBit("12z00").Weight()
+	dB := strings.Repeat("b", 64)
+	has := func(sts []Status, i int, notes uint64, z string) {
+		t.Helper()
+		if i >= len(sts) || sts[i].Progress == nil {
+			t.Fatalf("status %d of %v: no progress", i, sts)
+		}
+		got, ok := sts[i].Progress.ZBit()
+		if !ok || sts[i].Progress.Notes != notes || got.String() != z {
+			t.Fatalf("status %d: progress %d %v, want %d %s", i, sts[i].Progress.Notes, got, notes, z)
+		}
+	}
+	rig.Ask(rumor(bob, 10, append(baseTags(dA, 5000), nostr.Tag{"want", "14z00"})...), 10)
+	if sts := rig.Mined(big.NewInt(1), 11); len(sts) != 0 || rig.Head().Progress.Notes != 0 {
+		t.Fatal("a weight below 1z00 is no note", sts)
+	}
+	if sts := rig.Mined(new(big.Int).Sub(snp01.MustParseZBit("1z00").Weight(), big.NewInt(1)), 11); len(sts) != 0 || rig.Head().Progress.Notes != 0 {
+		t.Fatal("just below 1z00 is no note", sts)
+	}
+	if st, _ := rig.Progress(); st.Progress != nil {
+		t.Fatal("no notes, no progress")
+	}
+	rig.Mined(w12, 12)
+	st, _ := rig.Progress()
+	has([]Status{st}, 0, 1, "12z00")
+	// Alice outranks Bob: his A is preempted back to queued, with its progress; her B runs without any.
+	sts := rig.Ask(rumor(alice, 13, baseTags(dB, 5000)...), 13)
+	if len(sts) != 3 || sts[1].State != Queued || sts[2].State != Running || sts[2].Progress != nil {
+		t.Fatal(sts)
+	}
+	has(sts, 1, 1, "12z00")
+	// A refused later version of A carries A's progress.
+	sts = rig.Ask(rumor(bob, 14, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "5000"}, nostr.Tag{"b", "00"}), 14)
+	if len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonImmutable {
+		t.Fatal(sts)
+	}
+	has(sts, 0, 1, "12z00")
+	rig.Stop(alice, dB, 15) // A runs again
+	rig.Mined(w12, 16)
+	sts = rig.Mined(new(big.Int).Mul(w12, big.NewInt(2)), 17)
+	if len(sts) != 1 || sts[0].State != Done {
+		t.Fatal(sts)
+	}
+	has(sts, 0, 3, "14z00")
+	// The final status, answered again, carries it too; every one is a rumor ParseStatus accepts with it.
+	sts = rig.Ask(rumor(bob, 18, baseTags(dA, 6000)...), 18)
+	has(sts, 0, 3, "14z00")
+	r := sts[0].Rumor(bob, 18)
+	if p, err := ParseStatus(&r); err != nil || p.ProgressNotes != 3 || p.ProgressZ != "14z00" {
+		t.Fatal(p, err)
+	}
+}
+
+// TestRigRefusedFirstKeptUntilExpiration: a refused first version is final until its expiration, then pruned; a
+// version without a valid expiration is dropped and nothing is kept.
+func TestRigRefusedFirstKeptUntilExpiration(t *testing.T) {
+	rig, _ := NewRig(cfg())
+	sts := rig.Ask(rumor(bob, 10, nostr.Tag{"d", dA}, nostr.Tag{"want", "x"}, nostr.Tag{"expiration", "500"}, nostr.Tag{"b", bind}), 10)
+	if len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonInvalidTag {
+		t.Fatal(sts)
+	}
+	rig.Prune(100)
+	if e, ok := rig.Get(bob, dA); !ok || e.State != Refused || e.Version.Expiration != 500 {
+		t.Fatal("a refused first version is final until its expiration", e, ok)
+	}
+	if sts := rig.Ask(rumor(bob, 11, baseTags(dA, 500)...), 101); len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonInvalidTag {
+		t.Fatal("answered with the final refusal again", sts)
+	}
+	rig.Prune(501)
+	if _, ok := rig.Get(bob, dA); ok {
+		t.Fatal("pruned after its expiration")
+	}
+	dB := strings.Repeat("b", 64)
+	if sts := rig.Ask(rumor(bob, 12, nostr.Tag{"d", dB}, nostr.Tag{"expiration", "soon"}, nostr.Tag{"b", bind}), 502); len(sts) != 0 {
+		t.Fatal("no valid expiration: dropped", sts)
+	}
+	if _, ok := rig.Get(bob, dB); ok {
+		t.Fatal("nothing kept")
+	}
+	if sts := rig.Ask(rumor(bob, 13, baseTags(dB, 900)...), 503); len(sts) != 2 || sts[1].State != Running {
+		t.Fatal("then a valid version is a first version", sts)
 	}
 }

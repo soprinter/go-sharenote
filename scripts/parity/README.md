@@ -111,7 +111,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 
 - `steps`: per step, `{"case", "statuses": [status…]}` — a rig built from `rig`, the steps fed in order. A status has
   the keys `d`, `e`, `state` and only those of `g`, `z`, `queue` (number), `progress` (`[notes, zbit]`), `rate`
-  (string), `reason` that it carries.
+  (string), `reason` that it carries. A `mined` step is one note of that weight; a weight below 1z00's is no note
+  and changes nothing. Once an ask has notes, every status for it carries `progress`.
 
 ### `snp09.json`
 

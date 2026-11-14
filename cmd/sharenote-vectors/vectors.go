@@ -769,12 +769,9 @@ func statusOut(s snp08.Status) obj {
 		m["queue"] = s.Queue
 	}
 	if s.Progress != nil {
-		z, err := snp01.FromWeight(s.Progress.Weight)
-		zs := ""
-		if err == nil {
-			zs = z.String()
+		if z, ok := s.Progress.ZBit(); ok {
+			m["progress"] = []any{s.Progress.Notes, z.String()}
 		}
-		m["progress"] = []any{s.Progress.Notes, zs}
 	}
 	if s.Rate != nil {
 		m["rate"] = s.Rate.String()

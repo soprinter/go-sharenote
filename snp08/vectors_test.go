@@ -42,6 +42,11 @@ func (s Status) asMap() map[string]any {
 	if s.Queue > 0 {
 		m["queue"] = float64(s.Queue)
 	}
+	if s.Progress != nil {
+		if z, ok := s.Progress.ZBit(); ok {
+			m["progress"] = []any{float64(s.Progress.Notes), z.String()}
+		}
+	}
 	if s.Reason != "" {
 		m["reason"] = string(s.Reason)
 	}
