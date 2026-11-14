@@ -24,6 +24,24 @@ func CheckSubmission(note []byte, bits uint32) (snp01.Note, error) {
 	return n, nil
 }
 
+// CheckSubmission is the NSP's check of a BlockSubmission's note for the template t it names: CheckSubmission
+// with t's bits, and the header time within t's rolling range (time to time + 600 s), where the NSP MUST accept a
+// block. A time outside it is an INVALID_ARGUMENT status error.
+func (t *Template) CheckSubmission(note []byte) (snp01.Note, error) {
+	n, err := CheckSubmission(note, t.Bits)
+	if err != nil {
+		return snp01.Note{}, err
+	}
+	p, err := snp02.UnpackProof(n.Nonce) // verified above
+	if err != nil {
+		return snp01.Note{}, status.Errorf(codes.InvalidArgument, "note proof: %v", err)
+	}
+	if err := t.CheckTime(p.Header.Time()); err != nil {
+		return snp01.Note{}, status.Error(codes.InvalidArgument, err.Error())
+	}
+	return n, nil
+}
+
 // TemplateNotFound is the status for an unknown or expired template id.
 func TemplateNotFound(id string) error {
 	return status.Errorf(codes.NotFound, "unknown or expired template %q", id)

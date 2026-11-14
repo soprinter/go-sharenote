@@ -38,6 +38,22 @@ type Template struct {
 	AuxBranch      snp02.Branch
 }
 
+// MaxTimeRoll is how far past the template's time a client may roll the header time, in seconds (SNP-07
+// §Templates): the rolling range is time to time + 600.
+const MaxTimeRoll = 600
+
+// ErrTimeRoll is returned for a header time outside the template's rolling range.
+var ErrTimeRoll = errors.New("snp07: header time outside the template's rolling range (time to time + 600 s)")
+
+// CheckTime checks that a header time lies in the template's rolling range, time to time + MaxTimeRoll: a client
+// rolls only within it, and an NSP accepts every block within it.
+func (t *Template) CheckTime(time uint32) error {
+	if time < t.Time || uint64(time) > uint64(t.Time)+MaxTimeRoll {
+		return ErrTimeRoll
+	}
+	return nil
+}
+
 // Shape errors: a template that fails one does not parse (client check 1).
 var (
 	ErrPrevBlock    = errors.New("snp07: prev_block is not 32 bytes")
@@ -134,9 +150,13 @@ func BlockIDFromDisplay(s string) ([32]byte, error) {
 
 // BlockIDToDisplay converts a raw block id to display order hex.
 func BlockIDToDisplay(raw [32]byte) string {
-	var b [32]byte
-	for i := range b {
-		b[i] = raw[31-i]
-	}
+	b := reverse(raw)
 	return hex.EncodeToString(b[:])
 }
+
+// BlockIDToDisplayBytes converts a raw block id (a header's SHA-256d, Template.prev_block) to display order bytes
+// (ChainEvent and BlockResult ids decoded from hex): the bytes reversed.
+func BlockIDToDisplayBytes(raw [32]byte) [32]byte { return reverse(raw) }
+
+// BlockIDFromDisplayBytes converts a display order block id to raw byte order: the bytes reversed.
+func BlockIDFromDisplayBytes(display [32]byte) [32]byte { return reverse(display) }
