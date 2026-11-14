@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -280,9 +281,20 @@ func TestChecks(t *testing.T) {
 	if errors.As(ErrUnpaid, &r) {
 		t.Fatal("unpaid is not a refusal")
 	}
-	// Recovering: nothing is accepted.
-	if _, err := f.ver.Pay(context.Background(), &f.offer, Window{Epoch: 9}, &Call{Notes: hexes(n4)}, now); reason(err) != "binding/4" {
-		t.Fatal(err)
+	// Recovering: nothing is accepted, refused at check 4 — checks 1–3 answer first.
+	recovering := func(notes []string) string {
+		_, err := f.ver.Pay(context.Background(), &f.offer, Window{Epoch: 9}, &Call{Notes: notes}, now)
+		return reason(err)
+	}
+	for want, notes := range map[string][]string{
+		"binding/4": hexes(n4),
+		"count/1":   slices.Repeat(hexes(n4), int(f.offer.Max)+1),
+		"size/2":    {strings.Repeat("00", int(f.offer.Size)+1)},
+		"proof/3":   {"zz"},
+	} {
+		if got := recovering(notes); got != want {
+			t.Errorf("recovering: %s, want %s", got, want)
+		}
 	}
 	// Epoch 0 has no previous epoch.
 	z := newFixture(t, false)
