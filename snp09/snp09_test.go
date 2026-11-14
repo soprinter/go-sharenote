@@ -487,7 +487,9 @@ func TestEpochs(t *testing.T) {
 		t.Fatal(w)
 	}
 	// Spent entries may be lost while 8 was the highest: refuse until epoch 10, advertising 10.
-	e.Recover(8)
+	if err := e.Recover(8); err != nil {
+		t.Fatal(err)
+	}
 	w, _ = e.Window(now.Add(time.Hour))
 	if w.Accepting || w.Epoch != 10 || w.Until != uint64(e.E0+11*3600) {
 		t.Fatal(w)
@@ -495,9 +497,8 @@ func TestEpochs(t *testing.T) {
 	if w, _ := e.Window(now.Add(3 * time.Hour)); !w.Accepting || w.Epoch != 10 {
 		t.Fatal(w)
 	}
-	e.Recover(1) // an older loss never lowers the floor
-	if e.Floor != 10 {
-		t.Fatal(e.Floor)
+	if err := e.Recover(1); err != nil || e.Floor != 10 { // an older loss never lowers the floor
+		t.Fatal(e.Floor, err)
 	}
 	if (Schedule{E0: 100, Period: 10}).At(time.Unix(50, 0)) != 0 {
 		t.Fatal("before E0")
@@ -510,51 +511,67 @@ func TestEpochs(t *testing.T) {
 	}
 }
 
-// TestSchedule: a schedule is valid iff E0 ≥ 0, Period ≥ 1 and E0 + 2^32·Period ≤ MaxNumber; the last epoch of a valid
-// one ends at most at MaxNumber, and an invalid one yields epoch 0, until 0 and ErrEpochSchedule.
+// TestSchedule: a schedule is valid iff E0 ≥ 0, Period ≥ 1 and E0 + Period ≤ MaxNumber; End never overflows and
+// refuses exactly the epochs whose until is above MaxNumber.
 func TestSchedule(t *testing.T) {
-	const maxPeriod = 1<<21 - 1 // the largest period with E0 below 2^32
+	const month = 30 * 24 * 3600
 	for _, c := range []struct {
-		s    Schedule
-		last uint64 // Until(2^32 − 1); 0 when invalid
+		s     Schedule
+		valid bool
+		e     uint32
+		end   uint64 // End(e); 0 = ErrEpochRange (valid schedule)
 	}{
-		{Schedule{E0: 0, Period: 1}, 1 << 32},
-		{Schedule{E0: 1731000000, Period: 3600}, 1731000000 + 3600<<32},
-		{Schedule{E0: 0, Period: maxPeriod}, maxPeriod << 32},
-		{Schedule{E0: 1<<32 - 1, Period: maxPeriod}, MaxNumber}, // the last epoch ends exactly at the bound
-		{Schedule{E0: MaxNumber - 1<<32, Period: 1}, MaxNumber}, // the largest E0
-		{Schedule{E0: 1 << 32, Period: maxPeriod}, 0},           // one past, by E0
-		{Schedule{E0: 1<<32 - 1, Period: maxPeriod + 1}, 0},     // one past, by Period
-		{Schedule{E0: MaxNumber - 1<<32 + 1, Period: 1}, 0},
-		{Schedule{E0: MaxNumber, Period: 1}, 0},
-		{Schedule{E0: math.MaxInt64, Period: 1}, 0},
-		{Schedule{E0: -1, Period: 3600}, 0},
-		{Schedule{E0: math.MinInt64, Period: 3600}, 0},
-		{Schedule{E0: 0, Period: 0}, 0},
-		{Schedule{E0: 0, Period: -1}, 0},
-		{Schedule{E0: 0, Period: MaxNumber}, 0},
-		{Schedule{E0: 0, Period: math.MaxInt64}, 0},
-		{Schedule{E0: math.MaxInt64, Period: math.MaxInt64}, 0},
+		{Schedule{0, 1}, true, math.MaxUint32, 1 << 32},
+		{Schedule{1731000000, 3600}, true, 7, 1731003600 + 3600*7},
+		{Schedule{1731000000, month}, true, 0, 1731000000 + month}, // a monthly period
+		{Schedule{1731000000, month}, true, 1000, 1731000000 + 1001*month},
+		{Schedule{1731000000, month}, true, math.MaxUint32, 0},                      // its last epochs end past 2^53 − 1
+		{Schedule{1<<32 - 1, 1<<21 - 1}, true, math.MaxUint32, MaxNumber},           // the last epoch ends exactly at the bound
+		{Schedule{1 << 32, 1<<21 - 1}, true, math.MaxUint32, 0},                     // one past
+		{Schedule{1 << 32, 1<<21 - 1}, true, math.MaxUint32 - 1, 1<<53 - 1<<21 + 1}, // its epoch before still fits
+		{Schedule{MaxNumber - 1, 1}, true, 0, MaxNumber},                            // the largest E0
+		{Schedule{MaxNumber - 1, 1}, true, 1, 0},
+		{Schedule{0, MaxNumber}, true, 0, MaxNumber}, // the largest period
+		{Schedule{0, MaxNumber}, true, 1, 0},
+		{Schedule{0, MaxNumber}, true, math.MaxUint32, 0}, // (e+1)·Period above 2^64
+		{Schedule{MaxNumber, 1}, false, 0, 0},             // one past the largest E0
+		{Schedule{0, MaxNumber + 1}, false, 0, 0},         // one past the largest period
+		{Schedule{1, MaxNumber}, false, 0, 0},
+		{Schedule{math.MaxInt64, 1}, false, 0, 0},
+		{Schedule{0, math.MaxInt64}, false, 0, 0},
+		{Schedule{math.MaxInt64, math.MaxInt64}, false, 0, 0},
+		{Schedule{-1, 3600}, false, 0, 0},
+		{Schedule{math.MinInt64, 3600}, false, 0, 0},
+		{Schedule{0, 0}, false, 0, 0},
+		{Schedule{0, -1}, false, 0, 0},
 	} {
-		err := c.s.Validate()
-		if (err == nil) != (c.last != 0) || (err != nil && !errors.Is(err, ErrEpochSchedule)) {
+		if err := c.s.Validate(); (err == nil) != c.valid || (err != nil && !errors.Is(err, ErrEpochSchedule)) {
 			t.Errorf("%+v: Validate %v", c.s, err)
 		}
-		if got := c.s.Until(math.MaxUint32); got != c.last {
-			t.Errorf("%+v: Until(2^32 − 1) = %d, want %d", c.s, got, c.last)
-		}
-		if c.last == 0 {
-			if c.s.Until(0) != 0 || c.s.At(now) != 0 {
-				t.Errorf("%+v: invalid schedule yields an epoch", c.s)
+		end, err := c.s.End(c.e)
+		switch {
+		case !c.valid:
+			if !errors.Is(err, ErrEpochSchedule) || c.s.At(now) != 0 {
+				t.Errorf("%+v: End %d %v", c.s, end, err)
 			}
 			e := &Epochs{Schedule: c.s, Highest: 3, Floor: 5}
 			if w, err := e.Window(now); !errors.Is(err, ErrEpochSchedule) || w != (Window{}) || e.Highest != 3 {
 				t.Errorf("%+v: Window %+v %v", c.s, w, err)
 			}
-			continue
+			if err := e.Recover(7); !errors.Is(err, ErrEpochSchedule) || e.Floor != 5 {
+				t.Errorf("%+v: Recover %v", c.s, err)
+			}
+		case c.end == 0:
+			if !errors.Is(err, ErrEpochRange) || end != 0 {
+				t.Errorf("%+v: End(%d) = %d %v, want ErrEpochRange", c.s, c.e, end, err)
+			}
+		default:
+			if err != nil || end != c.end {
+				t.Errorf("%+v: End(%d) = %d %v, want %d", c.s, c.e, end, err, c.end)
+			}
 		}
-		if c.s.Until(0) != uint64(c.s.E0+c.s.Period) {
-			t.Errorf("%+v: Until(0)", c.s)
+		if c.s.Until(c.e) != c.end {
+			t.Errorf("%+v: Until(%d) = %d, want %d", c.s, c.e, c.s.Until(c.e), c.end)
 		}
 	}
 	// At: 0 before E0 (even at the earliest time), capped at 2^32 − 1.
@@ -563,9 +580,54 @@ func TestSchedule(t *testing.T) {
 		s.At(time.Unix(1019, 0)) != 1 || s.At(time.Unix(math.MaxInt64, 0)) != math.MaxUint32 {
 		t.Fatal("At")
 	}
-	// A recovery to the last epoch advertises an until that is still a valid price number.
-	e := &Epochs{Schedule: Schedule{E0: 1<<32 - 1, Period: maxPeriod}}
-	e.Recover(math.MaxUint32)
+}
+
+// TestEpochRange: Window and Recover refuse an epoch numbered 2^32 or more, or whose until is above MaxNumber, and
+// change nothing.
+func TestEpochRange(t *testing.T) {
+	// A monthly schedule works now.
+	e := &Epochs{Schedule: Schedule{E0: 1731000000 - 7*2592000, Period: 2592000}}
+	if w, err := e.Window(now); err != nil || w.Epoch != 7 || w.Until != 1731000000+2592000 || !w.Accepting {
+		t.Fatal(w, err)
+	}
+	// Epoch 2^32 − 1 is the last; 2^32 is refused.
+	e = &Epochs{Schedule: Schedule{E0: 0, Period: 1}, Highest: 5}
+	if w, err := e.Window(time.Unix(1<<32-1, 0)); err != nil || w.Epoch != math.MaxUint32 || w.Until != 1<<32 {
+		t.Fatal(w, err)
+	}
+	e.Highest = 5
+	if w, err := e.Window(time.Unix(1<<32, 0)); !errors.Is(err, ErrEpochRange) || w != (Window{}) || e.Highest != 5 {
+		t.Fatal(w, err, e.Highest)
+	}
+	// An epoch below 2^32 whose until is above MaxNumber: with Period 2^52, epoch 0 ends at 2^52, epoch 1 at 2^53.
+	e = &Epochs{Schedule: Schedule{E0: 0, Period: 1 << 52}}
+	if w, err := e.Window(time.Unix(1<<52-1, 0)); err != nil || w.Epoch != 0 || w.Until != 1<<52 {
+		t.Fatal(w, err)
+	}
+	if w, err := e.Window(time.Unix(1<<52, 0)); !errors.Is(err, ErrEpochRange) || w != (Window{}) || e.Highest != 0 {
+		t.Fatal(w, err, e.Highest)
+	}
+	// Highest held from an earlier, larger schedule position is checked the same way.
+	e = &Epochs{Schedule: Schedule{E0: 0, Period: 1 << 52}, Highest: 1}
+	if _, err := e.Window(time.Unix(0, 0)); !errors.Is(err, ErrEpochRange) || e.Highest != 1 {
+		t.Fatal(err)
+	}
+	// Recover: the floor h + 2 must be below 2^32 and end at most at MaxNumber.
+	e = &Epochs{Schedule: Schedule{E0: 0, Period: 1}}
+	if err := e.Recover(math.MaxUint32 - 2); err != nil || e.Floor != math.MaxUint32 {
+		t.Fatal(err, e.Floor)
+	}
+	e.Floor = 9
+	for _, h := range []uint32{math.MaxUint32 - 1, math.MaxUint32} {
+		if err := e.Recover(h); !errors.Is(err, ErrEpochRange) || e.Floor != 9 {
+			t.Fatal(h, err, e.Floor)
+		}
+	}
+	e = &Epochs{Schedule: Schedule{E0: 1<<32 - 1, Period: 1<<21 - 1}}
+	if err := e.Recover(math.MaxUint32 - 2); err != nil || e.Floor != math.MaxUint32 {
+		t.Fatal(err, e.Floor)
+	}
+	// The recovery window at the last epoch advertises an until exactly at the bound, a valid price number.
 	w, err := e.Window(now)
 	if err != nil || w.Accepting || w.Epoch != math.MaxUint32 || w.Until != MaxNumber {
 		t.Fatal(w, err)
@@ -574,6 +636,10 @@ func TestSchedule(t *testing.T) {
 		Service: Service{Epoch: w.Epoch, Until: w.Until, Period: uint64(e.Period), Max: MinMax, Size: DefaultSize}}
 	if err := o.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	e = &Epochs{Schedule: Schedule{E0: 0, Period: 1 << 52}}
+	if err := e.Recover(0); !errors.Is(err, ErrEpochRange) || e.Floor != 0 { // epoch 2 ends at 3·2^52
+		t.Fatal(err, e.Floor)
 	}
 }
 

@@ -2,6 +2,7 @@ package snp09
 
 import (
 	"context"
+	"errors"
 	"math"
 	"math/big"
 	"strings"
@@ -51,33 +52,73 @@ func FuzzPayment(f *testing.F) {
 	})
 }
 
-// FuzzSchedule: Until never overflows. For a valid schedule it is exactly E0 + (e+1)·Period, at most MaxNumber, and
-// increasing in e; an invalid schedule yields 0 and a refused Window.
+// FuzzSchedule: End never overflows. For a valid schedule it is exactly E0 + (e+1)·Period, refused with
+// ErrEpochRange exactly when that is above MaxNumber; Window and Recover refuse exactly when the epoch is 2^32 or
+// more or its until is above MaxNumber, and then change nothing. An invalid schedule is refused everywhere.
 func FuzzSchedule(f *testing.F) {
-	f.Add(int64(1731000000), int64(3600), uint32(7))
-	f.Add(int64(1<<32-1), int64(1<<21-1), uint32(math.MaxUint32))
-	f.Add(int64(1<<32), int64(1<<21-1), uint32(math.MaxUint32))
-	f.Add(int64(math.MaxInt64), int64(math.MaxInt64), uint32(math.MaxUint32))
-	f.Add(int64(math.MinInt64), int64(-1), uint32(0))
-	f.Fuzz(func(t *testing.T, e0, period int64, e uint32) {
+	f.Add(int64(1731000000), int64(3600), uint32(7), int64(1731003600))
+	f.Add(int64(1731000000), int64(2592000), uint32(math.MaxUint32), int64(math.MaxInt64))
+	f.Add(int64(1<<32-1), int64(1<<21-1), uint32(math.MaxUint32-2), int64(1<<53))
+	f.Add(int64(0), int64(1), uint32(math.MaxUint32), int64(1<<32))
+	f.Add(int64(0), int64(1<<52), uint32(0), int64(1<<52))
+	f.Add(int64(MaxNumber-1), int64(1), uint32(0), int64(MaxNumber))
+	f.Add(int64(math.MaxInt64), int64(math.MaxInt64), uint32(math.MaxUint32), int64(math.MinInt64))
+	f.Fuzz(func(t *testing.T, e0, period int64, e uint32, unix int64) {
 		s := Schedule{E0: e0, Period: period}
-		u := s.Until(e)
+		end, err := s.End(e)
+		ep := &Epochs{Schedule: s}
 		if s.Validate() != nil {
-			if u != 0 {
-				t.Fatalf("%+v: Until(%d) = %d for an invalid schedule", s, e, u)
+			if !errors.Is(err, ErrEpochSchedule) || s.Until(e) != 0 || s.At(time.Unix(unix, 0)) != 0 {
+				t.Fatalf("%+v: invalid schedule yields %d %v", s, end, err)
 			}
-			if _, err := (&Epochs{Schedule: s}).Window(time.Unix(e0, 0)); err == nil {
-				t.Fatalf("%+v: Window accepted an invalid schedule", s)
+			if _, err := ep.Window(time.Unix(unix, 0)); !errors.Is(err, ErrEpochSchedule) {
+				t.Fatalf("%+v: Window %v", s, err)
+			}
+			if err := ep.Recover(e); !errors.Is(err, ErrEpochSchedule) {
+				t.Fatalf("%+v: Recover %v", s, err)
 			}
 			return
 		}
-		want := new(big.Int).Mul(big.NewInt(int64(e)+1), big.NewInt(period))
-		want.Add(want, big.NewInt(e0))
-		if !want.IsUint64() || want.Uint64() != u || u > MaxNumber {
-			t.Fatalf("%+v: Until(%d) = %d, want %s", s, e, u, want)
+		limit := big.NewInt(MaxNumber)
+		until := func(n *big.Int) *big.Int { // E0 + (n+1)·Period
+			u := new(big.Int).Add(n, big.NewInt(1))
+			return u.Add(u.Mul(u, big.NewInt(period)), big.NewInt(e0))
 		}
-		if e > 0 && s.Until(e-1) >= u {
-			t.Fatalf("%+v: Until not increasing at %d", s, e)
+		fits := func(n *big.Int) bool { return n.Cmp(big.NewInt(math.MaxUint32)) <= 0 && until(n).Cmp(limit) <= 0 }
+
+		want := until(new(big.Int).SetUint64(uint64(e)))
+		if want.Cmp(limit) > 0 {
+			if !errors.Is(err, ErrEpochRange) || s.Until(e) != 0 {
+				t.Fatalf("%+v: End(%d) = %d %v, want ErrEpochRange (%s)", s, e, end, err, want)
+			}
+		} else if err != nil || end != want.Uint64() || s.Until(e) != end {
+			t.Fatalf("%+v: End(%d) = %d %v, want %s", s, e, end, err, want)
+		}
+
+		// Window at unix, from a fresh state.
+		n := big.NewInt(0)
+		if unix >= e0 {
+			n.Quo(new(big.Int).Sub(big.NewInt(unix), big.NewInt(e0)), big.NewInt(period))
+		}
+		w, err := ep.Window(time.Unix(unix, 0))
+		if fits(n) {
+			if err != nil || uint64(w.Epoch) != n.Uint64() || w.Until != until(n).Uint64() || !w.Accepting || ep.Highest != w.Epoch {
+				t.Fatalf("%+v at %d: Window %+v %v, want epoch %s", s, unix, w, err, n)
+			}
+		} else if !errors.Is(err, ErrEpochRange) || w != (Window{}) || ep.Highest != 0 {
+			t.Fatalf("%+v at %d: Window %+v %v, want ErrEpochRange", s, unix, w, err)
+		}
+
+		// Recover(e) on a fresh state.
+		ep = &Epochs{Schedule: s}
+		floor := new(big.Int).SetUint64(uint64(e) + 2)
+		err = ep.Recover(e)
+		if fits(floor) {
+			if err != nil || uint64(ep.Floor) != floor.Uint64() {
+				t.Fatalf("%+v: Recover(%d) %v floor %d", s, e, err, ep.Floor)
+			}
+		} else if !errors.Is(err, ErrEpochRange) || ep.Floor != 0 {
+			t.Fatalf("%+v: Recover(%d) %v floor %d, want ErrEpochRange", s, e, err, ep.Floor)
 		}
 	})
 }

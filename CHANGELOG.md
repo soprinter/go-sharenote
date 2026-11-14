@@ -8,23 +8,31 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [2.6.1] - 2026-11-14
 
-Bounds the epoch schedule a service configures (M0.17). No wire change; parity with sharenotejs and sharenotelib is
-unchanged.
+Bounds the epoch schedule a service configures, and every epoch it advertises (M0.17). No wire change; parity with
+sharenotejs and sharenotelib is unchanged.
 
 ### Added
 
-- `snp09.Schedule.Validate`: `E0` at least 0, `Period` at least 1, and `E0 + 2^32·Period` at most 2^53 − 1, so the
-  last epoch (2^32 − 1) ends at a valid price number (SNP-09 §Price). With `E0` below 2^32, `Period` is at most
-  2^21 − 1 seconds (about 24 days).
+- `snp09.Schedule.Validate`: `E0` at least 0, `Period` at least 1, and `E0 + Period` (the end of epoch 0) at most
+  2^53 − 1. Any period a service can use is valid, a monthly one included.
+- `snp09.Schedule.End(e) (uint64, error)`: when epoch `e` ends, `ErrEpochSchedule` for an invalid schedule and the
+  new `snp09.ErrEpochRange` when that is above 2^53 − 1 (SNP-09 §Price), computed without overflow.
 
 ### Fixed
 
 - `snp09.Schedule.Until` computed `E0 + (e+1)·Period` in int64 and wrapped for a large `Period` or `E0`, advertising
-  a garbage (even negative-as-unsigned) `until`. It now computes in uint64 under `Validate`, never overflows, and
-  returns 0 for a schedule that fails `Validate`; `Schedule.At` returns 0 for one too, and no longer overflows on
-  `now − E0`.
-- `snp09.Epochs.Window` refuses a schedule that fails `Validate` with `ErrEpochSchedule` (was: only a period below 1),
-  advancing nothing.
+  a garbage `until`. It now returns `End(e)`, or 0 when `End` refuses; `Schedule.At` returns 0 for an invalid
+  schedule and no longer overflows on `now − E0`.
+- `snp09.Epochs.Window` returns `ErrEpochSchedule` for an invalid schedule (was: only a period below 1) and
+  `ErrEpochRange` when the epoch is 2^32 or more (was: capped at 2^32 − 1) or the `until` it would advertise is
+  above 2^53 − 1; it then advances nothing.
+
+### Changed
+
+- `snp09.Epochs.Recover` returns an error: `ErrEpochSchedule`, or `ErrEpochRange` when the floor `h + 2` is 2^32 or
+  more (was: capped at 2^32 − 1, a floor below `h + 2`) or its `until` is above 2^53 − 1, leaving `Floor` unchanged;
+  the service then has no epoch left to advertise and must stop accepting payments. Calls that ignore the result
+  still compile.
 
 ## [2.6.0] - 2026-11-14
 
