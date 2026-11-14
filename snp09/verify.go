@@ -1,0 +1,219 @@
+package snp09
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"math/big"
+	"slices"
+	"time"
+
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+)
+
+// Refusal reasons: the Sharenote-Error values.
+const (
+	ReasonCount     = "count"
+	ReasonSize      = "size"
+	ReasonProof     = "proof"
+	ReasonBinding   = "binding"
+	ReasonAlgorithm = "algorithm"
+	ReasonDuplicate = "duplicate"
+	ReasonSpent     = "spent"
+	ReasonAmount    = "amount"
+	ReasonCaller    = "caller"
+	ReasonSession   = "session"
+)
+
+// Refusal is a refused payment: a 402 with Sharenote-Price and Sharenote-Error: Reason. Check is the service check
+// (1–10) that answered; 0 for the session refusal.
+type Refusal struct {
+	Reason string
+	Check  int
+	Err    error
+}
+
+func (r *Refusal) Error() string {
+	s := fmt.Sprintf("snp09: payment refused at check %d: %s", r.Check, r.Reason)
+	if r.Err != nil {
+		s += ": " + r.Err.Error()
+	}
+	return s
+}
+
+func (r *Refusal) Unwrap() error { return r.Err }
+
+// Is matches refusals by reason: errors.Is(err, &Refusal{Reason: ReasonSpent}).
+func (r *Refusal) Is(target error) bool {
+	t, ok := target.(*Refusal)
+	return ok && t.Reason == r.Reason
+}
+
+func refuse(reason string, check int, err error) *Refusal {
+	return &Refusal{Reason: reason, Check: check, Err: err}
+}
+
+// SpentSet is the service's record of spent notes, keyed by SHA-256 of the record bytes. All acceptors at one origin
+// share one. Implementations must make AddAll atomic.
+type SpentSet interface {
+	// ContainsAny reports whether any key is spent.
+	ContainsAny(ctx context.Context, keys [][32]byte) (bool, error)
+	// AddAll records every key as spent, atomically: when any is already spent it adds none and returns false.
+	AddAll(ctx context.Context, keys [][32]byte) (bool, error)
+}
+
+// Window is the epoch a service accepts payments in: notes bound to Epoch or Epoch−1, and none at all while it
+// recovers from lost spent entries (Accepting false).
+type Window struct {
+	Epoch     uint32
+	Until     uint64
+	Accepting bool
+}
+
+// Call is one charged request as the service sees it.
+type Call struct {
+	Notes  []string // the Sharenote header's elements (ParsePayment)
+	Auth   string   // the Sharenote-Auth value; used when keyed
+	Target string   // the request target as sent
+	Method string
+	Body   []byte // nil without a body
+}
+
+// Payment is an accepted payment: its notes, all recorded as spent.
+type Payment struct {
+	Algorithm string
+	Notes     []snp01.Note
+	Weight    *big.Int
+}
+
+// Verifier runs the SNP-09 service checks for one origin.
+type Verifier struct {
+	Origin string // the configured public origin, never the Host header
+	Spent  SpentSet
+}
+
+// Pay runs service checks 1–10 in order, stopping at the first failure, and on success records every note as spent
+// atomically. Checks 1–9 hash no work and record nothing; when check 10 fails, the notes whose work already passed
+// are recorded. A note taken by a concurrent call fails the whole payment with `spent`.
+func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now time.Time) (*Payment, error) {
+	// 1. count
+	if uint64(len(c.Notes)) > o.Max {
+		return nil, refuse(ReasonCount, 1, nil)
+	}
+	// 2. size, in hex characters
+	for _, h := range c.Notes {
+		if uint64(len(h)) > 2*o.Size {
+			return nil, refuse(ReasonSize, 2, nil)
+		}
+	}
+	// 3. lowercase hex, record checks 1–4
+	raws := make([][]byte, len(c.Notes))
+	recs := make([]snp01.Record, len(c.Notes))
+	for i, h := range c.Notes {
+		if !evt.IsLowerHex(h) {
+			return nil, refuse(ReasonProof, 3, nil)
+		}
+		raws[i], _ = hex.DecodeString(h)
+		r, err := snp01.ParseRecord(raws[i])
+		if err != nil {
+			return nil, refuse(ReasonProof, 3, err)
+		}
+		recs[i] = r
+	}
+	// 4. binding: SHA-256(origin) and the current or previous epoch
+	cur, prev := Binding(v.Origin, w.Epoch), Binding(v.Origin, w.Epoch-1)
+	for _, r := range recs {
+		b := string(r.Binding)
+		if !w.Accepting || !(b == string(cur[:]) || w.Epoch > 0 && b == string(prev[:])) {
+			return nil, refuse(ReasonBinding, 4, nil)
+		}
+	}
+	// 5. one algorithm, priced
+	var price Price
+	for i, r := range recs {
+		if i > 0 && r.Algorithm != recs[0].Algorithm {
+			return nil, refuse(ReasonAlgorithm, 5, nil)
+		}
+	}
+	if len(recs) > 0 {
+		var ok bool
+		if price, ok = o.Price(recs[0].Algorithm); !ok {
+			return nil, refuse(ReasonAlgorithm, 5, nil)
+		}
+	} else {
+		return nil, refuse(ReasonAmount, 8, nil) // no note: nothing is paid
+	}
+	// 6. no record twice
+	keys := make([][32]byte, len(raws))
+	seen := make(map[[32]byte]bool, len(raws))
+	for i, r := range raws {
+		keys[i] = sha256.Sum256(r)
+		if seen[keys[i]] {
+			return nil, refuse(ReasonDuplicate, 6, nil)
+		}
+		seen[keys[i]] = true
+	}
+	// 7. none spent
+	if spent, err := v.Spent.ContainsAny(ctx, keys); err != nil {
+		return nil, err
+	} else if spent {
+		return nil, refuse(ReasonSpent, 7, nil)
+	}
+	// 8. total committed weight at least the price's
+	total := new(big.Int)
+	weights := make([]*big.Int, len(recs))
+	for i, r := range recs {
+		weights[i] = r.ZBit.Weight()
+		total.Add(total, weights[i])
+	}
+	if total.Cmp(price.ZBit.Weight()) < 0 {
+		return nil, refuse(ReasonAmount, 8, nil)
+	}
+	// 9. caller proof
+	if o.Keyed {
+		for _, r := range recs[1:] {
+			if r.Identity != recs[0].Identity {
+				return nil, refuse(ReasonCaller, 9, nil)
+			}
+		}
+		req := AuthRequest{Origin: v.Origin, Target: c.Target, Method: c.Method, Body: c.Body}
+		signer, err := VerifyAuth(c.Auth, req, raws, now)
+		if err != nil {
+			return nil, refuse(ReasonCaller, 9, err)
+		}
+		if signer != hex.EncodeToString(recs[0].Identity[:]) {
+			return nil, refuse(ReasonCaller, 9, fmt.Errorf("signed by %s, not the notes' identity", signer))
+		}
+	}
+	// 10. work, heaviest committed Z-bit first, ties in header order
+	order := make([]int, len(recs))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return weights[b].Cmp(weights[a]) })
+	notes := make([]snp01.Note, len(recs))
+	var passed [][32]byte
+	for _, i := range order {
+		n, err := snp01.Verify(raws[i])
+		if err != nil {
+			if len(passed) > 0 {
+				if _, err := v.Spent.AddAll(ctx, passed); err != nil {
+					return nil, err
+				}
+			}
+			return nil, refuse(ReasonProof, 10, err)
+		}
+		notes[i] = n
+		passed = append(passed, keys[i])
+	}
+	ok, err := v.Spent.AddAll(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, refuse(ReasonSpent, 7, nil)
+	}
+	return &Payment{Algorithm: price.Algorithm, Notes: notes, Weight: total}, nil
+}
