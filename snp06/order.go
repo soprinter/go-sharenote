@@ -7,7 +7,7 @@ import (
 	"math/big"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -113,7 +113,7 @@ func (t Terms) Cap(o *Order) (*big.Int, string, bool) {
 type Order struct {
 	ID        string // the rumor id, set by ParseOrder and Rumor: it names the order, its quote and statuses
 	Customer  string // the ordering key, the rumor's pubkey
-	CreatedAt nostr.Timestamp
+	CreatedAt uint64
 	// Service is the address of the provider announcement ordered from, 31724:<provider>:<d>.
 	Service string
 	// Version is the id of the announcement version the customer relies on.
@@ -132,18 +132,18 @@ type Order struct {
 }
 
 // Rumor returns the order's kind:1724 rumor, its ID computed (and set on o).
-func (o *Order) Rumor() nostr.Event {
-	tags := nostr.Tags{{"a", o.Service}, {"e", o.Version}, {"g", o.G}, {"z", o.Z}, {"identity", o.Identity}}
+func (o *Order) Rumor() nip01.Event {
+	tags := [][]string{{"a", o.Service}, {"e", o.Version}, {"g", o.G}, {"z", o.Z}, {"identity", o.Identity}}
 	if o.Bound || o.Binding != "" {
-		tags = append(tags, nostr.Tag{"b", o.Binding})
+		tags = append(tags, []string{"b", o.Binding})
 	}
-	tags = append(tags, nostr.Tag{"count", strconv.FormatUint(o.Count, 10)})
+	tags = append(tags, []string{"count", strconv.FormatUint(o.Count, 10)})
 	for _, r := range o.Relays {
-		tags = append(tags, nostr.Tag{"relay", r})
+		tags = append(tags, []string{"relay", r})
 	}
-	tags = append(tags, nostr.Tag{"expiration", strconv.FormatInt(o.Expiration, 10)})
-	r := nostr.Event{PubKey: o.Customer, CreatedAt: o.CreatedAt, Kind: KindOrder, Tags: tags, Content: ""}
-	r.ID = r.GetID()
+	tags = append(tags, []string{"expiration", strconv.FormatInt(o.Expiration, 10)})
+	r := nip01.Event{PubKey: o.Customer, CreatedAt: o.CreatedAt, Kind: KindOrder, Tags: tags, Content: ""}
+	r.ID = evt.ID(&r)
 	o.ID = r.ID
 	return r
 }
@@ -213,7 +213,7 @@ func ParseNumber(v string) (uint64, bool) {
 }
 
 // Expiration reads a rumor's expiration: exactly one tag, a decimal of at most MaxNumber; else ErrExpiration.
-func Expiration(r *nostr.Event) (int64, error) {
+func Expiration(r *nip01.Event) (int64, error) {
 	ts := evt.All(r, "expiration")
 	if len(ts) != 1 || len(ts[0]) < 2 {
 		return 0, ErrExpiration
@@ -225,7 +225,7 @@ func Expiration(r *nostr.Event) (int64, error) {
 	return int64(n), nil
 }
 
-func oneValue(r *nostr.Event, name string) (string, bool) {
+func oneValue(r *nip01.Event, name string) (string, bool) {
 	ts := evt.All(r, name)
 	if len(ts) != 1 || len(ts[0]) < 2 {
 		return "", false
@@ -237,7 +237,7 @@ func oneValue(r *nostr.Event, name string) (string, bool) {
 // without exactly one valid expiration (the order is dropped), and a *RefusalError invalid-tag unless it has
 // exactly one each of a, e, g, z, identity and count, at most one b, each with a value, e 64 lowercase hex, z a
 // Z-bit and count a decimal of at most 2^53 − 1. The other tags are read as given; Validate checks them.
-func ParseOrder(r *nostr.Event) (Order, error) {
+func ParseOrder(r *nip01.Event) (Order, error) {
 	if r.Kind != KindOrder {
 		return Order{}, ErrKind
 	}
@@ -245,7 +245,7 @@ func ParseOrder(r *nostr.Event) (Order, error) {
 	if err != nil {
 		return Order{}, err
 	}
-	o := Order{ID: r.GetID(), Customer: r.PubKey, CreatedAt: r.CreatedAt, Expiration: exp}
+	o := Order{ID: evt.ID(r), Customer: r.PubKey, CreatedAt: r.CreatedAt, Expiration: exp}
 	vals := map[string]*string{"a": &o.Service, "e": &o.Version, "g": &o.G, "z": &o.Z, "identity": &o.Identity}
 	for _, k := range []string{"a", "e", "g", "z", "identity"} {
 		v, ok := oneValue(r, k)

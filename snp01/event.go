@@ -3,7 +3,8 @@ package snp01
 import (
 	"encoding/hex"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
 // KindNote is the kind of the unsigned event a note travels in.
@@ -19,35 +20,35 @@ var (
 )
 
 // Tags returns the note's mirrored tags: exactly one g, one z, and one b when the binding is non-empty.
-func (n *Note) Tags() nostr.Tags { return recordTags(&n.Record) }
+func (n *Note) Tags() [][]string { return recordTags(&n.Record) }
 
-func recordTags(r *Record) nostr.Tags {
-	tags := nostr.Tags{{"g", r.Algorithm}, {"z", r.ZBit.String()}}
+func recordTags(r *Record) [][]string {
+	tags := [][]string{{"g", r.Algorithm}, {"z", r.ZBit.String()}}
 	if len(r.Binding) > 0 {
-		tags = append(tags, nostr.Tag{"b", hex.EncodeToString(r.Binding)})
+		tags = append(tags, []string{"b", hex.EncodeToString(r.Binding)})
 	}
 	return tags
 }
 
 // Event returns the note's unsigned kind:1723 event (SNP-01 §The event): pubkey the identity, content the record in
 // lowercase hex, the g/z/b tags, and the NIP-01 id. It has no sig.
-func (n *Note) Event(createdAt nostr.Timestamp) nostr.Event {
-	ev := nostr.Event{
+func (n *Note) Event(createdAt uint64) nip01.Event {
+	ev := nip01.Event{
 		PubKey:    hex.EncodeToString(n.Identity[:]),
 		CreatedAt: createdAt,
 		Kind:      KindNote,
 		Tags:      n.Tags(),
 		Content:   hex.EncodeToString(n.Raw),
 	}
-	ev.ID = ev.GetID()
+	ev.ID = evt.ID(&ev)
 	return ev
 }
 
 // NoteEvent verifies raw and returns its kind:1723 event. Only an ATTRIBUTED note is published.
-func NoteEvent(raw []byte, createdAt nostr.Timestamp) (nostr.Event, error) {
+func NoteEvent(raw []byte, createdAt uint64) (nip01.Event, error) {
 	n, err := Verify(raw)
 	if err != nil {
-		return nostr.Event{}, err
+		return nip01.Event{}, err
 	}
 	return n.Event(createdAt), nil
 }
@@ -55,7 +56,7 @@ func NoteEvent(raw []byte, createdAt nostr.Timestamp) (nostr.Event, error) {
 // AcceptEvent is a relay's admission of a kind:1723 event: record checks 1–5 over the content, then the envelope
 // (check 6): pubkey equals identity, and the tags are exactly one g, one z and — iff the binding is non-empty — one
 // b, each with two elements, matching the record; the id must be the event's NIP-01 hash. A sig, if any, is ignored.
-func AcceptEvent(ev *nostr.Event) (Note, error) {
+func AcceptEvent(ev *nip01.Event) (Note, error) {
 	if ev.Kind != KindNote {
 		return Note{}, ErrEventKind
 	}
@@ -88,7 +89,7 @@ func AcceptEvent(ev *nostr.Event) (Note, error) {
 	if ev.PubKey != hex.EncodeToString(n.Identity[:]) {
 		return Note{}, ErrEventPubKey
 	}
-	if !ev.CheckID() {
+	if !evt.CheckID(ev) {
 		return Note{}, ErrEventID
 	}
 	return n, nil

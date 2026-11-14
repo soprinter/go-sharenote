@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -22,7 +22,7 @@ type askFile struct {
 		Input struct {
 			Kind   string
 			Now    int64
-			Rumor  *nostr.Event
+			Rumor  *nip01.Event
 			Weight string
 			Owner  string
 			D      string

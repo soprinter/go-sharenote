@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
@@ -30,35 +30,35 @@ type Pay struct {
 	Min          *Min
 	Relays       []string
 	Content      string // a description for people, or empty
-	CreatedAt    nostr.Timestamp
+	CreatedAt    uint64
 	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
-	Expiration    nostr.Timestamp
+	Expiration    uint64
 	HasExpiration bool
 }
 
 // Event returns the unsigned announcement: tags d, pay…, min, relay…, expiration; content the description.
-func (p *Pay) Event() nostr.Event {
-	tags := nostr.Tags{{"d", p.D}}
+func (p *Pay) Event() nip01.Event {
+	tags := [][]string{{"d", p.D}}
 	for _, d := range p.Destinations {
-		tags = append(tags, nostr.Tag{"pay", d.Method, d.Destination})
+		tags = append(tags, []string{"pay", d.Method, d.Destination})
 	}
 	if p.Min != nil {
-		tags = append(tags, nostr.Tag{"min", p.Min.Amount, p.Min.Unit})
+		tags = append(tags, []string{"min", p.Min.Amount, p.Min.Unit})
 	}
 	for _, r := range p.Relays {
-		tags = append(tags, nostr.Tag{"relay", r})
+		tags = append(tags, []string{"relay", r})
 	}
 	tags = expirationTag(tags, p.Expiration, p.HasExpiration)
-	return nostr.Event{Kind: KindPay, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
+	return nip01.Event{Kind: KindPay, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
 }
 
 // Build signs the announcement and checks it validates.
-func (p *Pay) Build(secretKey string) (nostr.Event, error) {
+func (p *Pay) Build(secretKey string) (nip01.Event, error) {
 	return sign(p.Event(), secretKey, ParsePay)
 }
 
 // Expired reports whether the announcement is expired at now.
-func (p *Pay) Expired(now nostr.Timestamp) bool { return expired(p.Expiration, p.HasExpiration, now) }
+func (p *Pay) Expired(now uint64) bool { return expired(p.Expiration, p.HasExpiration, now) }
 
 // Select returns the first destination, in the payee's order of preference, whose method the payer supports.
 func (p *Pay) Select(supported ...string) (Destination, bool) {
@@ -72,19 +72,19 @@ func (p *Pay) Select(supported ...string) (Destination, bool) {
 
 // Filter is the query a payer uses to find where to pay identity for work on chain: that chain's announcement and
 // the lightning one (SNP-03 §Pay). With chain empty it asks for the lightning one only.
-func Filter(identity, chain string) nostr.Filter {
+func Filter(identity, chain string) nip01.SubscriptionFilter {
 	ds := []string{Lightning}
 	if chain != "" {
 		ds = []string{chain, Lightning}
 	}
-	return nostr.Filter{Kinds: []int{KindPay}, Authors: []string{identity}, Tags: nostr.TagMap{"d": ds}}
+	return nip01.SubscriptionFilter{Kinds: []int{KindPay}, Authors: []string{identity}, Tags: map[string][]string{"d": ds}}
 }
 
 // ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
 // pay tags (["pay","lightning",<address or LNURL>] or ["pay","onchain",<address>]; lightning only when d is
 // "lightning"; never a destination carrying a secret such as a wallet connection), at most one min (decimal amount
 // and a unit), relay tags in wss and at most one expiration. Content is a description, or empty.
-func ParsePay(ev *nostr.Event) (Pay, error) {
+func ParsePay(ev *nip01.Event) (Pay, error) {
 	d, err := checkHead(ev, KindPay)
 	if err != nil {
 		return Pay{}, err

@@ -4,12 +4,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/utils"
 )
 
 func TestCheckSigned(t *testing.T) {
-	sk := nostr.GeneratePrivateKey()
-	ev := nostr.Event{Kind: 1, CreatedAt: 1, Tags: nostr.Tags{{"a", "1"}, {"b"}, {"a", "2"}}, Content: "x"}
+	sk, err := utils.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := nip01.Event{Kind: 1, CreatedAt: 1, Tags: [][]string{{"a", "1"}, {"b"}, {"a", "2"}}, Content: "x"}
 	if err := ev.Sign(sk); err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +34,22 @@ func TestCheckSigned(t *testing.T) {
 	bad.ID = "X"
 	if CheckSigned(&bad) != ErrID {
 		t.Fatal("bad id")
+	}
+	if ID(&ev) != ev.ID || !CheckID(&ev) {
+		t.Fatal("id")
+	}
+	bad = ev
+	bad.PubKey = strings.ToUpper(ev.PubKey)
+	if CheckSigned(&bad) == nil {
+		t.Fatal("uppercase pubkey")
+	}
+	// A nonce tag is an SNP field here (SNP-06 orders, SNP-09 proofs), never NIP-13 proof of work.
+	pow := nip01.Event{Kind: 1, CreatedAt: 1, Tags: [][]string{{"nonce", "abc", "40"}}}
+	if err := pow.Sign(sk); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSigned(&pow); err != nil {
+		t.Fatalf("nonce tag read as proof of work: %v", err)
 	}
 	if Count(&ev, "a") != 2 || len(All(&ev, "a")) != 2 {
 		t.Fatal("count")

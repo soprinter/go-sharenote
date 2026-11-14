@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/utils"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
@@ -185,9 +186,9 @@ type fixture struct {
 }
 
 func newFixture(t *testing.T, keyed bool) *fixture {
-	f := &fixture{sk: nostr.GeneratePrivateKey(), spent: &memSpent{}}
+	f := &fixture{sk: newKey(t), spent: &memSpent{}}
 	var err error
-	if f.pk, err = nostr.GetPublicKey(f.sk); err != nil {
+	if f.pk, err = utils.GetPublicKey(f.sk); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = hex.Decode(f.id[:], []byte(f.pk)); err != nil {
@@ -247,7 +248,7 @@ func TestKeyed(t *testing.T) {
 		return &Call{Notes: hexes(recs...), Auth: auth, Target: req.Target, Method: req.Method, Body: req.Body}
 	}
 	// Each invalid proof is refused with `caller`, and spends nothing.
-	other := nostr.GeneratePrivateKey()
+	other := newKey(t)
 	byOther, _ := BuildAuth(other, req, [][]byte{a, b}, now)
 	reordered, _ := BuildAuth(f.sk, req, [][]byte{b, a}, now)
 	wrongTarget, _ := BuildAuth(f.sk, AuthRequest{Origin: origin, Target: "/v1/other", Method: "POST", Body: req.Body}, [][]byte{a, b}, now)
@@ -280,11 +281,11 @@ func TestKeyed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A tag-less proof: sharenote missing.
-	ev, _ := (func() (nostr.Event, error) {
-		ev := nostr.Event{Kind: 27235, CreatedAt: nostr.Timestamp(now.Unix()), Tags: nostr.Tags{{"u", origin + "/x"}, {"method", "GET"}}}
+	ev, _ := (func() (nip01.Event, error) {
+		ev := nip01.Event{Kind: 27235, CreatedAt: uint64(now.Unix()), Tags: [][]string{{"u", origin + "/x"}, {"method", "GET"}}}
 		return ev, ev.Sign(f.sk)
 	})()
-	if _, err := VerifyAuth(encodeEvent(&ev), nb, [][]byte{e}, now); !errors.Is(err, ErrAuthSharenote) {
+	if _, err := VerifyAuth(encodeEvent(t, &ev), nb, [][]byte{e}, now); !errors.Is(err, ErrAuthSharenote) {
 		t.Fatal(err)
 	}
 }

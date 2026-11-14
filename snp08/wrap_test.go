@@ -2,85 +2,23 @@ package snp08
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
-	"github.com/nbd-wtf/go-nostr/nip44"
+	"github.com/ohstr/nmilat/keys"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/nip44"
+	"github.com/ohstr/nmilat/nip59"
+	"github.com/ohstr/nmilat/utils"
 )
 
-// TestNIP44Vectors runs NIP-44 v2's published vectors (paulmillr/nip44, nip44.vectors.json) through the NIP-44
-// implementation the gift wrap helpers use.
-func TestNIP44Vectors(t *testing.T) {
-	b, err := os.ReadFile("testdata/nip44.vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v struct {
-		V2 struct {
-			Valid struct {
-				ConversationKey []struct {
-					Sec1, Pub2      string
-					ConversationKey string `json:"conversation_key"`
-				} `json:"get_conversation_key"`
-				EncryptDecrypt []struct {
-					Sec1, Sec2, Nonce, Plaintext, Payload string
-					ConversationKey                       string `json:"conversation_key"`
-				} `json:"encrypt_decrypt"`
-			}
-			Invalid struct {
-				Decrypt []struct {
-					Nonce, Plaintext, Payload, Note string
-					ConversationKey                 string `json:"conversation_key"`
-				} `json:"decrypt"`
-			}
-		} `json:"v2"`
-	}
-	if err := json.Unmarshal(b, &v); err != nil {
-		t.Fatal(err)
-	}
-	if len(v.V2.Valid.ConversationKey) == 0 || len(v.V2.Valid.EncryptDecrypt) == 0 || len(v.V2.Invalid.Decrypt) == 0 {
-		t.Fatal("vectors missing")
-	}
-	for _, c := range v.V2.Valid.ConversationKey {
-		ck, err := nip44.GenerateConversationKey(c.Pub2, c.Sec1)
-		if err != nil || hex.EncodeToString(ck[:]) != c.ConversationKey {
-			t.Errorf("conversation key %s: %x %v", c.Sec1, ck, err)
-		}
-	}
-	for _, c := range v.V2.Valid.EncryptDecrypt {
-		pub2, _ := nostr.GetPublicKey(c.Sec2)
-		ck, err := nip44.GenerateConversationKey(pub2, c.Sec1)
-		if err != nil || hex.EncodeToString(ck[:]) != c.ConversationKey {
-			t.Fatalf("conversation key: %v", err)
-		}
-		nonce, _ := hex.DecodeString(c.Nonce)
-		payload, err := nip44.Encrypt(c.Plaintext, ck, nip44.WithCustomNonce(nonce))
-		if err != nil || payload != c.Payload {
-			t.Errorf("encrypt %q: %v", c.Plaintext, err)
-		}
-		if pt, err := nip44.Decrypt(c.Payload, ck); err != nil || pt != c.Plaintext {
-			t.Errorf("decrypt %q: %v", c.Plaintext, err)
-		}
-	}
-	for _, c := range v.V2.Invalid.Decrypt {
-		var ck [32]byte
-		k, _ := hex.DecodeString(c.ConversationKey)
-		copy(ck[:], k)
-		if _, err := nip44.Decrypt(c.Payload, ck); err == nil {
-			t.Errorf("invalid payload decrypted: %s", c.Note)
-		}
-	}
-}
-
 func TestWrapUnwrap(t *testing.T) {
-	owner, rig := nostr.GeneratePrivateKey(), nostr.GeneratePrivateKey()
-	ownerPub, _ := nostr.GetPublicKey(owner)
-	rigPub, _ := nostr.GetPublicKey(rig)
+	owner, rig := newKey(t), newKey(t)
+	ownerPub, _ := utils.GetPublicKey(owner)
+	rigPub, _ := utils.GetPublicKey(rig)
 	ask := Ask{Owner: ownerPub, CreatedAt: 1731000000, D: dA, Expiration: 1731086400, Binding: []byte{0xcd}}
 	r := ask.Rumor()
 	now := time.Unix(1731000000, 0)
@@ -114,9 +52,23 @@ func TestWrapUnwrap(t *testing.T) {
 		t.Fatal("a rumor wrapped by a key other than its author")
 	}
 	// A seal whose author differs from its rumor's: dropped.
-	mallory := nostr.GeneratePrivateKey()
+	mallory := newKey(t)
 	forged := forgeWrap(t, r, mallory, rigPub)
 	if _, err := Unwrap(&forged, rig); !errors.Is(err, ErrAuthorMismatch) {
+		t.Fatal(err)
+	}
+	// A rumor whose id is not its hash, and a bare seal handed over as a wrap, are refused.
+	wrongID := r
+	wrongID.ID = strings.Repeat("0", 64)
+	badID := forgeWrap(t, wrongID, owner, rigPub)
+	if _, err := Unwrap(&badID, rig); !errors.Is(err, ErrRumor) {
+		t.Fatal(err)
+	}
+	seal, err := nip59.Seal(context.Background(), mustSecret(t, owner), &r, rigPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Unwrap(seal, rig); !errors.Is(err, ErrWrap) {
 		t.Fatal(err)
 	}
 	// Default options: no expiration tag.
@@ -126,63 +78,92 @@ func TestWrapUnwrap(t *testing.T) {
 	}
 }
 
-// forgeWrap seals rumor (authored by someone else) with sealer's key.
-func forgeWrap(t *testing.T, rumor nostr.Event, sealer, recipient string) nostr.Event {
-	ck, _ := nip44.GenerateConversationKey(recipient, sealer)
-	c, _ := nip44.Encrypt(rumor.String(), ck)
-	seal := nostr.Event{Kind: KindSeal, Content: c, CreatedAt: 1, Tags: nostr.Tags{}}
+// newKey returns a fresh secret key, 64 hex digits.
+func newKey(t *testing.T) string {
+	t.Helper()
+	k, err := utils.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// mustSecret returns the key object of a hex secret key.
+func mustSecret(t *testing.T, secret string) *keys.Secret {
+	t.Helper()
+	k, err := secretKey(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// forgeWrap seals rumor (authored by someone else) with sealer's key, which nip59.Seal refuses to do.
+func forgeWrap(t *testing.T, rumor nip01.Event, sealer, recipient string) nip01.Event {
+	plain, err := json.Marshal(rumor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := nip44.EncryptHex(string(plain), sealer, recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seal := nip01.Event{Kind: KindSeal, Content: c, CreatedAt: 1, Tags: [][]string{}}
 	if err := seal.Sign(sealer); err != nil {
 		t.Fatal(err)
 	}
-	one := nostr.GeneratePrivateKey()
-	wk, _ := nip44.GenerateConversationKey(recipient, one)
-	c2, _ := nip44.Encrypt(seal.String(), wk)
-	w := nostr.Event{Kind: KindGiftWrap, Content: c2, CreatedAt: 1, Tags: nostr.Tags{{"p", recipient}}}
-	if err := w.Sign(one); err != nil {
+	w, err := nip59.WrapSeal(&seal, recipient)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return w
+	return *w
 }
 
-// keyring is a Sealer that never exposes its secret and can be locked, as a keyring or a NIP-46 signer would be.
+// keyring is a keys.Sealer that never exposes its secret and can be locked, as a keyring or a NIP-46 signer would be.
 type keyring struct {
-	key    SecretKey
+	key    *keys.Secret
 	locked bool
 }
 
 var errLocked = errors.New("key locked")
 
-func (k *keyring) PublicKey() string { return k.key.PublicKey() }
+func (k *keyring) PubKey() string { return k.key.PubKey() }
 
-func (k *keyring) Sign(ctx context.Context, e *nostr.Event) error {
+func (k *keyring) Sign(ctx context.Context, e *nip01.Event) error {
 	if k.locked {
 		return errLocked
 	}
 	return k.key.Sign(ctx, e)
 }
 
-func (k *keyring) Encrypt(ctx context.Context, peer, plaintext string) (string, error) {
+func (k *keyring) Encrypt(ctx context.Context, scheme, peer, plaintext string) (string, error) {
 	if k.locked {
 		return "", errLocked
 	}
-	return k.key.Encrypt(ctx, peer, plaintext)
+	return k.key.Encrypt(ctx, scheme, peer, plaintext)
 }
 
-func (k *keyring) Decrypt(ctx context.Context, peer, ciphertext string) (string, error) {
+func (k *keyring) Decrypt(ctx context.Context, scheme, peer, ciphertext string) (string, error) {
 	if k.locked {
 		return "", errLocked
 	}
-	return k.key.Decrypt(ctx, peer, ciphertext)
+	return k.key.Decrypt(ctx, scheme, peer, ciphertext)
 }
 
 func TestWrapWithSealer(t *testing.T) {
 	ctx := context.Background()
-	ownerKey, _ := NewSecretKey(nostr.GeneratePrivateKey())
-	rigSecret := nostr.GeneratePrivateKey()
-	rigKey, _ := NewSecretKey(rigSecret)
+	ownerSecret, rigSecret := newKey(t), newKey(t)
+	ownerKey, err := secretKey(ownerSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rigKey, err := secretKey(rigSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
 	owner, rig := &keyring{key: ownerKey}, &keyring{key: rigKey}
-	r := Ask{Owner: owner.PublicKey(), CreatedAt: 1731000000, D: dA, Expiration: 1731086400, Binding: []byte{0xcd}}.Rumor()
-	w, err := WrapWith(ctx, r, owner, rig.PublicKey(), WrapOptions{Expiration: 1731086400})
+	r := Ask{Owner: owner.PubKey(), CreatedAt: 1731000000, D: dA, Expiration: 1731086400, Binding: []byte{0xcd}}.Rumor()
+	w, err := WrapWith(ctx, r, owner, rig.PubKey(), WrapOptions{Expiration: 1731086400})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,11 +171,11 @@ func TestWrapWithSealer(t *testing.T) {
 	if got, err := Unwrap(&w, rigSecret); err != nil || got.ID != r.ID {
 		t.Fatal(got, err)
 	}
-	w2, err := Wrap(r, ownerKey.secret, rig.PublicKey(), WrapOptions{})
+	w2, err := Wrap(r, ownerSecret, rig.PubKey(), WrapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := UnwrapWith(ctx, &w2, rig); err != nil || got.ID != r.ID || got.PubKey != owner.PublicKey() {
+	if got, err := UnwrapWith(ctx, &w2, rig); err != nil || got.ID != r.ID || got.PubKey != owner.PubKey() {
 		t.Fatal(got, err)
 	}
 	// A locked key fails, its error kept.
@@ -203,7 +184,7 @@ func TestWrapWithSealer(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner.locked = true
-	if _, err := WrapWith(ctx, r, owner, rig.PublicKey(), WrapOptions{}); !errors.Is(err, errLocked) {
+	if _, err := WrapWith(ctx, r, owner, rig.PubKey(), WrapOptions{}); !errors.Is(err, errLocked) {
 		t.Fatal(err)
 	}
 	owner.locked, rig.locked = false, false

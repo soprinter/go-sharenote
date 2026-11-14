@@ -9,7 +9,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/race"
 )
 
@@ -458,34 +459,34 @@ func TestEventBuildAndAccept(t *testing.T) {
 	if _, err := AcceptEvent(&ev); err != nil {
 		t.Fatal(err)
 	}
-	mut := func(f func(e *nostr.Event)) error {
+	mut := func(f func(e *nip01.Event)) error {
 		e := ev
-		e.Tags = append(nostr.Tags{}, ev.Tags...)
+		e.Tags = append([][]string{}, ev.Tags...)
 		f(&e)
 		_, err := AcceptEvent(&e)
 		return err
 	}
-	rehash := func(f func(e *nostr.Event)) func(e *nostr.Event) {
-		return func(e *nostr.Event) { f(e); e.ID = e.GetID() }
+	rehash := func(f func(e *nip01.Event)) func(e *nip01.Event) {
+		return func(e *nip01.Event) { f(e); e.ID = evt.ID(e) }
 	}
 	cases := []struct {
 		name string
-		f    func(e *nostr.Event)
+		f    func(e *nip01.Event)
 		want error
 	}{
-		{"kind", rehash(func(e *nostr.Event) { e.Kind = 1 }), ErrEventKind},
-		{"uppercase content", rehash(func(e *nostr.Event) { e.Content = "534E" + e.Content[4:] }), ErrEventContent},
-		{"odd content", rehash(func(e *nostr.Event) { e.Content += "0" }), ErrEventContent},
-		{"record fails", rehash(func(e *nostr.Event) { e.Content = "00" + e.Content[2:] }), ErrTag},
-		{"missing b", rehash(func(e *nostr.Event) { e.Tags = e.Tags[:2] }), ErrEventTags},
-		{"extra tag", rehash(func(e *nostr.Event) { e.Tags = append(e.Tags, nostr.Tag{"expiration", "1"}) }), ErrEventTags},
-		{"three-element g", rehash(func(e *nostr.Event) { e.Tags[0] = nostr.Tag{"g", "sha256d", "x"} }), ErrEventTags},
-		{"two g", rehash(func(e *nostr.Event) { e.Tags[2] = nostr.Tag{"g", "sha256d"} }), ErrEventTags},
-		{"wrong z", rehash(func(e *nostr.Event) { e.Tags[1] = nostr.Tag{"z", "3z01"} }), ErrEventTags},
-		{"wrong b", rehash(func(e *nostr.Event) { e.Tags[2] = nostr.Tag{"b", "abce"} }), ErrEventTags},
-		{"pubkey", rehash(func(e *nostr.Event) { e.PubKey = "00" + e.PubKey[2:] }), ErrEventPubKey},
-		{"id", func(e *nostr.Event) { e.CreatedAt++ }, ErrEventID},
-		{"id missing", func(e *nostr.Event) { e.ID = "" }, ErrEventID},
+		{"kind", rehash(func(e *nip01.Event) { e.Kind = 1 }), ErrEventKind},
+		{"uppercase content", rehash(func(e *nip01.Event) { e.Content = "534E" + e.Content[4:] }), ErrEventContent},
+		{"odd content", rehash(func(e *nip01.Event) { e.Content += "0" }), ErrEventContent},
+		{"record fails", rehash(func(e *nip01.Event) { e.Content = "00" + e.Content[2:] }), ErrTag},
+		{"missing b", rehash(func(e *nip01.Event) { e.Tags = e.Tags[:2] }), ErrEventTags},
+		{"extra tag", rehash(func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"expiration", "1"}) }), ErrEventTags},
+		{"three-element g", rehash(func(e *nip01.Event) { e.Tags[0] = []string{"g", "sha256d", "x"} }), ErrEventTags},
+		{"two g", rehash(func(e *nip01.Event) { e.Tags[2] = []string{"g", "sha256d"} }), ErrEventTags},
+		{"wrong z", rehash(func(e *nip01.Event) { e.Tags[1] = []string{"z", "3z01"} }), ErrEventTags},
+		{"wrong b", rehash(func(e *nip01.Event) { e.Tags[2] = []string{"b", "abce"} }), ErrEventTags},
+		{"pubkey", rehash(func(e *nip01.Event) { e.PubKey = "00" + e.PubKey[2:] }), ErrEventPubKey},
+		{"id", func(e *nip01.Event) { e.CreatedAt++ }, ErrEventID},
+		{"id missing", func(e *nip01.Event) { e.ID = "" }, ErrEventID},
 	}
 	for _, c := range cases {
 		if err := mut(c.f); !errors.Is(err, c.want) {
@@ -493,7 +494,7 @@ func TestEventBuildAndAccept(t *testing.T) {
 		}
 	}
 	// A sig is ignored; tags in another order still match.
-	if err := mut(rehash(func(e *nostr.Event) { e.Sig = "00"; e.Tags[0], e.Tags[2] = e.Tags[2], e.Tags[0] })); err != nil {
+	if err := mut(rehash(func(e *nip01.Event) { e.Sig = "00"; e.Tags[0], e.Tags[2] = e.Tags[2], e.Tags[0] })); err != nil {
 		t.Fatal(err)
 	}
 	// Unbound: no b tag.

@@ -6,9 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip98"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/nip98"
 )
 
 // ErrAuthSharenote is a caller proof whose sharenote tag is not the hash of this payment's records.
@@ -34,32 +33,35 @@ type AuthRequest struct {
 
 func (a *AuthRequest) nip98(records [][]byte) nip98.Request {
 	return nip98.Request{URL: a.Origin + a.Target, Method: a.Method, Body: a.Body,
-		Tags: nostr.Tags{{"sharenote", PaymentHash(records)}}}
+		Tags: [][]string{{"sharenote", PaymentHash(records)}}}
 }
 
-// BuildAuth returns the Sharenote-Auth value: the padded base64 of a NIP-98 kind:27235 event's JSON, no scheme
-// prefix, signed by the notes' identity, with u = origin + target, method, the sharenote tag over records and, with a
-// body, the payload tag.
+// BuildAuth returns the Sharenote-Auth value: the padded base64 of a NIP-98 kind:27235 event's JSON (nmilat's
+// deterministic nip98.NewEvent), no scheme prefix, signed by the notes' identity, with u = origin + target, method,
+// the sharenote tag over records and, with a body, the payload tag.
 func BuildAuth(secretKey string, req AuthRequest, records [][]byte, now time.Time) (string, error) {
-	ev, err := nip98.Build(secretKey, req.nip98(records), now)
-	if err != nil {
+	ev := nip98.NewEvent(req.nip98(records), now)
+	if err := ev.Sign(secretKey); err != nil {
 		return "", err
 	}
-	return nip98.Encode(&ev), nil
+	return nip98.EncodeEvent(ev)
 }
 
-// VerifyAuth checks a Sharenote-Auth value against the call and the payment's records and returns its signer.
+// VerifyAuth checks a Sharenote-Auth value against the call and the payment's records at now (NIP-98 checks through
+// nmilat's nip98.VerifyEventAnyPubkey: kind, id and signature, created_at within 60 s, u, method and — with a body —
+// the payload tag; then exactly one sharenote tag over records) and returns its signer.
 func VerifyAuth(value string, req AuthRequest, records [][]byte, now time.Time) (string, error) {
-	ev, err := nip98.Decode(value)
+	ev, err := nip98.DecodeEvent(value)
 	if err != nil {
 		return "", err
 	}
 	nr := req.nip98(records)
-	signer, err := nip98.Verify(&ev, nr, now)
+	signer, err := nip98.VerifyEventAnyPubkey(ev, nr.URL, nr.Method,
+		nip98.Options{Body: nr.Body, RequirePayload: nr.Body != nil, Now: func() time.Time { return now }})
 	if err != nil {
 		return "", err
 	}
-	if v, ok := evt.Value(&ev, "sharenote"); !ok || v != nr.Tags[0][1] || evt.Count(&ev, "sharenote") != 1 {
+	if v, ok := evt.Value(ev, "sharenote"); !ok || v != nr.Tags[0][1] || evt.Count(ev, "sharenote") != 1 {
 		return "", ErrAuthSharenote
 	}
 	return signer, nil

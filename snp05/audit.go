@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"sort"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp04"
 )
@@ -89,7 +89,7 @@ func (r *Report) Omitted() []snp01.Key {
 // it is bound to.
 type Found struct {
 	Record   []byte
-	ViaEvent *nostr.Event
+	ViaEvent *nip01.Event
 }
 
 type pooled struct {

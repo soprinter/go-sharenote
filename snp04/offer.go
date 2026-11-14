@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	_ "github.com/soprinter/go-sharenote/v3/snp02" // registers the -aux ids in the SNP-01 registry
@@ -76,7 +76,7 @@ type Reward struct {
 type Offer struct {
 	ID        string
 	Issuer    string
-	CreatedAt nostr.Timestamp
+	CreatedAt uint64
 	Algorithm string
 	Min       snp01.ZBit
 	Reward    *Reward
@@ -89,38 +89,38 @@ type Offer struct {
 }
 
 // Event returns the unsigned offer: tags g, z, reward, method…, closes, target, via…, relay…; content the template.
-func (o *Offer) Event() nostr.Event {
-	tags := nostr.Tags{{"g", o.Algorithm}, {"z", o.Min.String()}}
+func (o *Offer) Event() nip01.Event {
+	tags := [][]string{{"g", o.Algorithm}, {"z", o.Min.String()}}
 	if o.Reward != nil {
-		tags = append(tags, nostr.Tag{"reward", o.Reward.Amount.String(), o.Reward.Unit})
+		tags = append(tags, []string{"reward", o.Reward.Amount.String(), o.Reward.Unit})
 	}
 	for _, m := range o.Methods {
-		tags = append(tags, nostr.Tag{"method", m})
+		tags = append(tags, []string{"method", m})
 	}
 	if o.Closes != nil {
-		tags = append(tags, nostr.Tag{"closes", strconv.FormatUint(*o.Closes, 10)})
+		tags = append(tags, []string{"closes", strconv.FormatUint(*o.Closes, 10)})
 	}
 	if o.Target != "" {
-		tags = append(tags, nostr.Tag{"target", o.Target})
+		tags = append(tags, []string{"target", o.Target})
 	}
 	for _, v := range o.Via {
-		tags = append(tags, nostr.Tag{"via", strconv.Itoa(v)})
+		tags = append(tags, []string{"via", strconv.Itoa(v)})
 	}
 	for _, r := range o.Relays {
-		tags = append(tags, nostr.Tag{"relay", r})
+		tags = append(tags, []string{"relay", r})
 	}
-	return nostr.Event{Kind: KindOffer, CreatedAt: o.CreatedAt, Tags: tags, Content: o.Template}
+	return nip01.Event{Kind: KindOffer, CreatedAt: o.CreatedAt, Tags: tags, Content: o.Template}
 }
 
 // Build signs the offer and parses the result, so it never returns an invalid offer.
-func (o *Offer) Build(secretKey string) (nostr.Event, *Offer, error) {
+func (o *Offer) Build(secretKey string) (nip01.Event, *Offer, error) {
 	ev := o.Event()
 	if err := ev.Sign(secretKey); err != nil {
-		return nostr.Event{}, nil, err
+		return nip01.Event{}, nil, err
 	}
 	parsed, err := ParseOffer(&ev)
 	if err != nil {
-		return nostr.Event{}, nil, err
+		return nip01.Event{}, nil, err
 	}
 	return ev, parsed, nil
 }
@@ -130,7 +130,7 @@ func (o *Offer) Build(secretKey string) (nostr.Event, *Offer, error) {
 // most one reward (positive decimal and a unit), closes (decimal Unix seconds) and target (a 64-hex event id); method
 // tags lightning or onchain, one per method, with reward only; via tags (decimal kinds up to 65535), one per kind,
 // with target only. Tags not listed do not affect validity.
-func ParseOffer(ev *nostr.Event) (*Offer, error) {
+func ParseOffer(ev *nip01.Event) (*Offer, error) {
 	if ev.Kind != KindOffer {
 		return nil, invalid(RuleSigned, "kind "+strconv.Itoa(ev.Kind))
 	}
@@ -155,7 +155,7 @@ func ParseOffer(ev *nostr.Event) (*Offer, error) {
 		}
 	}
 	o := &Offer{ID: ev.ID, Issuer: ev.PubKey, CreatedAt: ev.CreatedAt, Template: ev.Content}
-	bad := func(t nostr.Tag) error { return invalid(RuleWellFormed, fmtTag(t)) }
+	bad := func(t []string) error { return invalid(RuleWellFormed, fmtTag(t)) }
 	for _, t := range ev.Tags {
 		if len(t) == 0 {
 			continue
@@ -231,16 +231,16 @@ func ParseOffer(ev *nostr.Event) (*Offer, error) {
 	return o, nil
 }
 
-func zbit(t nostr.Tag) (snp01.ZBit, error) {
+func zbit(t []string) (snp01.ZBit, error) {
 	if len(t) < 2 {
 		return snp01.ZBit{}, snp01.ErrZBitSyntax
 	}
 	return snp01.ParseZBit(t[1])
 }
 
-func fmtTag(t nostr.Tag) string { return "[" + joinQuoted(t) + "]" }
+func fmtTag(t []string) string { return "[" + joinQuoted(t) + "]" }
 
-func joinQuoted(t nostr.Tag) string {
+func joinQuoted(t []string) string {
 	s := ""
 	for i, x := range t {
 		if i > 0 {

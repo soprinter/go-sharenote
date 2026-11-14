@@ -21,9 +21,8 @@ One package per SNP, the same names in every SDK:
 | `snp05` | Payout Receipts | the `kind:1727` receipt with `pay` and `n` tags, the audit with every finding (provably false, equivocation, unverified, omission), the destination-request DM and the BOLT11 exact-amount rule |
 | `snp06` | Mining Providers | order (`1724`), quote (`1725`) and status (`1731`) rumors over relays; the cost cap and the quote check on the BOLT11 amount; the provider's `Decide` and order book (`Provider`), the customer's view (`Customer`), and the delivery checks |
 | `snp07` | Node Service Providers | the `snp07.v1.Templates` gRPC service (generated in `snp07/snp07v1`), job assembly from a template, client checks 1–4, NIP-98 call authentication |
-| `snp08` | Ask | ask (`1728`), status (`1729`), report request and report (`1730`); `Apply` and the `Rig` queue engine; NIP-59 gift wrap over NIP-44 |
+| `snp08` | Ask | ask (`1728`), status (`1729`), report request and report (`1730`); `Apply` and the `Rig` queue engine; NIP-59 gift wrap (nmilat `nip59`) |
 | `snp09` | Access Paid in Work | the `Sharenote-Price` header, the payment binding, the caller proof (`Sharenote-Auth`), service checks 1–10 over a spent-set, epochs |
-| `nip98` | — | NIP-98 HTTP Auth events (`kind:27235`), shared by SNP-07 and SNP-09 |
 
 ## Verifying a note
 
@@ -91,7 +90,8 @@ scripts/parity/run.sh
 
 ## Development
 
-- Go 1.26. Dependencies: `github.com/nbd-wtf/go-nostr` (events, NIP-44), `github.com/decred/dcrd/dcrec/secp256k1/v4`
+- Go 1.26. Dependencies: `github.com/ohstr/nmilat` (events, filters, keys, NIP-17, NIP-44, NIP-59, NIP-98; never
+  `github.com/nbd-wtf/go-nostr`, which `depguard` and `internal/deps` refuse), `github.com/decred/dcrd/dcrec/secp256k1/v4`
   (x-only keys), `golang.org/x/crypto`, `golang.org/x/net/idna` (SNP-09 origins, UTS #46), and gRPC / protobuf for
   `snp07`.
 - `go run ./internal/uts46/gen IdnaMappingTable.txt > internal/uts46/idna2008.go` regenerates the NV8/XV8 ranges

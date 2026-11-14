@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -22,7 +23,7 @@ type step struct {
 	Input struct {
 		Kind    string
 		Now     int64
-		Rumor   *nostr.Event
+		Rumor   *nip01.Event
 		Invoice string
 		Order   string
 		Record  string
@@ -32,10 +33,10 @@ type step struct {
 }
 
 type vecFile struct {
-	Announcement     nostr.Event
-	AnnouncementFree nostr.Event `json:"announcement_free"`
+	Announcement     nip01.Event
+	AnnouncementFree nip01.Event `json:"announcement_free"`
 	Provider         string
-	Order            nostr.Event
+	Order            nip01.Event
 	OrderID          string `json:"order_id"`
 	Cost             struct {
 		Amount int64
@@ -43,7 +44,7 @@ type vecFile struct {
 	}
 	Decisions []struct {
 		Case   string
-		Rumor  nostr.Event
+		Rumor  nip01.Event
 		Now    int64
 		Expect struct{ Action, Reason *string }
 	}
@@ -54,8 +55,8 @@ type vecFile struct {
 	} `json:"provider_script"`
 	Quotes []struct {
 		Case         string
-		Quote        nostr.Event
-		Announcement nostr.Event
+		Quote        nip01.Event
+		Announcement nip01.Event
 		Now          int64
 		Network      string
 		Margin       int64
@@ -67,11 +68,11 @@ type vecFile struct {
 	}
 	Statuses []struct {
 		Case  string
-		Rumor nostr.Event
+		Rumor nip01.Event
 		Valid bool
 	}
 	CustomerScript struct {
-		Orders  map[string]nostr.Event
+		Orders  map[string]nip01.Event
 		Network string
 		Margin  int64
 		Steps   []step
@@ -101,7 +102,7 @@ func unhex(t testing.TB, s string) []byte {
 	return b
 }
 
-func termsOf(t testing.TB, ev nostr.Event) Terms {
+func termsOf(t testing.TB, ev nip01.Event) Terms {
 	p, err := snp03.ParseProvider(&ev)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +115,7 @@ func config(t testing.TB, v vecFile) Config {
 		MaxOpen: v.ProviderScript.MaxOpen, QuoteTTL: v.ProviderScript.QuoteTTL}
 }
 
-func order(t testing.TB, r nostr.Event) Order {
+func order(t testing.TB, r nip01.Event) Order {
 	o, err := ParseOrder(&r)
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +247,7 @@ func TestVectorsStatuses(t *testing.T) {
 		}
 		if err == nil {
 			again := s.Rumor()
-			if again.ID != c.Rumor.GetID() {
+			if again.ID != evt.ID(&c.Rumor) {
 				t.Errorf("%s: rebuilt rumor differs", c.Case)
 			}
 		}
@@ -365,7 +366,7 @@ func TestOrderRoundTrip(t *testing.T) {
 	if b, ok := unbound.BindingBytes(); !ok || b != nil {
 		t.Fatal("unbound binding")
 	}
-	if _, err := ParseOrder(&nostr.Event{Kind: KindQuote}); !errors.Is(err, ErrKind) {
+	if _, err := ParseOrder(&nip01.Event{Kind: KindQuote}); !errors.Is(err, ErrKind) {
 		t.Fatal(err)
 	}
 	if !errors.Is(refuse(ReasonBusy, "x"), &RefusalError{Reason: ReasonBusy}) || refuse(ReasonBusy, "x").Error() == "" {
@@ -399,14 +400,14 @@ func TestStatusRumorsSplit(t *testing.T) {
 	if err != nil || len(one) != 1 {
 		t.Fatal(err)
 	}
-	limit := len(one[0].String()) - 100
+	limit := evt.RumorSize(&one[0]) - 100
 	parts, err := s.Rumors(limit)
 	if err != nil || len(parts) < 2 {
 		t.Fatal(err, len(parts))
 	}
 	var all []string
 	for i, r := range parts {
-		if len(r.String()) > limit {
+		if evt.RumorSize(&r) > limit {
 			t.Fatal("part over the limit")
 		}
 		p, err := ParseStatus(&r)
@@ -451,7 +452,7 @@ func TestProviderEdges(t *testing.T) {
 	if out := p.Stop(v.OrderID, ReasonUnavailable, 1731000001); len(out) != 1 || out[0].Status.Reason != ReasonUnavailable {
 		t.Fatal(out)
 	}
-	if Decide(&Config{}, true, &nostr.Event{Kind: KindStatus}, 0, 0).Action != Drop {
+	if Decide(&Config{}, true, &nip01.Event{Kind: KindStatus}, 0, 0).Action != Drop {
 		t.Fatal("another kind is dropped, held or not")
 	}
 }
@@ -478,10 +479,10 @@ func TestCustomerEdges(t *testing.T) {
 	if ErrOverCap.Error() == "" || errors.Is(ErrOverCap, ErrQuoteUnit) {
 		t.Fatal("QuoteError")
 	}
-	if _, err := ParseQuote(&nostr.Event{Kind: KindOrder}); !errors.Is(err, ErrKind) {
+	if _, err := ParseQuote(&nip01.Event{Kind: KindOrder}); !errors.Is(err, ErrKind) {
 		t.Fatal(err)
 	}
-	if _, err := ParseStatus(&nostr.Event{Kind: KindOrder}); !errors.Is(err, ErrKind) {
+	if _, err := ParseStatus(&nip01.Event{Kind: KindOrder}); !errors.Is(err, ErrKind) {
 		t.Fatal(err)
 	}
 	q := Quote{Provider: v.Provider, CreatedAt: 5, Order: o.ID, Invoice: "lnbc10n1x", Expiration: 10}

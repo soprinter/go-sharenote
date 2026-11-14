@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
 	"github.com/soprinter/go-sharenote/v3/snp04"
@@ -22,18 +22,18 @@ type extraCase struct {
 	Case       string        `json:"case"`
 	Kind       string        `json:"kind"`
 	Hex        string        `json:"hex"`
-	Event      *nostr.Event  `json:"event"`
+	Event      *nip01.Event  `json:"event"`
 	URL        string        `json:"url"`
 	Header     []string      `json:"header"`
 	Closes     *uint64       `json:"closes"`
 	FirstSeen  uint64        `json:"first_seen"`
 	Published  uint64        `json:"published"`
-	Orders     []nostr.Event `json:"orders"`
+	Orders     []nip01.Event `json:"orders"`
 	Deliveries []struct {
 		Order  int    `json:"order"`
 		Record string `json:"record"`
 	} `json:"deliveries"`
-	Rumor        *nostr.Event    `json:"rumor"`
+	Rumor        *nip01.Event    `json:"rumor"`
 	Rig          json.RawMessage `json:"rig"`
 	Steps        json.RawMessage `json:"steps"`
 	HRP          string          `json:"hrp"`
@@ -49,11 +49,11 @@ type extraCase struct {
 	E0           int64           `json:"e0"`
 	Period       int64           `json:"period"`
 	JSON         string          `json:"json"`
-	Announcement *nostr.Event    `json:"announcement"`
-	Deletions    []nostr.Event   `json:"deletions"`
-	Now          nostr.Timestamp `json:"now"`
-	Quote        *nostr.Event    `json:"quote"`
-	Order        *nostr.Event    `json:"order"`
+	Announcement *nip01.Event    `json:"announcement"`
+	Deletions    []nip01.Event   `json:"deletions"`
+	Now          uint64          `json:"now"`
+	Quote        *nip01.Event    `json:"quote"`
+	Order        *nip01.Event    `json:"order"`
 	Margin       int64           `json:"margin"`
 	PaidBefore   bool            `json:"paid_before"`
 }

@@ -6,7 +6,7 @@ import (
 	"math/big"
 	"sort"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
@@ -51,7 +51,7 @@ func NewContributions(o *Offer) *Contributions {
 
 // Add checks that raw answers the offer (Answer) and counts it: false with no error when the note was already
 // counted.
-func (c *Contributions) Add(raw []byte, viaEvent *nostr.Event) (bool, error) {
+func (c *Contributions) Add(raw []byte, viaEvent *nip01.Event) (bool, error) {
 	n, err := Answer(c.offer, raw, viaEvent)
 	if err != nil {
 		return false, err

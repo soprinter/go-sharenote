@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	_ "github.com/soprinter/go-sharenote/v3/snp02" // registers the -aux ids in the SNP-01 registry
@@ -70,7 +70,7 @@ const MaxExpiration = 1<<53 - 1
 // Expiration reads ev's optional NIP-40 expiration tag (SNP-03 §Common rules): ok is false when it has none, and
 // the error is ErrExpiration when it has more than one, or one that is not a decimal without leading zeros of at
 // most MaxExpiration. From that second on the announcement is expired.
-func Expiration(ev *nostr.Event) (at nostr.Timestamp, ok bool, err error) {
+func Expiration(ev *nip01.Event) (at uint64, ok bool, err error) {
 	tags := evt.All(ev, "expiration")
 	switch {
 	case len(tags) == 0:
@@ -85,18 +85,18 @@ func Expiration(ev *nostr.Event) (at nostr.Timestamp, ok bool, err error) {
 	if !ok || v > MaxExpiration {
 		return 0, false, fail(ErrExpiration, "%v", tags[0])
 	}
-	return nostr.Timestamp(v), true, nil
+	return v, true, nil
 }
 
 // expired reports whether an announcement expiring at at (when has) is expired at now.
-func expired(at nostr.Timestamp, has bool, now nostr.Timestamp) bool { return has && now >= at }
+func expired(at uint64, has bool, now uint64) bool { return has && now >= at }
 
 // expirationTag appends the expiration tag, when there is one.
-func expirationTag(tags nostr.Tags, at nostr.Timestamp, has bool) nostr.Tags {
+func expirationTag(tags [][]string, at uint64, has bool) [][]string {
 	if !has {
 		return tags
 	}
-	return append(tags, nostr.Tag{"expiration", strconv.FormatInt(int64(at), 10)})
+	return append(tags, []string{"expiration", strconv.FormatUint(at, 10)})
 }
 
 func fail(rule *Error, format string, a ...any) error {
@@ -104,7 +104,7 @@ func fail(rule *Error, format string, a ...any) error {
 }
 
 // checkHead checks kind and signature and returns the single d value.
-func checkHead(ev *nostr.Event, kind int) (string, error) {
+func checkHead(ev *nip01.Event, kind int) (string, error) {
 	if ev.Kind != kind {
 		return "", fail(ErrKind, "kind %d, want %d", ev.Kind, kind)
 	}
@@ -115,7 +115,7 @@ func checkHead(ev *nostr.Event, kind int) (string, error) {
 }
 
 // one returns the value of exactly one tag name, which must pass ok.
-func one(ev *nostr.Event, name string, rule *Error, ok func(string) bool) (string, error) {
+func one(ev *nip01.Event, name string, rule *Error, ok func(string) bool) (string, error) {
 	tags := evt.All(ev, name)
 	if len(tags) != 1 {
 		return "", fail(rule, "%d %s tags", len(tags), name)
@@ -127,7 +127,7 @@ func one(ev *nostr.Event, name string, rule *Error, ok func(string) bool) (strin
 }
 
 // relays reads the optional relay tags, each a wss URL.
-func relays(ev *nostr.Event) ([]string, error) {
+func relays(ev *nip01.Event) ([]string, error) {
 	var out []string
 	for _, t := range evt.All(ev, "relay") {
 		if len(t) < 2 || !evt.IsWSS(t[1]) {
@@ -171,19 +171,19 @@ func ParseAddress(s string) (Address, error) {
 }
 
 // AddressOf returns the address of an announcement event (its kind, author and first d value).
-func AddressOf(ev *nostr.Event) Address {
+func AddressOf(ev *nip01.Event) Address {
 	d, _ := evt.Value(ev, "d")
 	return Address{Kind: ev.Kind, PubKey: ev.PubKey, D: d}
 }
 
 // sign signs ev with secretKey and runs parse over the result, so Build never returns an announcement that does not
 // validate.
-func sign[T any](ev nostr.Event, secretKey string, parse func(*nostr.Event) (T, error)) (nostr.Event, error) {
+func sign[T any](ev nip01.Event, secretKey string, parse func(*nip01.Event) (T, error)) (nip01.Event, error) {
 	if err := ev.Sign(secretKey); err != nil {
-		return nostr.Event{}, err
+		return nip01.Event{}, err
 	}
 	if _, err := parse(&ev); err != nil {
-		return nostr.Event{}, err
+		return nip01.Event{}, err
 	}
 	return ev, nil
 }

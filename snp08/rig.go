@@ -7,7 +7,7 @@ import (
 	"math/big"
 	"slices"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -78,7 +78,7 @@ type Decision struct {
 // must be valid; g resolves against the rig's algorithms; b, g and identity are fixed; expiration may be bounded
 // (over-limit); a new ask is refused queue-full when live already holds MaxQueue asks. cur is the held entry or nil.
 // Apply is pure: it never modifies cur.
-func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Decision {
+func Apply(cfg *Config, cur *Entry, rumor *nip01.Event, now int64, live int) Decision {
 	if rumor.Kind != KindAsk {
 		return Decision{Effect: Silent}
 	}
@@ -150,7 +150,7 @@ func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Dec
 
 // peek reads d and expiration before the other tags: the rig needs them to find the ask, to drop a rumor received
 // expired whatever its other tags, and to keep a refused first version until its expiration.
-func peek(r *nostr.Event) (d string, exp int64, ok bool) {
+func peek(r *nip01.Event) (d string, exp int64, ok bool) {
 	d, _ = evt.Value(r, "d")
 	if v, has := evt.Value(r, "expiration"); has {
 		if n, valid := ParseExpiration(v); valid {
@@ -261,7 +261,7 @@ func (r *Rig) finish(a *Entry, state State, reason Reason, out []Status) []Statu
 
 // Ask applies a received kind:1728 rumor (already unwrapped, its seal author checked) at time now. Asks whose
 // expiration has come end first (Tick), so an expired ask is never started or resumed.
-func (r *Rig) Ask(rumor *nostr.Event, now int64) []Status {
+func (r *Rig) Ask(rumor *nip01.Event, now int64) []Status {
 	out := r.Tick(now)
 	d, _, _ := peek(rumor)
 	k := askKey{rumor.PubKey, d}

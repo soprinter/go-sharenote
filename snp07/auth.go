@@ -4,8 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v3/nip98"
+	"github.com/ohstr/nmilat/keys"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/nip98"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -35,32 +36,51 @@ func payloadOf(msg any) ([]byte, error) {
 	return nil, nil
 }
 
-// AuthEvent returns the signed NIP-98 event for a call of fullMethod carrying msg: u = CallURL, method POST, and a
-// payload tag over msg when it is a WorkRequest or a BlockSubmission.
-func AuthEvent(secretKey, baseURL, fullMethod string, msg any, now time.Time) (nostr.Event, error) {
+// request is the NIP-98 request a call of fullMethod carrying msg makes: u = CallURL, method POST, and a payload tag
+// over msg when it is a WorkRequest or a BlockSubmission.
+func request(baseURL, fullMethod string, msg any) (nip98.Request, error) {
 	body, err := payloadOf(msg)
 	if err != nil {
-		return nostr.Event{}, err
+		return nip98.Request{}, err
 	}
-	return nip98.Build(secretKey, nip98.Request{URL: CallURL(baseURL, fullMethod), Method: "POST", Body: body}, now)
+	return nip98.Request{URL: CallURL(baseURL, fullMethod), Method: "POST", Body: body}, nil
 }
 
-// AuthEventWith is AuthEvent signed by sign — a key in a keyring or a NIP-46 bunker (nip98.BuildWith).
-func AuthEventWith(ctx context.Context, sign nip98.SignFunc, baseURL, fullMethod string, msg any, now time.Time) (nostr.Event, error) {
-	body, err := payloadOf(msg)
+// AuthEvent returns the signed NIP-98 event (nmilat's deterministic nip98.NewEvent) for a call of fullMethod carrying
+// msg: u = CallURL, method POST, and a payload tag over msg when it is a WorkRequest or a BlockSubmission.
+func AuthEvent(secretKey, baseURL, fullMethod string, msg any, now time.Time) (nip01.Event, error) {
+	req, err := request(baseURL, fullMethod, msg)
 	if err != nil {
-		return nostr.Event{}, err
+		return nip01.Event{}, err
 	}
-	return nip98.BuildWith(ctx, sign, nip98.Request{URL: CallURL(baseURL, fullMethod), Method: "POST", Body: body}, now)
+	ev := nip98.NewEvent(req, now)
+	if err := ev.Sign(secretKey); err != nil {
+		return nip01.Event{}, err
+	}
+	return *ev, nil
 }
 
-// WithAuthSigner is WithAuth signed by sign.
-func WithAuthSigner(ctx context.Context, sign nip98.SignFunc, baseURL, fullMethod string, msg any, now time.Time) (context.Context, error) {
-	ev, err := AuthEventWith(ctx, sign, baseURL, fullMethod, msg, now)
+// AuthEventWith is AuthEvent signed by signer — a key in a keyring or a NIP-46 bunker (nip98.SignEvent): a signer's
+// error is returned wrapped, and an event it changed or signed invalidly is refused (nip98.ErrSigner).
+func AuthEventWith(ctx context.Context, signer keys.Signer, baseURL, fullMethod string, msg any, now time.Time) (nip01.Event, error) {
+	req, err := request(baseURL, fullMethod, msg)
+	if err != nil {
+		return nip01.Event{}, err
+	}
+	ev, err := nip98.SignEvent(ctx, signer, req, now)
+	if err != nil {
+		return nip01.Event{}, err
+	}
+	return *ev, nil
+}
+
+// WithAuthSigner is WithAuth signed by signer.
+func WithAuthSigner(ctx context.Context, signer keys.Signer, baseURL, fullMethod string, msg any, now time.Time) (context.Context, error) {
+	ev, err := AuthEventWith(ctx, signer, baseURL, fullMethod, msg, now)
 	if err != nil {
 		return nil, err
 	}
-	return metadata.AppendToOutgoingContext(ctx, MetadataKey, nip98.Authorization(&ev)), nil
+	return withHeader(ctx, &ev)
 }
 
 // WithAuth returns ctx carrying the `authorization: Nostr <base64 event>` metadata for one call.
@@ -69,7 +89,15 @@ func WithAuth(ctx context.Context, secretKey, baseURL, fullMethod string, msg an
 	if err != nil {
 		return nil, err
 	}
-	return metadata.AppendToOutgoingContext(ctx, MetadataKey, nip98.Authorization(&ev)), nil
+	return withHeader(ctx, &ev)
+}
+
+func withHeader(ctx context.Context, ev *nip01.Event) (context.Context, error) {
+	h, err := nip98.AuthHeader(ev)
+	if err != nil {
+		return nil, err
+	}
+	return metadata.AppendToOutgoingContext(ctx, MetadataKey, h), nil
 }
 
 // Client calls an NSP's Templates service, signing every call with the client's key. The NIP-98 event of a
@@ -78,8 +106,8 @@ func WithAuth(ctx context.Context, secretKey, baseURL, fullMethod string, msg an
 type Client struct {
 	Templates snp07v1.TemplatesClient
 	SecretKey string
-	// Sign, when set, signs the calls instead of SecretKey: a key in a keyring or a NIP-46 bunker.
-	Sign nip98.SignFunc
+	// Signer, when set, signs the calls instead of SecretKey: a key in a keyring or a NIP-46 bunker.
+	Signer keys.Signer
 	// BaseURL is the url of the NSP's kind:31725 announcement.
 	BaseURL string
 	// Now is the clock; nil means time.Now.
@@ -91,15 +119,15 @@ func NewClient(conn grpc.ClientConnInterface, secretKey, baseURL string) *Client
 	return &Client{Templates: snp07v1.NewTemplatesClient(conn), SecretKey: secretKey, BaseURL: baseURL}
 }
 
-// NewClientWithSigner returns a Client over conn that signs every call with sign.
-func NewClientWithSigner(conn grpc.ClientConnInterface, sign nip98.SignFunc, baseURL string) *Client {
-	return &Client{Templates: snp07v1.NewTemplatesClient(conn), Sign: sign, BaseURL: baseURL}
+// NewClientWithSigner returns a Client over conn that signs every call with signer.
+func NewClientWithSigner(conn grpc.ClientConnInterface, signer keys.Signer, baseURL string) *Client {
+	return &Client{Templates: snp07v1.NewTemplatesClient(conn), Signer: signer, BaseURL: baseURL}
 }
 
-// auth returns ctx carrying the call's auth, signed by Sign when set, else by SecretKey.
+// auth returns ctx carrying the call's auth, signed by Signer when set, else by SecretKey.
 func (c *Client) auth(ctx context.Context, fullMethod string, msg any) (context.Context, error) {
-	if c.Sign != nil {
-		return WithAuthSigner(ctx, c.Sign, c.BaseURL, fullMethod, msg, c.now())
+	if c.Signer != nil {
+		return WithAuthSigner(ctx, c.Signer, c.BaseURL, fullMethod, msg, c.now())
 	}
 	return WithAuth(ctx, c.SecretKey, c.BaseURL, fullMethod, msg, c.now())
 }
@@ -165,19 +193,20 @@ func (v *Verifier) verify(ctx context.Context, fullMethod string, msg any) (cont
 	if len(vals) != 1 {
 		return nil, status.Error(codes.Unauthenticated, "missing NIP-98 authorization")
 	}
-	ev, err := nip98.ParseAuthorization(vals[0])
+	ev, err := nip98.ParseAuthHeader(vals[0])
 	if err != nil {
 		return nil, status.Error(codes.Unauthenticated, err.Error())
 	}
-	body, err := payloadOf(msg)
+	req, err := request(v.BaseURL, fullMethod, msg)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	now := time.Now()
+	now := time.Now
 	if v.Now != nil {
-		now = v.Now()
+		now = v.Now
 	}
-	pk, err := nip98.Verify(&ev, nip98.Request{URL: CallURL(v.BaseURL, fullMethod), Method: "POST", Body: body}, now)
+	// A call whose message has a payload must carry the payload tag over it.
+	pk, err := nip98.VerifyEventAnyPubkey(ev, req.URL, req.Method, nip98.Options{Body: req.Body, RequirePayload: req.Body != nil, Now: now})
 	if err != nil {
 		return nil, status.Error(codes.Unauthenticated, err.Error())
 	}

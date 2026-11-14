@@ -6,7 +6,7 @@ import (
 	"math/big"
 	"sort"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp04"
@@ -30,7 +30,7 @@ func (p *Pay) IdentityHex() string { return hex.EncodeToString(p.Identity[:]) }
 type Receipt struct {
 	ID        string
 	Issuer    string
-	CreatedAt nostr.Timestamp
+	CreatedAt uint64
 	OfferID   string
 	Reward    snp04.Reward
 	Pays      []Pay
@@ -47,21 +47,21 @@ func malformed(format string, a ...any) error {
 }
 
 // Event returns the unsigned receipt: e, reward, pay…, n…; content empty.
-func (r *Receipt) Event() nostr.Event {
-	tags := nostr.Tags{{"e", r.OfferID}, {"reward", r.Reward.Amount.String(), r.Reward.Unit}}
+func (r *Receipt) Event() nip01.Event {
+	tags := [][]string{{"e", r.OfferID}, {"reward", r.Reward.Amount.String(), r.Reward.Unit}}
 	for _, p := range r.Pays {
-		tags = append(tags, nostr.Tag{"pay", p.IdentityHex(), p.Amount.String(), p.Weight.String(), hex.EncodeToString(p.MinH[:])})
+		tags = append(tags, []string{"pay", p.IdentityHex(), p.Amount.String(), p.Weight.String(), hex.EncodeToString(p.MinH[:])})
 	}
 	for _, k := range r.Notes {
-		tags = append(tags, nostr.Tag{"n", k.String()})
+		tags = append(tags, []string{"n", k.String()})
 	}
-	return nostr.Event{Kind: KindReceipt, CreatedAt: r.CreatedAt, Tags: tags, Content: ""}
+	return nip01.Event{Kind: KindReceipt, CreatedAt: r.CreatedAt, Tags: tags, Content: ""}
 }
 
 // NewReceipt computes the true receipt of offer o over the counted notes: the offer's reward, one pay per identity
 // with its split amount, weight and smallest H, and one n per counted note. It fails when nothing is counted (a
 // receipt exists only once a note is) or the offer has no reward.
-func NewReceipt(o *snp04.Offer, counted *snp04.Contributions, createdAt nostr.Timestamp) (*Receipt, error) {
+func NewReceipt(o *snp04.Offer, counted *snp04.Contributions, createdAt uint64) (*Receipt, error) {
 	shares, err := counted.Split()
 	if err != nil {
 		return nil, err
@@ -74,14 +74,14 @@ func NewReceipt(o *snp04.Offer, counted *snp04.Contributions, createdAt nostr.Ti
 }
 
 // Build signs the receipt with the issuer's key and parses the result against o.
-func (r *Receipt) Build(secretKey string, o *snp04.Offer) (nostr.Event, *Receipt, error) {
+func (r *Receipt) Build(secretKey string, o *snp04.Offer) (nip01.Event, *Receipt, error) {
 	ev := r.Event()
 	if err := ev.Sign(secretKey); err != nil {
-		return nostr.Event{}, nil, err
+		return nip01.Event{}, nil, err
 	}
 	parsed, err := ParseReceipt(&ev, o)
 	if err != nil {
-		return nostr.Event{}, nil, err
+		return nip01.Event{}, nil, err
 	}
 	return ev, parsed, nil
 }
@@ -92,7 +92,7 @@ func (r *Receipt) Build(secretKey string, o *snp04.Offer) (nostr.Event, *Receipt
 // once and the offer's id; reward exactly once, a positive decimal and a unit; pay one or more, each a valid x-only
 // identity, a decimal amount, a decimal weight of at least 1 and a 64-hex min H, no two sharing an identity or a min
 // H; n one or more, each `<algorithm>:<64 hex H>`. Extra elements and unlisted tags are ignored.
-func ParseReceipt(ev *nostr.Event, o *snp04.Offer) (*Receipt, error) {
+func ParseReceipt(ev *nip01.Event, o *snp04.Offer) (*Receipt, error) {
 	if ev.Kind != KindReceipt {
 		return nil, malformed("kind %d", ev.Kind)
 	}
@@ -151,7 +151,7 @@ func ParseReceipt(ev *nostr.Event, o *snp04.Offer) (*Receipt, error) {
 	return r, nil
 }
 
-func parsePay(t nostr.Tag) (Pay, error) {
+func parsePay(t []string) (Pay, error) {
 	if len(t) < 5 || !evt.IsDecimal(t[2]) || !evt.IsPositiveDecimal(t[3]) {
 		return Pay{}, malformed("pay tag not in form: %v", t)
 	}
@@ -171,8 +171,8 @@ func parsePay(t nostr.Tag) (Pay, error) {
 }
 
 // Filter is the query for an issuer's receipts of an offer.
-func Filter(issuer, offerID string) nostr.Filter {
-	return nostr.Filter{Kinds: []int{KindReceipt}, Authors: []string{issuer}, Tags: nostr.TagMap{"e": {offerID}}}
+func Filter(issuer, offerID string) nip01.SubscriptionFilter {
+	return nip01.SubscriptionFilter{Kinds: []int{KindReceipt}, Authors: []string{issuer}, Tags: map[string][]string{"e": {offerID}}}
 }
 
 // Equivocated reports whether two receipts of one offer by one issuer differ in their reward, pay or n tags, compared
@@ -199,7 +199,7 @@ func tagSet(r *Receipt) map[string]bool {
 	s := map[string]bool{}
 	for _, t := range ev.Tags {
 		if t[0] != "e" {
-			s[fmt.Sprintf("%q", []string(t))] = true
+			s[fmt.Sprintf("%q", t)] = true
 		}
 	}
 	return s

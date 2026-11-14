@@ -3,7 +3,7 @@ package snp06
 import (
 	"errors"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
@@ -73,7 +73,7 @@ func (c *Customer) Reason() Reason { return c.reason }
 // Quote checks a quote rumor at now (CheckQuote): a nil error means pay its invoice, and the order is Quoted. Only
 // one quote is ever paid per order: once one is accepted, every later quote, the same one resent included, gets
 // ErrPaidBefore.
-func (c *Customer) Quote(r *nostr.Event, now int64) (Quote, error) {
+func (c *Customer) Quote(r *nip01.Event, now int64) (Quote, error) {
 	q, err := CheckQuote(r, &c.order, c.terms, now, c.margin, c.network, c.phase != Placed)
 	if err == nil {
 		c.phase = Quoted
@@ -90,7 +90,7 @@ func (c *Customer) Paid() {
 
 // Status applies a status rumor (already unwrapped, its seal author checked). ok is false when it is dropped: not
 // a valid status, not from the order's provider, or naming another order.
-func (c *Customer) Status(r *nostr.Event) (res StatusResult, ok bool) {
+func (c *Customer) Status(r *nip01.Event) (res StatusResult, ok bool) {
 	s, err := ParseStatus(r)
 	if err != nil || r.PubKey != c.order.Provider() || s.Order != c.order.ID {
 		return StatusResult{}, false

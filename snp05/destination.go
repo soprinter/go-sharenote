@@ -5,12 +5,13 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/nip17"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
 // KindDM is the NIP-17 direct-message rumor kind.
-const KindDM = 14
+const KindDM = nip17.KindChatMessage
 
 // The units a destination request may be sent for.
 const (
@@ -39,11 +40,11 @@ type DestinationRequest struct {
 	Amount    *big.Int
 	Unit      string
 	Content   string
-	CreatedAt nostr.Timestamp
+	CreatedAt uint64
 }
 
 // NewDestinationRequest is the request for identity's amount in receipt r (which must carry a pay tag for it).
-func NewDestinationRequest(r *Receipt, identity, content string, createdAt nostr.Timestamp) (*DestinationRequest, error) {
+func NewDestinationRequest(r *Receipt, identity, content string, createdAt uint64) (*DestinationRequest, error) {
 	if r.Reward.Unit != UnitSat && r.Reward.Unit != UnitMsat {
 		return nil, ErrUnit
 	}
@@ -58,18 +59,18 @@ func NewDestinationRequest(r *Receipt, identity, content string, createdAt nostr
 
 // Rumor returns the unsigned kind:14 rumor with its id: tags p, e and amount. It is gift-wrapped (NIP-59) to the
 // identity's inbox relays.
-func (d *DestinationRequest) Rumor() nostr.Event {
-	ev := nostr.Event{PubKey: d.Issuer, CreatedAt: d.CreatedAt, Kind: KindDM, Content: d.Content,
-		Tags: nostr.Tags{{"p", d.Identity}, {"e", d.ReceiptID}, {"amount", d.Amount.String(), d.Unit}}}
-	ev.ID = ev.GetID()
+func (d *DestinationRequest) Rumor() nip01.Event {
+	ev := nip01.Event{PubKey: d.Issuer, CreatedAt: d.CreatedAt, Kind: KindDM, Content: d.Content,
+		Tags: [][]string{{"p", d.Identity}, {"e", d.ReceiptID}, {"amount", d.Amount.String(), d.Unit}}}
+	ev.ID = evt.ID(&ev)
 	d.ID = ev.ID
 	return ev
 }
 
 // ParseDestinationRequest reads a request rumor: kind 14 with its NIP-01 id, exactly one p (64 hex), e (64 hex) and
 // amount (a positive decimal in sat or msat).
-func ParseDestinationRequest(ev *nostr.Event) (*DestinationRequest, error) {
-	if ev.Kind != KindDM || !evt.IsHex64(ev.PubKey) || !ev.CheckID() {
+func ParseDestinationRequest(ev *nip01.Event) (*DestinationRequest, error) {
+	if ev.Kind != KindDM || !evt.IsHex64(ev.PubKey) || !evt.CheckID(ev) {
 		return nil, ErrRequest
 	}
 	p, e, a := evt.All(ev, "p"), evt.All(ev, "e"), evt.All(ev, "amount")
@@ -95,18 +96,18 @@ func (d *DestinationRequest) OwedMsat() *big.Int {
 
 // Reply returns the identity's answer rumor: kind 14 from the identity, tagged with the request rumor's id (and the
 // issuer as NIP-17 recipient), content the BOLT11 invoice.
-func (d *DestinationRequest) Reply(invoice string, createdAt nostr.Timestamp) nostr.Event {
-	ev := nostr.Event{PubKey: d.Identity, CreatedAt: createdAt, Kind: KindDM, Content: invoice,
-		Tags: nostr.Tags{{"p", d.Issuer}, {"e", d.ID}}}
-	ev.ID = ev.GetID()
+func (d *DestinationRequest) Reply(invoice string, createdAt uint64) nip01.Event {
+	ev := nip01.Event{PubKey: d.Identity, CreatedAt: createdAt, Kind: KindDM, Content: invoice,
+		Tags: [][]string{{"p", d.Issuer}, {"e", d.ID}}}
+	ev.ID = evt.ID(&ev)
 	return ev
 }
 
 // CheckReply decides whether the issuer pays an answer: a kind:14 rumor from the identity tagged with this request's
 // id, whose content is a BOLT11 invoice with network prefix network (e.g. "lnbc") for exactly the amount owed, and a
 // request not paid before. It returns the invoice to pay, or why the answer is ignored.
-func (d *DestinationRequest) CheckReply(reply *nostr.Event, network string, paidBefore bool) (string, error) {
-	if reply.Kind != KindDM || reply.PubKey != d.Identity || !reply.CheckID() {
+func (d *DestinationRequest) CheckReply(reply *nip01.Event, network string, paidBefore bool) (string, error) {
+	if reply.Kind != KindDM || reply.PubKey != d.Identity || !evt.CheckID(reply) {
 		return "", ErrReply
 	}
 	tagged := false

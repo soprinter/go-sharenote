@@ -6,14 +6,14 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
 	"github.com/soprinter/go-sharenote/v3/snp06"
 )
 
 // ---------------------------------------------------------------------------------------------------- snp06
 
-func termsOf(ev *nostr.Event) (snp06.Terms, error) {
+func termsOf(ev *nip01.Event) (snp06.Terms, error) {
 	p, err := snp03.ParseProvider(ev)
 	if err != nil {
 		return snp06.Terms{}, err
@@ -80,7 +80,7 @@ type scriptStep struct {
 	Input struct {
 		Kind    string       `json:"kind"`
 		Now     int64        `json:"now"`
-		Rumor   *nostr.Event `json:"rumor"`
+		Rumor   *nip01.Event `json:"rumor"`
 		Invoice string       `json:"invoice"`
 		Order   string       `json:"order"`
 		Record  string       `json:"record"`
@@ -162,13 +162,13 @@ func customerStep(c *snp06.Customer, s scriptStep) any {
 
 func snp06File(b []byte) (obj, error) {
 	var v struct {
-		Announcement     nostr.Event `json:"announcement"`
-		AnnouncementFree nostr.Event `json:"announcement_free"`
+		Announcement     nip01.Event `json:"announcement"`
+		AnnouncementFree nip01.Event `json:"announcement_free"`
 		Provider         string      `json:"provider"`
-		Order            nostr.Event `json:"order"`
+		Order            nip01.Event `json:"order"`
 		Decisions        []struct {
 			Case  string      `json:"case"`
-			Rumor nostr.Event `json:"rumor"`
+			Rumor nip01.Event `json:"rumor"`
 			Now   int64       `json:"now"`
 		} `json:"decisions"`
 		ProviderScript struct {
@@ -178,8 +178,8 @@ func snp06File(b []byte) (obj, error) {
 		} `json:"provider_script"`
 		Quotes []struct {
 			Case         string      `json:"case"`
-			Quote        nostr.Event `json:"quote"`
-			Announcement nostr.Event `json:"announcement"`
+			Quote        nip01.Event `json:"quote"`
+			Announcement nip01.Event `json:"announcement"`
 			Now          int64       `json:"now"`
 			Network      string      `json:"network"`
 			Margin       int64       `json:"margin"`
@@ -187,10 +187,10 @@ func snp06File(b []byte) (obj, error) {
 		} `json:"quotes"`
 		Statuses []struct {
 			Case  string      `json:"case"`
-			Rumor nostr.Event `json:"rumor"`
+			Rumor nip01.Event `json:"rumor"`
 		} `json:"statuses"`
 		CustomerScript struct {
-			Orders  map[string]nostr.Event `json:"orders"`
+			Orders  map[string]nip01.Event `json:"orders"`
 			Network string                 `json:"network"`
 			Margin  int64                  `json:"margin"`
 			Steps   []scriptStep           `json:"steps"`

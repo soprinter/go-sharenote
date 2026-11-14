@@ -9,28 +9,29 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp04"
 )
 
 type vecFile struct {
-	Offer      nostr.Event
+	Offer      nip01.Event
 	RelayNotes []string `json:"relay_notes"`
 	Receipts   []struct {
 		Case    string
-		Receipt nostr.Event
+		Receipt nip01.Event
 		Expect  []string
 		Omitted []string
 	}
 	Equivocation struct {
-		Receipts []nostr.Event
+		Receipts []nip01.Event
 		Expect   string
 		Alone    []string `json:"second_receipt_alone"`
 	}
 	DestinationRequest struct {
-		Request  nostr.Event
+		Request  nip01.Event
 		OwedMsat int64 `json:"owed_msat"`
 		Invoices []struct {
 			Case, HRP string
@@ -120,7 +121,7 @@ func TestVectorEquivocation(t *testing.T) {
 	}
 	// Republishing the same tags in another order and at another time is not equivocation.
 	re := v.Equivocation.Receipts[0]
-	re.Tags = append(nostr.Tags{}, re.Tags...)
+	re.Tags = append([][]string{}, re.Tags...)
 	re.Tags[2], re.Tags[3] = re.Tags[3], re.Tags[2]
 	re.CreatedAt += 60
 	if err := re.Sign(sk(issuerSK)); err != nil {
@@ -172,46 +173,46 @@ func TestMalformed(t *testing.T) {
 	o := offerOf(t, v)
 	base := v.Receipts[0].Receipt
 	e, rw, p0, n0 := base.Tags[0], base.Tags[1], base.Tags[2], base.Tags[5]
-	pay := func(i int, f func(t nostr.Tag)) nostr.Tag {
-		t := append(nostr.Tag{}, base.Tags[2+i]...)
+	pay := func(i int, f func(t []string)) []string {
+		t := append([]string{}, base.Tags[2+i]...)
 		f(t)
 		return t
 	}
 	cases := map[string]struct {
-		f   func(ev *nostr.Event)
+		f   func(ev *nip01.Event)
 		key uint64
 	}{
-		"kind":           {func(ev *nostr.Event) { ev.Kind = 1 }, issuerSK},
-		"another signer": {func(*nostr.Event) {}, 0xBAD},
-		"content":        {func(ev *nostr.Event) { ev.Content = "x" }, issuerSK},
-		"no e":           {func(ev *nostr.Event) { ev.Tags = nostr.Tags{rw, p0, n0} }, issuerSK},
-		"two e":          {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, e, rw, p0, n0} }, issuerSK},
-		"other offer":    {func(ev *nostr.Event) { ev.Tags = nostr.Tags{{"e", fmt.Sprintf("%064x", 1)}, rw, p0, n0} }, issuerSK},
-		"no reward":      {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, p0, n0} }, issuerSK},
-		"two rewards":    {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, rw, p0, n0} }, issuerSK},
-		"reward zero":    {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, {"reward", "0", "sat"}, p0, n0} }, issuerSK},
-		"reward no unit": {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, {"reward", "1000"}, p0, n0} }, issuerSK},
-		"no pay":         {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, n0} }, issuerSK},
-		"same identity": {func(ev *nostr.Event) {
-			ev.Tags = nostr.Tags{e, rw, p0, pay(0, func(t nostr.Tag) { t[4] = base.Tags[3][4] }), n0}
+		"kind":           {func(ev *nip01.Event) { ev.Kind = 1 }, issuerSK},
+		"another signer": {func(*nip01.Event) {}, 0xBAD},
+		"content":        {func(ev *nip01.Event) { ev.Content = "x" }, issuerSK},
+		"no e":           {func(ev *nip01.Event) { ev.Tags = [][]string{rw, p0, n0} }, issuerSK},
+		"two e":          {func(ev *nip01.Event) { ev.Tags = [][]string{e, e, rw, p0, n0} }, issuerSK},
+		"other offer":    {func(ev *nip01.Event) { ev.Tags = [][]string{{"e", fmt.Sprintf("%064x", 1)}, rw, p0, n0} }, issuerSK},
+		"no reward":      {func(ev *nip01.Event) { ev.Tags = [][]string{e, p0, n0} }, issuerSK},
+		"two rewards":    {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, rw, p0, n0} }, issuerSK},
+		"reward zero":    {func(ev *nip01.Event) { ev.Tags = [][]string{e, {"reward", "0", "sat"}, p0, n0} }, issuerSK},
+		"reward no unit": {func(ev *nip01.Event) { ev.Tags = [][]string{e, {"reward", "1000"}, p0, n0} }, issuerSK},
+		"no pay":         {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, n0} }, issuerSK},
+		"same identity": {func(ev *nip01.Event) {
+			ev.Tags = [][]string{e, rw, p0, pay(0, func(t []string) { t[4] = base.Tags[3][4] }), n0}
 		}, issuerSK},
-		"same min H":    {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, p0, pay(1, func(t nostr.Tag) { t[4] = p0[4] }), n0} }, issuerSK},
-		"weight 0":      {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, pay(0, func(t nostr.Tag) { t[3] = "0" }), n0} }, issuerSK},
-		"amount padded": {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, pay(0, func(t nostr.Tag) { t[2] = "0333" }), n0} }, issuerSK},
-		"identity upper": {func(ev *nostr.Event) {
-			ev.Tags = nostr.Tags{e, rw, pay(0, func(t nostr.Tag) { t[1] = "A" + t[1][1:] }), n0}
+		"same min H":    {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, p0, pay(1, func(t []string) { t[4] = p0[4] }), n0} }, issuerSK},
+		"weight 0":      {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, pay(0, func(t []string) { t[3] = "0" }), n0} }, issuerSK},
+		"amount padded": {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, pay(0, func(t []string) { t[2] = "0333" }), n0} }, issuerSK},
+		"identity upper": {func(ev *nip01.Event) {
+			ev.Tags = [][]string{e, rw, pay(0, func(t []string) { t[1] = "A" + t[1][1:] }), n0}
 		}, issuerSK},
-		"identity off": {func(ev *nostr.Event) {
-			ev.Tags = nostr.Tags{e, rw, pay(0, func(t nostr.Tag) { t[1] = fmt.Sprintf("%064x", 0) }), n0}
+		"identity off": {func(ev *nip01.Event) {
+			ev.Tags = [][]string{e, rw, pay(0, func(t []string) { t[1] = fmt.Sprintf("%064x", 0) }), n0}
 		}, issuerSK},
-		"short pay":       {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, p0[:4], n0} }, issuerSK},
-		"no n":            {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, p0} }, issuerSK},
-		"n not a key":     {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, p0, {"n", "sha256d:ab"}} }, issuerSK},
-		"n without value": {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, rw, p0, {"n"}} }, issuerSK},
+		"short pay":       {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, p0[:4], n0} }, issuerSK},
+		"no n":            {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, p0} }, issuerSK},
+		"n not a key":     {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, p0, {"n", "sha256d:ab"}} }, issuerSK},
+		"n without value": {func(ev *nip01.Event) { ev.Tags = [][]string{e, rw, p0, {"n"}} }, issuerSK},
 	}
 	for name, c := range cases {
 		ev := base
-		ev.Tags = append(nostr.Tags{}, base.Tags...)
+		ev.Tags = append([][]string{}, base.Tags...)
 		c.f(&ev)
 		if err := ev.Sign(sk(c.key)); err != nil {
 			t.Fatal(err)
@@ -233,8 +234,8 @@ func TestMalformed(t *testing.T) {
 	}
 	// Extra elements and unlisted tags are ignored.
 	ev := base
-	ev.Tags = append(nostr.Tags{{"x", "y"}}, base.Tags...)
-	ev.Tags[1] = append(append(nostr.Tag{}, ev.Tags[1]...), "extra")
+	ev.Tags = append([][]string{{"x", "y"}}, base.Tags...)
+	ev.Tags[1] = append(append([]string{}, ev.Tags[1]...), "extra")
 	if err := ev.Sign(sk(issuerSK)); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +298,7 @@ func TestDestinationRequest(t *testing.T) {
 	}
 	// The vector rumor is shown without its id: compute it, then parse.
 	rumor := dr.Request
-	rumor.ID = rumor.GetID()
+	rumor.ID = evt.ID(&rumor)
 	req, err := ParseDestinationRequest(&rumor)
 	if err != nil {
 		t.Fatal(err)
@@ -338,21 +339,21 @@ func TestDestinationRequest(t *testing.T) {
 	if _, err := built.CheckReply(&good, "lnbc", true); !errors.Is(err, ErrPaidAgain) {
 		t.Fatal("paid twice")
 	}
-	for name, mut := range map[string]func(e *nostr.Event){
-		"other author": func(e *nostr.Event) { e.PubKey = built.Issuer },
-		"other e":      func(e *nostr.Event) { e.Tags = nostr.Tags{{"e", fmt.Sprintf("%064x", 1)}} },
-		"kind":         func(e *nostr.Event) { e.Kind = 1 },
+	for name, mut := range map[string]func(e *nip01.Event){
+		"other author": func(e *nip01.Event) { e.PubKey = built.Issuer },
+		"other e":      func(e *nip01.Event) { e.Tags = [][]string{{"e", fmt.Sprintf("%064x", 1)}} },
+		"kind":         func(e *nip01.Event) { e.Kind = 1 },
 	} {
 		e := good
 		mut(&e)
-		e.ID = e.GetID()
+		e.ID = evt.ID(&e)
 		if _, err := built.CheckReply(&e, "lnbc", false); !errors.Is(err, ErrReply) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	bad := good
 	bad.Content = "not an invoice"
-	bad.ID = bad.GetID()
+	bad.ID = evt.ID(&bad)
 	if _, err := built.CheckReply(&bad, "lnbc", false); !errors.Is(err, ErrInvoice) {
 		t.Fatal(err)
 	}
@@ -365,27 +366,27 @@ func TestDestinationRequest(t *testing.T) {
 func TestParseRequestRefusals(t *testing.T) {
 	v := load(t)
 	base := v.DestinationRequest.Request
-	cases := map[string]func(e *nostr.Event){
-		"kind":         func(e *nostr.Event) { e.Kind = 4 },
-		"no p":         func(e *nostr.Event) { e.Tags = e.Tags[1:] },
-		"amount zero":  func(e *nostr.Event) { e.Tags[2] = nostr.Tag{"amount", "0", "sat"} },
-		"amount short": func(e *nostr.Event) { e.Tags[2] = nostr.Tag{"amount", "1"} },
-		"unit usd":     func(e *nostr.Event) { e.Tags[2] = nostr.Tag{"amount", "1", "usd"} },
-		"e not hex":    func(e *nostr.Event) { e.Tags[1] = nostr.Tag{"e", "x"} },
-		"two e":        func(e *nostr.Event) { e.Tags = append(e.Tags, e.Tags[1]) },
+	cases := map[string]func(e *nip01.Event){
+		"kind":         func(e *nip01.Event) { e.Kind = 4 },
+		"no p":         func(e *nip01.Event) { e.Tags = e.Tags[1:] },
+		"amount zero":  func(e *nip01.Event) { e.Tags[2] = []string{"amount", "0", "sat"} },
+		"amount short": func(e *nip01.Event) { e.Tags[2] = []string{"amount", "1"} },
+		"unit usd":     func(e *nip01.Event) { e.Tags[2] = []string{"amount", "1", "usd"} },
+		"e not hex":    func(e *nip01.Event) { e.Tags[1] = []string{"e", "x"} },
+		"two e":        func(e *nip01.Event) { e.Tags = append(e.Tags, e.Tags[1]) },
 	}
 	for name, f := range cases {
 		e := base
-		e.Tags = append(nostr.Tags{}, base.Tags...)
+		e.Tags = append([][]string{}, base.Tags...)
 		f(&e)
-		e.ID = e.GetID()
+		e.ID = evt.ID(&e)
 		if _, err := ParseDestinationRequest(&e); err == nil {
 			t.Errorf("%s parsed", name)
 		}
 	}
 	e := base
-	e.Tags = nostr.Tags{base.Tags[0], base.Tags[1], {"amount", "222000", "msat"}}
-	e.ID = e.GetID()
+	e.Tags = [][]string{base.Tags[0], base.Tags[1], {"amount", "222000", "msat"}}
+	e.ID = evt.ID(&e)
 	if r, err := ParseDestinationRequest(&e); err != nil || r.OwedMsat().Int64() != 222000 {
 		t.Fatal(err)
 	}
@@ -447,7 +448,7 @@ func FuzzParseReceipt(f *testing.F) {
 	base := v.Receipts[0].Receipt
 	f.Add(base.Tags[2][1], base.Tags[2][2], base.Tags[2][3], base.Tags[2][4], base.Tags[5][1])
 	f.Fuzz(func(t *testing.T, id, amount, weight, minH, key string) {
-		ev := nostr.Event{Kind: KindReceipt, CreatedAt: 1, Tags: nostr.Tags{base.Tags[0], base.Tags[1], {"pay", id, amount, weight, minH}, {"n", key}}}
+		ev := nip01.Event{Kind: KindReceipt, CreatedAt: 1, Tags: [][]string{base.Tags[0], base.Tags[1], {"pay", id, amount, weight, minH}, {"n", key}}}
 		if err := ev.Sign(sk(issuerSK)); err != nil {
 			t.Fatal(err)
 		}

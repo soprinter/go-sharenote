@@ -8,9 +8,10 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [3.0.0] - 2026-11-14
 
-Follows snps SNP-06 redesigned on relays only and SNP-03's provider announcement without `url` (M13.1, D-N).
-**Breaking**: the module path is now `github.com/soprinter/go-sharenote/v3`, the SNP-06 HTTP transport is removed and
-`snp03.Provider` has no `URL`. Byte-identical outcomes with sharenotejs 5.0.0 and sharenotelib 6.0.0 on every vector
+Follows snps SNP-06 redesigned on relays only and SNP-03's provider announcement without `url` (M13.1, D-N), and
+moves every Nostr type and NIP from `github.com/nbd-wtf/go-nostr` to `github.com/ohstr/nmilat` (M14.1, D-O).
+**Breaking**: the module path is now `github.com/soprinter/go-sharenote/v3`, the SNP-06 HTTP transport is removed,
+`snp03.Provider` has no `URL`, and the API takes and returns nmilat types where it took go-nostr's. Byte-identical outcomes with sharenotejs 5.0.0 and sharenotelib 6.0.0 on every vector
 file and `scripts/parity/extra.json`.
 
 ### Added
@@ -46,13 +47,45 @@ file and `scripts/parity/extra.json`.
 - `snp03.Provider` has no `URL`; `ParseProvider` refuses an announcement with a `url` tag (`ErrProviderURL`) — a
   provider is reached at its kind:10050 inbox relays — and `Event` writes none.
 - `snp06.NewChecker` takes the new `Order`; a note listed again by a later status is checked once.
+- **Nostr through `github.com/ohstr/nmilat`, never `github.com/nbd-wtf/go-nostr`** (decision D-O; breaking for callers
+  that passed go-nostr types). Event ids, signatures, vectors and parity outcomes are byte-identical.
+  - Types: `nostr.Event` → `nip01.Event`; `nostr.Tags` / `nostr.Tag` → `[][]string` / `[]string`;
+    `nostr.Timestamp` → `uint64` (every `CreatedAt`, `Expiration` and `createdAt`/`now` of an event time, such as
+    `snp01.Note.Event`, `snp01.NoteEvent`, `snp03.Expiration`, `Pay`/`NSP`/`Provider.Expired`, `snp03.Live`,
+    `Withdrawal.Withdraws`, `snp05.NewReceipt`, `NewDestinationRequest`, `DestinationRequest.Reply`,
+    `snp08.Status.Rumor`, `Report.Rumors`); `nostr.Filter` → `nip01.SubscriptionFilter` (`snp03.Filter`,
+    `snp04.Offer.NotesFilter`/`EventsFilter`, `NotesFilterFor`, `snp05.Filter`) — a `#x` list that is empty matches
+    nothing in nmilat, so `NotesFilterFor()` with no ids asks for no notes.
+  - Signed events are verified with nmilat's `Verify(WithoutPowCheck())`, so a `nonce` tag is never read as NIP-13
+    proof of work; a pubkey must be 64 lowercase hex digits (an uppercase one, which nmilat would hash as lowercase, is
+    refused).
+  - `snp08` gift wrap is nmilat's `nip59`: `WrapWith(ctx, rumor, sender keys.Sealer, recipient, opt)` seals with
+    `nip59.Seal` and wraps with `nip59.WrapSeal` (`WrapOptions.Now` through `nip59.WithNow`, `Expiration` above zero
+    through `WithWrapExpiration`); `UnwrapWith(ctx, wrap, recipient keys.Sealer)` opens with `nip59.Unwrap` and maps
+    its layer errors to `ErrWrap`, `ErrSeal` and `ErrRumor`. SNP-08's own rules stay: the wrap is a kind 1059 whose
+    `p` tag names the recipient, and the seal's pubkey equals the rumor's exactly (`ErrAuthorMismatch`). A rumor whose
+    id is set but is not its hash is now refused (`ErrRumor`) rather than given its hash, and a wrap whose plaintext is
+    not a kind 13 seal is `ErrWrap` (was `ErrSeal`). `KindSeal`/`KindGiftWrap` are nmilat's.
+  - `snp07` and `snp09` sign and verify NIP-98 events with nmilat's event-level `nip98` (`NewEvent`, `SignEvent`,
+    `AuthHeader`/`ParseAuthHeader`, `EncodeEvent`/`DecodeEvent`, `VerifyEventAnyPubkey` with the payload tag required
+    when the call has a body). `snp07.AuthEventWith`, `WithAuthSigner` and `NewClientWithSigner` take a `keys.Signer`,
+    and `Client.Sign` is `Client.Signer keys.Signer`. Verification errors are nmilat's. The base64 event JSON has
+    nmilat's key order.
+  - `snp05.KindDM` is `nip17.KindChatMessage`; SNP rumor size limits (`snp06.Status.Rumors`, `snp08.Report.Rumors`)
+    measure the rumor's JSON as a NIP-59 seal carries it, without `sig`.
+  - `go.mod` requires `github.com/ohstr/nmilat v0.5.0-rc.54` with a local `replace` until nmilat's `feat/sharenote-gaps`
+    is tagged; a `depguard` rule and `internal/deps` fail on any go-nostr import or `go.mod`/`go.sum` entry.
 
 ### Removed
 
 - The SNP-06 HTTP transport: `PostOrder`, `GetOrder`, `Authenticate`, `EventID`, `OrdersURL`, `OrderURL`, `Accepted`,
   `PaymentDue`, `CheckPaymentDue`, `OrderStatus`, `RequestError`, the `Code…` constants, `Scope`, `ValidID`,
   `StatusMining`/`StatusDone`/`StatusFailed`, `MinReadable`, `ErrOrderJSON`, `ErrQuoteForm`, `ErrQuoteOverCap`, `ErrQuoteExpired`, and the JSON
-  `Order` body. `nip98` stays (SNP-07, SNP-09).
+  `Order` body.
+- The `nip98` package: nmilat's `nip98` replaces it (SNP-07, SNP-09).
+- `snp08.Sealer`, `snp08.SecretKey` and `snp08.NewSecretKey`: a key is a nmilat `keys.Sealer` (`keys.Secret` for a
+  plain secret key).
+- `snp08`'s NIP-44 vector test: nmilat's `nip44` runs the published vectors.
 
 ## [2.9.0] - 2026-11-14
 

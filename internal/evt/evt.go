@@ -4,12 +4,13 @@ package evt
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strconv"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 )
 
 // Errors of CheckSigned.
@@ -18,20 +19,53 @@ var (
 	ErrSig = errors.New("event signature does not verify")
 )
 
-// CheckSigned verifies that ev's id is its NIP-01 hash and that sig is a valid BIP-340 signature of it by pubkey.
-func CheckSigned(ev *nostr.Event) error {
-	if !IsHex64(ev.ID) || !ev.CheckID() {
+// ID returns ev's NIP-01 id: the SHA-256 of its serialization, lowercase hex.
+func ID(ev *nip01.Event) string {
+	// HashID fails only when the tags do not serialize, which [][]string always does.
+	h, _ := ev.HashID()
+	return hex.EncodeToString(h)
+}
+
+// CheckID reports whether ev's id is its NIP-01 hash, written in lowercase hex.
+func CheckID(ev *nip01.Event) bool { return IsHex64(ev.ID) && ev.ID == ID(ev) }
+
+// CheckSigned verifies that ev's id is its NIP-01 hash and that sig is a valid BIP-340 signature of it by pubkey,
+// written as 64 lowercase hex digits. A nonce tag is not taken for NIP-13 proof of work.
+func CheckSigned(ev *nip01.Event) error {
+	if !CheckID(ev) {
 		return ErrID
 	}
-	if ok, _ := ev.CheckSignature(); !ok {
+	if !IsHex64(ev.PubKey) || ev.Verify(nip01.WithoutPowCheck()) != nil {
 		return ErrSig
 	}
 	return nil
 }
 
+// rumor is an event as a NIP-59 seal carries it: unsigned, so without sig.
+type rumor struct {
+	ID        string     `json:"id"`
+	PubKey    string     `json:"pubkey"`
+	CreatedAt uint64     `json:"created_at"`
+	Kind      int        `json:"kind"`
+	Tags      [][]string `json:"tags"`
+	Content   string     `json:"content"`
+}
+
+// RumorSize returns the length in bytes of ev's JSON as an unsigned rumor (no sig key), the plaintext a NIP-59 seal
+// encrypts: what SNP rumor size limits measure.
+func RumorSize(ev *nip01.Event) int {
+	tags := ev.Tags
+	if tags == nil {
+		tags = [][]string{}
+	}
+	// Strings and integers always marshal.
+	b, _ := json.Marshal(rumor{ev.ID, ev.PubKey, ev.CreatedAt, ev.Kind, tags, ev.Content})
+	return len(b)
+}
+
 // All returns the tags of ev named name, in order.
-func All(ev *nostr.Event, name string) []nostr.Tag {
-	var out []nostr.Tag
+func All(ev *nip01.Event, name string) [][]string {
+	var out [][]string
 	for _, t := range ev.Tags {
 		if len(t) > 0 && t[0] == name {
 			out = append(out, t)
@@ -41,7 +75,7 @@ func All(ev *nostr.Event, name string) []nostr.Tag {
 }
 
 // Count returns how many tags of ev are named name.
-func Count(ev *nostr.Event, name string) int {
+func Count(ev *nip01.Event, name string) int {
 	n := 0
 	for _, t := range ev.Tags {
 		if len(t) > 0 && t[0] == name {
@@ -52,7 +86,7 @@ func Count(ev *nostr.Event, name string) int {
 }
 
 // First returns the first tag named name.
-func First(ev *nostr.Event, name string) (nostr.Tag, bool) {
+func First(ev *nip01.Event, name string) ([]string, bool) {
 	for _, t := range ev.Tags {
 		if len(t) > 0 && t[0] == name {
 			return t, true
@@ -62,7 +96,7 @@ func First(ev *nostr.Event, name string) (nostr.Tag, bool) {
 }
 
 // Value returns element 1 of the first tag named name, if the tag has one.
-func Value(ev *nostr.Event, name string) (string, bool) {
+func Value(ev *nip01.Event, name string) (string, bool) {
 	t, ok := First(ev, name)
 	if !ok || len(t) < 2 {
 		return "", false

@@ -17,7 +17,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/utils"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
@@ -26,7 +28,7 @@ type obj = map[string]any
 func sk(n uint64) string { return fmt.Sprintf("%064x", n) }
 
 func pub(n uint64) string {
-	p, err := nostr.GetPublicKey(sk(n))
+	p, err := utils.GetPublicKey(sk(n))
 	if err != nil {
 		panic(err)
 	}
@@ -102,8 +104,8 @@ func mine(id [32]byte, z string, binding []byte) []byte {
 	return must(snp01.Mine(context.Background(), r, 0))
 }
 
-func signed(kind int, secret uint64, tags nostr.Tags, content string) nostr.Event {
-	ev := nostr.Event{Kind: kind, CreatedAt: 1731000000, Tags: tags, Content: content}
+func signed(kind int, secret uint64, tags [][]string, content string) nip01.Event {
+	ev := nip01.Event{Kind: kind, CreatedAt: 1731000000, Tags: tags, Content: content}
 	if err := ev.Sign(sk(secret)); err != nil {
 		panic(err)
 	}
@@ -266,24 +268,24 @@ func generate(w io.Writer) error {
 
 	// SNP-03 announcements.
 	const provSK, nspSK = 0x9A0, 0x5E4
-	prov := func(extra ...nostr.Tag) nostr.Event {
-		tags := nostr.Tags{{"d", "main"}, {"g", "sha256d", "24z00"}}
+	prov := func(extra ...[]string) nip01.Event {
+		tags := [][]string{{"d", "main"}, {"g", "sha256d", "24z00"}}
 		return signed(31724, provSK, append(tags, extra...), "")
 	}
-	add("provider with a url (SNP-06 has no HTTP transport)", "provider", obj{"event": prov(nostr.Tag{"max", "1"}, nostr.Tag{"url", "https://prov.example"})})
-	add("provider with a URL tag (another tag name)", "provider", obj{"event": prov(nostr.Tag{"max", "1"}, nostr.Tag{"URL", "https://prov.example"})})
-	add("provider with max 1 and a listed price", "provider", obj{"event": prov(nostr.Tag{"max", "1"}, nostr.Tag{"price", "1", "sat", "sha256d", "16z00"})})
-	add("provider with max 0", "provider", obj{"event": prov(nostr.Tag{"max", "0"})})
-	add("provider pricing an algorithm not in g", "provider", obj{"event": prov(nostr.Tag{"max", "10"}, nostr.Tag{"price", "1", "sat", "scrypt", "16z00"})})
-	nsp := func(fee string) nostr.Event {
-		return signed(31725, nspSK, nostr.Tags{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"fee", fee}}, "")
+	add("provider with a url (SNP-06 has no HTTP transport)", "provider", obj{"event": prov([]string{"max", "1"}, []string{"url", "https://prov.example"})})
+	add("provider with a URL tag (another tag name)", "provider", obj{"event": prov([]string{"max", "1"}, []string{"URL", "https://prov.example"})})
+	add("provider with max 1 and a listed price", "provider", obj{"event": prov([]string{"max", "1"}, []string{"price", "1", "sat", "sha256d", "16z00"})})
+	add("provider with max 0", "provider", obj{"event": prov([]string{"max", "0"})})
+	add("provider pricing an algorithm not in g", "provider", obj{"event": prov([]string{"max", "10"}, []string{"price", "1", "sat", "scrypt", "16z00"})})
+	nsp := func(fee string) nip01.Event {
+		return signed(31725, nspSK, [][]string{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"fee", fee}}, "")
 	}
 	add("NSP fee 1000000", "nsp", obj{"event": nsp("1000000")})
 	add("NSP fee 1000001", "nsp", obj{"event": nsp("1000001")})
-	add("Pay announcement with a description", "pay", obj{"event": signed(31726, 0xA11CE, nostr.Tags{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}}, "Alice's tips")})
+	add("Pay announcement with a description", "pay", obj{"event": signed(31726, 0xA11CE, [][]string{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}}, "Alice's tips")})
 
 	// SNP-03 withdrawal: a kind:5 deletion of the author, naming the address in an a tag, at or after the version.
-	at := func(ev nostr.Event, t nostr.Timestamp, secret uint64) nostr.Event {
+	at := func(ev nip01.Event, t uint64, secret uint64) nip01.Event {
 		ev.CreatedAt = t
 		if err := ev.Sign(sk(secret)); err != nil {
 			panic(err)
@@ -292,32 +294,32 @@ func generate(w io.Writer) error {
 	}
 	nspAnn := nsp("10000")
 	nspAddr := "31725:" + pub(nspSK) + ":main"
-	del := func(secret uint64, t nostr.Timestamp, tags ...nostr.Tag) nostr.Event {
-		return at(nostr.Event{Kind: 5, Tags: tags}, t, secret)
+	del := func(secret uint64, t uint64, tags ...[]string) nip01.Event {
+		return at(nip01.Event{Kind: 5, Tags: tags}, t, secret)
 	}
-	tampered := del(nspSK, 1731000010, nostr.Tag{"a", nspAddr})
+	tampered := del(nspSK, 1731000010, []string{"a", nspAddr})
 	tampered.Sig = "00" + tampered.Sig[2:]
-	withExp := func(exp string) nostr.Event {
-		return signed(31725, nspSK, nostr.Tags{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"expiration", exp}}, "")
+	withExp := func(exp string) nip01.Event {
+		return signed(31725, nspSK, [][]string{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"expiration", exp}}, "")
 	}
 	for _, c := range []struct {
 		name string
-		ann  nostr.Event
-		dels []nostr.Event
-		now  nostr.Timestamp
+		ann  nip01.Event
+		dels []nip01.Event
+		now  uint64
 	}{
-		{"deletion with a bad signature", nspAnn, []nostr.Event{tampered}, 1731000500},
-		{"kind 1 naming the address", nspAnn, []nostr.Event{at(nostr.Event{Kind: 1, Tags: nostr.Tags{{"a", nspAddr}}}, 1731000010, nspSK)}, 1731000500},
-		{"a tag with a relay hint", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a", nspAddr, "wss://relay.example"})}, 1731000500},
-		{"a tag with the pubkey in uppercase", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a", "31725:" + strings.ToUpper(pub(nspSK)) + ":main"})}, 1731000500},
-		{"a tag with the kind written 031725", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a", "0" + nspAddr})}, 1731000500},
-		{"a tag without a value", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a"})}, 1731000500},
-		{"A tag (uppercase name)", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"A", nspAddr})}, 1731000500},
-		{"deletion far in the future", nspAnn, []nostr.Event{del(nspSK, 1<<40, nostr.Tag{"a", nspAddr})}, 1731000500},
-		{"deletion one second before the version", nspAnn, []nostr.Event{del(nspSK, 1731000000-1, nostr.Tag{"a", nspAddr})}, 1731000500},
-		{"another key's deletion, then the author's", nspAnn, []nostr.Event{del(0xBAD, 1731000010, nostr.Tag{"a", nspAddr}), del(nspSK, 1731000010, nostr.Tag{"a", nspAddr})}, 1731000500},
-		{"a d with colons", signed(31724, provSK, nostr.Tags{{"d", "main:2"}, {"g", "sha256d", "24z00"}, {"max", "1"}}, ""),
-			[]nostr.Event{del(provSK, 1731000010, nostr.Tag{"a", "31724:" + pub(provSK) + ":main:2"})}, 1731000500},
+		{"deletion with a bad signature", nspAnn, []nip01.Event{tampered}, 1731000500},
+		{"kind 1 naming the address", nspAnn, []nip01.Event{at(nip01.Event{Kind: 1, Tags: [][]string{{"a", nspAddr}}}, 1731000010, nspSK)}, 1731000500},
+		{"a tag with a relay hint", nspAnn, []nip01.Event{del(nspSK, 1731000010, []string{"a", nspAddr, "wss://relay.example"})}, 1731000500},
+		{"a tag with the pubkey in uppercase", nspAnn, []nip01.Event{del(nspSK, 1731000010, []string{"a", "31725:" + strings.ToUpper(pub(nspSK)) + ":main"})}, 1731000500},
+		{"a tag with the kind written 031725", nspAnn, []nip01.Event{del(nspSK, 1731000010, []string{"a", "0" + nspAddr})}, 1731000500},
+		{"a tag without a value", nspAnn, []nip01.Event{del(nspSK, 1731000010, []string{"a"})}, 1731000500},
+		{"A tag (uppercase name)", nspAnn, []nip01.Event{del(nspSK, 1731000010, []string{"A", nspAddr})}, 1731000500},
+		{"deletion far in the future", nspAnn, []nip01.Event{del(nspSK, 1<<40, []string{"a", nspAddr})}, 1731000500},
+		{"deletion one second before the version", nspAnn, []nip01.Event{del(nspSK, 1731000000-1, []string{"a", nspAddr})}, 1731000500},
+		{"another key's deletion, then the author's", nspAnn, []nip01.Event{del(0xBAD, 1731000010, []string{"a", nspAddr}), del(nspSK, 1731000010, []string{"a", nspAddr})}, 1731000500},
+		{"a d with colons", signed(31724, provSK, [][]string{{"d", "main:2"}, {"g", "sha256d", "24z00"}, {"max", "1"}}, ""),
+			[]nip01.Event{del(provSK, 1731000010, []string{"a", "31724:" + pub(provSK) + ":main:2"})}, 1731000500},
 		{"expiration 0", withExp("0"), nil, 0},
 		{"expiration 2^53 - 1, now 2^53 - 2", withExp("9007199254740991"), nil, 9007199254740990},
 		{"expiration with a leading zero: broken, not live", withExp("01731000100"), nil, 1731000000},
@@ -327,15 +329,15 @@ func generate(w io.Writer) error {
 	}
 	for _, c := range []struct {
 		name string
-		ev   nostr.Event
+		ev   nip01.Event
 	}{
-		{"by the author, with k", del(nspSK, 1731000010, nostr.Tag{"a", nspAddr}, nostr.Tag{"k", "31725"})},
+		{"by the author, with k", del(nspSK, 1731000010, []string{"a", nspAddr}, []string{"k", "31725"})},
 		{"another key's address, another kind, a malformed one and an e tag", del(nspSK, 1731000010,
-			nostr.Tag{"a", "31724:" + pub(provSK) + ":main"}, nostr.Tag{"a", "30023:" + pub(nspSK) + ":main"},
-			nostr.Tag{"a", "31725:" + pub(nspSK)}, nostr.Tag{"e", nspAnn.ID}, nostr.Tag{"a", nspAddr}, nostr.Tag{"a", nspAddr})},
+			[]string{"a", "31724:" + pub(provSK) + ":main"}, []string{"a", "30023:" + pub(nspSK) + ":main"},
+			[]string{"a", "31725:" + pub(nspSK)}, []string{"e", nspAnn.ID}, []string{"a", nspAddr}, []string{"a", nspAddr})},
 		{"no tags", del(nspSK, 1731000010)},
 		{"bad signature", tampered},
-		{"not kind 5", at(nostr.Event{Kind: 1, Tags: nostr.Tags{{"a", nspAddr}}}, 1731000010, nspSK)},
+		{"not kind 5", at(nip01.Event{Kind: 1, Tags: [][]string{{"a", nspAddr}}}, 1731000010, nspSK)},
 	} {
 		add("deletion: "+c.name, "deletion", obj{"event": c.ev})
 	}
@@ -360,11 +362,11 @@ func generate(w io.Writer) error {
 
 	// SNP-06: a note is received once it passes check 1, whether or not it counts.
 	b1, b2 := bytes.Repeat([]byte{0xb1}, 32), bytes.Repeat([]byte{0xb2}, 32)
-	order := func(binding []byte, z string) nostr.Event {
-		r := nostr.Event{PubKey: pub(0xA11CE), CreatedAt: 1731000000, Kind: 1724, Content: "", Tags: nostr.Tags{
+	order := func(binding []byte, z string) nip01.Event {
+		r := nip01.Event{PubKey: pub(0xA11CE), CreatedAt: 1731000000, Kind: 1724, Content: "", Tags: [][]string{
 			{"a", "31724:" + pub(provSK) + ":main"}, {"e", strings.Repeat("e", 64)}, {"g", "sha256d"}, {"z", z},
 			{"identity", pub(0xA11CE)}, {"b", hex.EncodeToString(binding)}, {"count", "3"}, {"expiration", "1731003600"}}}
-		r.ID = r.GetID()
+		r.ID = evt.ID(&r)
 		return r
 	}
 	n1, n2 := hex.EncodeToString(mine(alice, "1z00", b1)), hex.EncodeToString(mine(alice, "1z00", b2))
@@ -375,7 +377,7 @@ func generate(w io.Writer) error {
 		panic("forged note verifies")
 	}
 	add("received once it passes check 1", "delivery", obj{
-		"orders": []nostr.Event{order(b1, "1z00"), order(b2, "1z00"), order(b2, "2z00"), order(b1[:31], "1z00")},
+		"orders": []nip01.Event{order(b1, "1z00"), order(b2, "1z00"), order(b2, "2z00"), order(b1[:31], "1z00")},
 		"deliveries": []obj{
 			{"order": 0, "record": n1},                         // passes
 			{"order": 0, "record": n2},                         // check 2, but received
@@ -389,35 +391,35 @@ func generate(w io.Writer) error {
 	})
 
 	// SNP-06 orders, quotes and statuses at the edges of their rules.
-	provAnn := prov(nostr.Tag{"max", "100"}, nostr.Tag{"price", "1", "sat", "sha256d", "16z00"})
-	orderOf := func(edit func(t nostr.Tags) nostr.Tags) nostr.Event {
-		t := nostr.Tags{{"a", "31724:" + pub(provSK) + ":main"}, {"e", provAnn.ID}, {"g", "sha256d"}, {"z", "12z00"},
+	provAnn := prov([]string{"max", "100"}, []string{"price", "1", "sat", "sha256d", "16z00"})
+	orderOf := func(edit func(t [][]string) [][]string) nip01.Event {
+		t := [][]string{{"a", "31724:" + pub(provSK) + ":main"}, {"e", provAnn.ID}, {"g", "sha256d"}, {"z", "12z00"},
 			{"identity", pub(0xA11CE)}, {"b", strings.Repeat("ab", 32)}, {"count", "3"}, {"expiration", "1731003600"}}
-		r := nostr.Event{PubKey: pub(0xA11CE), CreatedAt: 1731000000, Kind: 1724, Content: "", Tags: edit(t)}
-		r.ID = r.GetID()
+		r := nip01.Event{PubKey: pub(0xA11CE), CreatedAt: 1731000000, Kind: 1724, Content: "", Tags: edit(t)}
+		r.ID = evt.ID(&r)
 		return r
 	}
-	set := func(name string, value ...string) func(t nostr.Tags) nostr.Tags {
-		return func(t nostr.Tags) nostr.Tags {
-			out := nostr.Tags{}
+	set := func(name string, value ...string) func(t [][]string) [][]string {
+		return func(t [][]string) [][]string {
+			out := [][]string{}
 			done := false
 			for _, x := range t {
 				if x[0] == name && !done {
-					x, done = append(nostr.Tag{name}, value...), true
+					x, done = append([]string{name}, value...), true
 				}
 				out = append(out, x)
 			}
 			if !done {
-				out = append(out, append(nostr.Tag{name}, value...))
+				out = append(out, append([]string{name}, value...))
 			}
 			return out
 		}
 	}
 	for _, c := range []struct {
 		name string
-		edit func(t nostr.Tags) nostr.Tags
+		edit func(t [][]string) [][]string
 	}{
-		{"as built", func(t nostr.Tags) nostr.Tags { return t }},
+		{"as built", func(t [][]string) [][]string { return t }},
 		{"count 2^53 - 1: a number, out of range", set("count", "9007199254740991")},
 		{"count with a plus sign", set("count", "+3")},
 		{"count with spaces", set("count", " 3")},
@@ -443,17 +445,17 @@ func generate(w io.Writer) error {
 		{"an expiration of 1731000001, a second ahead", set("expiration", "1731000001")},
 		{"an expiration of 1731000000, now", set("expiration", "1731000000")},
 		{"an expiration tag without a value", set("expiration")},
-		{"received expired and without count: dropped, not refused", func(t nostr.Tags) nostr.Tags {
+		{"received expired and without count: dropped, not refused", func(t [][]string) [][]string {
 			return set("expiration", "1731000000")(set("count", "")(t))
 		}},
 	} {
 		add("order: "+c.name, "order_decision", obj{"rumor": orderOf(c.edit), "announcement": provAnn, "now": 1731000000})
 	}
-	baseOrder := orderOf(func(t nostr.Tags) nostr.Tags { return t })
-	quoteOf := func(inv, exp string) nostr.Event {
-		r := nostr.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1725, Content: "", Tags: nostr.Tags{
+	baseOrder := orderOf(func(t [][]string) [][]string { return t })
+	quoteOf := func(inv, exp string) nip01.Event {
+		r := nip01.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1725, Content: "", Tags: [][]string{
 			{"e", baseOrder.ID}, {"invoice", inv}, {"expiration", exp}}}
-		r.ID = r.GetID()
+		r.ID = evt.ID(&r)
 		return r
 	}
 	for _, c := range []struct{ name, inv, network string }{
@@ -472,61 +474,61 @@ func generate(w io.Writer) error {
 	}
 	add("quote: expiration with a leading zero", "order_quote", obj{"quote": quoteOf(bolt11("lnbc10n"), "01731000600"), "order": baseOrder,
 		"announcement": provAnn, "now": 1731000000, "network": "lnbc", "margin": 60, "paid_before": false})
-	ostatus := func(tags ...nostr.Tag) obj {
-		r := nostr.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1731, Content: "", Tags: append(nostr.Tags{{"e", baseOrder.ID}}, tags...)}
-		r.ID = r.GetID()
+	ostatus := func(tags ...[]string) obj {
+		r := nip01.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1731, Content: "", Tags: append([][]string{{"e", baseOrder.ID}}, tags...)}
+		r.ID = evt.ID(&r)
 		return obj{"rumor": r}
 	}
-	add("order status: a reason without a value", "order_status", ostatus(nostr.Tag{"state", "failed"}, nostr.Tag{"reason"}))
-	add("order status: a state without a value", "order_status", ostatus(nostr.Tag{"state"}))
-	add("order status: a note without a value", "order_status", ostatus(nostr.Tag{"state", "mining"}, nostr.Tag{"note"}))
-	add("order status: part 1 of 1", "order_status", ostatus(nostr.Tag{"state", "queued"}, nostr.Tag{"part", "1", "1"}))
-	add("order status: part 2^53 of 2^53", "order_status", ostatus(nostr.Tag{"state", "queued"}, nostr.Tag{"part", "9007199254740992", "9007199254740992"}))
-	add("order status: queued with a note", "order_status", ostatus(nostr.Tag{"state", "queued"}, nostr.Tag{"note", "ab"}))
-	add("order status: an unknown tag", "order_status", ostatus(nostr.Tag{"state", "done"}, nostr.Tag{"x", "y"}))
+	add("order status: a reason without a value", "order_status", ostatus([]string{"state", "failed"}, []string{"reason"}))
+	add("order status: a state without a value", "order_status", ostatus([]string{"state"}))
+	add("order status: a note without a value", "order_status", ostatus([]string{"state", "mining"}, []string{"note"}))
+	add("order status: part 1 of 1", "order_status", ostatus([]string{"state", "queued"}, []string{"part", "1", "1"}))
+	add("order status: part 2^53 of 2^53", "order_status", ostatus([]string{"state", "queued"}, []string{"part", "9007199254740992", "9007199254740992"}))
+	add("order status: queued with a note", "order_status", ostatus([]string{"state", "queued"}, []string{"note", "ab"}))
+	add("order status: an unknown tag", "order_status", ostatus([]string{"state", "done"}, []string{"x", "y"}))
 
 	// SNP-08 status shape.
 	e := strings.Repeat("e", 64)
 	d := strings.Repeat("a", 64)
-	status := func(tags ...nostr.Tag) obj {
-		return obj{"rumor": nostr.Event{Kind: 1729, PubKey: pub(0x9A1), CreatedAt: 1731000000, Tags: append(nostr.Tags{{"d", d}, {"e", e}}, tags...)}}
+	status := func(tags ...[]string) obj {
+		return obj{"rumor": nip01.Event{Kind: 1729, PubKey: pub(0x9A1), CreatedAt: 1731000000, Tags: append([][]string{{"d", d}, {"e", e}}, tags...)}}
 	}
 	for _, s := range []struct {
 		name string
-		tags nostr.Tags
+		tags [][]string
 	}{
-		{"queued", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "2"}}},
-		{"queued without queue", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
-		{"queued with queue 0", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "0"}}},
-		{"running", nostr.Tags{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
-		{"running with progress and rate", nostr.Tags{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"progress", "2", "13z00"}, {"rate", "1000"}}},
-		{"running without g", nostr.Tags{{"state", "running"}, {"z", "12z00"}}},
-		{"running with a queue", nostr.Tags{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "1"}}},
-		{"queued with a rate", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "1"}, {"rate", "5"}}},
-		{"done", nostr.Tags{{"state", "done"}}},
-		{"done with progress", nostr.Tags{{"state", "done"}, {"progress", "1", "12z00"}}},
-		{"done with progress of 0 notes", nostr.Tags{{"state", "done"}, {"progress", "0", "12z00"}}},
-		{"done with progress of an empty Z-bit", nostr.Tags{{"state", "done"}, {"progress", "1", ""}}},
-		{"done with progress of 0z00", nostr.Tags{{"state", "done"}, {"progress", "1", "0z00"}}},
-		{"done with progress of 1z00", nostr.Tags{{"state", "done"}, {"progress", "1", "1z00"}}},
-		{"queued with progress", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "2"}, {"progress", "3", "14z00"}}},
-		{"refused with progress", nostr.Tags{{"state", "refused"}, {"progress", "1", "12z00"}, {"reason", "immutable"}}},
-		{"done with g and z", nostr.Tags{{"state", "done"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
-		{"expired with a reason", nostr.Tags{{"state", "expired"}, {"reason", "stopped"}}},
-		{"failed, stopped", nostr.Tags{{"state", "failed"}, {"reason", "stopped"}}},
-		{"failed with a refusal code", nostr.Tags{{"state", "failed"}, {"reason", "queue-full"}}},
-		{"refused, queue-full", nostr.Tags{{"state", "refused"}, {"reason", "queue-full"}}},
-		{"refused with g", nostr.Tags{{"state", "refused"}, {"g", "scrypt-aux"}, {"reason", "invalid-tag"}}},
-		{"refused without a reason", nostr.Tags{{"state", "refused"}}},
+		{"queued", [][]string{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "2"}}},
+		{"queued without queue", [][]string{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
+		{"queued with queue 0", [][]string{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "0"}}},
+		{"running", [][]string{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
+		{"running with progress and rate", [][]string{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"progress", "2", "13z00"}, {"rate", "1000"}}},
+		{"running without g", [][]string{{"state", "running"}, {"z", "12z00"}}},
+		{"running with a queue", [][]string{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "1"}}},
+		{"queued with a rate", [][]string{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "1"}, {"rate", "5"}}},
+		{"done", [][]string{{"state", "done"}}},
+		{"done with progress", [][]string{{"state", "done"}, {"progress", "1", "12z00"}}},
+		{"done with progress of 0 notes", [][]string{{"state", "done"}, {"progress", "0", "12z00"}}},
+		{"done with progress of an empty Z-bit", [][]string{{"state", "done"}, {"progress", "1", ""}}},
+		{"done with progress of 0z00", [][]string{{"state", "done"}, {"progress", "1", "0z00"}}},
+		{"done with progress of 1z00", [][]string{{"state", "done"}, {"progress", "1", "1z00"}}},
+		{"queued with progress", [][]string{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "2"}, {"progress", "3", "14z00"}}},
+		{"refused with progress", [][]string{{"state", "refused"}, {"progress", "1", "12z00"}, {"reason", "immutable"}}},
+		{"done with g and z", [][]string{{"state", "done"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
+		{"expired with a reason", [][]string{{"state", "expired"}, {"reason", "stopped"}}},
+		{"failed, stopped", [][]string{{"state", "failed"}, {"reason", "stopped"}}},
+		{"failed with a refusal code", [][]string{{"state", "failed"}, {"reason", "queue-full"}}},
+		{"refused, queue-full", [][]string{{"state", "refused"}, {"reason", "queue-full"}}},
+		{"refused with g", [][]string{{"state", "refused"}, {"g", "scrypt-aux"}, {"reason", "invalid-tag"}}},
+		{"refused without a reason", [][]string{{"state", "refused"}}},
 	} {
 		add("status: "+s.name, "status", status(s.tags...))
 	}
 
 	// SNP-08 rig: queue-full is not kept, expired asks end before any message, progress once there are notes.
 	owner := pub(0xA11CE)
-	ask := func(dd string, created, exp int64, extra ...nostr.Tag) nostr.Event {
-		tags := nostr.Tags{{"d", dd}, {"expiration", fmt.Sprint(exp)}, {"b", strings.Repeat("cd", 32)}}
-		return nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: nostr.Timestamp(created), Tags: append(tags, extra...)}
+	ask := func(dd string, created, exp int64, extra ...[]string) nip01.Event {
+		tags := [][]string{{"d", dd}, {"expiration", fmt.Sprint(exp)}, {"b", strings.Repeat("cd", 32)}}
+		return nip01.Event{Kind: 1728, PubKey: owner, CreatedAt: uint64(created), Tags: append(tags, extra...)}
 	}
 	dA, dB := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	w12 := snp01.MustParseZBit("12z00").Weight().String()
@@ -552,7 +554,7 @@ func generate(w io.Writer) error {
 	add("rig: two asks expire at once, neither is started", "rig", obj{
 		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
 		"steps": []obj{
-			step("A wants 20z00 until 1010", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1010, nostr.Tag{"want", "20z00"})}),
+			step("A wants 20z00 until 1010", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1010, []string{"want", "20z00"})}),
 			step("B queued behind A until 1005", obj{"kind": "ask", "now": 1000, "rumor": ask(d2, 1000, 1005)}),
 			step("at 1010 both end: A expired, B done, B never runs", obj{"kind": "tick", "now": 1010}),
 		},
@@ -561,14 +563,14 @@ func generate(w io.Writer) error {
 	add("rig: asks without a valid d are dropped without any status", "rig", obj{
 		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
 		"steps": []obj{
-			step("no d", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
-				Tags: nostr.Tags{{"expiration", "2000"}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("no d", obj{"kind": "ask", "now": 1000, "rumor": nip01.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
+				Tags: [][]string{{"expiration", "2000"}, {"b", strings.Repeat("cd", 32)}}}}),
 			step("d of 63 hex", obj{"kind": "ask", "now": 1000, "rumor": ask(strings.Repeat("a", 63), 1000, 2000)}),
 			step("d in uppercase", obj{"kind": "ask", "now": 1000, "rumor": ask(strings.Repeat("A", 64), 1000, 2000)}),
-			step("d without a value", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
-				Tags: nostr.Tags{{"d"}, {"expiration", "2000"}, {"b", strings.Repeat("cd", 32)}}}}),
-			step("invalid d and no b: still no status", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner,
-				CreatedAt: 1000, Tags: nostr.Tags{{"d", "xyz"}, {"expiration", "2000"}}}}),
+			step("d without a value", obj{"kind": "ask", "now": 1000, "rumor": nip01.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
+				Tags: [][]string{{"d"}, {"expiration", "2000"}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("invalid d and no b: still no status", obj{"kind": "ask", "now": 1000, "rumor": nip01.Event{Kind: 1728, PubKey: owner,
+				CreatedAt: 1000, Tags: [][]string{{"d", "xyz"}, {"expiration", "2000"}}}}),
 			step("a valid ask then runs alone", obj{"kind": "ask", "now": 1001, "rumor": ask(dA, 1001, 2000)}),
 		},
 	})
@@ -589,32 +591,32 @@ func generate(w io.Writer) error {
 	add("rig: progress on every status once an ask has notes; a weight below 1z00 is no note", "rig", obj{
 		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
 		"steps": []obj{
-			step("A wants 14z00", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 5000, nostr.Tag{"want", "14z00"})}),
+			step("A wants 14z00", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 5000, []string{"want", "14z00"})}),
 			step("a weight of 1: no note", obj{"kind": "mined", "now": 1001, "weight": "1"}),
 			step("a weight just below 1z00: no note", obj{"kind": "mined", "now": 1001, "weight": new(big.Int).Sub(w1, big.NewInt(1)).String()}),
 			step("progress: none yet", obj{"kind": "progress", "now": 1002}),
 			step("A mines a 1z00 note", obj{"kind": "mined", "now": 1003, "weight": w1.String()}),
 			step("A mines a 12z00 note", obj{"kind": "mined", "now": 1004, "weight": w12}),
 			step("progress: two notes", obj{"kind": "progress", "now": 1005}),
-			step("B with priority 1 preempts A: A queued with its progress", obj{"kind": "ask", "now": 1006, "rumor": ask(d2, 1006, 5000, nostr.Tag{"priority", "1"})}),
-			step("A, newer, changing the binding: refused with A's progress", obj{"kind": "ask", "now": 1007, "rumor": nostr.Event{Kind: 1728, PubKey: owner,
-				CreatedAt: 1007, Tags: nostr.Tags{{"d", d1}, {"expiration", "5000"}, {"b", "00"}, {"want", "14z00"}}}}),
-			step("A, newer, extending its expiration: queued with its progress", obj{"kind": "ask", "now": 1008, "rumor": ask(d1, 1008, 5500, nostr.Tag{"want", "14z00"})}),
+			step("B with priority 1 preempts A: A queued with its progress", obj{"kind": "ask", "now": 1006, "rumor": ask(d2, 1006, 5000, []string{"priority", "1"})}),
+			step("A, newer, changing the binding: refused with A's progress", obj{"kind": "ask", "now": 1007, "rumor": nip01.Event{Kind: 1728, PubKey: owner,
+				CreatedAt: 1007, Tags: [][]string{{"d", d1}, {"expiration", "5000"}, {"b", "00"}, {"want", "14z00"}}}}),
+			step("A, newer, extending its expiration: queued with its progress", obj{"kind": "ask", "now": 1008, "rumor": ask(d1, 1008, 5500, []string{"want", "14z00"})}),
 			step("the operator stops B: A runs with its progress", obj{"kind": "stop", "now": 1009, "owner": owner, "d": d2}),
 			step("A mines a 14z50 note: done with its progress", obj{"kind": "mined", "now": 1010, "weight": snp01.MustParseZBit("14z50").Weight().String()}),
 			step("A again: done again, with its progress", obj{"kind": "ask", "now": 1011, "rumor": ask(d1, 1011, 6000)}),
 		},
 	})
 
-	expTag := func(dd string, created int64, exp string, extra ...nostr.Tag) nostr.Event {
-		return nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: nostr.Timestamp(created),
-			Tags: append(nostr.Tags{{"d", dd}, {"expiration", exp}, {"b", strings.Repeat("cd", 32)}}, extra...)}
+	expTag := func(dd string, created int64, exp string, extra ...[]string) nip01.Event {
+		return nip01.Event{Kind: 1728, PubKey: owner, CreatedAt: uint64(created),
+			Tags: append([][]string{{"d", dd}, {"expiration", exp}, {"b", strings.Repeat("cd", 32)}}, extra...)}
 	}
 	add("rig: an ask without a valid expiration is dropped; a refused first version stays final", "rig", obj{
 		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
 		"steps": []obj{
-			step("no expiration", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
-				Tags: nostr.Tags{{"d", d1}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("no expiration", obj{"kind": "ask", "now": 1000, "rumor": nip01.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
+				Tags: [][]string{{"d", d1}, {"b", strings.Repeat("cd", 32)}}}}),
 			step("expiration soon", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "soon")}),
 			step("expiration +5000", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "+5000")}),
 			step("expiration 05000", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "05000")}),
@@ -622,9 +624,9 @@ func generate(w io.Writer) error {
 			step("expiration empty", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "")}),
 			step("expiration 1.5e3", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "1.5e3")}),
 			step("no invalid version was kept: A is a first version and runs", obj{"kind": "ask", "now": 1001, "rumor": ask(d1, 1001, 1100)}),
-			step("A, newer, without a valid expiration: dropped, A as it was", obj{"kind": "ask", "now": 1002, "rumor": expTag(d1, 1002, "later", nostr.Tag{"b", "00"})}),
-			step("B with an invalid tag before its expiration: refused", obj{"kind": "ask", "now": 1003, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1003,
-				Tags: nostr.Tags{{"d", d2}, {"want", "x"}, {"expiration", "5000"}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("A, newer, without a valid expiration: dropped, A as it was", obj{"kind": "ask", "now": 1002, "rumor": expTag(d1, 1002, "later", []string{"b", "00"})}),
+			step("B with an invalid tag before its expiration: refused", obj{"kind": "ask", "now": 1003, "rumor": nip01.Event{Kind: 1728, PubKey: owner, CreatedAt: 1003,
+				Tags: [][]string{{"d", d2}, {"want", "x"}, {"expiration", "5000"}, {"b", strings.Repeat("cd", 32)}}}}),
 			step("B again, valid: the refusal is final", obj{"kind": "ask", "now": 1004, "rumor": ask(d2, 1004, 5000)}),
 			step("A ends at 1100; B again: still refused", obj{"kind": "ask", "now": 1100, "rumor": ask(d2, 1100, 5000)}),
 			step("A again, newer, without a valid expiration: dropped, even though final", obj{"kind": "ask", "now": 1101, "rumor": expTag(d1, 1101, "x")}),
@@ -639,8 +641,8 @@ func generate(w io.Writer) error {
 			step("expiration 2^62: dropped", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "4611686018427387904")}),
 			step("expiration 2^53: dropped", obj{"kind": "ask", "now": 1000, "rumor": expTag(d1, 1000, "9007199254740992")}),
 			step("expiration 2^53 - 1: A runs", obj{"kind": "ask", "now": 1001, "rumor": expTag(d1, 1001, "9007199254740991")}),
-			step("A, newer, expiring at 2^53: dropped, A as it was", obj{"kind": "ask", "now": 1002, "rumor": expTag(d1, 1002, "9007199254740992", nostr.Tag{"b", "00"})}),
-			step("B refused, kept until 2^53 - 1", obj{"kind": "ask", "now": 1003, "rumor": expTag(d2, 1003, "9007199254740991", nostr.Tag{"g", "sha256d-aux"})}),
+			step("A, newer, expiring at 2^53: dropped, A as it was", obj{"kind": "ask", "now": 1002, "rumor": expTag(d1, 1002, "9007199254740992", []string{"b", "00"})}),
+			step("B refused, kept until 2^53 - 1", obj{"kind": "ask", "now": 1003, "rumor": expTag(d2, 1003, "9007199254740991", []string{"g", "sha256d-aux"})}),
 			step("B again: the refusal is final", obj{"kind": "ask", "now": 1004, "rumor": ask(d2, 1004, 5000)}),
 			step("A cancelled", obj{"kind": "ask", "now": 1005, "rumor": ask(d1, 1005, 1005)}),
 		},
@@ -649,13 +651,13 @@ func generate(w io.Writer) error {
 	add("rig: an ended ask is kept until its expiration and may be forgotten at it", "rig", obj{
 		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
 		"steps": []obj{
-			step("A wants 12z00 until 1100", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1100, nostr.Tag{"want", "12z00"})}),
+			step("A wants 12z00 until 1100", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1100, []string{"want", "12z00"})}),
 			step("A mines a 12z00 note: done", obj{"kind": "mined", "now": 1001, "weight": w12}),
-			step("B refused until 1200", obj{"kind": "ask", "now": 1002, "rumor": ask(d2, 1002, 1200, nostr.Tag{"g", "sha256d-aux"})}),
+			step("B refused until 1200", obj{"kind": "ask", "now": 1002, "rumor": ask(d2, 1002, 1200, []string{"g", "sha256d-aux"})}),
 			step("forget at 1099: A kept", obj{"kind": "forget", "now": 1099}),
-			step("A again: done again", obj{"kind": "ask", "now": 1099, "rumor": ask(d1, 1099, 1100, nostr.Tag{"want", "12z00"})}),
+			step("A again: done again", obj{"kind": "ask", "now": 1099, "rumor": ask(d1, 1099, 1100, []string{"want", "12z00"})}),
 			step("forget at 1100: A forgotten", obj{"kind": "forget", "now": 1100}),
-			step("A again, expiring at 1100: received expired, not held, dropped", obj{"kind": "ask", "now": 1100, "rumor": ask(d1, 1100, 1100, nostr.Tag{"want", "12z00"})}),
+			step("A again, expiring at 1100: received expired, not held, dropped", obj{"kind": "ask", "now": 1100, "rumor": ask(d1, 1100, 1100, []string{"want", "12z00"})}),
 			step("A again until 1300: a first version, runs", obj{"kind": "ask", "now": 1101, "rumor": ask(d1, 1101, 1300)}),
 			step("forget at 1199: B kept", obj{"kind": "forget", "now": 1199}),
 			step("B again: still refused", obj{"kind": "ask", "now": 1199, "rumor": ask(d2, 1199, 1200)}),
@@ -668,8 +670,8 @@ func generate(w io.Writer) error {
 
 	// SNP-08: a report request's expiration has the ask's bound.
 	for _, exp := range []string{"1", "9007199254740991", "9007199254740992", "4611686018427387904", "18446744073709551616", "0100"} {
-		add("report request expiring at "+exp, "report_request", obj{"rumor": nostr.Event{Kind: 1730, PubKey: owner, CreatedAt: 1000,
-			Tags: nostr.Tags{{"expiration", exp}}}})
+		add("report request expiring at "+exp, "report_request", obj{"rumor": nip01.Event{Kind: 1730, PubKey: owner, CreatedAt: 1000,
+			Tags: [][]string{{"expiration", exp}}}})
 	}
 
 	// SNP-05: an invoice on the issuer's network for exactly the amount owed.
@@ -772,5 +774,59 @@ func generate(w io.Writer) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", " ")
-	return enc.Encode(obj{"about": "cross-SDK cases beyond the snps vectors (scripts/parity/README.md); generated by scripts/parity/genextra", "cases": cases})
+	return enc.Encode(obj{"about": "cross-SDK cases beyond the snps vectors (scripts/parity/README.md); generated by scripts/parity/genextra", "cases": wire(cases)})
+}
+
+// wireEvent is an event as extra.json writes it: kind first, and id, pubkey and sig left out when empty (a rumor has
+// no sig; a case may lack an id or a pubkey). Readers parse it as any event; the form only keeps the file stable.
+type wireEvent struct {
+	Kind      int        `json:"kind"`
+	ID        string     `json:"id,omitempty"`
+	PubKey    string     `json:"pubkey,omitempty"`
+	CreatedAt uint64     `json:"created_at"`
+	Tags      [][]string `json:"tags"`
+	Content   string     `json:"content"`
+	Sig       string     `json:"sig,omitempty"`
+}
+
+// wire returns v with every event in it in its wireEvent form.
+func wire(v any) any {
+	switch v := v.(type) {
+	case nip01.Event:
+		tags := v.Tags
+		if tags == nil {
+			tags = [][]string{}
+		}
+		return wireEvent{v.Kind, v.ID, v.PubKey, v.CreatedAt, tags, v.Content, v.Sig}
+	case *nip01.Event:
+		return wire(*v)
+	case []nip01.Event:
+		if v == nil {
+			return v // null, as written
+		}
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = wire(e)
+		}
+		return out
+	case obj:
+		out := make(obj, len(v))
+		for k, e := range v {
+			out[k] = wire(e)
+		}
+		return out
+	case []obj:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = wire(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = wire(e)
+		}
+		return out
+	}
+	return v
 }

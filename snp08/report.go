@@ -6,7 +6,7 @@ import (
 	"math/big"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -31,11 +31,11 @@ var (
 
 // ParseReportRequest reads a request: one expiration (ParseExpiration), at most one every (a decimal of at least 60), and
 // no e tag (that marks a report). A request received at or after its expiration is ErrRequestExpired.
-func ParseReportRequest(r *nostr.Event, now int64) (ReportRequest, error) {
+func ParseReportRequest(r *nip01.Event, now int64) (ReportRequest, error) {
 	if r.Kind != KindReport {
 		return ReportRequest{}, ErrKind
 	}
-	q := ReportRequest{Owner: r.PubKey, ID: r.GetID(), CreatedAt: int64(r.CreatedAt)}
+	q := ReportRequest{Owner: r.PubKey, ID: evt.ID(r), CreatedAt: int64(r.CreatedAt)}
 	bad := func(why string) (ReportRequest, error) { return q, fmt.Errorf("%w: %s", ErrReportRequest, why) }
 	if evt.Count(r, "e") != 0 {
 		return bad("an e tag marks a report, not a request")
@@ -63,13 +63,13 @@ func ParseReportRequest(r *nostr.Event, now int64) (ReportRequest, error) {
 }
 
 // Rumor returns the request's kind:1730 rumor.
-func (q ReportRequest) Rumor() nostr.Event {
-	r := nostr.Event{PubKey: q.Owner, CreatedAt: nostr.Timestamp(q.CreatedAt), Kind: KindReport, Content: "",
-		Tags: nostr.Tags{{"expiration", strconv.FormatInt(q.Expiration, 10)}}}
+func (q ReportRequest) Rumor() nip01.Event {
+	r := nip01.Event{PubKey: q.Owner, CreatedAt: uint64(q.CreatedAt), Kind: KindReport, Content: "",
+		Tags: [][]string{{"expiration", strconv.FormatInt(q.Expiration, 10)}}}
 	if q.Every > 0 {
-		r.Tags = append(r.Tags, nostr.Tag{"every", strconv.FormatInt(q.Every, 10)})
+		r.Tags = append(r.Tags, []string{"every", strconv.FormatInt(q.Every, 10)})
 	}
-	r.ID = r.GetID()
+	r.ID = evt.ID(&r)
 	return r
 }
 
@@ -122,46 +122,46 @@ type Report struct {
 	Part, Parts int
 }
 
-func (rp Report) globalTags() nostr.Tags {
-	tags := nostr.Tags{{"e", rp.E}}
+func (rp Report) globalTags() [][]string {
+	tags := [][]string{{"e", rp.E}}
 	for _, r := range rp.Rates {
-		tags = append(tags, nostr.Tag{"rate", r.Algorithm, r.Rate.String()})
+		tags = append(tags, []string{"rate", r.Algorithm, r.Rate.String()})
 	}
-	tags = append(tags, nostr.Tag{"workers", strconv.Itoa(len(rp.Workers))}, nostr.Tag{"mining", string(rp.Mining)})
+	tags = append(tags, []string{"workers", strconv.Itoa(len(rp.Workers))}, []string{"mining", string(rp.Mining)})
 	if rp.D != "" {
-		tags = append(tags, nostr.Tag{"d", rp.D})
+		tags = append(tags, []string{"d", rp.D})
 	}
-	return append(tags, nostr.Tag{"queue", strconv.Itoa(rp.Queue)})
+	return append(tags, []string{"queue", strconv.Itoa(rp.Queue)})
 }
 
-func workerTag(w WorkerRate) nostr.Tag {
-	return nostr.Tag{"worker", w.Name, w.Algorithm, w.Rate.String(), strconv.FormatInt(w.LastShare, 10)}
+func workerTag(w WorkerRate) []string {
+	return []string{"worker", w.Name, w.Algorithm, w.Rate.String(), strconv.FormatInt(w.LastShare, 10)}
 }
 
 // Rumors returns the report as kind:1730 rumors from rig. When one rumor's JSON would exceed maxBytes (0: no limit),
 // the workers are spread over several reports with the same e, each carrying ["part", i, n] and the global tags.
-func (rp Report) Rumors(rig string, createdAt nostr.Timestamp, maxBytes int) ([]nostr.Event, error) {
-	build := func(workers []WorkerRate, part, parts int) nostr.Event {
-		r := nostr.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindReport, Content: "", Tags: rp.globalTags()}
+func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Event, error) {
+	build := func(workers []WorkerRate, part, parts int) nip01.Event {
+		r := nip01.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindReport, Content: "", Tags: rp.globalTags()}
 		for _, w := range workers {
 			r.Tags = append(r.Tags, workerTag(w))
 		}
 		if parts > 1 {
-			r.Tags = append(r.Tags, nostr.Tag{"part", strconv.Itoa(part), strconv.Itoa(parts)})
+			r.Tags = append(r.Tags, []string{"part", strconv.Itoa(part), strconv.Itoa(parts)})
 		}
-		r.ID = r.GetID()
+		r.ID = evt.ID(&r)
 		return r
 	}
 	whole := build(rp.Workers, 1, 1)
-	if maxBytes <= 0 || len(whole.String()) <= maxBytes {
-		return []nostr.Event{whole}, nil
+	if maxBytes <= 0 || evt.RumorSize(&whole) <= maxBytes {
+		return []nip01.Event{whole}, nil
 	}
 	// Greedy packing; part numbers are written once the count is known.
 	var groups [][]WorkerRate
 	var cur []WorkerRate
 	for _, w := range rp.Workers {
 		next := append(append([]WorkerRate{}, cur...), w)
-		if len(build(next, 99999, 99999).String()) > maxBytes {
+		if trial := build(next, 99999, 99999); evt.RumorSize(&trial) > maxBytes {
 			if len(cur) == 0 {
 				return nil, fmt.Errorf("snp08: one worker does not fit in %d bytes", maxBytes)
 			}
@@ -171,7 +171,7 @@ func (rp Report) Rumors(rig string, createdAt nostr.Timestamp, maxBytes int) ([]
 		cur = next
 	}
 	groups = append(groups, cur)
-	out := make([]nostr.Event, len(groups))
+	out := make([]nip01.Event, len(groups))
 	for i, g := range groups {
 		out[i] = build(g, i+1, len(groups))
 	}
@@ -184,7 +184,7 @@ var ErrReport = errors.New("snp08: malformed report")
 // ParseReport reads a report rumor: one e; rate tags (algorithm, decimal), one per algorithm; one workers count;
 // worker tags (name, algorithm, decimal rate, decimal last share); one mining; at most one d; one queue; and an
 // optional part i of n.
-func ParseReport(r *nostr.Event) (Report, error) {
+func ParseReport(r *nip01.Event) (Report, error) {
 	var rp Report
 	if r.Kind != KindReport {
 		return rp, ErrKind

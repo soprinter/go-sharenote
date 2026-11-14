@@ -4,26 +4,26 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 )
 
-func fuzzEvent(f *testing.F, kind int, seeds []nostr.Tags, check func(t *testing.T, ev *nostr.Event)) {
+func fuzzEvent(f *testing.F, kind int, seeds [][][]string, check func(t *testing.T, ev *nip01.Event)) {
 	for _, s := range seeds {
 		b, _ := json.Marshal(s)
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		var tags nostr.Tags
+		var tags [][]string
 		if json.Unmarshal(b, &tags) != nil {
 			return
 		}
-		ev := nostr.Event{Kind: kind, PubKey: alice, CreatedAt: 1, Tags: tags}
+		ev := nip01.Event{Kind: kind, PubKey: alice, CreatedAt: 1, Tags: tags}
 		check(t, &ev)
 	})
 }
 
 func FuzzParseAsk(f *testing.F) {
-	fuzzEvent(f, KindAsk, []nostr.Tags{baseTags(dA, 100), append(baseTags(dA, 100), nostr.Tag{"want", "13z00"}, nostr.Tag{"priority", "-1"})}, func(t *testing.T, ev *nostr.Event) {
+	fuzzEvent(f, KindAsk, [][][]string{baseTags(dA, 100), append(baseTags(dA, 100), []string{"want", "13z00"}, []string{"priority", "-1"})}, func(t *testing.T, ev *nip01.Event) {
 		a, err := ParseAsk(ev)
 		if err != nil {
 			return
@@ -39,13 +39,13 @@ func FuzzParseAsk(f *testing.F) {
 }
 
 func FuzzParseStatus(f *testing.F) {
-	fuzzEvent(f, KindStatus, []nostr.Tags{{{"d", dA}, {"e", dA}, {"state", "queued"}, {"g", "x"}, {"z", "1z00"}, {"queue", "1"}}}, func(_ *testing.T, ev *nostr.Event) {
+	fuzzEvent(f, KindStatus, [][][]string{{{"d", dA}, {"e", dA}, {"state", "queued"}, {"g", "x"}, {"z", "1z00"}, {"queue", "1"}}}, func(_ *testing.T, ev *nip01.Event) {
 		_, _ = ParseStatus(ev)
 	})
 }
 
 func FuzzParseReport(f *testing.F) {
-	fuzzEvent(f, KindReport, []nostr.Tags{{{"e", dA}, {"workers", "0"}, {"mining", "usual"}, {"queue", "0"}}, {{"expiration", "100"}, {"every", "60"}}}, func(_ *testing.T, ev *nostr.Event) {
+	fuzzEvent(f, KindReport, [][][]string{{{"e", dA}, {"workers", "0"}, {"mining", "usual"}, {"queue", "0"}}, {{"expiration", "100"}, {"every", "60"}}}, func(_ *testing.T, ev *nip01.Event) {
 		_, _ = ParseReport(ev)
 		_, _ = ParseReportRequest(ev, 0)
 	})

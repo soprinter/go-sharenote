@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp05"
 )
@@ -14,17 +14,17 @@ import (
 type Quote struct {
 	ID         string // the rumor id, set by ParseQuote and Rumor
 	Provider   string
-	CreatedAt  nostr.Timestamp
+	CreatedAt  uint64
 	Order      string // the order's id (e)
 	Invoice    string
 	Expiration int64
 }
 
 // Rumor returns the quote's kind:1725 rumor, its ID computed (and set on q).
-func (q *Quote) Rumor() nostr.Event {
-	r := nostr.Event{PubKey: q.Provider, CreatedAt: q.CreatedAt, Kind: KindQuote, Content: "", Tags: nostr.Tags{
+func (q *Quote) Rumor() nip01.Event {
+	r := nip01.Event{PubKey: q.Provider, CreatedAt: q.CreatedAt, Kind: KindQuote, Content: "", Tags: [][]string{
 		{"e", q.Order}, {"invoice", q.Invoice}, {"expiration", strconv.FormatInt(q.Expiration, 10)}}}
-	r.ID = r.GetID()
+	r.ID = evt.ID(&r)
 	q.ID = r.ID
 	return r
 }
@@ -34,7 +34,7 @@ var ErrQuote = errors.New("snp06: not a valid quote")
 
 // ParseQuote reads a kind:1725 rumor: exactly one e (64 lowercase hex), one non-empty invoice and one valid
 // expiration.
-func ParseQuote(r *nostr.Event) (Quote, error) {
+func ParseQuote(r *nip01.Event) (Quote, error) {
 	if r.Kind != KindQuote {
 		return Quote{}, ErrKind
 	}
@@ -44,7 +44,7 @@ func ParseQuote(r *nostr.Event) (Quote, error) {
 	if !okE || !evt.IsHex64(e) || !okI || inv == "" || err != nil {
 		return Quote{}, ErrQuote
 	}
-	return Quote{ID: r.GetID(), Provider: r.PubKey, CreatedAt: r.CreatedAt, Order: e, Invoice: inv, Expiration: exp}, nil
+	return Quote{ID: evt.ID(r), Provider: r.PubKey, CreatedAt: r.CreatedAt, Order: e, Invoice: inv, Expiration: exp}, nil
 }
 
 // QuoteError is a quote the customer does not pay (SNP-06 §Paying, step 2), with its reason.
@@ -91,7 +91,7 @@ func CapMsat(t Terms, o *Order) (*big.Int, bool, error) {
 // and, when terms — those of the announcement version o names — price o's algorithm, a price in sat or msat and an
 // amount of at most the cap. The amount is read from the invoice's human-readable part (snp05.InvoiceMsat). It
 // returns the quote to pay, or a *QuoteError.
-func CheckQuote(r *nostr.Event, o *Order, t Terms, now, margin int64, network string, paidBefore bool) (Quote, error) {
+func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, network string, paidBefore bool) (Quote, error) {
 	if e, _ := oneValue(r, "e"); r.Kind != KindQuote || r.PubKey != o.Provider() || e != o.ID {
 		return Quote{}, ErrNotForOrder
 	}

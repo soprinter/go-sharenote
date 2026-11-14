@@ -5,11 +5,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 )
 
@@ -32,7 +33,7 @@ type vecFile struct {
 	WorkedExample struct{ Record, H, Target, Verdict string } `json:"worked_example"`
 	Events        []struct {
 		Case    string
-		Event   nostr.Event
+		Event   nip01.Event
 		Verdict string
 	}
 	Split []struct {
@@ -166,8 +167,8 @@ func TestVectorsEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev.ID != valid.ID || ev.String() != valid.String() {
-		t.Fatalf("built %s\nwant  %s", ev, valid)
+	if !reflect.DeepEqual(ev, valid) {
+		t.Fatalf("built %+v\nwant  %+v", ev, valid)
 	}
 }
 

@@ -4,28 +4,28 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 )
 
 type withdrawalFile struct {
 	Withdrawal []struct {
 		Case         string
-		Announcement nostr.Event
-		Deletions    []nostr.Event
-		Now          nostr.Timestamp
+		Announcement nip01.Event
+		Deletions    []nip01.Event
+		Now          uint64
 		Withdrawn    bool
 		Expired      bool
 	}
 	ExpirationEdges []struct {
 		Case         string
-		Announcement nostr.Event
+		Announcement nip01.Event
 		Valid        bool
 	} `json:"expiration_edges"`
 }
 
 // parseAny validates an announcement by its kind and returns its Expired method.
-func parseAny(ev *nostr.Event) (func(nostr.Timestamp) bool, error) {
+func parseAny(ev *nip01.Event) (func(uint64) bool, error) {
 	switch ev.Kind {
 	case KindProvider:
 		p, err := ParseProvider(ev)
@@ -93,28 +93,28 @@ func TestWithdrawalBuild(t *testing.T) {
 	if !back.Withdraws(n.Address(), n.CreatedAt) || !back.Withdraws(n.Address(), n.CreatedAt+10) || back.Withdraws(n.Address(), n.CreatedAt+11) {
 		t.Fatal("withdraws versions up to its created_at")
 	}
-	if !Withdrawn(&v.NSP, []nostr.Event{ev}) || Live(&v.NSP, []nostr.Event{ev}, 0) {
+	if !Withdrawn(&v.NSP, []nip01.Event{ev}) || Live(&v.NSP, []nip01.Event{ev}, 0) {
 		t.Fatal("withdrawn")
 	}
 	// A tampered deletion, and one of another kind, are ignored.
 	bad := ev
 	bad.Sig = "00" + bad.Sig[2:]
-	if _, err := ParseWithdrawal(&bad); !errors.Is(err, ErrSignature) || Withdrawn(&v.NSP, []nostr.Event{bad}) {
+	if _, err := ParseWithdrawal(&bad); !errors.Is(err, ErrSignature) || Withdrawn(&v.NSP, []nip01.Event{bad}) {
 		t.Fatal("tampered deletion")
 	}
-	k1 := mutate(t, ev, nspSK, func(e *nostr.Event) { e.Kind = 1 })
-	if _, err := ParseWithdrawal(&k1); !errors.Is(err, ErrKind) || Withdrawn(&v.NSP, []nostr.Event{k1}) {
+	k1 := mutate(t, ev, nspSK, func(e *nip01.Event) { e.Kind = 1 })
+	if _, err := ParseWithdrawal(&k1); !errors.Is(err, ErrKind) || Withdrawn(&v.NSP, []nip01.Event{k1}) {
 		t.Fatal("kind 1")
 	}
 	// Only a tags naming an announcement of the author count: not another key's, not another kind, not malformed;
 	// a relay hint after the address is fine.
 	mixed := mutate(t, ev, nspSK, set(
-		nostr.Tag{"a", Address{Kind: KindNSP, PubKey: v.Provider.PubKey, D: "main"}.String()},
-		nostr.Tag{"a", Address{Kind: 30023, PubKey: n.PubKey, D: "main"}.String()},
-		nostr.Tag{"a", "31725:" + n.PubKey},
-		nostr.Tag{"a"},
-		nostr.Tag{"e", v.NSP.ID},
-		nostr.Tag{"a", n.Address().String(), "wss://relay.example"},
+		[]string{"a", Address{Kind: KindNSP, PubKey: v.Provider.PubKey, D: "main"}.String()},
+		[]string{"a", Address{Kind: 30023, PubKey: n.PubKey, D: "main"}.String()},
+		[]string{"a", "31725:" + n.PubKey},
+		[]string{"a"},
+		[]string{"e", v.NSP.ID},
+		[]string{"a", n.Address().String(), "wss://relay.example"},
 	))
 	if mw, err := ParseWithdrawal(&mixed); err != nil || len(mw.Addresses) != 1 || mw.Addresses[0] != n.Address() {
 		t.Fatal(mw, err)
@@ -162,7 +162,7 @@ func TestExpirationRoundTrip(t *testing.T) {
 	if pay.HasExpiration = false; pay.Expired(MaxExpiration + 1) {
 		t.Fatal("no expiration never expires")
 	}
-	broken := mutate(t, v.NSP, nspSK, func(e *nostr.Event) { e.Tags = append(e.Tags, nostr.Tag{"expiration", "01"}) })
+	broken := mutate(t, v.NSP, nspSK, func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"expiration", "01"}) })
 	if Live(&broken, nil, 0) {
 		t.Fatal("a malformed expiration is not live")
 	}

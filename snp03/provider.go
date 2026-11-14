@@ -1,7 +1,7 @@
 package snp03
 
 import (
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -29,33 +29,33 @@ type Provider struct {
 	MaxNotes  uint64
 	Prices    []Price
 	Content   string
-	CreatedAt nostr.Timestamp
+	CreatedAt uint64
 	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
-	Expiration    nostr.Timestamp
+	Expiration    uint64
 	HasExpiration bool
 }
 
 // Event returns the unsigned announcement: tags d, g…, max, price…, expiration.
-func (p *Provider) Event() nostr.Event {
-	tags := nostr.Tags{{"d", p.D}}
+func (p *Provider) Event() nip01.Event {
+	tags := [][]string{{"d", p.D}}
 	for _, m := range p.Mined {
-		tags = append(tags, nostr.Tag{"g", m.Algorithm, m.Largest.String()})
+		tags = append(tags, []string{"g", m.Algorithm, m.Largest.String()})
 	}
-	tags = append(tags, nostr.Tag{"max", formatUint(p.MaxNotes)})
+	tags = append(tags, []string{"max", formatUint(p.MaxNotes)})
 	for _, pr := range p.Prices {
-		tags = append(tags, nostr.Tag{"price", pr.Amount, pr.Unit, pr.Algorithm, pr.ZBit.String()})
+		tags = append(tags, []string{"price", pr.Amount, pr.Unit, pr.Algorithm, pr.ZBit.String()})
 	}
 	tags = expirationTag(tags, p.Expiration, p.HasExpiration)
-	return nostr.Event{Kind: KindProvider, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
+	return nip01.Event{Kind: KindProvider, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
 }
 
 // Build signs the announcement and checks it validates.
-func (p *Provider) Build(secretKey string) (nostr.Event, error) {
+func (p *Provider) Build(secretKey string) (nip01.Event, error) {
 	return sign(p.Event(), secretKey, ParseProvider)
 }
 
 // Expired reports whether the announcement is expired at now.
-func (p *Provider) Expired(now nostr.Timestamp) bool {
+func (p *Provider) Expired(now uint64) bool {
 	return expired(p.Expiration, p.HasExpiration, now)
 }
 
@@ -84,7 +84,7 @@ func (p *Provider) PriceIn(algorithm string) (Price, bool) {
 // g (a registry id and a Z-bit, one per algorithm), exactly one max (decimal, at least 1), and price tags (decimal
 // amount, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm listed in g, and at most one
 // expiration.
-func ParseProvider(ev *nostr.Event) (Provider, error) {
+func ParseProvider(ev *nip01.Event) (Provider, error) {
 	d, err := checkHead(ev, KindProvider)
 	if err != nil {
 		return Provider{}, err

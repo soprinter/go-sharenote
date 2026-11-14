@@ -3,7 +3,7 @@ package snp03
 import (
 	"slices"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp02"
 )
@@ -21,31 +21,31 @@ type NSP struct {
 	FeePPM     uint64 // 0 when HasFee is false: no fee
 	HasFee     bool
 	Content    string
-	CreatedAt  nostr.Timestamp
+	CreatedAt  uint64
 	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
-	Expiration    nostr.Timestamp
+	Expiration    uint64
 	HasExpiration bool
 }
 
 // Event returns the unsigned announcement: tags d, c…, g…, url, fee, expiration.
-func (n *NSP) Event() nostr.Event {
-	tags := nostr.Tags{{"d", n.D}}
+func (n *NSP) Event() nip01.Event {
+	tags := [][]string{{"d", n.D}}
 	for _, c := range n.Chains {
-		tags = append(tags, nostr.Tag{"c", c})
+		tags = append(tags, []string{"c", c})
 	}
 	for _, g := range n.Algorithms {
-		tags = append(tags, nostr.Tag{"g", g})
+		tags = append(tags, []string{"g", g})
 	}
-	tags = append(tags, nostr.Tag{"url", n.URL})
+	tags = append(tags, []string{"url", n.URL})
 	if n.HasFee {
-		tags = append(tags, nostr.Tag{"fee", formatUint(n.FeePPM)})
+		tags = append(tags, []string{"fee", formatUint(n.FeePPM)})
 	}
 	tags = expirationTag(tags, n.Expiration, n.HasExpiration)
-	return nostr.Event{Kind: KindNSP, CreatedAt: n.CreatedAt, Tags: tags, Content: n.Content}
+	return nip01.Event{Kind: KindNSP, CreatedAt: n.CreatedAt, Tags: tags, Content: n.Content}
 }
 
 // Build signs the announcement and checks it validates.
-func (n *NSP) Build(secretKey string) (nostr.Event, error) {
+func (n *NSP) Build(secretKey string) (nip01.Event, error) {
 	return sign(n.Event(), secretKey, ParseNSP)
 }
 
@@ -55,7 +55,7 @@ func (n *NSP) Serves(chain, algorithm string) bool {
 }
 
 // Expired reports whether the announcement is expired at now.
-func (n *NSP) Expired(now nostr.Timestamp) bool { return expired(n.Expiration, n.HasExpiration, now) }
+func (n *NSP) Expired(now uint64) bool { return expired(n.Expiration, n.HasExpiration, now) }
 
 // Address returns the service's address `31725:<pubkey>:<d>`.
 func (n *NSP) Address() Address { return Address{Kind: KindNSP, PubKey: n.PubKey, D: n.D} }
@@ -63,7 +63,7 @@ func (n *NSP) Address() Address { return Address{Kind: KindNSP, PubKey: n.PubKey
 // ParseNSP validates a kind:31725 event: a valid signature, exactly one d, one or more c (64 lowercase hex), one or
 // more g (an SNP-02 algorithm), exactly one https url, and at most one fee (decimal parts per million, at most one
 // million), and at most one expiration.
-func ParseNSP(ev *nostr.Event) (NSP, error) {
+func ParseNSP(ev *nip01.Event) (NSP, error) {
 	d, err := checkHead(ev, KindNSP)
 	if err != nil {
 		return NSP{}, err

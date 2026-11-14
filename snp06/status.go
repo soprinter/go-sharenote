@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
@@ -44,7 +44,7 @@ func (s State) rank() int {
 type Status struct {
 	ID          string // the rumor id, set by ParseStatus and Rumor
 	Provider    string
-	CreatedAt   nostr.Timestamp
+	CreatedAt   uint64
 	Order       string
 	State       State
 	Reason      Reason
@@ -53,38 +53,38 @@ type Status struct {
 }
 
 // Rumor returns the status as a kind:1731 rumor, its ID computed (and set on s).
-func (s *Status) Rumor() nostr.Event {
-	tags := nostr.Tags{{"e", s.Order}, {"state", string(s.State)}}
+func (s *Status) Rumor() nip01.Event {
+	tags := [][]string{{"e", s.Order}, {"state", string(s.State)}}
 	if s.Reason != "" {
-		tags = append(tags, nostr.Tag{"reason", string(s.Reason)})
+		tags = append(tags, []string{"reason", string(s.Reason)})
 	}
 	for _, n := range s.Notes {
-		tags = append(tags, nostr.Tag{"note", n})
+		tags = append(tags, []string{"note", n})
 	}
 	if s.Parts > 0 {
-		tags = append(tags, nostr.Tag{"part", strconv.Itoa(s.Part), strconv.Itoa(s.Parts)})
+		tags = append(tags, []string{"part", strconv.Itoa(s.Part), strconv.Itoa(s.Parts)})
 	}
-	r := nostr.Event{PubKey: s.Provider, CreatedAt: s.CreatedAt, Kind: KindStatus, Tags: tags, Content: ""}
-	r.ID = r.GetID()
+	r := nip01.Event{PubKey: s.Provider, CreatedAt: s.CreatedAt, Kind: KindStatus, Tags: tags, Content: ""}
+	r.ID = evt.ID(&r)
 	s.ID = r.ID
 	return r
 }
 
 // Rumors returns the status as kind:1731 rumors: one when its JSON fits maxBytes (0: no limit), else split into
 // parts with the same e and state, the notes in order across them, each with ["part", i, n].
-func (s Status) Rumors(maxBytes int) ([]nostr.Event, error) {
+func (s Status) Rumors(maxBytes int) ([]nip01.Event, error) {
 	one := s
 	one.Part, one.Parts = 0, 0
 	r := one.Rumor()
-	if maxBytes == 0 || len(r.String()) <= maxBytes {
-		return []nostr.Event{r}, nil
+	if maxBytes == 0 || evt.RumorSize(&r) <= maxBytes {
+		return []nip01.Event{r}, nil
 	}
 	var groups [][]string
 	cur := []string{}
 	for _, n := range s.Notes {
 		try := s
 		try.Notes, try.Part, try.Parts = append(append([]string{}, cur...), n), len(s.Notes), len(s.Notes)
-		if tr := try.Rumor(); len(tr.String()) > maxBytes {
+		if tr := try.Rumor(); evt.RumorSize(&tr) > maxBytes {
 			if len(cur) == 0 {
 				return nil, fmt.Errorf("snp06: one note does not fit %d bytes", maxBytes)
 			}
@@ -94,7 +94,7 @@ func (s Status) Rumors(maxBytes int) ([]nostr.Event, error) {
 		cur = append(cur, n)
 	}
 	groups = append(groups, cur)
-	out := make([]nostr.Event, len(groups))
+	out := make([]nip01.Event, len(groups))
 	for i, g := range groups {
 		p := s
 		p.Notes, p.Part, p.Parts = g, i+1, len(groups)
@@ -109,7 +109,7 @@ var ErrStatus = errors.New("snp06: not a valid status")
 // ParseStatus reads a kind:1731 rumor: exactly one e (64 lowercase hex) and one state; exactly one reason SNP-06
 // defines when failed and none otherwise; note tags of non-empty lowercase hex of even length; at most one
 // ["part", i, n], decimals with 1 ≤ i ≤ n.
-func ParseStatus(r *nostr.Event) (Status, error) {
+func ParseStatus(r *nip01.Event) (Status, error) {
 	if r.Kind != KindStatus {
 		return Status{}, ErrKind
 	}
@@ -118,7 +118,7 @@ func ParseStatus(r *nostr.Event) (Status, error) {
 	if !okE || !evt.IsHex64(e) || !okS || !State(st).valid() {
 		return Status{}, fmt.Errorf("%w: e and state", ErrStatus)
 	}
-	s := Status{ID: r.GetID(), Provider: r.PubKey, CreatedAt: r.CreatedAt, Order: e, State: State(st)}
+	s := Status{ID: evt.ID(r), Provider: r.PubKey, CreatedAt: r.CreatedAt, Order: e, State: State(st)}
 	rs := evt.All(r, "reason")
 	if s.State == Failed {
 		if len(rs) != 1 || len(rs[0]) < 2 || !Reason(rs[0][1]).Valid() {

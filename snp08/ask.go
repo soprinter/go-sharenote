@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -59,11 +59,11 @@ var ErrKind = errors.New("snp08: wrong rumor kind")
 // valid expiration (ParseExpiration), b lowercase hex, each relay a wss URL, want and z canonical Z-bits, g a lowercase ASCII id, identity a
 // valid x-only key, priority an integer; d, expiration and b are required and each tag but relay appears at most
 // once. The rumor's id is computed, not read.
-func ParseAsk(r *nostr.Event) (Ask, error) {
+func ParseAsk(r *nip01.Event) (Ask, error) {
 	if r.Kind != KindAsk {
 		return Ask{}, ErrKind
 	}
-	a := Ask{Owner: r.PubKey, ID: r.GetID(), CreatedAt: int64(r.CreatedAt)}
+	a := Ask{Owner: r.PubKey, ID: evt.ID(r), CreatedAt: int64(r.CreatedAt)}
 	bad := func(format string, args ...any) (Ask, error) {
 		return a, fmt.Errorf("%w: "+format, append([]any{ErrInvalidTag}, args...)...)
 	}
@@ -150,28 +150,28 @@ func ParseAsk(r *nostr.Event) (Ask, error) {
 }
 
 // Rumor returns the kind:1728 rumor of a (Owner, CreatedAt and the tags; ID is set to the rumor's hash).
-func (a Ask) Rumor() nostr.Event {
-	r := nostr.Event{PubKey: a.Owner, CreatedAt: nostr.Timestamp(a.CreatedAt), Kind: KindAsk, Content: "",
-		Tags: nostr.Tags{{"d", a.D}, {"expiration", strconv.FormatInt(a.Expiration, 10)}, {"b", hex.EncodeToString(a.Binding)}}}
+func (a Ask) Rumor() nip01.Event {
+	r := nip01.Event{PubKey: a.Owner, CreatedAt: uint64(a.CreatedAt), Kind: KindAsk, Content: "",
+		Tags: [][]string{{"d", a.D}, {"expiration", strconv.FormatInt(a.Expiration, 10)}, {"b", hex.EncodeToString(a.Binding)}}}
 	for _, rl := range a.Relays {
-		r.Tags = append(r.Tags, nostr.Tag{"relay", rl})
+		r.Tags = append(r.Tags, []string{"relay", rl})
 	}
 	if a.Want != nil {
-		r.Tags = append(r.Tags, nostr.Tag{"want", a.Want.String()})
+		r.Tags = append(r.Tags, []string{"want", a.Want.String()})
 	}
 	if a.Z != nil {
-		r.Tags = append(r.Tags, nostr.Tag{"z", a.Z.String()})
+		r.Tags = append(r.Tags, []string{"z", a.Z.String()})
 	}
 	if a.G != "" {
-		r.Tags = append(r.Tags, nostr.Tag{"g", a.G})
+		r.Tags = append(r.Tags, []string{"g", a.G})
 	}
 	if a.Identity != "" {
-		r.Tags = append(r.Tags, nostr.Tag{"identity", a.Identity})
+		r.Tags = append(r.Tags, []string{"identity", a.Identity})
 	}
 	if a.Priority != 0 {
-		r.Tags = append(r.Tags, nostr.Tag{"priority", strconv.FormatInt(a.Priority, 10)})
+		r.Tags = append(r.Tags, []string{"priority", strconv.FormatInt(a.Priority, 10)})
 	}
-	r.ID = r.GetID()
+	r.ID = evt.ID(&r)
 	return r
 }
 

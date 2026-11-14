@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 type vecFile struct {
-	Provider, NSP, Pay nostr.Event
-	PayLightning       nostr.Event `json:"pay_lightning"`
+	Provider, NSP, Pay nip01.Event
+	PayLightning       nip01.Event `json:"pay_lightning"`
 	Addresses          map[string]string
 }
 
@@ -59,7 +59,7 @@ func TestVectors(t *testing.T) {
 	if err != nil || pl.D != Lightning {
 		t.Fatal(pl, err)
 	}
-	for key, ev := range map[string]*nostr.Event{"provider": &v.Provider, "nsp": &v.NSP, "pay": &v.Pay, "pay_lightning": &v.PayLightning} {
+	for key, ev := range map[string]*nip01.Event{"provider": &v.Provider, "nsp": &v.NSP, "pay": &v.Pay, "pay_lightning": &v.PayLightning} {
 		a := AddressOf(ev)
 		if a.String() != v.Addresses[key] {
 			t.Errorf("%s: %s want %s", key, a, v.Addresses[key])
@@ -82,13 +82,13 @@ func TestBuildReproduces(t *testing.T) {
 	pay, _ := ParsePay(&v.Pay)
 	pl, _ := ParsePay(&v.PayLightning)
 	for name, c := range map[string]struct {
-		build func() (nostr.Event, error)
-		want  nostr.Event
+		build func() (nip01.Event, error)
+		want  nip01.Event
 	}{
-		"provider":      {func() (nostr.Event, error) { return p.Build(sk(provSK)) }, v.Provider},
-		"nsp":           {func() (nostr.Event, error) { return n.Build(sk(nspSK)) }, v.NSP},
-		"pay":           {func() (nostr.Event, error) { return pay.Build(sk(aliceSK)) }, v.Pay},
-		"pay_lightning": {func() (nostr.Event, error) { return pl.Build(sk(aliceSK)) }, v.PayLightning},
+		"provider":      {func() (nip01.Event, error) { return p.Build(sk(provSK)) }, v.Provider},
+		"nsp":           {func() (nip01.Event, error) { return n.Build(sk(nspSK)) }, v.NSP},
+		"pay":           {func() (nip01.Event, error) { return pay.Build(sk(aliceSK)) }, v.Pay},
+		"pay_lightning": {func() (nip01.Event, error) { return pl.Build(sk(aliceSK)) }, v.PayLightning},
 	} {
 		ev, err := c.build()
 		if err != nil || ev.ID != c.want.ID {
@@ -115,9 +115,9 @@ func TestSelect(t *testing.T) {
 }
 
 // mutate re-signs a copy of base whose tags are tags.
-func mutate(t *testing.T, base nostr.Event, key uint64, f func(e *nostr.Event)) nostr.Event {
+func mutate(t *testing.T, base nip01.Event, key uint64, f func(e *nip01.Event)) nip01.Event {
 	e := base
-	e.Tags = append(nostr.Tags{}, base.Tags...)
+	e.Tags = append([][]string{}, base.Tags...)
 	f(&e)
 	if err := e.Sign(sk(key)); err != nil {
 		t.Fatal(err)
@@ -125,39 +125,39 @@ func mutate(t *testing.T, base nostr.Event, key uint64, f func(e *nostr.Event)) 
 	return e
 }
 
-func set(tags ...nostr.Tag) func(e *nostr.Event) { return func(e *nostr.Event) { e.Tags = tags } }
+func set(tags ...[]string) func(e *nip01.Event) { return func(e *nip01.Event) { e.Tags = tags } }
 
 func TestProviderRules(t *testing.T) {
 	v := load(t)
 	d, g, m, pr := v.Provider.Tags[0], v.Provider.Tags[1], v.Provider.Tags[2], v.Provider.Tags[3]
-	u := nostr.Tag{"url", "https://prov.example"}
+	u := []string{"url", "https://prov.example"}
 	cases := map[string]struct {
-		f    func(e *nostr.Event)
+		f    func(e *nip01.Event)
 		want *Error
 	}{
-		"kind":            {func(e *nostr.Event) { e.Kind = KindNSP }, ErrKind},
+		"kind":            {func(e *nip01.Event) { e.Kind = KindNSP }, ErrKind},
 		"no d":            {set(g, m), ErrD},
 		"two d":           {set(d, d, g, m), ErrD},
 		"a url":           {set(d, u, g, m), ErrProviderURL},
 		"two urls":        {set(d, u, u, g, m), ErrProviderURL},
-		"an empty url":    {set(d, nostr.Tag{"url", ""}, g, m), ErrProviderURL},
-		"url no value":    {set(d, g, m, nostr.Tag{"url"}), ErrProviderURL},
+		"an empty url":    {set(d, []string{"url", ""}, g, m), ErrProviderURL},
+		"url no value":    {set(d, g, m, []string{"url"}), ErrProviderURL},
 		"no g":            {set(d, m), ErrG},
-		"g unregistered":  {set(d, nostr.Tag{"g", "blake3", "24z00"}, m), ErrG},
-		"g no z-bit":      {set(d, nostr.Tag{"g", "sha256d"}, m), ErrG},
-		"g bad z-bit":     {set(d, nostr.Tag{"g", "sha256d", "24Z00"}, m), ErrG},
+		"g unregistered":  {set(d, []string{"g", "blake3", "24z00"}, m), ErrG},
+		"g no z-bit":      {set(d, []string{"g", "sha256d"}, m), ErrG},
+		"g bad z-bit":     {set(d, []string{"g", "sha256d", "24Z00"}, m), ErrG},
 		"g twice":         {set(d, g, g, m), ErrG},
 		"no max":          {set(d, g), ErrMax},
 		"two max":         {set(d, g, m, m), ErrMax},
-		"max leading 0":   {set(d, g, nostr.Tag{"max", "0100"}), ErrMax},
-		"max too big":     {set(d, g, nostr.Tag{"max", "99999999999999999999"}), ErrMax},
+		"max leading 0":   {set(d, g, []string{"max", "0100"}), ErrMax},
+		"max too big":     {set(d, g, []string{"max", "99999999999999999999"}), ErrMax},
 		"price twice":     {set(d, g, m, pr, pr), ErrPrice},
-		"price amount":    {set(d, g, m, nostr.Tag{"price", "1.5", "sat", "sha256d", "16z00"}), ErrPrice},
-		"price no unit":   {set(d, g, m, nostr.Tag{"price", "1", "", "sha256d", "16z00"}), ErrPrice},
-		"price short":     {set(d, g, m, nostr.Tag{"price", "1", "sat", "sha256d"}), ErrPrice},
-		"price bad z-bit": {set(d, g, m, nostr.Tag{"price", "1", "sat", "sha256d", "0z00"}), ErrPrice},
-		"price unlisted":  {set(d, g, m, nostr.Tag{"price", "1", "sat", "scrypt", "16z00"}), ErrPrice},
-		"max 0":           {set(d, g, nostr.Tag{"max", "0"}), ErrMax},
+		"price amount":    {set(d, g, m, []string{"price", "1.5", "sat", "sha256d", "16z00"}), ErrPrice},
+		"price no unit":   {set(d, g, m, []string{"price", "1", "", "sha256d", "16z00"}), ErrPrice},
+		"price short":     {set(d, g, m, []string{"price", "1", "sat", "sha256d"}), ErrPrice},
+		"price bad z-bit": {set(d, g, m, []string{"price", "1", "sat", "sha256d", "0z00"}), ErrPrice},
+		"price unlisted":  {set(d, g, m, []string{"price", "1", "sat", "scrypt", "16z00"}), ErrPrice},
+		"max 0":           {set(d, g, []string{"max", "0"}), ErrMax},
 	}
 	for name, c := range cases {
 		e := mutate(t, v.Provider, provSK, c.f)
@@ -171,8 +171,8 @@ func TestProviderRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A price in an algorithm, a second algorithm, and a description all validate.
-	e := mutate(t, v.Provider, provSK, func(e *nostr.Event) {
-		e.Tags = append(e.Tags, nostr.Tag{"g", "scrypt-aux", "12z50"})
+	e := mutate(t, v.Provider, provSK, func(e *nip01.Event) {
+		e.Tags = append(e.Tags, []string{"g", "scrypt-aux", "12z50"})
 		e.Content = "fast notes"
 	})
 	if p, err := ParseProvider(&e); err != nil || len(p.Mined) != 2 {
@@ -190,21 +190,21 @@ func TestNSPRules(t *testing.T) {
 	v := load(t)
 	d, c, g, u, f := v.NSP.Tags[0], v.NSP.Tags[1], v.NSP.Tags[2], v.NSP.Tags[3], v.NSP.Tags[4]
 	cases := map[string]struct {
-		f    func(e *nostr.Event)
+		f    func(e *nip01.Event)
 		want *Error
 	}{
 		"no c":         {set(d, g, u), ErrChain},
-		"c uppercase":  {set(d, nostr.Tag{"c", "12A765E31FFD4059BADA1E25190F6E98C99D9714D334EFA41A195A7E7E04BFE2"}, g, u), ErrChain},
-		"c short":      {set(d, nostr.Tag{"c", "12a7"}, g, u), ErrChain},
+		"c uppercase":  {set(d, []string{"c", "12A765E31FFD4059BADA1E25190F6E98C99D9714D334EFA41A195A7E7E04BFE2"}, g, u), ErrChain},
+		"c short":      {set(d, []string{"c", "12a7"}, g, u), ErrChain},
 		"c twice":      {set(d, c, c, g, u), ErrChain},
 		"no g":         {set(d, c, u), ErrG},
-		"g not -aux":   {set(d, c, nostr.Tag{"g", "sha256d"}, u), ErrG},
+		"g not -aux":   {set(d, c, []string{"g", "sha256d"}, u), ErrG},
 		"g twice":      {set(d, c, g, g, u), ErrG},
 		"no url":       {set(d, c, g), ErrURL},
 		"two fees":     {set(d, c, g, u, f, f), ErrFee},
-		"fee too big":  {set(d, c, g, u, nostr.Tag{"fee", "1000001"}), ErrFee},
-		"fee negative": {set(d, c, g, u, nostr.Tag{"fee", "-1"}), ErrFee},
-		"fee empty":    {set(d, c, g, u, nostr.Tag{"fee"}), ErrFee},
+		"fee too big":  {set(d, c, g, u, []string{"fee", "1000001"}), ErrFee},
+		"fee negative": {set(d, c, g, u, []string{"fee", "-1"}), ErrFee},
+		"fee empty":    {set(d, c, g, u, []string{"fee"}), ErrFee},
 		"no d":         {set(c, g, u), ErrD},
 	}
 	for name, cs := range cases {
@@ -214,7 +214,7 @@ func TestNSPRules(t *testing.T) {
 		}
 	}
 	// No fee tag means no fee; a fee of the whole reward is still well-formed.
-	for _, tags := range []nostr.Tags{{d, c, g, u}, {d, c, g, u, nostr.Tag{"fee", "1000000"}}} {
+	for _, tags := range [][][]string{{d, c, g, u}, {d, c, g, u, []string{"fee", "1000000"}}} {
 		e := mutate(t, v.NSP, nspSK, set(tags...))
 		if _, err := ParseNSP(&e); err != nil {
 			t.Fatal(err)
@@ -225,22 +225,22 @@ func TestNSPRules(t *testing.T) {
 func TestPayRules(t *testing.T) {
 	v := load(t)
 	d, p, m, r := v.Pay.Tags[0], v.Pay.Tags[1], v.Pay.Tags[2], v.Pay.Tags[3]
-	ln := nostr.Tag{"d", Lightning}
+	ln := []string{"d", Lightning}
 	cases := map[string]struct {
-		f    func(e *nostr.Event)
+		f    func(e *nip01.Event)
 		want *Error
 	}{
-		"d neither":            {set(nostr.Tag{"d", "bitcoin"}, p), ErrD},
+		"d neither":            {set([]string{"d", "bitcoin"}, p), ErrD},
 		"no pay":               {set(d, m), ErrPayTag},
-		"unknown method":       {set(d, nostr.Tag{"pay", "paypal", "x"}), ErrPayTag},
-		"empty destination":    {set(d, nostr.Tag{"pay", "onchain", ""}), ErrPayTag},
-		"short pay":            {set(d, nostr.Tag{"pay", "onchain"}), ErrPayTag},
-		"onchain on lightning": {set(ln, p, nostr.Tag{"pay", "onchain", "addr"}), ErrPayTag},
-		"wallet connection":    {set(d, nostr.Tag{"pay", "lightning", "nostr+walletconnect://abc?relay=wss://r&secret=00"}), ErrPayTag},
+		"unknown method":       {set(d, []string{"pay", "paypal", "x"}), ErrPayTag},
+		"empty destination":    {set(d, []string{"pay", "onchain", ""}), ErrPayTag},
+		"short pay":            {set(d, []string{"pay", "onchain"}), ErrPayTag},
+		"onchain on lightning": {set(ln, p, []string{"pay", "onchain", "addr"}), ErrPayTag},
+		"wallet connection":    {set(d, []string{"pay", "lightning", "nostr+walletconnect://abc?relay=wss://r&secret=00"}), ErrPayTag},
 		"two mins":             {set(d, p, m, m), ErrMin},
-		"min not decimal":      {set(d, p, nostr.Tag{"min", "1e3", "sat"}), ErrMin},
-		"min no unit":          {set(d, p, nostr.Tag{"min", "100"}), ErrMin},
-		"relay ws":             {set(d, p, nostr.Tag{"relay", "ws://alice.example"}), ErrRelay},
+		"min not decimal":      {set(d, p, []string{"min", "1e3", "sat"}), ErrMin},
+		"min no unit":          {set(d, p, []string{"min", "100"}), ErrMin},
+		"relay ws":             {set(d, p, []string{"relay", "ws://alice.example"}), ErrRelay},
 	}
 	for name, c := range cases {
 		e := mutate(t, v.Pay, aliceSK, c.f)
@@ -248,12 +248,12 @@ func TestPayRules(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
-	e := mutate(t, v.Pay, aliceSK, set(d, nostr.Tag{"pay", "onchain", "addr"}, p, r, r))
+	e := mutate(t, v.Pay, aliceSK, set(d, []string{"pay", "onchain", "addr"}, p, r, r))
 	if pay, err := ParsePay(&e); err != nil || len(pay.Destinations) != 2 || len(pay.Relays) != 2 {
 		t.Fatal(err)
 	}
 	// Content may describe the payee, and round-trips.
-	e = mutate(t, v.Pay, aliceSK, func(e *nostr.Event) { e.Content = "pay me" })
+	e = mutate(t, v.Pay, aliceSK, func(e *nip01.Event) { e.Content = "pay me" })
 	if pay, err := ParsePay(&e); err != nil || pay.Content != "pay me" || pay.Event().Content != "pay me" {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestAddress(t *testing.T) {
 func FuzzParse(f *testing.F) {
 	f.Add("d", "main", "url", "https://x.example", "g", "sha256d", "1z00")
 	f.Fuzz(func(t *testing.T, a, b, c, d, e, g, h string) {
-		ev := nostr.Event{Tags: nostr.Tags{{a, b}, {c, d}, {e, g, h}, {"pay", g, h}, {"min", b, d}}, Content: ""}
+		ev := nip01.Event{Tags: [][]string{{a, b}, {c, d}, {e, g, h}, {"pay", g, h}, {"min", b, d}}, Content: ""}
 		for _, kind := range []int{KindProvider, KindNSP, KindPay} {
 			ev.Kind = kind
 			if err := ev.Sign(sk(provSK)); err != nil {

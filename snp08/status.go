@@ -6,7 +6,7 @@ import (
 	"math/big"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -96,30 +96,30 @@ type Status struct {
 
 // Rumor returns the status as a kind:1729 rumor from rig. A Progress that reads back as no Z-bit (Progress.ZBit) is
 // no progress tag, so the rumor is always one ParseStatus accepts for a well-formed status.
-func (s Status) Rumor(rig string, createdAt nostr.Timestamp) nostr.Event {
-	r := nostr.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindStatus, Content: "",
-		Tags: nostr.Tags{{"d", s.D}, {"e", s.E}, {"state", string(s.State)}}}
+func (s Status) Rumor(rig string, createdAt uint64) nip01.Event {
+	r := nip01.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindStatus, Content: "",
+		Tags: [][]string{{"d", s.D}, {"e", s.E}, {"state", string(s.State)}}}
 	if s.G != "" {
-		r.Tags = append(r.Tags, nostr.Tag{"g", s.G})
+		r.Tags = append(r.Tags, []string{"g", s.G})
 	}
 	if s.Z != "" {
-		r.Tags = append(r.Tags, nostr.Tag{"z", s.Z})
+		r.Tags = append(r.Tags, []string{"z", s.Z})
 	}
 	if s.Queue > 0 {
-		r.Tags = append(r.Tags, nostr.Tag{"queue", strconv.Itoa(s.Queue)})
+		r.Tags = append(r.Tags, []string{"queue", strconv.Itoa(s.Queue)})
 	}
 	if s.Progress != nil {
 		if z, ok := s.Progress.ZBit(); ok {
-			r.Tags = append(r.Tags, nostr.Tag{"progress", strconv.FormatUint(s.Progress.Notes, 10), z.String()})
+			r.Tags = append(r.Tags, []string{"progress", strconv.FormatUint(s.Progress.Notes, 10), z.String()})
 		}
 	}
 	if s.Rate != nil {
-		r.Tags = append(r.Tags, nostr.Tag{"rate", s.Rate.String()})
+		r.Tags = append(r.Tags, []string{"rate", s.Rate.String()})
 	}
 	if s.Reason != "" {
-		r.Tags = append(r.Tags, nostr.Tag{"reason", string(s.Reason)})
+		r.Tags = append(r.Tags, []string{"reason", string(s.Reason)})
 	}
-	r.ID = r.GetID()
+	r.ID = evt.ID(&r)
 	return r
 }
 
@@ -136,7 +136,7 @@ type ParsedStatus struct {
 // ParseStatus reads a kind:1729 rumor: d, e, state required; g and z present exactly for queued and running; queue
 // exactly for queued; progress (at least one note, a Z-bit) in any state; rate only for running; reason exactly for
 // refused and failed, from the state's codes.
-func ParseStatus(r *nostr.Event) (ParsedStatus, error) {
+func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 	var p ParsedStatus
 	if r.Kind != KindStatus {
 		return p, ErrKind

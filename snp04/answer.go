@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"slices"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -56,7 +56,7 @@ func CheckOf(err error) Check {
 // algorithm equals g, its binding is the one the offer rewards, and its target is at most the z target. For an offer
 // with via, viaEvent is the event the note is bound to (nil when the caller has none), which must be signed by the
 // note's identity, of a via kind, and carry an e tag to the target.
-func Answer(o *Offer, raw []byte, viaEvent *nostr.Event) (snp01.Note, error) {
+func Answer(o *Offer, raw []byte, viaEvent *nip01.Event) (snp01.Note, error) {
 	n, err := snp01.Verify(raw)
 	if err != nil {
 		return snp01.Note{}, &AnswerError{Check: CheckAttributed, Err: err}
@@ -93,14 +93,14 @@ func Answer(o *Offer, raw []byte, viaEvent *nostr.Event) (snp01.Note, error) {
 // CheckViaEvent runs the checks of SNP-04 §Events of a via kind on ev, for a note credited to identity (64 hex):
 // id and signature valid and pubkey the identity, a via kind, and an e tag to the target. It returns the first
 // failing check, or "".
-func CheckViaEvent(o *Offer, ev *nostr.Event, identity string) Check {
+func CheckViaEvent(o *Offer, ev *nip01.Event, identity string) Check {
 	if o.Rewards() != ModeVia {
 		return CheckBindingVia
 	}
 	return checkViaEvent(o, ev, identity)
 }
 
-func checkViaEvent(o *Offer, ev *nostr.Event, identity string) Check {
+func checkViaEvent(o *Offer, ev *nip01.Event, identity string) Check {
 	if evt.CheckSigned(ev) != nil || ev.PubKey != identity {
 		return CheckEventSigned
 	}
@@ -117,20 +117,20 @@ func checkViaEvent(o *Offer, ev *nostr.Event, identity string) Check {
 
 // NotesFilter is the query for the offer's notes on each of its relays (SNP-04 §Contributions) when it rewards work
 // bound to itself or its target. For an offer with via, query EventsFilter first, then NotesFilterFor the events.
-func (o *Offer) NotesFilter() nostr.Filter {
+func (o *Offer) NotesFilter() nip01.SubscriptionFilter {
 	if o.Rewards() == ModeVia {
-		return nostr.Filter{}
+		return nip01.SubscriptionFilter{}
 	}
 	b, _ := o.Binding()
 	return NotesFilterFor(hex.EncodeToString(b))
 }
 
 // EventsFilter is the query for the events of a via kind referencing the target.
-func (o *Offer) EventsFilter() nostr.Filter {
-	return nostr.Filter{Kinds: slices.Clone(o.Via), Tags: nostr.TagMap{"e": {o.Target}}}
+func (o *Offer) EventsFilter() nip01.SubscriptionFilter {
+	return nip01.SubscriptionFilter{Kinds: slices.Clone(o.Via), Tags: map[string][]string{"e": {o.Target}}}
 }
 
 // NotesFilterFor is the query for kind:1723 notes bound to any of the given ids (lowercase hex).
-func NotesFilterFor(ids ...string) nostr.Filter {
-	return nostr.Filter{Kinds: []int{snp01.KindNote}, Tags: nostr.TagMap{"b": ids}}
+func NotesFilterFor(ids ...string) nip01.SubscriptionFilter {
+	return nip01.SubscriptionFilter{Kinds: []int{snp01.KindNote}, Tags: map[string][]string{"b": ids}}
 }

@@ -7,7 +7,7 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
@@ -21,16 +21,16 @@ type noteCase struct {
 
 type viaCase struct {
 	Case, Fails string
-	Event       *nostr.Event
+	Event       *nip01.Event
 	Record      string
 	Answers     bool
 }
 
 type vecFile struct {
-	Offer         nostr.Event
+	Offer         nip01.Event
 	InvalidOffers []struct {
 		Rule, Case string
-		Offer      nostr.Event
+		Offer      nip01.Event
 	} `json:"invalid_offers"`
 	Notes        []noteCase
 	NotAnswering []noteCase `json:"not_answering"`
@@ -41,11 +41,11 @@ type vecFile struct {
 		Amounts map[string]int64
 	}
 	OnTarget struct {
-		Target, Offer nostr.Event
+		Target, Offer nip01.Event
 		Answering     []viaCase
 	} `json:"on_target"`
 	ViaEvents struct {
-		Target, Offer nostr.Event
+		Target, Offer nip01.Event
 		Answering     []viaCase
 		NotAnswering  []viaCase `json:"not_answering"`
 	} `json:"via_events"`
@@ -69,7 +69,7 @@ func sk(n uint64) string { return fmt.Sprintf("%064x", n) }
 
 const issuerSK, carolSK, aliceSK, bobSK = 0x155E, 0xCA401, 0xA11CE, 0xB0B
 
-func mustOffer(t testing.TB, ev nostr.Event) *Offer {
+func mustOffer(t testing.TB, ev nip01.Event) *Offer {
 	o, err := ParseOffer(&ev)
 	if err != nil {
 		t.Fatal(err)
@@ -222,8 +222,8 @@ func TestFilters(t *testing.T) {
 }
 
 // offerWith re-signs the vector offer with other tags.
-func offerWith(t testing.TB, tags ...nostr.Tag) nostr.Event {
-	ev := nostr.Event{Kind: KindOffer, CreatedAt: 1731000000, Tags: tags, Content: "x"}
+func offerWith(t testing.TB, tags ...[]string) nip01.Event {
+	ev := nip01.Event{Kind: KindOffer, CreatedAt: 1731000000, Tags: tags, Content: "x"}
 	if err := ev.Sign(sk(issuerSK)); err != nil {
 		t.Fatal(err)
 	}
@@ -231,38 +231,38 @@ func offerWith(t testing.TB, tags ...nostr.Tag) nostr.Event {
 }
 
 func TestRules(t *testing.T) {
-	g, z, rw, rl := nostr.Tag{"g", "sha256d"}, nostr.Tag{"z", "8z00"}, nostr.Tag{"reward", "1000", "sat"}, nostr.Tag{"relay", "wss://relay.example"}
-	target := nostr.Tag{"target", fmt.Sprintf("%064x", 7)}
+	g, z, rw, rl := []string{"g", "sha256d"}, []string{"z", "8z00"}, []string{"reward", "1000", "sat"}, []string{"relay", "wss://relay.example"}
+	target := []string{"target", fmt.Sprintf("%064x", 7)}
 	cases := []struct {
 		name string
-		tags []nostr.Tag
+		tags [][]string
 		want Rule
 	}{
-		{"two g", []nostr.Tag{g, g, z, rl}, RuleOneG},
-		{"no z", []nostr.Tag{g, rl}, RuleOneZ},
-		{"two targets", []nostr.Tag{g, z, rl, target, target}, RuleOneTarget},
-		{"g unregistered", []nostr.Tag{{"g", "blake3"}, z, rl}, RuleWellFormed},
-		{"g empty", []nostr.Tag{{"g"}, z, rl}, RuleWellFormed},
-		{"z uppercase", []nostr.Tag{g, {"z", "8Z00"}, rl}, RuleWellFormed},
-		{"z zero", []nostr.Tag{g, {"z", "0z00"}, rl}, RuleWellFormed},
-		{"z above 255", []nostr.Tag{g, {"z", "256z00"}, rl}, RuleWellFormed},
-		{"z one-digit cc", []nostr.Tag{g, {"z", "8z0"}, rl}, RuleWellFormed},
-		{"z empty", []nostr.Tag{g, {"z"}, rl}, RuleWellFormed},
-		{"reward leading zero", []nostr.Tag{g, z, {"reward", "01", "sat"}, rl}, RuleWellFormed},
-		{"reward no unit", []nostr.Tag{g, z, {"reward", "1"}, rl}, RuleWellFormed},
-		{"closes leading zero", []nostr.Tag{g, z, {"closes", "01"}, rl}, RuleWellFormed},
-		{"closes empty", []nostr.Tag{g, z, {"closes"}, rl}, RuleWellFormed},
-		{"target uppercase", []nostr.Tag{g, z, {"target", fmt.Sprintf("%064X", 0xab)}, rl}, RuleWellFormed},
-		{"target empty", []nostr.Tag{g, z, {"target"}, rl}, RuleWellFormed},
-		{"via above 65535", []nostr.Tag{g, z, target, {"via", "65536"}, rl}, RuleWellFormed},
-		{"via not decimal", []nostr.Tag{g, z, target, {"via", "x"}, rl}, RuleWellFormed},
-		{"via empty", []nostr.Tag{g, z, target, {"via"}, rl}, RuleWellFormed},
-		{"relay ws", []nostr.Tag{g, z, {"relay", "ws://relay.example"}}, RuleWellFormed},
-		{"relay empty", []nostr.Tag{g, z, {"relay"}}, RuleWellFormed},
-		{"method empty", []nostr.Tag{g, z, rw, {"method"}, rl}, RuleWellFormed},
-		{"method twice", []nostr.Tag{g, z, rw, {"method", "onchain"}, {"method", "onchain"}, rl}, RuleOnePerMethod},
-		{"via twice", []nostr.Tag{g, z, target, {"via", "7"}, {"via", "7"}, rl}, RuleOnePerVia},
-		{"via without target", []nostr.Tag{g, z, {"via", "7"}, rl}, RuleViaTarget},
+		{"two g", [][]string{g, g, z, rl}, RuleOneG},
+		{"no z", [][]string{g, rl}, RuleOneZ},
+		{"two targets", [][]string{g, z, rl, target, target}, RuleOneTarget},
+		{"g unregistered", [][]string{{"g", "blake3"}, z, rl}, RuleWellFormed},
+		{"g empty", [][]string{{"g"}, z, rl}, RuleWellFormed},
+		{"z uppercase", [][]string{g, {"z", "8Z00"}, rl}, RuleWellFormed},
+		{"z zero", [][]string{g, {"z", "0z00"}, rl}, RuleWellFormed},
+		{"z above 255", [][]string{g, {"z", "256z00"}, rl}, RuleWellFormed},
+		{"z one-digit cc", [][]string{g, {"z", "8z0"}, rl}, RuleWellFormed},
+		{"z empty", [][]string{g, {"z"}, rl}, RuleWellFormed},
+		{"reward leading zero", [][]string{g, z, {"reward", "01", "sat"}, rl}, RuleWellFormed},
+		{"reward no unit", [][]string{g, z, {"reward", "1"}, rl}, RuleWellFormed},
+		{"closes leading zero", [][]string{g, z, {"closes", "01"}, rl}, RuleWellFormed},
+		{"closes empty", [][]string{g, z, {"closes"}, rl}, RuleWellFormed},
+		{"target uppercase", [][]string{g, z, {"target", fmt.Sprintf("%064X", 0xab)}, rl}, RuleWellFormed},
+		{"target empty", [][]string{g, z, {"target"}, rl}, RuleWellFormed},
+		{"via above 65535", [][]string{g, z, target, {"via", "65536"}, rl}, RuleWellFormed},
+		{"via not decimal", [][]string{g, z, target, {"via", "x"}, rl}, RuleWellFormed},
+		{"via empty", [][]string{g, z, target, {"via"}, rl}, RuleWellFormed},
+		{"relay ws", [][]string{g, z, {"relay", "ws://relay.example"}}, RuleWellFormed},
+		{"relay empty", [][]string{g, z, {"relay"}}, RuleWellFormed},
+		{"method empty", [][]string{g, z, rw, {"method"}, rl}, RuleWellFormed},
+		{"method twice", [][]string{g, z, rw, {"method", "onchain"}, {"method", "onchain"}, rl}, RuleOnePerMethod},
+		{"via twice", [][]string{g, z, target, {"via", "7"}, {"via", "7"}, rl}, RuleOnePerVia},
+		{"via without target", [][]string{g, z, {"via", "7"}, rl}, RuleViaTarget},
 	}
 	for _, c := range cases {
 		ev := offerWith(t, c.tags...)
@@ -271,8 +271,8 @@ func TestRules(t *testing.T) {
 		}
 	}
 	// Valid: every optional tag, an -aux algorithm, unknown tags ignored, empty template.
-	ok := offerWith(t, nostr.Tag{"g", "scrypt-aux"}, z, rw, nostr.Tag{"method", "lightning"}, nostr.Tag{"method", "onchain"},
-		nostr.Tag{"closes", "1731003600"}, target, nostr.Tag{"via", "7"}, nostr.Tag{"via", "65535"}, rl, nostr.Tag{"t", "x"}, nostr.Tag{})
+	ok := offerWith(t, []string{"g", "scrypt-aux"}, z, rw, []string{"method", "lightning"}, []string{"method", "onchain"},
+		[]string{"closes", "1731003600"}, target, []string{"via", "7"}, []string{"via", "65535"}, rl, []string{"t", "x"}, []string{})
 	o, err := ParseOffer(&ok)
 	if err != nil || *o.Closes != 1731003600 || len(o.Via) != 2 || len(o.Methods) != 2 {
 		t.Fatal(err)
@@ -313,7 +313,7 @@ func TestAnswerEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A note that answers a via offer but is below z fails z before any event check.
-	ev := nostr.Event{Kind: 7, CreatedAt: 1, Tags: nostr.Tags{{"e", via.Target}}}
+	ev := nip01.Event{Kind: 7, CreatedAt: 1, Tags: [][]string{{"e", via.Target}}}
 	if err := ev.Sign(sk(aliceSK)); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestAnswerEdges(t *testing.T) {
 	if len(c.Keys()) != 1 || !c.Has(c.Keys()[0]) || c.Workers()[0].Count() != 1 {
 		t.Fatal("keys")
 	}
-	noReward := mustOffer(t, offerWith(t, nostr.Tag{"g", "sha256d"}, nostr.Tag{"z", "8z00"}, nostr.Tag{"relay", "wss://r.example"}))
+	noReward := mustOffer(t, offerWith(t, []string{"g", "sha256d"}, []string{"z", "8z00"}, []string{"relay", "wss://r.example"}))
 	if _, err := NewContributions(noReward).Split(); err != ErrNoReward {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestAnswerEdges(t *testing.T) {
 func FuzzParseOffer(f *testing.F) {
 	f.Add("g", "sha256d", "z", "8z00", "relay", "wss://r.example", "via", "7")
 	f.Fuzz(func(t *testing.T, a, b, c, d, e, g, h, i string) {
-		ev := nostr.Event{Kind: KindOffer, Tags: nostr.Tags{{a, b}, {c, d}, {e, g}, {h, i}, {"target", i}, {"reward", b, d}}}
+		ev := nip01.Event{Kind: KindOffer, Tags: [][]string{{a, b}, {c, d}, {e, g}, {h, i}, {"target", i}, {"reward", b, d}}}
 		if err := ev.Sign(sk(issuerSK)); err != nil {
 			t.Fatal(err)
 		}

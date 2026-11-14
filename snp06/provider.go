@@ -8,7 +8,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp03"
 )
 
@@ -60,7 +61,7 @@ type Decision struct {
 // Decide decides what one received kind:1724 rumor does — SNP-06 §The order, §Expiration and §Answers: held is
 // whether the provider holds an order with the rumor's id, open how many orders it has quoted or queued and not
 // ended. It is pure.
-func Decide(cfg *Config, held bool, r *nostr.Event, now int64, open int) Decision {
+func Decide(cfg *Config, held bool, r *nip01.Event, now int64, open int) Decision {
 	if r.Kind != KindOrder {
 		return Decision{Action: Drop}
 	}
@@ -99,7 +100,7 @@ type Message struct {
 }
 
 // Rumor returns the message's rumor.
-func (m Message) Rumor() nostr.Event {
+func (m Message) Rumor() nip01.Event {
 	if m.Quote != nil {
 		return m.Quote.Rumor()
 	}
@@ -159,7 +160,7 @@ func (p *Provider) openCount() int {
 }
 
 func (p *Provider) status(e *Entry, now int64) Message {
-	return Message{Status: &Status{Provider: p.cfg.PubKey, CreatedAt: nostr.Timestamp(now), Order: e.ID, State: e.State,
+	return Message{Status: &Status{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: e.ID, State: e.State,
 		Reason: e.Reason, Notes: append([]string{}, e.Notes...)}}
 }
 
@@ -199,9 +200,9 @@ func (p *Provider) Expire(now int64) []Message {
 
 // Receive applies a received kind:1724 rumor (already unwrapped, its seal author checked) at now. When a quote is
 // due, issue makes its invoice; its error is returned with the messages so far, and the order is not held.
-func (p *Provider) Receive(r *nostr.Event, now int64, issue InvoiceFunc) ([]Message, error) {
+func (p *Provider) Receive(r *nip01.Event, now int64, issue InvoiceFunc) ([]Message, error) {
 	out := p.Expire(now)
-	id := r.GetID()
+	id := evt.ID(r)
 	e, held := p.orders[id]
 	d := Decide(&p.cfg, held, r, now, p.openCount())
 	exp, _ := Expiration(r)
@@ -224,7 +225,7 @@ func (p *Provider) Receive(r *nostr.Event, now int64, issue InvoiceFunc) ([]Mess
 			return out, fmt.Errorf("snp06: issue an invoice: %w", err)
 		}
 		fresh.Order, fresh.Taken = d.Order, true
-		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: nostr.Timestamp(now), Order: id, Invoice: inv, Expiration: now + p.cfg.QuoteTTL}
+		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: id, Invoice: inv, Expiration: now + p.cfg.QuoteTTL}
 		fresh.Quote.Rumor()
 		p.add(fresh)
 		return append(out, p.latest(fresh, now)), nil

@@ -18,7 +18,15 @@ linters:
     - exhaustive
     - misspell
     - unconvert
+    - depguard
   settings:
+    depguard:
+      rules:
+        nostr:
+          # Decision D-O: Nostr code goes through github.com/ohstr/nmilat, never go-nostr.
+          deny:
+            - pkg: github.com/nbd-wtf/go-nostr
+              desc: use github.com/ohstr/nmilat (decision D-O)
     exhaustive:
       default-signifies-exhaustive: true
     gosec:

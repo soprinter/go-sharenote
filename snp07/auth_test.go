@@ -5,11 +5,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"reflect"
 	"testing"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v3/nip98"
+	"github.com/ohstr/nmilat/keys"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/utils"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -83,8 +86,8 @@ func serve(t *testing.T, v *Verifier) (*fakeNSP, *grpc.ClientConn) {
 }
 
 func TestAuthenticatedCalls(t *testing.T) {
-	sk := nostr.GeneratePrivateKey()
-	pk, _ := nostr.GetPublicKey(sk)
+	sk := newKey(t)
+	pk, _ := utils.GetPublicKey(sk)
 	nsp, conn := serve(t, &Verifier{BaseURL: nspURL})
 	c := NewClient(conn, sk, nspURL)
 	ctx := t.Context()
@@ -129,7 +132,7 @@ func TestAuthenticatedCalls(t *testing.T) {
 }
 
 func TestRefusedCalls(t *testing.T) {
-	sk := nostr.GeneratePrivateKey()
+	sk := newKey(t)
 	_, conn := serve(t, &Verifier{BaseURL: nspURL})
 	raw := snp07v1.NewTemplatesClient(conn)
 	ctx := t.Context()
@@ -168,7 +171,7 @@ func TestRefusedCalls(t *testing.T) {
 }
 
 func TestAuthorizeHook(t *testing.T) {
-	sk := nostr.GeneratePrivateKey()
+	sk := newKey(t)
 	_, conn := serve(t, &Verifier{BaseURL: nspURL, Now: time.Now, Authorize: func(context.Context, string) error {
 		return status.Error(codes.PermissionDenied, "not on the list")
 	}})
@@ -201,26 +204,29 @@ func TestAuthorizeHook(t *testing.T) {
 }
 
 func TestAuthEventShape(t *testing.T) {
-	sk := nostr.GeneratePrivateKey()
+	sk := newKey(t)
 	ev, err := AuthEvent(sk, nspURL, snp07v1.Templates_ChainEvents_FullMethodName, &snp07v1.ChainEventsRequest{Chain: "x"}, time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ev.Kind != 27235 || tagValue(ev, "u") != nspURL+"/snp07.v1.Templates/ChainEvents" ||
-		tagValue(ev, "method") != "POST" || ev.Tags.Find("payload") != nil {
+		tagValue(ev, "method") != "POST" || hasTag(ev, "payload") {
 		t.Fatal(ev)
 	}
 	ev, _ = AuthEvent(sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, &snp07v1.WorkRequest{Chain: "x"}, time.Unix(1, 0))
-	if ev.Tags.Find("payload") == nil {
+	if !hasTag(ev, "payload") {
 		t.Fatal("WorkRequest needs a payload tag")
 	}
 }
 
 func TestSignerClient(t *testing.T) {
-	sk := nostr.GeneratePrivateKey()
-	pk, _ := nostr.GetPublicKey(sk)
-	signs := 0
-	sign := func(ctx context.Context, ev *nostr.Event) error { signs++; return nip98.SecretKeySigner(sk)(ctx, ev) }
+	sk := newKey(t)
+	pk, _ := utils.GetPublicKey(sk)
+	key, err := keys.NewSecret(unhex(t, sk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := &countingSigner{Signer: key}
 	nsp, conn := serve(t, &Verifier{BaseURL: nspURL})
 	c := NewClientWithSigner(conn, sign, nspURL)
 	ws, err := c.WorkStream(t.Context(), &snp07v1.WorkRequest{Chain: "12", Algorithm: "sha256d-aux"})
@@ -241,20 +247,20 @@ func TestSignerClient(t *testing.T) {
 	if _, err := ce.Recv(); err != nil {
 		t.Fatal(err)
 	}
-	if signs != 3 || len(nsp.seen) != 3 || nsp.seen[0] != pk || nsp.seen[2] != pk {
-		t.Fatal(signs, nsp.seen)
+	if sign.n != 3 || len(nsp.seen) != 3 || nsp.seen[0] != pk || nsp.seen[2] != pk {
+		t.Fatal(sign.n, nsp.seen)
 	}
 	// The signer's event has the raw-key event's tags (and so its id).
 	now := time.Unix(1731000000, 0)
 	msg := &snp07v1.WorkRequest{Chain: "x"}
 	raw, _ := AuthEvent(sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, msg, now)
 	ev, err := AuthEventWith(t.Context(), sign, nspURL, snp07v1.Templates_WorkStream_FullMethodName, msg, now)
-	if err != nil || ev.ID != raw.ID || len(ev.Tags) != 3 || string(ev.Serialize()) != string(raw.Serialize()) {
+	if err != nil || !reflect.DeepEqual(ev, raw) || len(ev.Tags) != 3 {
 		t.Fatal(ev, raw, err)
 	}
 	// A failing signer surfaces its error and sends nothing.
 	boom := errors.New("keyring locked")
-	failing := NewClientWithSigner(conn, func(context.Context, *nostr.Event) error { return boom }, nspURL)
+	failing := NewClientWithSigner(conn, failingSigner{key.PubKey(), boom}, nspURL)
 	if _, err := failing.SubmitBlock(t.Context(), &snp07v1.BlockSubmission{TemplateId: "t1"}); !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
@@ -264,7 +270,7 @@ func TestSignerClient(t *testing.T) {
 	if _, err := failing.ChainEvents(t.Context(), &snp07v1.ChainEventsRequest{}); !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
-	if _, err := WithAuthSigner(t.Context(), func(context.Context, *nostr.Event) error { return boom }, nspURL, "/m", nil, now); !errors.Is(err, boom) {
+	if _, err := WithAuthSigner(t.Context(), failingSigner{key.PubKey(), boom}, nspURL, "/m", nil, now); !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
 	if len(nsp.seen) != 3 {
@@ -272,10 +278,46 @@ func TestSignerClient(t *testing.T) {
 	}
 }
 
+// newKey returns a fresh secret key, 64 hex digits.
+func newKey(t *testing.T) string {
+	t.Helper()
+	k, err := utils.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// countingSigner counts the events it signs.
+type countingSigner struct {
+	keys.Signer
+	n int
+}
+
+func (s *countingSigner) Sign(ctx context.Context, ev *nip01.Event) error {
+	s.n++
+	return s.Signer.Sign(ctx, ev)
+}
+
+// failingSigner is a key that cannot sign, such as a locked keyring.
+type failingSigner struct {
+	pubkey string
+	err    error
+}
+
+func (s failingSigner) PubKey() string                           { return s.pubkey }
+func (s failingSigner) Sign(context.Context, *nip01.Event) error { return s.err }
+
+// hasTag reports whether ev has a tag named name.
+func hasTag(ev nip01.Event, name string) bool {
+	_, ok := evt.First(&ev, name)
+	return ok
+}
+
 // tagValue returns the value of ev's first tag named name, or "" when it has none.
-func tagValue(ev nostr.Event, name string) string {
-	if t := ev.Tags.Find(name); t != nil {
-		return t[1]
+func tagValue(ev nip01.Event, name string) string {
+	if v, ok := evt.Value(&ev, name); ok {
+		return v
 	}
 	return ""
 }

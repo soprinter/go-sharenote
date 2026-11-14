@@ -10,7 +10,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -46,7 +47,7 @@ func verdict(raw []byte) (string, any, any) {
 	return snp01.VerdictOf(err).String(), check, nil
 }
 
-func eventVerdict(ev *nostr.Event) (string, any) {
+func eventVerdict(ev *nip01.Event) (string, any) {
 	_, err := snp01.AcceptEvent(ev)
 	if err == nil {
 		return snp01.Attributed.String(), nil
@@ -72,7 +73,7 @@ func snp01File(b []byte) (obj, error) {
 		Worked   struct{ Record string }         `json:"worked_example"`
 		Events   []struct {
 			Case  string
-			Event nostr.Event
+			Event nip01.Event
 		} `json:"events"`
 		Split []struct {
 			Reward int64
@@ -212,7 +213,7 @@ func snp02File(b []byte) (obj, error) {
 
 // ---------------------------------------------------------------------------------------------------- snp03
 
-func providerOut(ev *nostr.Event) obj {
+func providerOut(ev *nip01.Event) obj {
 	p, err := snp03.ParseProvider(ev)
 	if err != nil {
 		return obj{"valid": false}
@@ -228,7 +229,7 @@ func providerOut(ev *nostr.Event) obj {
 	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "max": p.MaxNotes, "g": g, "price": price}
 }
 
-func nspOut(ev *nostr.Event) obj {
+func nspOut(ev *nip01.Event) obj {
 	n, err := snp03.ParseNSP(ev)
 	if err != nil {
 		return obj{"valid": false}
@@ -240,7 +241,7 @@ func nspOut(ev *nostr.Event) obj {
 	return obj{"valid": true, "address": n.Address().String(), "chains": n.Chains, "g": n.Algorithms, "url": n.URL, "fee": fee}
 }
 
-func payOut(ev *nostr.Event) obj {
+func payOut(ev *nip01.Event) obj {
 	p, err := snp03.ParsePay(ev)
 	if err != nil {
 		return obj{"valid": false}
@@ -259,7 +260,7 @@ func payOut(ev *nostr.Event) obj {
 }
 
 // announcementValid validates an announcement by its kind.
-func announcementValid(ev *nostr.Event) bool {
+func announcementValid(ev *nip01.Event) bool {
 	var err error
 	switch ev.Kind {
 	case snp03.KindProvider:
@@ -273,7 +274,7 @@ func announcementValid(ev *nostr.Event) bool {
 }
 
 // withdrawalOut is the SNP-03 §Withdrawal outcome of an announcement against the deletions a client holds, at now.
-func withdrawalOut(ev *nostr.Event, deletions []nostr.Event, now nostr.Timestamp) obj {
+func withdrawalOut(ev *nip01.Event, deletions []nip01.Event, now uint64) obj {
 	at, has, err := snp03.Expiration(ev)
 	return obj{"withdrawn": snp03.Withdrawn(ev, deletions), "expired": err == nil && has && now >= at,
 		"live": snp03.Live(ev, deletions, now)}
@@ -281,21 +282,21 @@ func withdrawalOut(ev *nostr.Event, deletions []nostr.Event, now nostr.Timestamp
 
 func snp03File(b []byte) (obj, error) {
 	var v struct {
-		Provider, NSP, Pay nostr.Event
-		PayLightning       nostr.Event `json:"pay_lightning"`
+		Provider, NSP, Pay nip01.Event
+		PayLightning       nip01.Event `json:"pay_lightning"`
 		Withdrawal         []struct {
-			Case         string          `json:"case"`
-			Announcement nostr.Event     `json:"announcement"`
-			Deletions    []nostr.Event   `json:"deletions"`
-			Now          nostr.Timestamp `json:"now"`
+			Case         string        `json:"case"`
+			Announcement nip01.Event   `json:"announcement"`
+			Deletions    []nip01.Event `json:"deletions"`
+			Now          uint64        `json:"now"`
 		} `json:"withdrawal"`
 		ExpirationEdges []struct {
 			Case         string      `json:"case"`
-			Announcement nostr.Event `json:"announcement"`
+			Announcement nip01.Event `json:"announcement"`
 		} `json:"expiration_edges"`
 		ProviderURL []struct {
 			Case         string      `json:"case"`
-			Announcement nostr.Event `json:"announcement"`
+			Announcement nip01.Event `json:"announcement"`
 		} `json:"provider_url"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
@@ -323,7 +324,7 @@ func snp03File(b []byte) (obj, error) {
 
 var modes = map[snp04.Mode]string{snp04.ModeOffer: "offer", snp04.ModeTarget: "target", snp04.ModeVia: "via"}
 
-func answer(o *snp04.Offer, record string, via *nostr.Event) (bool, any, any, error) {
+func answer(o *snp04.Offer, record string, via *nip01.Event) (bool, any, any, error) {
 	raw, err := unhex(record)
 	if err != nil {
 		return false, nil, nil, err
@@ -338,24 +339,24 @@ func answer(o *snp04.Offer, record string, via *nostr.Event) (bool, any, any, er
 func snp04File(b []byte) (obj, error) {
 	type viaCase struct {
 		Case   string
-		Event  *nostr.Event
+		Event  *nip01.Event
 		Record string
 	}
 	var v struct {
-		Offer         nostr.Event
+		Offer         nip01.Event
 		InvalidOffers []struct {
 			Case  string
-			Offer nostr.Event
+			Offer nip01.Event
 		} `json:"invalid_offers"`
 		Notes        []struct{ Worker, Record string }
 		NotAnswering []struct{ Case, Record string } `json:"not_answering"`
 		Duplicate    struct{ Record string }
 		OnTarget     struct {
-			Offer     nostr.Event
+			Offer     nip01.Event
 			Answering []viaCase
 		} `json:"on_target"`
 		ViaEvents struct {
-			Offer        nostr.Event
+			Offer        nip01.Event
 			Answering    []viaCase
 			NotAnswering []viaCase `json:"not_answering"`
 		} `json:"via_events"`
@@ -468,15 +469,15 @@ func snp04File(b []byte) (obj, error) {
 
 func snp05File(b []byte) (obj, error) {
 	var v struct {
-		Offer      nostr.Event
+		Offer      nip01.Event
 		RelayNotes []string `json:"relay_notes"`
 		Receipts   []struct {
 			Case    string
-			Receipt nostr.Event
+			Receipt nip01.Event
 		}
-		Equivocation struct{ Receipts []nostr.Event }
+		Equivocation struct{ Receipts []nip01.Event }
 		Destination  struct {
-			Request  nostr.Event
+			Request  nip01.Event
 			Invoices []struct{ Case, HRP string }
 		} `json:"destination_request"`
 	}
@@ -515,7 +516,7 @@ func snp05File(b []byte) (obj, error) {
 		return nil, err
 	}
 	rumor := v.Destination.Request
-	rumor.ID = rumor.GetID()
+	rumor.ID = evt.ID(&rumor)
 	req, err := snp05.ParseDestinationRequest(&rumor)
 	if err != nil {
 		return nil, err
@@ -703,7 +704,7 @@ type rigFile struct {
 		Input struct {
 			Kind   string
 			Now    int64
-			Rumor  *nostr.Event
+			Rumor  *nip01.Event
 			Weight string
 			Owner  string
 			D      string

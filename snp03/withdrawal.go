@@ -4,7 +4,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/nbd-wtf/go-nostr"
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/utils"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
@@ -21,7 +22,7 @@ type Withdrawal struct {
 	PubKey    string    // set by Parse; Build signs with the key it is given
 	Addresses []Address // announcements of PubKey, from its a tags
 	Content   string    // a reason, or empty
-	CreatedAt nostr.Timestamp
+	CreatedAt uint64
 }
 
 // IsAnnouncementKind reports whether kind is one of the SNP-03 announcement kinds.
@@ -30,38 +31,38 @@ func IsAnnouncementKind(kind int) bool {
 }
 
 // Event returns the unsigned deletion: an a tag per address, then a k tag per kind they name (NIP-09).
-func (w *Withdrawal) Event() nostr.Event {
-	tags := nostr.Tags{}
+func (w *Withdrawal) Event() nip01.Event {
+	tags := [][]string{}
 	var kinds []int
 	for _, a := range w.Addresses {
-		tags = append(tags, nostr.Tag{"a", a.String()})
+		tags = append(tags, []string{"a", a.String()})
 		if !slices.Contains(kinds, a.Kind) {
 			kinds = append(kinds, a.Kind)
 		}
 	}
 	for _, k := range kinds {
-		tags = append(tags, nostr.Tag{"k", strconv.Itoa(k)})
+		tags = append(tags, []string{"k", strconv.Itoa(k)})
 	}
-	return nostr.Event{Kind: KindDeletion, CreatedAt: w.CreatedAt, Tags: tags, Content: w.Content}
+	return nip01.Event{Kind: KindDeletion, CreatedAt: w.CreatedAt, Tags: tags, Content: w.Content}
 }
 
 // Build signs the deletion. Every address must be an announcement of the signing key, and there must be one.
-func (w *Withdrawal) Build(secretKey string) (nostr.Event, error) {
-	pub, err := nostr.GetPublicKey(secretKey)
+func (w *Withdrawal) Build(secretKey string) (nip01.Event, error) {
+	pub, err := utils.GetPublicKey(secretKey)
 	if err != nil {
-		return nostr.Event{}, err
+		return nip01.Event{}, err
 	}
 	if len(w.Addresses) == 0 {
-		return nostr.Event{}, fail(ErrWithdrawalAddress, "no address")
+		return nip01.Event{}, fail(ErrWithdrawalAddress, "no address")
 	}
 	for _, a := range w.Addresses {
 		if a.PubKey != pub || !IsAnnouncementKind(a.Kind) {
-			return nostr.Event{}, fail(ErrWithdrawalAddress, "%s", a)
+			return nip01.Event{}, fail(ErrWithdrawalAddress, "%s", a)
 		}
 	}
 	ev := w.Event()
 	if err := ev.Sign(secretKey); err != nil {
-		return nostr.Event{}, err
+		return nip01.Event{}, err
 	}
 	return ev, nil
 }
@@ -69,7 +70,7 @@ func (w *Withdrawal) Build(secretKey string) (nostr.Event, error) {
 // ParseWithdrawal reads a kind:5 event with a valid signature as a withdrawal. Its Addresses are those of its a
 // tags that name an announcement of its own key; any other tag, and an a tag naming anything else, withdraws
 // nothing (so Addresses may be empty).
-func ParseWithdrawal(ev *nostr.Event) (Withdrawal, error) {
+func ParseWithdrawal(ev *nip01.Event) (Withdrawal, error) {
 	if ev.Kind != KindDeletion {
 		return Withdrawal{}, fail(ErrKind, "kind %d, want %d", ev.Kind, KindDeletion)
 	}
@@ -91,13 +92,13 @@ func ParseWithdrawal(ev *nostr.Event) (Withdrawal, error) {
 }
 
 // Withdraws reports whether w withdraws the version of address a created at createdAt.
-func (w *Withdrawal) Withdraws(a Address, createdAt nostr.Timestamp) bool {
+func (w *Withdrawal) Withdraws(a Address, createdAt uint64) bool {
 	return createdAt <= w.CreatedAt && slices.Contains(w.Addresses, a)
 }
 
 // Withdrawn reports whether any of deletions withdraws the announcement ev (SNP-03 §Withdrawal). A deletion that is
 // not a validly signed kind:5 event is ignored.
-func Withdrawn(ev *nostr.Event, deletions []nostr.Event) bool {
+func Withdrawn(ev *nip01.Event, deletions []nip01.Event) bool {
 	a := AddressOf(ev)
 	for i := range deletions {
 		if w, err := ParseWithdrawal(&deletions[i]); err == nil && w.Withdraws(a, ev.CreatedAt) {
@@ -110,7 +111,7 @@ func Withdrawn(ev *nostr.Event, deletions []nostr.Event) bool {
 // Live reports whether a client still lists the announcement ev at now: neither withdrawn by any of deletions nor
 // expired. An announcement with a malformed expiration is broken, so not live; the rest of ev is not checked (parse
 // it with ParseProvider, ParseNSP or ParsePay).
-func Live(ev *nostr.Event, deletions []nostr.Event, now nostr.Timestamp) bool {
+func Live(ev *nip01.Event, deletions []nip01.Event, now uint64) bool {
 	at, has, err := Expiration(ev)
 	return err == nil && !expired(at, has, now) && !Withdrawn(ev, deletions)
 }
