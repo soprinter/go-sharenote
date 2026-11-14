@@ -71,7 +71,8 @@ type Decision struct {
 }
 
 // Apply decides what one received kind:1728 rumor does to the ask it names — SNP-08 §Versions, §Lifecycle and
-// §Expiration, without the queue: the author must be an owner; a rumor received expired is dropped unless it
+// §Expiration, without the queue: the author must be an owner; a rumor without a valid d (64 lowercase hex) is
+// dropped, since no status could name it; a rumor received expired is dropped unless it
 // updates a held ask; a final ask answers with its final status again; an older or equal version is ignored; tags
 // must be valid; g resolves against the rig's algorithms; b, g and identity are fixed; expiration may be bounded
 // (over-limit); a new ask is refused queue-full when live already holds MaxQueue asks. cur is the held entry or nil.
@@ -83,8 +84,11 @@ func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Dec
 	if _, owner := cfg.Owners[rumor.PubKey]; !owner {
 		return Decision{Effect: Silent}
 	}
-	v, perr := ParseAsk(rumor)
 	d, exp, hasExp := peek(rumor)
+	if !evt.IsHex64(d) {
+		return Decision{Effect: Silent}
+	}
+	v, perr := ParseAsk(rumor)
 	v.D = d
 	if hasExp && exp <= now && cur == nil {
 		return Decision{Effect: Silent, Version: v}
@@ -97,7 +101,7 @@ func Apply(cfg *Config, cur *Entry, rumor *nostr.Event, now int64, live int) Dec
 	}
 	refuse := func(r Reason) Decision {
 		dec := Decision{Effect: Refuse, Reason: r, Version: v}
-		if cur == nil && evt.IsHex64(d) && r != ReasonQueueFull {
+		if cur == nil && r != ReasonQueueFull {
 			dec.Next = &Entry{Owner: v.Owner, D: d, State: Refused, Reason: r, Version: v}
 		}
 		return dec
