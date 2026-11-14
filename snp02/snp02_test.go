@@ -379,7 +379,6 @@ func TestBuildAndVerify(t *testing.T) {
 		// Relabelling any committed field breaks the commitment (step 3).
 		for name, f := range map[string]func(r *snp01.Record){
 			"identity": func(r *snp01.Record) {
-				r.Identity[31] ^= 0
 				copy(r.Identity[:], unhexMust("5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5"))
 			},
 			"binding": func(r *snp01.Record) { r.Binding = []byte{0xac} },
