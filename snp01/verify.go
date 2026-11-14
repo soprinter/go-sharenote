@@ -108,8 +108,11 @@ func Verify(raw []byte) (Note, error) {
 }
 
 // VerifyInto is Verify writing into n.
-func VerifyInto(n *Note, raw []byte) error {
-	alg, err := parseRecord(&n.Record, raw)
+func VerifyInto(n *Note, raw []byte) error { return verifyInto(n, raw, nil) }
+
+// verifyInto is VerifyInto; an identity equal to known (when not nil) is not validated again.
+func verifyInto(n *Note, raw []byte, known *[32]byte) error {
+	alg, err := parseRecord(&n.Record, raw, known)
 	if err != nil {
 		return err
 	}
@@ -137,7 +140,7 @@ func WorkMeets(h *[32]byte, z ZBit) bool {
 // (check 5): what a minter needs for a candidate record. n.Raw is set to raw. It does not allocate for the base
 // algorithms.
 func Hash(n *Note, raw []byte) error {
-	alg, err := parseRecord(&n.Record, raw)
+	alg, err := parseRecord(&n.Record, raw, nil)
 	if err != nil {
 		return err
 	}
