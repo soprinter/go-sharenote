@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"math/big"
 	"math/rand/v2"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 )
 
 var gen = func() (k [32]byte) { // the secp256k1 generator's x: a valid identity

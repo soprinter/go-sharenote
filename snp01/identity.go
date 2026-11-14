@@ -34,4 +34,6 @@ func (v ValidatedIdentity) AppendRecord(dst []byte, r *Record) ([]byte, error) {
 
 // VerifyInto is VerifyInto (record checks 1–5), skipping the key check of check 4 when the record's identity is the
 // validated key. Verdicts and errors are those of VerifyInto.
-func (v ValidatedIdentity) VerifyInto(n *Note, raw []byte) error { return verifyInto(n, raw, v.known()) }
+func (v ValidatedIdentity) VerifyInto(n *Note, raw []byte) error {
+	return verifyInto(n, raw, v.known())
+}

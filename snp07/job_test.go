@@ -24,7 +24,7 @@ func vecJob(t testing.TB) (Template, snp01.Record) {
 }
 
 // mineAt finds a header at time on j (Z-bit 1z00 or easier) whose H clears the job's Z-bit.
-func mineAt(t testing.TB, j *Job, cb []byte, time uint32) snp02.Header {
+func mineAt(j *Job, cb []byte, time uint32) snp02.Header {
 	mr := j.MerkleRoot(cb)
 	for n := uint32(0); ; n++ {
 		hdr := snp02.NewHeader(j.Template.Version, j.Template.PrevBlock, mr, time, j.Template.Bits, n)
@@ -56,7 +56,7 @@ func TestTimeRolling(t *testing.T) {
 		}
 		// The NSP accepts a block at every time in the range and refuses one outside it.
 		cb, _ := job.Coinbase(make([]byte, tpl.ExtranonceSize))
-		note, err := job.Note(cb, mineAt(t, job, cb, time))
+		note, err := job.Note(cb, mineAt(job, cb, time))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -177,14 +177,14 @@ func TestNewJobFromHashAndMint(t *testing.T) {
 	rec.ZBit = snp01.ZBit{Z: 1}
 	easy, _ := NewJob(&tpl, rec)
 	cb, _ := easy.Coinbase(make([]byte, tpl.ExtranonceSize))
-	hdr := mineAt(t, easy, cb, tpl.Time)
+	hdr := mineAt(easy, cb, tpl.Time)
 	n, err := easy.Mint(cb, hdr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := easy.Note(cb, hdr)
 	v, err := snp01.Verify(raw)
-	if err != nil || v.H != n.H || !bytes.Equal(v.Raw, n.Raw) || v.Record.Identity != n.Record.Identity {
+	if err != nil || v.H != n.H || !bytes.Equal(v.Raw, n.Raw) || v.Identity != n.Identity {
 		t.Fatal("Mint differs from Note + Verify", err)
 	}
 	// A header that misses the Z-bit is refused as Verify refuses it.
@@ -230,7 +230,7 @@ func BenchmarkMint(b *testing.B) {
 	rec.ZBit = snp01.ZBit{Z: 1}
 	job, _ := NewJob(&tpl, rec)
 	cb, _ := job.Coinbase(make([]byte, tpl.ExtranonceSize))
-	hdr := mineAt(b, job, cb, tpl.Time)
+	hdr := mineAt(job, cb, tpl.Time)
 	b.Run("Note+Verify", func(b *testing.B) {
 		for b.Loop() {
 			raw, _ := job.Note(cb, hdr)

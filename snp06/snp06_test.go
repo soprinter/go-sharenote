@@ -48,7 +48,9 @@ func termsOf(t *testing.T, ev nostr.Event) Terms {
 		case "g":
 			tm.Largest[tg[1]] = snp01.MustParseZBit(tg[2])
 		case "max":
-			json.Unmarshal([]byte(tg[1]), &tm.Max)
+			if err := json.Unmarshal([]byte(tg[1]), &tm.Max); err != nil {
+				t.Fatal(err)
+			}
 		case "price":
 			a, _ := new(big.Int).SetString(tg[1], 10)
 			tm.Prices[tg[3]] = Price{Amount: a, Unit: tg[2], ZBit: snp01.MustParseZBit(tg[4])}
@@ -71,9 +73,9 @@ func TestVectorsCost(t *testing.T) {
 	if err := v.Order.Validate(tm); err != nil {
 		t.Fatal(err)
 	}
-	cap, unit, ok := tm.Cap(&v.Order)
-	if !ok || cap.Int64() != v.Cost.Amount || unit != v.Cost.Unit {
-		t.Fatal(cap, unit, ok)
+	ceiling, unit, ok := tm.Cap(&v.Order)
+	if !ok || ceiling.Int64() != v.Cost.Amount || unit != v.Cost.Unit {
+		t.Fatal(ceiling, unit, ok)
 	}
 	// SNP-06 worked example: ⌈1 · 3 · 2^140 / 2^144⌉ = 1.
 	if c := Cost(big.NewInt(1), 3, snp01.MustParseZBit("12z00"), snp01.MustParseZBit("16z00")); c.Int64() != 1 {

@@ -338,7 +338,9 @@ func TestAnswerEdges(t *testing.T) {
 	if _, err := c.Split(); err != ErrNoNotes {
 		t.Fatal(err)
 	}
-	c.Add(unhex(t, v.Notes[0].Record), nil)
+	if _, err := c.Add(unhex(t, v.Notes[0].Record), nil); err != nil {
+		t.Fatal(err)
+	}
 	if len(c.Keys()) != 1 || !c.Has(c.Keys()[0]) || c.Workers()[0].Count() != 1 {
 		t.Fatal("keys")
 	}

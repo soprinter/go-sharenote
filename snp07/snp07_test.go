@@ -74,14 +74,14 @@ func TestChecksEachEdge(t *testing.T) {
 		{"two NSP outputs", func(m *snp07v1.Template) {
 			m.CoinbaseTail = tail(snp02.TxOut{Value: v, Script: payout}, snp02.TxOut{Value: 1, Script: nsp}, snp02.TxOut{Value: 1, Script: other})
 		}, nil, 3, ErrPaysOther},
-		{"no fee announced, any NSP output", func(m *snp07v1.Template) {}, func(tr *Terms) { tr.FeePPM = 0 }, 3, ErrFee},
-		{"another payout script", func(m *snp07v1.Template) {}, func(tr *Terms) { tr.PayoutScript = other }, 3, ErrPaysOther},
-		{"fee terms above 100%", func(m *snp07v1.Template) {}, func(tr *Terms) { tr.FeePPM = 1_000_001 }, 3, ErrFeeTerms},
+		{"no fee announced, any NSP output", func(*snp07v1.Template) {}, func(tr *Terms) { tr.FeePPM = 0 }, 3, ErrFee},
+		{"another payout script", func(*snp07v1.Template) {}, func(tr *Terms) { tr.PayoutScript = other }, 3, ErrPaysOther},
+		{"fee terms above 100%", func(*snp07v1.Template) {}, func(tr *Terms) { tr.FeePPM = 1_000_001 }, 3, ErrFeeTerms},
 		{"values overflow", func(m *snp07v1.Template) {
 			m.CoinbaseTail = tail(snp02.TxOut{Value: ^uint64(0), Script: payout}, snp02.TxOut{Value: 1, Script: payout})
 		}, nil, 3, ErrValue},
-		{"stale tip", func(m *snp07v1.Template) {}, func(tr *Terms) { tr.Tip[0] ^= 1 }, 4, ErrStale},
-		{"tip given in raw order", func(m *snp07v1.Template) {}, func(tr *Terms) { copy(tr.Tip[:], base.PrevBlock) }, 4, ErrStale},
+		{"stale tip", func(*snp07v1.Template) {}, func(tr *Terms) { tr.Tip[0] ^= 1 }, 4, ErrStale},
+		{"tip given in raw order", func(*snp07v1.Template) {}, func(tr *Terms) { copy(tr.Tip[:], base.PrevBlock) }, 4, ErrStale},
 	}
 	for _, c := range cases {
 		m := proto.Clone(base).(*snp07v1.Template)
@@ -178,13 +178,11 @@ func TestJobEdges(t *testing.T) {
 		t.Fatal("binding not committed")
 	}
 	// A note mined on a checked template verifies under SNP-02, with any extra-nonce.
-	cb, _ := job.Coinbase([]byte{9, 9, 9, 9, 9, 9, 9, 9})
-	mr := job.MerkleRoot(cb)
 	z := snp01.ZBit{Z: 1}
 	job.Record.ZBit = z
 	jz, _ := NewJob(&tpl, job.Record)
-	cb, _ = jz.Coinbase([]byte{9, 9, 9, 9, 9, 9, 9, 9})
-	mr = jz.MerkleRoot(cb)
+	cb, _ := jz.Coinbase([]byte{9, 9, 9, 9, 9, 9, 9, 9})
+	mr := jz.MerkleRoot(cb)
 	for n := uint32(0); ; n++ {
 		hdr, _ := jz.Header(mr, tpl.Version, n)
 		h, _ := snp02.ParentHash(rec.Algorithm, &hdr)

@@ -113,4 +113,4 @@ func ValidAlgorithmID(id string) bool {
 	return true
 }
 
-func lowerASCII(c byte) bool { return c >= 0x21 && c <= 0x7e && !(c >= 'A' && c <= 'Z') }
+func lowerASCII(c byte) bool { return c >= 0x21 && c <= 0x7e && (c < 'A' || c > 'Z') }

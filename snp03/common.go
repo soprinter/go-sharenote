@@ -60,7 +60,6 @@ var (
 	ErrRelay     = &Error{Rule: "relay tags"}
 )
 
-
 func fail(rule *Error, format string, a ...any) error {
 	return &Error{Rule: rule.Rule, Detail: fmt.Sprintf(format, a...)}
 }
@@ -73,7 +72,7 @@ func checkHead(ev *nostr.Event, kind int) (string, error) {
 	if err := evt.CheckSigned(ev); err != nil {
 		return "", fail(ErrSignature, "%v", err)
 	}
-	return one(ev, "d", ErrD, func(s string) bool { return true })
+	return one(ev, "d", ErrD, func(string) bool { return true })
 }
 
 // one returns the value of exactly one tag name, which must pass ok.

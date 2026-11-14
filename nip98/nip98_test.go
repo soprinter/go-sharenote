@@ -88,12 +88,12 @@ func TestBuildWith(t *testing.T) {
 		t.Fatal("signer error not surfaced:", err)
 	}
 	for name, sign := range map[string]SignFunc{
-		"changes a tag": func(ctx context.Context, e *nostr.Event) error {
+		"changes a tag": func(_ context.Context, e *nostr.Event) error {
 			e.Tags = append(e.Tags, nostr.Tag{"extra"})
 			return e.Sign(sk)
 		},
-		"changes created_at": func(ctx context.Context, e *nostr.Event) error { e.CreatedAt++; return e.Sign(sk) },
-		"bad signature": func(ctx context.Context, e *nostr.Event) error {
+		"changes created_at": func(_ context.Context, e *nostr.Event) error { e.CreatedAt++; return e.Sign(sk) },
+		"bad signature": func(_ context.Context, e *nostr.Event) error {
 			if err := e.Sign(sk); err != nil {
 				return err
 			}
@@ -104,8 +104,8 @@ func TestBuildWith(t *testing.T) {
 			e.Sig = e.Sig[:len(e.Sig)-2] + last
 			return nil
 		},
-		"no signature": func(ctx context.Context, e *nostr.Event) error { e.PubKey = pk; return nil },
-		"wrong id": func(ctx context.Context, e *nostr.Event) error {
+		"no signature": func(_ context.Context, e *nostr.Event) error { e.PubKey = pk; return nil },
+		"wrong id": func(_ context.Context, e *nostr.Event) error {
 			if err := e.Sign(sk); err != nil {
 				return err
 			}

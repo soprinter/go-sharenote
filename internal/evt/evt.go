@@ -3,6 +3,7 @@
 package evt
 
 import (
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"strconv"
@@ -72,13 +73,24 @@ func Value(ev *nostr.Event, name string) (string, bool) {
 // IsHex64 reports whether s is exactly 64 lowercase hex characters (an event id, a pubkey, a hash).
 func IsHex64(s string) bool { return len(s) == 64 && IsLowerHex(s) }
 
+// ParseHex32 decodes s, exactly 64 lowercase hex characters, into 32 bytes; ok is false for any other s.
+func ParseHex32(s string) (b [32]byte, ok bool) {
+	if !IsHex64(s) {
+		return b, false
+	}
+	if _, err := hex.Decode(b[:], []byte(s)); err != nil {
+		return [32]byte{}, false
+	}
+	return b, true
+}
+
 // IsLowerHex reports whether s is lowercase hex of even length (the empty string included).
 func IsLowerHex(s string) bool {
 	if len(s)%2 != 0 {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
-		if c := s[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}

@@ -190,7 +190,9 @@ func TestVectorOutcomes(t *testing.T) {
 	})
 	t.Run("unknown file", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "other.json")
-		os.WriteFile(p, []byte("{}"), 0o600)
+		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := run(p); err == nil {
 			t.Fatal("unknown file accepted")
 		}

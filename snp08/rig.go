@@ -282,6 +282,7 @@ func (r *Rig) Ask(rumor *nostr.Event, now int64) []Status {
 			return append(out, r.status(cur, dec.Version.ID, Refused, dec.Reason))
 		}
 		return append(out, Status{D: d, E: dec.Version.ID, State: Refused, Reason: dec.Reason})
+	case Accept, Cancel: // applied below
 	}
 	a := cur
 	if a == nil {

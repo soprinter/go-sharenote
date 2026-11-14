@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -120,7 +121,12 @@ func TestVectorsRecords(t *testing.T) {
 		}
 		// The check named by the vector is the one that decided.
 		var want int
-		fmt.Sscanf(c.Section, "Verification check %d", &want)
+		if n, ok := strings.CutPrefix(c.Section, "Verification check "); ok {
+			var aerr error
+			if want, aerr = strconv.Atoi(n); aerr != nil {
+				t.Fatalf("%s: section %q names no check number", c.Case, c.Section)
+			}
+		}
 		if e, ok := err.(*Error); want != 0 && (!ok || e.Check != want) {
 			t.Errorf("%s: decided by %v, want check %d", c.Case, err, want)
 		}
@@ -140,7 +146,7 @@ func TestVectorsWorkedExample(t *testing.T) {
 		t.Fatalf("fields %+v", n.Record)
 	}
 	// Re-encoding the parsed record gives the same bytes.
-	b, err := n.Record.MarshalBinary()
+	b, err := n.MarshalBinary()
 	if err != nil || hex.EncodeToString(b) != w.Record {
 		t.Fatalf("re-encode %x %v", b, err)
 	}

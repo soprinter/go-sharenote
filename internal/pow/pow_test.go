@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"math/rand/v2"
 	"testing"
 
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"golang.org/x/crypto/scrypt"
 )
 

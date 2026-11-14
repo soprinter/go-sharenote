@@ -153,8 +153,13 @@ type fixture struct {
 
 func newFixture(t *testing.T, keyed bool) *fixture {
 	f := &fixture{sk: nostr.GeneratePrivateKey(), spent: &memSpent{}}
-	f.pk, _ = nostr.GetPublicKey(f.sk)
-	hex.Decode(f.id[:], []byte(f.pk))
+	var err error
+	if f.pk, err = nostr.GetPublicKey(f.sk); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = hex.Decode(f.id[:], []byte(f.pk)); err != nil {
+		t.Fatal(err)
+	}
 	f.ver = &Verifier{Origin: origin, Spent: f.spent}
 	o, err := ParsePrice("g=sha256d;z=4z00;epoch=7;until=1731003600;period=3600;max=16")
 	if err != nil {

@@ -99,13 +99,13 @@ func ParseProvider(ev *nostr.Event) (Provider, error) {
 		}
 		p.Mined = append(p.Mined, Mined{Algorithm: t[1], Largest: z})
 	}
-	max, err := one(ev, "max", ErrMax, evt.IsDecimal)
+	maxTag, err := one(ev, "max", ErrMax, evt.IsDecimal)
 	if err != nil {
 		return Provider{}, err
 	}
 	var ok bool
-	if p.MaxNotes, ok = evt.ParseDecimal(max); !ok {
-		return Provider{}, fail(ErrMax, "%s does not fit 64 bits", max)
+	if p.MaxNotes, ok = evt.ParseDecimal(maxTag); !ok {
+		return Provider{}, fail(ErrMax, "%s does not fit 64 bits", maxTag)
 	}
 	if p.MaxNotes < 1 {
 		return Provider{}, fail(ErrMax, "max is 0, want at least 1")

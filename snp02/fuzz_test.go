@@ -44,7 +44,7 @@ func FuzzVerifyMerged(f *testing.F) {
 	note := mineMerged(f, AlgSHA256DAux, snp01.ZBit{Z: 1}, []byte{1})
 	f.Add(note, uint16(0), byte(0))
 	f.Add(note, uint16(100), byte(1))
-	f.Fuzz(func(t *testing.T, b []byte, at uint16, x byte) {
+	f.Fuzz(func(_ *testing.T, b []byte, at uint16, x byte) {
 		if len(b) > 0 {
 			b = append([]byte{}, b...)
 			b[int(at)%len(b)] ^= x

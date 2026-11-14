@@ -120,8 +120,7 @@ func blockMix(b *[blockWords]uint32) {
 		x[i] ^= b[i]
 	}
 	salsa208(&x)
-	var y0 [16]uint32
-	y0 = x
+	y0 := x
 	for i := range 16 {
 		x[i] ^= b[16+i]
 	}

@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"math/big"
 	"testing"
 
 	"github.com/soprinter/go-sharenote/v2/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 

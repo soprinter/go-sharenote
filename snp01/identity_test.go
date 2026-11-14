@@ -24,7 +24,7 @@ func TestValidatedIdentity(t *testing.T) {
 	if err := v.VerifyInto(&n, good); err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyInto(&m, good); err != nil || n.H != m.H || !bytes.Equal(n.Raw, m.Raw) || n.Record.Identity != m.Record.Identity {
+	if err := VerifyInto(&m, good); err != nil || n.H != m.H || !bytes.Equal(n.Raw, m.Raw) || n.Identity != m.Identity {
 		t.Fatal("verdicts differ", err)
 	}
 	// Another identity, a zero value: the key check runs in full and refuses an invalid key.

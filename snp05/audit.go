@@ -36,8 +36,9 @@ func (f Finding) ProvablyFalse() bool {
 	switch f.Kind {
 	case FalseReward, FalseAmounts, FalseNotes, FalsePay:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // Report is the outcome of an audit.

@@ -136,7 +136,7 @@ func generate(w io.Writer) error {
 		"https://api.example/v1", "HTTPS://API.Example:443/x?y", "http://api.example:80", "https://api.example:8443/",
 		"https://bücher.example/", "https://BÜCHER.Example", "https://faß.de", "https://例え.テスト",
 		"https://ПРИМЕР.рф:8443", "https://a．example", "https://ﬁ.example", "https://xn--bcher-kva.example",
-		"https://xn--zz.example", "https://a‍b.example", "ftp://x.example", "/relative",
+		"https://xn--zz.example", "https://a\u200db.example", "ftp://x.example", "/relative",
 	} {
 		add("origin of "+u, "origin", obj{"url": u})
 	}
@@ -243,7 +243,7 @@ func generate(w io.Writer) error {
 	}
 	n1, n2 := hex.EncodeToString(mine(alice, "1z00", b1)), hex.EncodeToString(mine(alice, "1z00", b2))
 	n3 := hex.EncodeToString(mine(alice, "1z00", b1[:31]))
-	forged := []byte(must(hex.DecodeString(n2)))
+	forged := must(hex.DecodeString(n2))
 	forged[4+1+2+len("sha256d")+32] = 30 // claims 30z00: check 5 fails
 	if _, err := snp01.Verify(forged); err == nil {
 		panic("forged note verifies")

@@ -152,12 +152,16 @@ func ParseReceipt(ev *nostr.Event, o *snp04.Offer) (*Receipt, error) {
 }
 
 func parsePay(t nostr.Tag) (Pay, error) {
-	if len(t) < 5 || !evt.IsHex64(t[1]) || !evt.IsDecimal(t[2]) || !evt.IsPositiveDecimal(t[3]) || !evt.IsHex64(t[4]) {
+	if len(t) < 5 || !evt.IsDecimal(t[2]) || !evt.IsPositiveDecimal(t[3]) {
 		return Pay{}, malformed("pay tag not in form: %v", t)
 	}
 	var p Pay
-	hex.Decode(p.Identity[:], []byte(t[1]))
-	hex.Decode(p.MinH[:], []byte(t[4]))
+	var okID, okH bool
+	p.Identity, okID = evt.ParseHex32(t[1])
+	p.MinH, okH = evt.ParseHex32(t[4])
+	if !okID || !okH {
+		return Pay{}, malformed("pay tag not in form: %v", t)
+	}
 	if !snp01.ValidIdentity(p.Identity[:]) {
 		return Pay{}, malformed("pay identity is not a BIP-340 x-only key")
 	}

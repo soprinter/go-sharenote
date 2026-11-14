@@ -33,7 +33,7 @@ func (f *fakeNSP) record(ctx context.Context) {
 	f.seen = append(f.seen, k)
 }
 
-func (f *fakeNSP) WorkStream(req *snp07v1.WorkRequest, s grpc.ServerStreamingServer[snp07v1.Template]) error {
+func (f *fakeNSP) WorkStream(_ *snp07v1.WorkRequest, s grpc.ServerStreamingServer[snp07v1.Template]) error {
 	f.record(s.Context())
 	return s.Send(f.tpl)
 }
@@ -50,7 +50,7 @@ func (f *fakeNSP) SubmitBlock(ctx context.Context, req *snp07v1.BlockSubmission)
 	return &snp07v1.BlockResult{Block: hex.EncodeToString(n.H[:]), Accepted: true}, nil
 }
 
-func (f *fakeNSP) ChainEvents(req *snp07v1.ChainEventsRequest, s grpc.ServerStreamingServer[snp07v1.ChainEvent]) error {
+func (f *fakeNSP) ChainEvents(_ *snp07v1.ChainEventsRequest, s grpc.ServerStreamingServer[snp07v1.ChainEvent]) error {
 	f.record(s.Context())
 	return s.Send(&snp07v1.ChainEvent{Type: snp07v1.ChainEvent_CONNECTED, Height: 42})
 }
@@ -61,14 +61,24 @@ func serve(t *testing.T, v *Verifier) (*fakeNSP, *grpc.ClientConn) {
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer(grpc.UnaryInterceptor(v.UnaryInterceptor()), grpc.StreamInterceptor(v.StreamInterceptor()))
 	snp07v1.RegisterTemplatesServer(srv, nsp)
-	go srv.Serve(lis)
-	t.Cleanup(srv.Stop)
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(lis) }()
+	t.Cleanup(func() {
+		srv.Stop()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	})
 	conn, err := grpc.NewClient("passthrough:///bufnet", grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return nsp, conn
 }
 
@@ -196,12 +206,12 @@ func TestAuthEventShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev.Kind != 27235 || ev.Tags.GetFirst([]string{"u"}).Value() != nspURL+"/snp07.v1.Templates/ChainEvents" ||
-		ev.Tags.GetFirst([]string{"method"}).Value() != "POST" || ev.Tags.GetFirst([]string{"payload"}) != nil {
+	if ev.Kind != 27235 || tagValue(ev, "u") != nspURL+"/snp07.v1.Templates/ChainEvents" ||
+		tagValue(ev, "method") != "POST" || ev.Tags.Find("payload") != nil {
 		t.Fatal(ev)
 	}
 	ev, _ = AuthEvent(sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, &snp07v1.WorkRequest{Chain: "x"}, time.Unix(1, 0))
-	if ev.Tags.GetFirst([]string{"payload"}) == nil {
+	if ev.Tags.Find("payload") == nil {
 		t.Fatal("WorkRequest needs a payload tag")
 	}
 }
@@ -260,4 +270,12 @@ func TestSignerClient(t *testing.T) {
 	if len(nsp.seen) != 3 {
 		t.Fatal("a call went out unsigned", nsp.seen)
 	}
+}
+
+// tagValue returns the value of ev's first tag named name, or "" when it has none.
+func tagValue(ev nostr.Event, name string) string {
+	if t := ev.Tags.Find(name); t != nil {
+		return t[1]
+	}
+	return ""
 }

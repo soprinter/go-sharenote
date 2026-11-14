@@ -182,7 +182,7 @@ func TestMalformed(t *testing.T) {
 		key uint64
 	}{
 		"kind":           {func(ev *nostr.Event) { ev.Kind = 1 }, issuerSK},
-		"another signer": {func(ev *nostr.Event) {}, 0xBAD},
+		"another signer": {func(*nostr.Event) {}, 0xBAD},
 		"content":        {func(ev *nostr.Event) { ev.Content = "x" }, issuerSK},
 		"no e":           {func(ev *nostr.Event) { ev.Tags = nostr.Tags{rw, p0, n0} }, issuerSK},
 		"two e":          {func(ev *nostr.Event) { ev.Tags = nostr.Tags{e, e, rw, p0, n0} }, issuerSK},
@@ -292,14 +292,14 @@ func TestDestinationRequest(t *testing.T) {
 	v := load(t)
 	o := offerOf(t, v)
 	dr := v.DestinationRequest
-	req, err := ParseDestinationRequest(&dr.Request)
-	if err == nil {
+	if _, err := ParseDestinationRequest(&dr.Request); err == nil {
 		t.Fatal("the vector rumor has no id; parsing requires one")
 	}
 	// The vector rumor is shown without its id: compute it, then parse.
 	rumor := dr.Request
 	rumor.ID = rumor.GetID()
-	if req, err = ParseDestinationRequest(&rumor); err != nil {
+	req, err := ParseDestinationRequest(&rumor)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if req.OwedMsat().Int64() != dr.OwedMsat || req.Unit != UnitSat {

@@ -50,7 +50,7 @@ func TestToASCII(t *testing.T) {
 		"xn--ü.example":      "an xn-- label with non-ASCII",
 		"xn--wca.example":    "an xn-- label of a mapped code point (U+00DC)",
 		"xn--jm6c.example":   "an xn-- label of a mapped code point (U+FB01)",
-		"a‍b.example":        "CheckJoiners",
+		"a\u200db.example":   "CheckJoiners",
 		"0a.א":               "CheckBidi: an LTR label starting with a digit in a Bidi domain name",
 		"́a.example":         "a leading combining mark",
 		"a b.example":        "UseSTD3ASCIIRules: space",

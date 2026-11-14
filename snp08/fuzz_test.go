@@ -39,13 +39,13 @@ func FuzzParseAsk(f *testing.F) {
 }
 
 func FuzzParseStatus(f *testing.F) {
-	fuzzEvent(f, KindStatus, []nostr.Tags{{{"d", dA}, {"e", dA}, {"state", "queued"}, {"g", "x"}, {"z", "1z00"}, {"queue", "1"}}}, func(t *testing.T, ev *nostr.Event) {
+	fuzzEvent(f, KindStatus, []nostr.Tags{{{"d", dA}, {"e", dA}, {"state", "queued"}, {"g", "x"}, {"z", "1z00"}, {"queue", "1"}}}, func(_ *testing.T, ev *nostr.Event) {
 		_, _ = ParseStatus(ev)
 	})
 }
 
 func FuzzParseReport(f *testing.F) {
-	fuzzEvent(f, KindReport, []nostr.Tags{{{"e", dA}, {"workers", "0"}, {"mining", "usual"}, {"queue", "0"}}, {{"expiration", "100"}, {"every", "60"}}}, func(t *testing.T, ev *nostr.Event) {
+	fuzzEvent(f, KindReport, []nostr.Tags{{{"e", dA}, {"workers", "0"}, {"mining", "usual"}, {"queue", "0"}}, {{"expiration", "100"}, {"every", "60"}}}, func(_ *testing.T, ev *nostr.Event) {
 		_, _ = ParseReport(ev)
 		_, _ = ParseReportRequest(ev, 0)
 	})

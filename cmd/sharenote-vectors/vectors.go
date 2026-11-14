@@ -250,13 +250,13 @@ func payOut(ev *nostr.Event) obj {
 	for _, d := range p.Destinations {
 		pay = append(pay, []any{d.Method, d.Destination})
 	}
-	var min any
+	var least any
 	if p.Min != nil {
-		min = []any{p.Min.Amount, p.Min.Unit}
+		least = []any{p.Min.Amount, p.Min.Unit}
 	}
 	relays := []string{}
 	relays = append(relays, p.Relays...)
-	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "d": p.D, "pay": pay, "min": min, "relays": relays, "content": p.Content}
+	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "d": p.D, "pay": pay, "min": least, "relays": relays, "content": p.Content}
 }
 
 func snp03File(b []byte) (obj, error) {

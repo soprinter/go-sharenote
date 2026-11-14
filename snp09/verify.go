@@ -134,7 +134,7 @@ func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now tim
 	cur, prev := Binding(v.Origin, w.Epoch), Binding(v.Origin, w.Epoch-1)
 	for _, r := range recs {
 		b := string(r.Binding)
-		if !w.Accepting || !(b == string(cur[:]) || w.Epoch > 0 && b == string(prev[:])) {
+		if !w.Accepting || b != string(cur[:]) && (w.Epoch == 0 || b != string(prev[:])) {
 			return nil, refuse(ReasonBinding, 4, nil)
 		}
 	}

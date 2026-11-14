@@ -76,4 +76,3 @@ func TestClampZBit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-

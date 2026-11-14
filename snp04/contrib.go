@@ -3,10 +3,10 @@ package snp04
 import (
 	"encoding/hex"
 	"errors"
-	"github.com/nbd-wtf/go-nostr"
 	"math/big"
 	"sort"
 
+	"github.com/nbd-wtf/go-nostr"
 	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 

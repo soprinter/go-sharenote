@@ -1,6 +1,7 @@
 package evt
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -63,5 +64,14 @@ func TestForms(t *testing.T) {
 	}
 	if !IsHex64(string(make([]byte, 0))+"00000000000000000000000000000000000000000000000000000000000000ab") || IsHex64("AB") || IsLowerHex("0") || !IsLowerHex("") {
 		t.Fatal("hex")
+	}
+	h := "00000000000000000000000000000000000000000000000000000000000000ab"
+	if b, ok := ParseHex32(h); !ok || b[31] != 0xab || b[0] != 0 {
+		t.Fatal("ParseHex32", b, ok)
+	}
+	for _, s := range []string{"", "ab", h[:62], h + "00", strings.ToUpper(h[:62]) + "AB", h[:63] + "g"} {
+		if b, ok := ParseHex32(s); ok || b != [32]byte{} {
+			t.Errorf("ParseHex32(%q) = %x, %v", s, b, ok)
+		}
 	}
 }

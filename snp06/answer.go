@@ -24,12 +24,15 @@ func ValidID(s string) bool {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+		if !idChar(s[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+func idChar(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'
 }
 
 // Accepted is the `202` answer.
@@ -69,12 +72,12 @@ func CheckPaymentDue(p *PaymentDue, t Terms, o *Order, now time.Time, margin tim
 	if !evt.IsDecimal(p.Amount) || p.Unit == "" || !ValidID(p.Quote) {
 		return ErrQuoteForm
 	}
-	if cap, unit, ok := t.Cap(o); ok {
+	if ceiling, unit, ok := t.Cap(o); ok {
 		if p.Unit != unit {
 			return ErrQuoteUnit
 		}
 		amount, _ := new(big.Int).SetString(p.Amount, 10)
-		if amount.Cmp(cap) > 0 {
+		if amount.Cmp(ceiling) > 0 {
 			return ErrQuoteOverCap
 		}
 	}

@@ -95,11 +95,10 @@ func (o *Order) ZBit() (snp01.ZBit, error) { return snp01.ParseZBit(o.Z) }
 
 // IdentityKey returns the order's identity as 32 bytes.
 func (o *Order) IdentityKey() ([32]byte, bool) {
-	var k [32]byte
-	if !evt.IsHex64(o.Identity) {
+	k, ok := evt.ParseHex32(o.Identity)
+	if !ok {
 		return k, false
 	}
-	hex.Decode(k[:], []byte(o.Identity))
 	return k, snp01.ValidIdentity(k[:])
 }
 

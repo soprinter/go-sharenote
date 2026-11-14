@@ -112,7 +112,7 @@ var (
 // within the script, by the 40 bytes of root, tree size and merkle nonce.
 func FindCommitment(script []byte) (Commitment, error) {
 	i := bytes.Index(script, Marker[:])
-	if i < 0 || bytes.Index(script[i+4:], Marker[:]) >= 0 {
+	if i < 0 || bytes.Contains(script[i+4:], Marker[:]) {
 		return Commitment{}, ErrMarkerCount
 	}
 	if len(script)-i < CommitmentSize {
