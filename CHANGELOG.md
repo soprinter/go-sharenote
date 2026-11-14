@@ -6,6 +6,38 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-11-14
+
+Follows the snps clarifications "batch 3" (snps `main` bea5d83); vectors synced (`snp08.json`: two asks expiring
+together, a rumor without `d`). Byte-identical outcomes with sharenotejs and sharenotelib on every vector file and
+`scripts/parity/extra.json`.
+
+### Changed
+
+- `snp09.Origin`: the host is mapped by `internal/uts46` — UTS #46 non-transitional with CheckHyphens, CheckBidi,
+  CheckJoiners, UseSTD3ASCIIRules and VerifyDnsLength, and IDNA2008 validity (NV8/XV8 code points refused, ranges
+  generated from IdnaMappingTable.txt 18.0.0). `idna.Lookup` skipped VerifyDnsLength (`a..b`, overlong labels and a
+  trailing dot passed) and accepted NV8/XV8 symbols (`☃`).
+- `snp08`: an ask without a valid `d` (missing, not 64 lowercase hex) is dropped without any status (was refused
+  `invalid-tag` with an empty `d`).
+- `snp08.Rig.Tick` ends every expired ask before moving the queue: a second ask expiring at the same moment is
+  never started.
+- `snp09.ParsePrice` skips empty parameters (RFC 9110 §5.6.6) instead of refusing them.
+- `snp01`: a read-back above `247z` is out of range (`FromTarget`/`FromWeight` return `ErrNoZBit`).
+
+### Removed
+
+- `snp03.ErrContent`: no rule returned it since a Pay announcement's `content` may be a description.
+
+### Added
+
+- `scripts/parity`: extra cases for every pinned host rule (underscore, hyphens, `--` in positions 3–4, NV8/XV8 and
+  their A-labels, empty and overlong labels, a trailing dot, 253/254 octets, Bidi, CONTEXTO, bad Punycode, ordinary
+  IDNs), asks without a valid `d`, and two asks ending together before a third runs; extra price cases report the
+  re-serialized header (`size` only when not 256).
+- Tests: recovery refuses at check 4, after checks 1–3; `snp04.CountsForReward` counts a note first seen at
+  publication.
+
 ## [2.1.0] - 2026-11-14
 
 Follows the snps clarifications "from the SDK redesign" and "batch 2" (M0.9), and adds the cross-SDK parity harness

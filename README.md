@@ -92,7 +92,10 @@ scripts/parity/run.sh
 ## Development
 
 - Go 1.26. Dependencies: `github.com/nbd-wtf/go-nostr` (events, NIP-44), `github.com/decred/dcrd/dcrec/secp256k1/v4`
-  (x-only keys), `golang.org/x/crypto`, and gRPC / protobuf for `snp07`.
+  (x-only keys), `golang.org/x/crypto`, `golang.org/x/net/idna` (SNP-09 origins, UTS #46), and gRPC / protobuf for
+  `snp07`.
+- `go run ./internal/uts46/gen IdnaMappingTable.txt > internal/uts46/idna2008.go` regenerates the NV8/XV8 ranges
+  (from https://www.unicode.org/Public/18.0.0/idna/IdnaMappingTable.txt).
 - `go generate ./snp07` regenerates the gRPC code (needs `protoc`, `protoc-gen-go`, `protoc-gen-go-grpc`).
 - Benchmarks: `go test -run '^$' -bench . ./snp01 ./snp02 ./internal/pow`.
 - Fuzzing: every parser has a `Fuzz…` target (`go test -fuzz FuzzParseRecord ./snp01`, …).
