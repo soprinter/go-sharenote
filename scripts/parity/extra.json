@@ -1087,6 +1087,831 @@
    "kind": "pay"
   },
   {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: deletion with a bad signature",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "b9f6257736746f1c26fa83176fa5b38a2772c332b55975dc04efaefd3f683568",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "00a4126063da7855b7de9464ecaf6fe03ed9ca1d8658b287ad8a5d388c63618d31e39f3417f5e6e279adbef2c3a2e3c0d06e433ace6eadbc289a8e003409ba23"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: kind 1 naming the address",
+   "deletions": [
+    {
+     "kind": 1,
+     "id": "a5cf491fc6296f959f98c9881abed708861ad8fe110fab352718a271451dfff4",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "ec9d621ddf74c11d4cd51fb17f08d67d8a9828c251b232ce628cb7538439f2afc27d1e192c59cc5a5928ac9c2faa6fb302e4a991982abbade3177a4ab42d8a49"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: a tag with a relay hint",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "1903910d864b35d83cfea37238cd520aa451f5b53f4220c2c5dc73cce364af84",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main",
+       "wss://relay.example"
+      ]
+     ],
+     "content": "",
+     "sig": "86d74ca5e1618f2ced8118bdc927eb5305db8a6b62bfc16d2a074d08435fc0d19adfd5dd7f9b22af0d3abc55bc368afb625ddad07404eba6f8d8d2f676d985bc"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: a tag with the pubkey in uppercase",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "4c5364ff7c29e1539cd998c523ddc79707cd4fac8afb0640887598e37e62530f",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "31725:9115966D60C763AD5F770EFC931943BF702AA982F8E0E2FEFB0BF96A2F6381EE:main"
+      ]
+     ],
+     "content": "",
+     "sig": "877db83f00c2e37b7c7e1b9c983b1d1d4821e8aae5fbe14816d182625d8f1a738c4bc38e903a84ec149e3682e08a7be3085a7c8cc4ad39562fa308a76e242003"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: a tag with the kind written 031725",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "fb0c9e5327be9c2221b5f2d6f5adae5b8861cd2cc63358f5d041488d1775c5ee",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "031725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "c2aa54ee17c18a98adbcb22ed76d6e7aa7120c803bb9310eb993bd5aa2adbe4e65d0dbae6e30dd9912d4971a95daab10351fff9a58c18c479d593cdd345f5121"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: a tag without a value",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "85f5b6f14706e2d5971598929d8054c770a3f5451aacca0816dddfe7d1a3ba11",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a"
+      ]
+     ],
+     "content": "",
+     "sig": "95261a6dc77d6c48591d1a7a0bc9462b3229cd0f8a0c270ee04bc4931985b1981996b3a05e41c1b49dadbf147f96ebb7ea784a85f27fbe20cf5c2aa99c690824"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: A tag (uppercase name)",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "a3ddcee1c7fa8a6749e83704c058de3692df4afbb81c33aeb5dd5619f92871c8",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "A",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "7f56196f6859f2de629b164479c64f158c6ea713dc10f00038d3f8dfc0c61cc13d2305652873079b2575effb6b60647372f027abb7872c3ae76c425fb13c65b7"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: deletion far in the future",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "db4a4f367a86fbc0d75128e915964de9d3bab662d9d6001391844236baf51e4c",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1099511627776,
+     "tags": [
+      [
+       "a",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "b8dca3b7af71ab7f8352483c1a46992ba87face4ef90dfca8fe95305b197c0950b11e795e0a82540d9767bae49253f58ef8bab1b87a6b25138b764b028d91324"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: deletion one second before the version",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "1279450f230155b2b411c5c746c564b048fd9c25fd2f74b1e3e8c04bc3bfb7e0",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1730999999,
+     "tags": [
+      [
+       "a",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "3367f4c9c90b4cbb4d4186d719c0ee68a9f2cb05231f3d0384dff48d0a516ab21d6d3603604320a3e891308390948aa4dbb2a11553f1a13da4cd48c70aff4f2e"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "fee",
+      "10000"
+     ]
+    ],
+    "content": "",
+    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+   },
+   "case": "withdrawal: another key's deletion, then the author's",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "012fee06487b14c81aa9034db3221fbebb80658d69cc0b6f537ffc733adf1abe",
+     "pubkey": "777d2994da1f514a0800240e59b743cc748eb42f4572ac93a2e42e3701d3392a",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "cc6e9de10022e5864c1f745322fc6269e0c9fa04dcb2bafc0bffedb76f7fe1afa83ddbfe43834568c17360431295cff7ff8f81798c204d755cfd4c8ec9b70817"
+    },
+    {
+     "kind": 5,
+     "id": "b9f6257736746f1c26fa83176fa5b38a2772c332b55975dc04efaefd3f683568",
+     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+      ]
+     ],
+     "content": "",
+     "sig": "70a4126063da7855b7de9464ecaf6fe03ed9ca1d8658b287ad8a5d388c63618d31e39f3417f5e6e279adbef2c3a2e3c0d06e433ace6eadbc289a8e003409ba23"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31724,
+    "id": "b5b9ebabc3764b8211c851e1056782a881297fa145465d6e66b1efad08c93c7a",
+    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main:2"
+     ],
+     [
+      "url",
+      "https://prov.example"
+     ],
+     [
+      "g",
+      "sha256d",
+      "24z00"
+     ],
+     [
+      "max",
+      "1"
+     ]
+    ],
+    "content": "",
+    "sig": "fc1295c9f3d5a8a61f13f07d6d2a6d76c262d7750a82d0e7f4ed36f378ccb0a5a9a6143e1173be5de7eccd58cdf9d1e12d8a3429893443e003dc59e3914dd16c"
+   },
+   "case": "withdrawal: a d with colons",
+   "deletions": [
+    {
+     "kind": 5,
+     "id": "8ba2b5be608071c739b18172e8c44d33cc58294d5d5cae908bf12d39a071cd91",
+     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
+     "created_at": 1731000010,
+     "tags": [
+      [
+       "a",
+       "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main:2"
+      ]
+     ],
+     "content": "",
+     "sig": "abb6d4a78bc5bd6615fbbf45f22d1e99deb506a7a7f3aaff130ea67acc912bb4b5f144eebb5d67d73ec001473237cc875c98b2c5b388cc8d96f5a09f56b5c1e5"
+    }
+   ],
+   "kind": "withdrawal",
+   "now": 1731000500
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "87a9c65d9b4c4255d0b84ffc04d4754c68a16e5ae1dc16803f4b47e1ee1a45a0",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "expiration",
+      "0"
+     ]
+    ],
+    "content": "",
+    "sig": "6d20bce229c2aaf08711f723d4d69f0b3e3f89dcbd6e3c1ae788404cec10b7be5b30fb61fe22b17a92d093dbd4054dc1d92c944d4ae21061a45a2f4b5be0f752"
+   },
+   "case": "withdrawal: expiration 0",
+   "deletions": null,
+   "kind": "withdrawal",
+   "now": 0
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "84500e92c054a063c873d4d142f7b39a45990bb68b68be6c32c80a08572cdeac",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "expiration",
+      "9007199254740991"
+     ]
+    ],
+    "content": "",
+    "sig": "93140c00e5a760ff65cf001dc6cf3e349ef8f49e7bd39801e803940e1d97a82e54ba93c255b35ed34e3b3cc82000b2061ec837644affbafacc037255aad1ac97"
+   },
+   "case": "withdrawal: expiration 2^53 - 1, now 2^53 - 2",
+   "deletions": null,
+   "kind": "withdrawal",
+   "now": 9007199254740990
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "ad2c19eec3c80481597951f26637ec2a7597933e91d99dc4472a2a246f9cf596",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "expiration",
+      "01731000100"
+     ]
+    ],
+    "content": "",
+    "sig": "c3fd635b43cb1fca03f5f7d1cdf3aec403979f1991981c9f533f739ad68506abd57692522e4a5b72eef7b226223681a6b616d015cb82e867f48ad16e80dcebac"
+   },
+   "case": "withdrawal: expiration with a leading zero: broken, not live",
+   "deletions": null,
+   "kind": "withdrawal",
+   "now": 1731000000
+  },
+  {
+   "announcement": {
+    "kind": 31725,
+    "id": "0eb9c52cdc6ee898136f998f58545d4a65553e916560d718a05ae27fdf5534e1",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "url",
+      "https://nsp.example"
+     ],
+     [
+      "expiration",
+      "9007199254740992"
+     ]
+    ],
+    "content": "",
+    "sig": "ba41595eba40a72a1304824e35b762214f59d3be88eec87f2621da15dc68ae0376029aa1dc841296870e67b0d72eb9bf3e9d6234e334be534400a4768f6d8f01"
+   },
+   "case": "withdrawal: expiration 2^53: broken, not live",
+   "deletions": null,
+   "kind": "withdrawal",
+   "now": 1731000000
+  },
+  {
+   "case": "deletion: by the author, with k",
+   "event": {
+    "kind": 5,
+    "id": "26e22f4ecc78fc232c44bda80d36999e4cb658504e063f98ca710da9f6b038f4",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000010,
+    "tags": [
+     [
+      "a",
+      "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+     ],
+     [
+      "k",
+      "31725"
+     ]
+    ],
+    "content": "",
+    "sig": "85498a613d4caa450c54fa408fab98b81a2f43e154f5fa659faf49fe245c4f0c4f6f222d2930350f444085198a95ea50e4e18bc5e3624a6a2af1e107674c3dfb"
+   },
+   "kind": "deletion"
+  },
+  {
+   "case": "deletion: another key's address, another kind, a malformed one and an e tag",
+   "event": {
+    "kind": 5,
+    "id": "10ce04e41a6b4cb39940082fb9d3900c6c702f04de20973cac7908979a111ba1",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000010,
+    "tags": [
+     [
+      "a",
+      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
+     ],
+     [
+      "a",
+      "30023:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+     ],
+     [
+      "a",
+      "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee"
+     ],
+     [
+      "e",
+      "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8"
+     ],
+     [
+      "a",
+      "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+     ],
+     [
+      "a",
+      "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+     ]
+    ],
+    "content": "",
+    "sig": "fec85182d465b77650d03078f2b2d37b12a6a1805cbc3067b106273514895d3acb93b793ca6632ed803f59fd11dc72bc6587fd9677d47bc17246f1ed21f932cf"
+   },
+   "kind": "deletion"
+  },
+  {
+   "case": "deletion: no tags",
+   "event": {
+    "kind": 5,
+    "id": "43aaa85d7561e27d451afc1f14b0f3be8bfd08bda5fd9a53a856c3075c6e7666",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000010,
+    "tags": [],
+    "content": "",
+    "sig": "5cdd7a98dc5388bdc29968f9c1a8adf75f79fd8a8ae9c6e91b7deaa5e3a838d6952f0da2100b3f961410e7ca62fcbc3cba723a30d50ba5794059cf584fa0eaba"
+   },
+   "kind": "deletion"
+  },
+  {
+   "case": "deletion: bad signature",
+   "event": {
+    "kind": 5,
+    "id": "b9f6257736746f1c26fa83176fa5b38a2772c332b55975dc04efaefd3f683568",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000010,
+    "tags": [
+     [
+      "a",
+      "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+     ]
+    ],
+    "content": "",
+    "sig": "00a4126063da7855b7de9464ecaf6fe03ed9ca1d8658b287ad8a5d388c63618d31e39f3417f5e6e279adbef2c3a2e3c0d06e433ace6eadbc289a8e003409ba23"
+   },
+   "kind": "deletion"
+  },
+  {
+   "case": "deletion: not kind 5",
+   "event": {
+    "kind": 1,
+    "id": "a5cf491fc6296f959f98c9881abed708861ad8fe110fab352718a271451dfff4",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000010,
+    "tags": [
+     [
+      "a",
+      "31725:9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee:main"
+     ]
+    ],
+    "content": "",
+    "sig": "ec9d621ddf74c11d4cd51fb17f08d67d8a9828c251b232ce628cb7538439f2afc27d1e192c59cc5a5928ac9c2faa6fb302e4a991982abbade3177a4ab42d8a49"
+   },
+   "kind": "deletion"
+  },
+  {
    "case": "first seen 99, published 100, closes 200",
    "closes": 200,
    "first_seen": 99,

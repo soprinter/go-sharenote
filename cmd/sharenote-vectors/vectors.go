@@ -259,15 +259,57 @@ func payOut(ev *nostr.Event) obj {
 	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "d": p.D, "pay": pay, "min": least, "relays": relays, "content": p.Content}
 }
 
+// announcementValid validates an announcement by its kind.
+func announcementValid(ev *nostr.Event) bool {
+	var err error
+	switch ev.Kind {
+	case snp03.KindProvider:
+		_, err = snp03.ParseProvider(ev)
+	case snp03.KindNSP:
+		_, err = snp03.ParseNSP(ev)
+	default:
+		_, err = snp03.ParsePay(ev)
+	}
+	return err == nil
+}
+
+// withdrawalOut is the SNP-03 §Withdrawal outcome of an announcement against the deletions a client holds, at now.
+func withdrawalOut(ev *nostr.Event, deletions []nostr.Event, now nostr.Timestamp) obj {
+	at, has, err := snp03.Expiration(ev)
+	return obj{"withdrawn": snp03.Withdrawn(ev, deletions), "expired": err == nil && has && now >= at,
+		"live": snp03.Live(ev, deletions, now)}
+}
+
 func snp03File(b []byte) (obj, error) {
 	var v struct {
 		Provider, NSP, Pay nostr.Event
 		PayLightning       nostr.Event `json:"pay_lightning"`
+		Withdrawal         []struct {
+			Case         string          `json:"case"`
+			Announcement nostr.Event     `json:"announcement"`
+			Deletions    []nostr.Event   `json:"deletions"`
+			Now          nostr.Timestamp `json:"now"`
+		} `json:"withdrawal"`
+		ExpirationEdges []struct {
+			Case         string      `json:"case"`
+			Announcement nostr.Event `json:"announcement"`
+		} `json:"expiration_edges"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
 	}
-	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay), "pay_lightning": payOut(&v.PayLightning)}, nil
+	withdrawal := []any{}
+	for _, c := range v.Withdrawal {
+		res := withdrawalOut(&c.Announcement, c.Deletions, c.Now)
+		res["case"] = c.Case
+		withdrawal = append(withdrawal, res)
+	}
+	edges := []any{}
+	for _, c := range v.ExpirationEdges {
+		edges = append(edges, obj{"case": c.Case, "valid": announcementValid(&c.Announcement)})
+	}
+	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay), "pay_lightning": payOut(&v.PayLightning),
+		"withdrawal": withdrawal, "expiration_edges": edges}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp04

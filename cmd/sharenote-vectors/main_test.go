@@ -79,6 +79,20 @@ func TestVectorOutcomes(t *testing.T) {
 			}
 		}
 	})
+	t.Run("snp03", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp03.json")), expected(t, "snp03.json")
+		for i, r := range list(want, "withdrawal") {
+			g, w := list(got, "withdrawal")[i].(map[string]any), r.(map[string]any)
+			if g["withdrawn"] != w["withdrawn"] || g["expired"] != w["expired"] || g["live"] != (!w["withdrawn"].(bool) && !w["expired"].(bool)) {
+				t.Errorf("%v: %v", w["case"], g)
+			}
+		}
+		for i, r := range list(want, "expiration_edges") {
+			if g := list(got, "expiration_edges")[i].(map[string]any); g["valid"] != r.(map[string]any)["valid"] {
+				t.Errorf("%v", g)
+			}
+		}
+	})
 	t.Run("snp04", func(t *testing.T) {
 		got, want := outcomes(t, filepath.Join(dir, "snp04.json")), expected(t, "snp04.json")
 		for i, r := range list(want, "invalid_offers") {

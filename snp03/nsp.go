@@ -22,9 +22,12 @@ type NSP struct {
 	HasFee     bool
 	Content    string
 	CreatedAt  nostr.Timestamp
+	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
+	Expiration    nostr.Timestamp
+	HasExpiration bool
 }
 
-// Event returns the unsigned announcement: tags d, c…, g…, url, fee.
+// Event returns the unsigned announcement: tags d, c…, g…, url, fee, expiration.
 func (n *NSP) Event() nostr.Event {
 	tags := nostr.Tags{{"d", n.D}}
 	for _, c := range n.Chains {
@@ -37,6 +40,7 @@ func (n *NSP) Event() nostr.Event {
 	if n.HasFee {
 		tags = append(tags, nostr.Tag{"fee", formatUint(n.FeePPM)})
 	}
+	tags = expirationTag(tags, n.Expiration, n.HasExpiration)
 	return nostr.Event{Kind: KindNSP, CreatedAt: n.CreatedAt, Tags: tags, Content: n.Content}
 }
 
@@ -50,18 +54,25 @@ func (n *NSP) Serves(chain, algorithm string) bool {
 	return slices.Contains(n.Chains, chain) && slices.Contains(n.Algorithms, algorithm)
 }
 
+// Expired reports whether the announcement is expired at now.
+func (n *NSP) Expired(now nostr.Timestamp) bool { return expired(n.Expiration, n.HasExpiration, now) }
+
 // Address returns the service's address `31725:<pubkey>:<d>`.
 func (n *NSP) Address() Address { return Address{Kind: KindNSP, PubKey: n.PubKey, D: n.D} }
 
 // ParseNSP validates a kind:31725 event: a valid signature, exactly one d, one or more c (64 lowercase hex), one or
 // more g (an SNP-02 algorithm), exactly one https url, and at most one fee (decimal parts per million, at most one
-// million).
+// million), and at most one expiration.
 func ParseNSP(ev *nostr.Event) (NSP, error) {
 	d, err := checkHead(ev, KindNSP)
 	if err != nil {
 		return NSP{}, err
 	}
-	n := NSP{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt}
+	exp, hasExp, err := Expiration(ev)
+	if err != nil {
+		return NSP{}, err
+	}
+	n := NSP{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
 	for _, t := range evt.All(ev, "c") {
 		if len(t) < 2 || !IsChainID(t[1]) || slices.Contains(n.Chains, t[1]) {
 			return NSP{}, fail(ErrChain, "%v", t)

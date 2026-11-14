@@ -30,9 +30,12 @@ type Provider struct {
 	Prices    []Price
 	Content   string
 	CreatedAt nostr.Timestamp
+	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
+	Expiration    nostr.Timestamp
+	HasExpiration bool
 }
 
-// Event returns the unsigned announcement: tags d, url, g…, max, price….
+// Event returns the unsigned announcement: tags d, url, g…, max, price…, expiration.
 func (p *Provider) Event() nostr.Event {
 	tags := nostr.Tags{{"d", p.D}, {"url", p.URL}}
 	for _, m := range p.Mined {
@@ -42,12 +45,18 @@ func (p *Provider) Event() nostr.Event {
 	for _, pr := range p.Prices {
 		tags = append(tags, nostr.Tag{"price", pr.Amount, pr.Unit, pr.Algorithm, pr.ZBit.String()})
 	}
+	tags = expirationTag(tags, p.Expiration, p.HasExpiration)
 	return nostr.Event{Kind: KindProvider, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
 }
 
 // Build signs the announcement and checks it validates.
 func (p *Provider) Build(secretKey string) (nostr.Event, error) {
 	return sign(p.Event(), secretKey, ParseProvider)
+}
+
+// Expired reports whether the announcement is expired at now.
+func (p *Provider) Expired(now nostr.Timestamp) bool {
+	return expired(p.Expiration, p.HasExpiration, now)
 }
 
 // MinedIn returns the provider's `g` entry for algorithm.
@@ -72,13 +81,18 @@ func (p *Provider) PriceIn(algorithm string) (Price, bool) {
 
 // ParseProvider validates a kind:31724 event: a valid signature, exactly one d, exactly one https url, one or more
 // g (a registry id and a Z-bit, one per algorithm), exactly one max (decimal, at least 1), and price tags (decimal
-// amount, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm listed in g.
+// amount, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm listed in g, and at most one
+// expiration.
 func ParseProvider(ev *nostr.Event) (Provider, error) {
 	d, err := checkHead(ev, KindProvider)
 	if err != nil {
 		return Provider{}, err
 	}
-	p := Provider{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt}
+	exp, hasExp, err := Expiration(ev)
+	if err != nil {
+		return Provider{}, err
+	}
+	p := Provider{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
 	if p.URL, err = one(ev, "url", ErrURL, evt.IsHTTPS); err != nil {
 		return Provider{}, err
 	}

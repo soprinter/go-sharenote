@@ -49,6 +49,9 @@ type extraCase struct {
 	E0           int64           `json:"e0"`
 	Period       int64           `json:"period"`
 	JSON         string          `json:"json"`
+	Announcement *nostr.Event    `json:"announcement"`
+	Deletions    []nostr.Event   `json:"deletions"`
+	Now          nostr.Timestamp `json:"now"`
 }
 
 func extraFile(b []byte) (obj, error) {
@@ -116,6 +119,18 @@ func extraCaseOut(c extraCase) (obj, error) {
 	case "pay":
 		_, err := snp03.ParsePay(c.Event)
 		return obj{"valid": err == nil}, nil
+	case "withdrawal":
+		return withdrawalOut(c.Announcement, c.Deletions, c.Now), nil
+	case "deletion":
+		w, err := snp03.ParseWithdrawal(c.Event)
+		if err != nil {
+			return obj{"valid": false, "addresses": nil}, nil
+		}
+		addrs := []string{}
+		for _, a := range w.Addresses {
+			addrs = append(addrs, a.String())
+		}
+		return obj{"valid": true, "addresses": addrs}, nil
 	case "counts_for_reward":
 		return obj{"counts": snp04.CountsForReward(&snp04.Offer{Closes: c.Closes}, c.FirstSeen, c.Published)}, nil
 	case "delivery":

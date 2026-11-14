@@ -46,19 +46,55 @@ func (e *Error) Is(target error) bool {
 
 // The rules, as sentinel errors.
 var (
-	ErrKind      = &Error{Rule: "kind"}
-	ErrSignature = &Error{Rule: "signed by its author"}
-	ErrD         = &Error{Rule: "exactly one d"}
-	ErrURL       = &Error{Rule: "exactly one url, https with no trailing slash"}
-	ErrG         = &Error{Rule: "g tags"}
-	ErrMax       = &Error{Rule: "exactly one max"}
-	ErrPrice     = &Error{Rule: "price tags"}
-	ErrChain     = &Error{Rule: "c tags"}
-	ErrFee       = &Error{Rule: "at most one fee"}
-	ErrPayTag    = &Error{Rule: "pay tags"}
-	ErrMin       = &Error{Rule: "at most one min"}
-	ErrRelay     = &Error{Rule: "relay tags"}
+	ErrKind       = &Error{Rule: "kind"}
+	ErrSignature  = &Error{Rule: "signed by its author"}
+	ErrD          = &Error{Rule: "exactly one d"}
+	ErrURL        = &Error{Rule: "exactly one url, https with no trailing slash"}
+	ErrG          = &Error{Rule: "g tags"}
+	ErrMax        = &Error{Rule: "exactly one max"}
+	ErrPrice      = &Error{Rule: "price tags"}
+	ErrChain      = &Error{Rule: "c tags"}
+	ErrFee        = &Error{Rule: "at most one fee"}
+	ErrPayTag     = &Error{Rule: "pay tags"}
+	ErrMin        = &Error{Rule: "at most one min"}
+	ErrRelay      = &Error{Rule: "relay tags"}
+	ErrExpiration = &Error{Rule: "at most one expiration, a decimal of at most 2^53 - 1"}
 )
+
+// MaxExpiration is the largest expiration an announcement may carry: 2^53 − 1.
+const MaxExpiration = 1<<53 - 1
+
+// Expiration reads ev's optional NIP-40 expiration tag (SNP-03 §Common rules): ok is false when it has none, and
+// the error is ErrExpiration when it has more than one, or one that is not a decimal without leading zeros of at
+// most MaxExpiration. From that second on the announcement is expired.
+func Expiration(ev *nostr.Event) (at nostr.Timestamp, ok bool, err error) {
+	tags := evt.All(ev, "expiration")
+	switch {
+	case len(tags) == 0:
+		return 0, false, nil
+	case len(tags) > 1:
+		return 0, false, fail(ErrExpiration, "%d expiration tags", len(tags))
+	}
+	var v uint64
+	if len(tags[0]) >= 2 {
+		v, ok = evt.ParseDecimal(tags[0][1])
+	}
+	if !ok || v > MaxExpiration {
+		return 0, false, fail(ErrExpiration, "%v", tags[0])
+	}
+	return nostr.Timestamp(v), true, nil
+}
+
+// expired reports whether an announcement expiring at at (when has) is expired at now.
+func expired(at nostr.Timestamp, has bool, now nostr.Timestamp) bool { return has && now >= at }
+
+// expirationTag appends the expiration tag, when there is one.
+func expirationTag(tags nostr.Tags, at nostr.Timestamp, has bool) nostr.Tags {
+	if !has {
+		return tags
+	}
+	return append(tags, nostr.Tag{"expiration", strconv.FormatInt(int64(at), 10)})
+}
 
 func fail(rule *Error, format string, a ...any) error {
 	return &Error{Rule: rule.Rule, Detail: fmt.Sprintf(format, a...)}

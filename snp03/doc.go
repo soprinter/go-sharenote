@@ -3,5 +3,7 @@
 //
 // Each announcement type has an Event method (the unsigned event, tags in the spec's order), Build (signed and
 // re-validated) and a Parse function that checks the signature and every tag rule, returning an *Error naming the
-// rule that failed first.
+// rule that failed first. Each announcement may carry an expiration (Expired reports it); a Withdrawal is the NIP-09
+// deletion that withdraws announcements (ParseWithdrawal, Withdrawal.Build), and Live tells whether a client still
+// lists an announcement against the deletions it holds.
 package snp03

@@ -68,6 +68,10 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `nsp`: `{"valid", "address", "chains": […], "g": […], "url", "fee"}` (`fee` a number, `null` when absent)
 - `pay`, `pay_lightning`: `{"valid", "address", "d", "pay": [[method, destination]…], "min": [amount, unit] | null,
   "relays": […], "content"}`
+- `withdrawal`: per case, `{"case", "withdrawn", "expired", "live"}` — the announcement against the deletions a
+  client holds at `now`: `withdrawn` by a deletion (SNP-03 §Withdrawal), `expired` when its valid `expiration` is at
+  most `now`, `live` when neither and its `expiration`, if any, is valid.
+- `expiration_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind.
 
 ### `snp04.json`
 
@@ -153,6 +157,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `origin` | `url` | `origin` (`null` when the URL is not payable: SNP-09, RFC 3986, https with a domain-name host) |
 | `price` | `header` (a list of header lines) | `valid`, and when valid `prices`, `epoch`, `until`, `period`, `max`, `size`, `keyed`, `session`, `header` — the offer re-serialized (`size` only when not 256), `mcp` — the MCP `data.prices` array the SDK builds for that offer |
 | `provider`, `nsp`, `pay` | `event` | `valid` |
+| `withdrawal` | `announcement`, `deletions`, `now` | `withdrawn`, `expired`, `live` — as `withdrawal` of `snp03.json` |
+| `deletion` | `event` | `valid` — a validly signed `kind:5`; `addresses` — the announcement addresses of its own key its `a` tags name, deduplicated, in order (`null` when not valid) |
 | `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |
 | `delivery` | `orders` (SNP-06 order bodies), `deliveries`: [{`order`: index into `orders`, `record`: hex}] — one checker per order, one received store for all | `checks`: per delivery the failing delivery check (1–4) or `null` |
 | `status` | `rumor` | `valid` |

@@ -31,9 +31,12 @@ type Pay struct {
 	Relays       []string
 	Content      string // a description for people, or empty
 	CreatedAt    nostr.Timestamp
+	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
+	Expiration    nostr.Timestamp
+	HasExpiration bool
 }
 
-// Event returns the unsigned announcement: tags d, pay…, min, relay…; content the description.
+// Event returns the unsigned announcement: tags d, pay…, min, relay…, expiration; content the description.
 func (p *Pay) Event() nostr.Event {
 	tags := nostr.Tags{{"d", p.D}}
 	for _, d := range p.Destinations {
@@ -45,6 +48,7 @@ func (p *Pay) Event() nostr.Event {
 	for _, r := range p.Relays {
 		tags = append(tags, nostr.Tag{"relay", r})
 	}
+	tags = expirationTag(tags, p.Expiration, p.HasExpiration)
 	return nostr.Event{Kind: KindPay, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
 }
 
@@ -52,6 +56,9 @@ func (p *Pay) Event() nostr.Event {
 func (p *Pay) Build(secretKey string) (nostr.Event, error) {
 	return sign(p.Event(), secretKey, ParsePay)
 }
+
+// Expired reports whether the announcement is expired at now.
+func (p *Pay) Expired(now nostr.Timestamp) bool { return expired(p.Expiration, p.HasExpiration, now) }
 
 // Select returns the first destination, in the payee's order of preference, whose method the payer supports.
 func (p *Pay) Select(supported ...string) (Destination, bool) {
@@ -76,7 +83,7 @@ func Filter(identity, chain string) nostr.Filter {
 // ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
 // pay tags (["pay","lightning",<address or LNURL>] or ["pay","onchain",<address>]; lightning only when d is
 // "lightning"; never a destination carrying a secret such as a wallet connection), at most one min (decimal amount
-// and a unit) and relay tags in wss. Content is a description, or empty.
+// and a unit), relay tags in wss and at most one expiration. Content is a description, or empty.
 func ParsePay(ev *nostr.Event) (Pay, error) {
 	d, err := checkHead(ev, KindPay)
 	if err != nil {
@@ -85,7 +92,11 @@ func ParsePay(ev *nostr.Event) (Pay, error) {
 	if d != Lightning && !IsChainID(d) {
 		return Pay{}, fail(ErrD, "d %q is neither a chain id nor lightning", d)
 	}
-	p := Pay{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt}
+	exp, hasExp, err := Expiration(ev)
+	if err != nil {
+		return Pay{}, err
+	}
+	p := Pay{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
 	for _, t := range evt.All(ev, "pay") {
 		if len(t) < 3 || t[2] == "" {
 			return Pay{}, fail(ErrPayTag, "%v", t)

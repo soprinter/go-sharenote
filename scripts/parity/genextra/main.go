@@ -242,6 +242,64 @@ func generate(w io.Writer) error {
 	add("NSP fee 1000001", "nsp", obj{"event": nsp("1000001")})
 	add("Pay announcement with a description", "pay", obj{"event": signed(31726, 0xA11CE, nostr.Tags{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}}, "Alice's tips")})
 
+	// SNP-03 withdrawal: a kind:5 deletion of the author, naming the address in an a tag, at or after the version.
+	at := func(ev nostr.Event, t nostr.Timestamp, secret uint64) nostr.Event {
+		ev.CreatedAt = t
+		if err := ev.Sign(sk(secret)); err != nil {
+			panic(err)
+		}
+		return ev
+	}
+	nspAnn := nsp("10000")
+	nspAddr := "31725:" + pub(nspSK) + ":main"
+	del := func(secret uint64, t nostr.Timestamp, tags ...nostr.Tag) nostr.Event {
+		return at(nostr.Event{Kind: 5, Tags: tags}, t, secret)
+	}
+	tampered := del(nspSK, 1731000010, nostr.Tag{"a", nspAddr})
+	tampered.Sig = "00" + tampered.Sig[2:]
+	withExp := func(exp string) nostr.Event {
+		return signed(31725, nspSK, nostr.Tags{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"expiration", exp}}, "")
+	}
+	for _, c := range []struct {
+		name string
+		ann  nostr.Event
+		dels []nostr.Event
+		now  nostr.Timestamp
+	}{
+		{"deletion with a bad signature", nspAnn, []nostr.Event{tampered}, 1731000500},
+		{"kind 1 naming the address", nspAnn, []nostr.Event{at(nostr.Event{Kind: 1, Tags: nostr.Tags{{"a", nspAddr}}}, 1731000010, nspSK)}, 1731000500},
+		{"a tag with a relay hint", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a", nspAddr, "wss://relay.example"})}, 1731000500},
+		{"a tag with the pubkey in uppercase", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a", "31725:" + strings.ToUpper(pub(nspSK)) + ":main"})}, 1731000500},
+		{"a tag with the kind written 031725", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a", "0" + nspAddr})}, 1731000500},
+		{"a tag without a value", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"a"})}, 1731000500},
+		{"A tag (uppercase name)", nspAnn, []nostr.Event{del(nspSK, 1731000010, nostr.Tag{"A", nspAddr})}, 1731000500},
+		{"deletion far in the future", nspAnn, []nostr.Event{del(nspSK, 1<<40, nostr.Tag{"a", nspAddr})}, 1731000500},
+		{"deletion one second before the version", nspAnn, []nostr.Event{del(nspSK, 1731000000-1, nostr.Tag{"a", nspAddr})}, 1731000500},
+		{"another key's deletion, then the author's", nspAnn, []nostr.Event{del(0xBAD, 1731000010, nostr.Tag{"a", nspAddr}), del(nspSK, 1731000010, nostr.Tag{"a", nspAddr})}, 1731000500},
+		{"a d with colons", signed(31724, provSK, nostr.Tags{{"d", "main:2"}, {"url", "https://prov.example"}, {"g", "sha256d", "24z00"}, {"max", "1"}}, ""),
+			[]nostr.Event{del(provSK, 1731000010, nostr.Tag{"a", "31724:" + pub(provSK) + ":main:2"})}, 1731000500},
+		{"expiration 0", withExp("0"), nil, 0},
+		{"expiration 2^53 - 1, now 2^53 - 2", withExp("9007199254740991"), nil, 9007199254740990},
+		{"expiration with a leading zero: broken, not live", withExp("01731000100"), nil, 1731000000},
+		{"expiration 2^53: broken, not live", withExp("9007199254740992"), nil, 1731000000},
+	} {
+		add("withdrawal: "+c.name, "withdrawal", obj{"announcement": c.ann, "deletions": c.dels, "now": c.now})
+	}
+	for _, c := range []struct {
+		name string
+		ev   nostr.Event
+	}{
+		{"by the author, with k", del(nspSK, 1731000010, nostr.Tag{"a", nspAddr}, nostr.Tag{"k", "31725"})},
+		{"another key's address, another kind, a malformed one and an e tag", del(nspSK, 1731000010,
+			nostr.Tag{"a", "31724:" + pub(provSK) + ":main"}, nostr.Tag{"a", "30023:" + pub(nspSK) + ":main"},
+			nostr.Tag{"a", "31725:" + pub(nspSK)}, nostr.Tag{"e", nspAnn.ID}, nostr.Tag{"a", nspAddr}, nostr.Tag{"a", nspAddr})},
+		{"no tags", del(nspSK, 1731000010)},
+		{"bad signature", tampered},
+		{"not kind 5", at(nostr.Event{Kind: 1, Tags: nostr.Tags{{"a", nspAddr}}}, 1731000010, nspSK)},
+	} {
+		add("deletion: "+c.name, "deletion", obj{"event": c.ev})
+	}
+
 	// SNP-04: a note first seen at or after the offer's publication counts, strictly before closes.
 	closes := uint64(200)
 	for _, c := range []struct {
