@@ -40,9 +40,9 @@ Follows the snps clarifications "from the SDK redesign" and "batch 2" (M0.9), an
 - `snp09`: empty `;` parameters in `Sharenote-Price` are skipped (RFC 9110 §5.6.6; were a syntax error);
   `Verifier.Pay` returns `ErrUnpaid` for a call without notes (was a refusal `amount` at check 8).
 
-### Deprecated
+### Removed
 
-- `snp03.ErrContent`: no longer returned.
+- `snp03.ErrContent`: no rule checks a Pay announcement's content any more.
 
 ## [2.0.0] - 2026-11-14
 

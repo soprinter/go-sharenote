@@ -108,7 +108,7 @@ func generate(w io.Writer) error {
 	}
 
 	// SNP-01 read-back: exact for 1 ≤ z ≤ 247, out of range above.
-	for _, z := range []snp01.ZBit{{1, 0}, {20, 0}, {247, 0}, {247, 99}, {248, 0}, {255, 99}} {
+	for _, z := range []snp01.ZBit{{Z: 1}, {Z: 20}, {Z: 247}, {Z: 247, CC: 99}, {Z: 248}, {Z: 255, CC: 99}} {
 		add("read back the target of "+z.String(), "readback", obj{"target": fmt.Sprintf("%064x", z.Target())})
 	}
 	for _, t := range []string{"8000000000000000000000000000000000000000000000000000000000000001", "0000000000000000000000000000000000000000000000000000000000000001", "0000000000000000000000000000000000000000000000000000000000000000"} {
