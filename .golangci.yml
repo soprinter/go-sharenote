@@ -1,0 +1,43 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - unused
+    - staticcheck
+    - gosec
+    - revive
+    - bodyclose
+    - noctx
+    - exhaustive
+    - misspell
+    - unconvert
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: true
+    gosec:
+      excludes:
+        # Integer conversions here are wire-format reinterpretations (the int32 header version as uint32, a
+        # length as its uint16 prefix) or are bounded by the validation before them; gosec sees neither.
+        - G115
+  exclusions:
+    rules:
+      # Tests use math/rand for reproducible pseudo-random inputs, never for secrets.
+      - path: _test\.go
+        linters: [gosec]
+        text: G404
+      # Tests, the vector tool, the table generator and the vector loader read the files they are given.
+      - path: (_test\.go|^cmd/|^internal/uts46/gen/|^internal/vectors/)
+        linters: [gosec]
+        text: (G304|G703)
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

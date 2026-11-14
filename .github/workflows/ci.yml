@@ -47,6 +47,21 @@ jobs:
       - name: Benchmarks (smoke)
         run: go test -run '^$' -bench . -benchtime 100x ./snp01 ./snp02
 
+  lint:
+    # golangci-lint with .golangci.yml (linters and formatters), the version pinned as in hashub.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.12.2
+
   parity:
     # Cross-SDK parity (scripts/parity/README.md): the Go, JS and Python SDKs must compute the same outcomes on
     # every vector file and on scripts/parity/extra.json. The sibling SDKs are checked out next to this one.

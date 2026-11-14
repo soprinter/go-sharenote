@@ -6,6 +6,23 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+No change to the API or to any outcome; byte-identical with sharenotejs and sharenotelib on every vector file and
+`scripts/parity/extra.json`.
+
+### Added
+
+- `.golangci.yml` (golangci-lint v2: errcheck, govet, ineffassign, unused, staticcheck, gosec, revive, bodyclose,
+  noctx, exhaustive, misspell, unconvert; gofmt and goimports) and a `lint` CI job pinned to golangci-lint v2.12.2.
+
+### Changed
+
+- `snp05` (`pay` tag of a receipt) and `snp06.Order.IdentityKey` decode their 32-byte hex through
+  `internal/evt.ParseHex32`, which validates and decodes in one checked step; the `hex.Decode` results were
+  discarded (the input was validated first, so they could not fail).
+- The code passes the linters: errors checked in the vector tool, the table generator and tests; staticcheck
+  simplifications; U+200D written as `\u200d` in test literals; unused parameters and builtin-shadowing names
+  renamed; gofmt / goimports applied.
+
 ## [2.5.0] - 2026-11-14
 
 ### Added
