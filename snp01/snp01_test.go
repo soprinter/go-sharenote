@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"math/big"
 	"math/rand/v2"
 	"testing"
@@ -249,7 +250,7 @@ var errFailing = errors.New("no proof")
 
 type failing struct{}
 
-func (failing) ID() string                           { return "test-failing" }
+func (failing) ID() string                            { return "test-failing" }
 func (failing) Work(*[32]byte, *Record, []byte) error { return errFailing }
 
 func TestKey(t *testing.T) {
@@ -494,6 +495,9 @@ func TestEventBuildAndAccept(t *testing.T) {
 }
 
 func TestNoAllocs(t *testing.T) {
+	if race.Enabled {
+		t.Skip("sync.Pool drops items at random under -race")
+	}
 	b := workedExample(t)
 	var n Note
 	if a := testing.AllocsPerRun(100, func() { _ = VerifyInto(&n, b) }); a != 0 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"math/rand/v2"
 	"testing"
 
@@ -73,6 +74,9 @@ func FuzzScrypt(f *testing.F) {
 }
 
 func TestNoAllocs(t *testing.T) {
+	if race.Enabled {
+		t.Skip("sync.Pool drops items at random under -race")
+	}
 	b := make([]byte, 120)
 	var out [32]byte
 	Scrypt(&out, b) // warm the pool
