@@ -2242,6 +2242,144 @@
    "owed_msat": 222000
   },
   {
+   "bits": 545259519,
+   "case": "block Z-bit for bits 207fffff, wanted 20z00",
+   "kind": "block_zbit",
+   "zbit": "20z00"
+  },
+  {
+   "bits": 545259519,
+   "case": "block Z-bit for bits 207fffff, wanted 1z00",
+   "kind": "block_zbit",
+   "zbit": "1z00"
+  },
+  {
+   "bits": 486604799,
+   "case": "block Z-bit for bits 1d00ffff, wanted 33z00",
+   "kind": "block_zbit",
+   "zbit": "33z00"
+  },
+  {
+   "bits": 486604799,
+   "case": "block Z-bit for bits 1d00ffff, wanted 32z00",
+   "kind": "block_zbit",
+   "zbit": "32z00"
+  },
+  {
+   "bits": 486604799,
+   "case": "block Z-bit for bits 1d00ffff, wanted 31z50",
+   "kind": "block_zbit",
+   "zbit": "31z50"
+  },
+  {
+   "bits": 386089497,
+   "case": "block Z-bit for bits 17034219, wanted 20z00",
+   "kind": "block_zbit",
+   "zbit": "20z00"
+  },
+  {
+   "bits": 386089497,
+   "case": "block Z-bit for bits 17034219, wanted 100z00",
+   "kind": "block_zbit",
+   "zbit": "100z00"
+  },
+  {
+   "bits": 419668748,
+   "case": "block Z-bit for bits 1903a30c, wanted 60z00",
+   "kind": "block_zbit",
+   "zbit": "60z00"
+  },
+  {
+   "bits": 536903680,
+   "case": "block Z-bit for bits 20008000, wanted 9z01",
+   "kind": "block_zbit",
+   "zbit": "9z01"
+  },
+  {
+   "bits": 553680896,
+   "case": "block Z-bit for bits 21008000, wanted 2z00",
+   "kind": "block_zbit",
+   "zbit": "2z00"
+  },
+  {
+   "bits": 16842752,
+   "case": "block Z-bit for bits 01010000, wanted 255z99",
+   "kind": "block_zbit",
+   "zbit": "255z99"
+  },
+  {
+   "bits": 553713663,
+   "case": "block Z-bit for bits 2100ffff, wanted 1z00",
+   "kind": "block_zbit",
+   "zbit": "1z00"
+  },
+  {
+   "bits": 494993407,
+   "case": "block Z-bit for bits 1d80ffff, wanted 1z00",
+   "kind": "block_zbit",
+   "zbit": "1z00"
+  },
+  {
+   "bits": 0,
+   "case": "block Z-bit for bits 00000000, wanted 1z00",
+   "kind": "block_zbit",
+   "zbit": "1z00"
+  },
+  {
+   "case": "time 1730999999 on a template at 1731000000",
+   "kind": "time_roll",
+   "template_time": 1731000000,
+   "time": 1730999999
+  },
+  {
+   "case": "time 1731000000 on a template at 1731000000",
+   "kind": "time_roll",
+   "template_time": 1731000000,
+   "time": 1731000000
+  },
+  {
+   "case": "time 1731000001 on a template at 1731000000",
+   "kind": "time_roll",
+   "template_time": 1731000000,
+   "time": 1731000001
+  },
+  {
+   "case": "time 1731000600 on a template at 1731000000",
+   "kind": "time_roll",
+   "template_time": 1731000000,
+   "time": 1731000600
+  },
+  {
+   "case": "time 1731000601 on a template at 1731000000",
+   "kind": "time_roll",
+   "template_time": 1731000000,
+   "time": 1731000601
+  },
+  {
+   "case": "time 0 on a template at 0",
+   "kind": "time_roll",
+   "template_time": 0,
+   "time": 0
+  },
+  {
+   "case": "time 4294967295 on a template at 4294967040",
+   "kind": "time_roll",
+   "template_time": 4294967040,
+   "time": 4294967295
+  },
+  {
+   "case": "time 4294967295 on a template at 4294966695",
+   "kind": "time_roll",
+   "template_time": 4294966695,
+   "time": 4294967295
+  },
+  {
+   "case": "time 4294967295 on a template at 4294966694",
+   "kind": "time_roll",
+   "template_time": 4294966694,
+   "time": 4294967295
+  },
+  {
    "case": "a call without notes",
    "kind": "unpaid",
    "origin": "https://api.example",

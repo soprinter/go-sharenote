@@ -363,6 +363,26 @@ func generate(w io.Writer) error {
 		add(fmt.Sprintf("invoice %s on %s", i.hrp, i.network), "invoice", obj{"hrp": i.hrp, "network": i.network, "owed_msat": 222000})
 	}
 
+	// SNP-07 §Blocks: the largest Z-bit whose target is at least the parent target, and a wanted Z-bit clamped to it.
+	for _, c := range []struct {
+		bits uint32
+		zbit string
+	}{
+		{0x207fffff, "20z00"}, {0x207fffff, "1z00"}, {0x1d00ffff, "33z00"}, {0x1d00ffff, "32z00"},
+		{0x1d00ffff, "31z50"}, {0x17034219, "20z00"}, {0x17034219, "100z00"}, {0x1903a30c, "60z00"},
+		{0x20008000, "9z01"}, {0x21008000, "2z00"}, {0x01010000, "255z99"}, {0x2100ffff, "1z00"},
+		{0x1d80ffff, "1z00"}, {0, "1z00"},
+	} {
+		add(fmt.Sprintf("block Z-bit for bits %08x, wanted %s", c.bits, c.zbit), "block_zbit", obj{"bits": c.bits, "zbit": c.zbit})
+	}
+	// SNP-07 time rolling: the header time from the template's time up to time + 600 s.
+	for _, c := range []struct{ tpl, time uint32 }{
+		{1731000000, 1730999999}, {1731000000, 1731000000}, {1731000000, 1731000001}, {1731000000, 1731000600},
+		{1731000000, 1731000601}, {0, 0}, {0xffffff00, 0xffffffff}, {0xfffffda7, 0xffffffff}, {0xfffffda6, 0xffffffff},
+	} {
+		add(fmt.Sprintf("time %d on a template at %d", c.time, c.tpl), "time_roll", obj{"template_time": c.tpl, "time": c.time})
+	}
+
 	// SNP-09: a call without notes is unpaid, not refused.
 	add("a call without notes", "unpaid", obj{"price_header": base, "origin": "https://api.example"})
 

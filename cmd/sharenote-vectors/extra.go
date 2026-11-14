@@ -11,6 +11,7 @@ import (
 	"github.com/soprinter/go-sharenote/v2/snp04"
 	"github.com/soprinter/go-sharenote/v2/snp05"
 	"github.com/soprinter/go-sharenote/v2/snp06"
+	"github.com/soprinter/go-sharenote/v2/snp07"
 	"github.com/soprinter/go-sharenote/v2/snp08"
 	"github.com/soprinter/go-sharenote/v2/snp09"
 )
@@ -31,15 +32,19 @@ type extraCase struct {
 		Order  int    `json:"order"`
 		Record string `json:"record"`
 	} `json:"deliveries"`
-	Rumor       *nostr.Event    `json:"rumor"`
-	Rig         json.RawMessage `json:"rig"`
-	Steps       json.RawMessage `json:"steps"`
-	HRP         string          `json:"hrp"`
-	Network     string          `json:"network"`
-	OwedMsat    int64           `json:"owed_msat"`
-	PriceHeader string          `json:"price_header"`
-	Origin      string          `json:"origin"`
-	Target      string          `json:"target"`
+	Rumor        *nostr.Event    `json:"rumor"`
+	Rig          json.RawMessage `json:"rig"`
+	Steps        json.RawMessage `json:"steps"`
+	HRP          string          `json:"hrp"`
+	Network      string          `json:"network"`
+	OwedMsat     int64           `json:"owed_msat"`
+	PriceHeader  string          `json:"price_header"`
+	Bits         uint32          `json:"bits"`
+	ZBit         string          `json:"zbit"`
+	TemplateTime uint32          `json:"template_time"`
+	Time         uint32          `json:"time"`
+	Origin       string          `json:"origin"`
+	Target       string          `json:"target"`
 }
 
 func extraFile(b []byte) (obj, error) {
@@ -147,6 +152,22 @@ func extraCaseOut(c extraCase) (obj, error) {
 	case "invoice":
 		msat, ok := snp05.HRPMsat(c.HRP, c.Network)
 		return obj{"pay": ok && msat != nil && msat.IsInt64() && msat.Int64() == c.OwedMsat}, nil
+	case "block_zbit":
+		out := obj{"max": nil, "clamped": nil}
+		if m, err := snp07.MaxZBitForBits(c.Bits); err == nil {
+			out["max"] = m.String()
+		}
+		z, err := snp01.ParseZBit(c.ZBit)
+		if err != nil {
+			return nil, err
+		}
+		if cl, err := snp07.ClampZBit(z, c.Bits); err == nil {
+			out["clamped"] = cl.String()
+		}
+		return out, nil
+	case "time_roll":
+		t := snp07.Template{Time: c.TemplateTime}
+		return obj{"in_range": t.CheckTime(c.Time) == nil}, nil
 	case "unpaid":
 		o, err := snp09.ParsePrice(c.PriceHeader)
 		if err != nil {
