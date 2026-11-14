@@ -6,67 +6,39 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Migration to the redesigned SNP-01 "proof of energy" family (GOSN-0003/0004/0005),
-reproducing the `nips/vectors/` conformance set. This supersedes the earlier
-old-kind remediation staged here: the pre-redesign mining-specific kinds
-(35500-35515, 10520/10521) are **removed** from the protocol.
+## [2.0.0] - 2026-11-14
 
-### Added
-
-- **Exact `label↔target` map and reward split (`sharenote`).** A canonical
-  integer `label↔target` lattice — `LabelToTarget`, `TargetToLabel`,
-  `DifficultyToLabel`, and the published scale table `S[0..99]` — matching
-  `vectors/check.py` across the full `z ∈ [1,247]` bijection (GOSN-0004). The
-  normative fixed-point largest-remainder split `LargestRemainderSplit` /
-  `SplitReward` / `Weight` (SNP-01 §Z-Arithmetic / A6): slices sum **exactly** to
-  the reward, ties broken by proof hash `H` ascending; it reproduces the golden
-  `337008 / 483328 / 179664` of `accounting-split.json` (GOSN-0005). `Work.Payout`
-  is unchanged (a floor-proportional slice — **not** a split).
-- **Redesigned `event` package (GOSN-0003).** Builders, parsers, and verifiers
-  for the five new kinds: Sharenote `1733` (SNOT §Preimage Serialization,
-  `EvaluateSharenote` / `VerifySharenote` returning the A1 verdict
-  `{ATTRIBUTED, UNATTRIBUTED, REJECT, SKIP}`), Work Offer `1734` (SNP-02;
-  `OfferBinding` + `VerifyShare` proof-of-templates), Accounting `1735`
-  (`aggregate` | `split` | `payout` by the `acct` tag, SNP-03; `Split.Verify`
-  rejects a cooked split per-amount, A6), Identity `10500` (SNP-01; `#g`
-  discovery + `ComputeStanding`), and Telemetry `20500` (SNP-04; self-describing
-  sub-fields, omit-rej-when-zero, ignore-unknown). An Algorithm Registry
-  (`sha256d`, `scrypt-1024/2048`, header-class `sha256d-btcheader[-id]`) fixes
-  each entry's digest, orientation, and `commits_identity`.
-- The redesign conformance vectors are vendored into `event/testdata/` and
-  reproduced in `go test`: `sharenote-1733`, `sharenote-cli-cases`,
-  `accounting-split`, `watchtower-accept-reject`, `snp01-identity`,
-  `telemetry-20500`, `work-offer`.
+The SDK is rebuilt from the Sharenote Proposals series (SNP-01 … SNP-09) alone, one package per SNP, and tested
+against the shared conformance vectors of `snps/vectors`. The API is new; nothing of the earlier surface remains.
 
 ### Changed
 
-- **Per-SNP package layout (no root package).** The SDK is reshaped from the
-  `sharenote` root package plus the `event` subpackage into one package per
-  Sharenote Proposal, mirroring the nmilat convention: `snp01` (the core "Proof
-  of Energy" — the Z-arithmetic merged with the core Sharenote `1733` event, the
-  Algorithm Registry, and the SNOT §Preimage Serialization codec), `snp02`
-  Identity (`10500`), `snp03` Work Offer (`1734`), `snp04` Accounting (`1735`),
-  and `snp05` Telemetry (`20500`). Cross-package code imports
-  `github.com/soprinter/go-sharenote/snp01`. This is a pure structural move — no
-  behaviour, API-surface, or logic change. The event-layer SNP numbers shift +1
-  accordingly (Identity SNP-01→02, Work Offer SNP-02→03, Accounting SNP-03→04,
-  Telemetry SNP-04→05); SNP-10/11 are unchanged. The cross-SDK arithmetic parity
-  fixtures stay at the repo-root `testdata/` (the canonical source the JS and
-  Python SDKs read by path); the redesign conformance vectors move into each
-  package's own `testdata/` (`snp01-identity.json` is renamed `snp02-identity.json`).
-- **Labels are emitted lowercase** (SNP-01 §Wire Conventions "MUST emit
-  lowercase"): `Note.Label` / `Note.String` now return `34z10`, and the float
-  `+1e-9` epsilon in the label derivation is dropped in favour of the exact
-  integer `target → label` map (GOSN-0004). `ParseLabel` still accepts any case;
-  `FromComponents` now carries the exact canonical difficulty so a label is an
-  exact round-trip.
+- **Module path `github.com/soprinter/go-sharenote/v2`** — the major version moves past `v1.0.0`, so Go's semantic
+  import versioning requires the `/v2` suffix.
+
+### Added
+
+- `snp01` Proof of Energy: the SN4U record (encode, parse, verify with the ATTRIBUTED / REJECT / SKIP verdicts of
+  checks 1–6, the first failing check deciding), the algorithm registry (`sha256d`, `scrypt`) with `Register` as
+  the hook for SNP-02, exact Z-bit arithmetic (integer scale table, target, weight, read-back, `Tally`, `Split`), the
+  unsigned `kind:1723` event and relay acceptance. Allocation-free verification on byte slices, including a pooled
+  scrypt cross-checked against `golang.org/x/crypto/scrypt`.
+- `snp02` Z-Chain: `sha256d-aux` and `scrypt-aux`, coinbase parsing, commitment, slot, aux trees, branches, proof
+  pack/unpack, merged-note build and verify (steps 1–4, the three locks of one record per header), hashrate from
+  shares.
+- `snp03` Announcement (`31724`, `31725`, `31726`), `snp04` Work Offer (`1726`), `snp05` Payout Receipts (`1727`,
+  audit findings, destination request, BOLT11 exact amount), `snp06` Mining Providers, `snp07` Node Service
+  Providers (gRPC code generated from `snp07.proto`, job assembly, client checks, NIP-98 call auth), `snp08` Ask
+  (rumors, `Apply`, the `Rig` engine, NIP-59 gift wrap), `snp09` Access Paid in Work (price header, binding, caller
+  proof, service checks, epochs), and `nip98`.
+- `testdata/vectors` (copied from `snps`), `scripts/check-vectors.sh` and a sync test; unit, property and fuzz
+  tests; benchmarks for verification.
 
 ### Removed
 
-- The pre-redesign `event` types and kinds — `RawSharenote` (35510),
-  `Invoice`/`Share` (35500-35505), `MinerIdentity`/`PoolIdentity` (10520/10521),
-  `Telemetry` (35502), `OperatorMessage` (35515) — and the obsolete
-  old-kind `validation_tests.json` fixture (operator messaging moves to NIP-17).
+- Every package no SNP defines: the old `snp01` (SNOT preimage, kind `1733`, float planning helpers), `snp02`
+  Identity (`10500`), `snp03` Work Offer (`1734`), `snp04` Accounting (`1735`), `snp05` Telemetry (`20500`), and
+  their legacy test data. The `github.com/ohstr/nmilat` dependency and its local `replace` are gone.
 
 ## [0.2.0] - 2026-11-02
 

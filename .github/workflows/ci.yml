@@ -22,8 +22,27 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - uses: actions/checkout@v4
+        with:
+          repository: soprinter/snps
+          path: .snps
+
+      - name: Vectors and proto in sync with snps
+        run: scripts/check-vectors.sh .snps/vectors
+
       - name: Vet
         run: go vet ./...
 
       - name: Test
-        run: go test ./...
+        run: go test -race ./...
+
+      - name: Fuzz (short)
+        run: |
+          for pkg in $(go list ./...); do
+            for f in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz' || true); do
+              go test -run '^$' -fuzz "^$f\$" -fuzztime 10s "$pkg"
+            done
+          done
+
+      - name: Benchmarks (smoke)
+        run: go test -run '^$' -bench . -benchtime 100x ./snp01 ./snp02

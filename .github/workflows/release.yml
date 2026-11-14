@@ -52,7 +52,7 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test ./...
+        run: go test -race ./...
 
       # No git event ever triggers a release by itself (see `on:` above,
       # workflow_dispatch only) and GitHub never auto-writes the release
@@ -145,4 +145,4 @@ jobs:
           cd "$tmp"
           go mod init scratch >/dev/null 2>&1 || true
           GOPROXY=proxy.golang.org GONOSUMCHECK=0 \
-            go list -m "github.com/soprinter/go-sharenote@v${VERSION}" || true
+            go list -m "github.com/soprinter/go-sharenote/v2@v${VERSION}" || true
