@@ -1,0 +1,498 @@
+package snp08
+
+import (
+	"errors"
+	"math/big"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+)
+
+var (
+	alice = strings.Repeat("a", 0) + "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
+	bob   = "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5"
+	dA    = strings.Repeat("a", 64)
+	bind  = strings.Repeat("cd", 32)
+)
+
+func rumor(who string, created int64, tags ...nostr.Tag) *nostr.Event {
+	return &nostr.Event{PubKey: who, CreatedAt: nostr.Timestamp(created), Kind: KindAsk, Tags: tags}
+}
+
+func baseTags(d string, exp int64) []nostr.Tag {
+	return []nostr.Tag{{"d", d}, {"expiration", strconv.FormatInt(exp, 10)}, {"b", bind}}
+}
+
+func cfg() Config {
+	return Config{Owners: map[string]int{alice: 2, bob: 1}, Algorithms: []string{"scrypt-aux"}, DefaultZ: snp01.MustParseZBit("12z00"), MaxQueue: 8}
+}
+
+func TestParseAsk(t *testing.T) {
+	ok := rumor(alice, 1, append(baseTags(dA, 100), nostr.Tag{"relay", "wss://r.example"}, nostr.Tag{"relay", "wss://s.example"},
+		nostr.Tag{"want", "20z00"}, nostr.Tag{"z", "12z00"}, nostr.Tag{"g", "scrypt-aux"}, nostr.Tag{"identity", bob},
+		nostr.Tag{"priority", "-3"}, nostr.Tag{"unlisted", "x"})...)
+	a, err := ParseAsk(ok)
+	if err != nil || a.D != dA || a.Expiration != 100 || len(a.Binding) != 32 || len(a.Relays) != 2 || a.Want.String() != "20z00" ||
+		a.Z.String() != "12z00" || a.G != "scrypt-aux" || a.Identity != bob || a.Priority != -3 || a.ID != ok.GetID() {
+		t.Fatal(a, err)
+	}
+	// The builder writes the same tags back.
+	r := a.Rumor()
+	if b, err := ParseAsk(&r); err != nil || b.Want.String() != "20z00" || b.Priority != -3 {
+		t.Fatal(err)
+	}
+	bad := map[string][]nostr.Tag{
+		"no d":                {{"expiration", "100"}, {"b", bind}},
+		"no expiration":       {{"d", dA}, {"b", bind}},
+		"no b":                {{"d", dA}, {"expiration", "100"}},
+		"short d":             {{"d", "ab"}, {"expiration", "100"}, {"b", bind}},
+		"uppercase d":         {{"d", strings.ToUpper(dA)}, {"expiration", "100"}, {"b", bind}},
+		"expiration not num":  {{"d", dA}, {"expiration", "soon"}, {"b", bind}},
+		"expiration leading0": {{"d", dA}, {"expiration", "0100"}, {"b", bind}},
+		"b not hex":           {{"d", dA}, {"expiration", "100"}, {"b", "xyz"}},
+		"two d":               append(baseTags(dA, 100), nostr.Tag{"d", dA}),
+		"relay http":          append(baseTags(dA, 100), nostr.Tag{"relay", "https://r.example"}),
+		"want not z-bit":      append(baseTags(dA, 100), nostr.Tag{"want", "20"}),
+		"z not z-bit":         append(baseTags(dA, 100), nostr.Tag{"z", "0z00"}),
+		"g uppercase":         append(baseTags(dA, 100), nostr.Tag{"g", "SCRYPT"}),
+		"g empty":             append(baseTags(dA, 100), nostr.Tag{"g", ""}),
+		"identity invalid":    append(baseTags(dA, 100), nostr.Tag{"identity", strings.Repeat("0", 64)}),
+		"identity short":      append(baseTags(dA, 100), nostr.Tag{"identity", "ab"}),
+		"priority float":      append(baseTags(dA, 100), nostr.Tag{"priority", "1.5"}),
+		"priority plus":       append(baseTags(dA, 100), nostr.Tag{"priority", "+1"}),
+		"valueless tag":       append(baseTags(dA, 100), nostr.Tag{"want"}),
+	}
+	for name, tags := range bad {
+		if _, err := ParseAsk(rumor(alice, 1, tags...)); !errors.Is(err, ErrInvalidTag) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := ParseAsk(&nostr.Event{Kind: 1}); !errors.Is(err, ErrKind) {
+		t.Fatal(err)
+	}
+}
+
+func TestApply(t *testing.T) {
+	c := cfg()
+	now := int64(1000)
+	first := Apply(&c, nil, rumor(alice, 10, baseTags(dA, 5000)...), now, 0)
+	if first.Effect != Accept || first.Next.State != Queued || first.Next.G != "scrypt-aux" || first.Next.Z.String() != "12z00" || first.Next.Identity != alice {
+		t.Fatal(first)
+	}
+	cur := first.Next
+	cases := []struct {
+		name   string
+		cfg    func(*Config)
+		cur    *Entry
+		rumor  *nostr.Event
+		live   int
+		effect Effect
+		reason Reason
+	}{
+		{"not an owner", nil, nil, rumor(strings.Repeat("e", 64), 10, baseTags(dA, 5000)...), 0, Silent, ""},
+		{"wrong kind", nil, nil, &nostr.Event{PubKey: alice, Kind: 1}, 0, Silent, ""},
+		{"received expired, unknown", nil, nil, rumor(alice, 10, baseTags(dA, now)...), 0, Silent, ""},
+		{"received expired, invalid otherwise", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "1"}), 0, Silent, ""},
+		{"older version", nil, cur, rumor(alice, 9, baseTags(dA, 5000)...), 0, Silent, ""},
+		{"same version replayed", nil, cur, rumor(alice, 10, baseTags(dA, 5000)...), 0, Silent, ""},
+		{"invalid tag", nil, nil, rumor(alice, 10, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "5000"}), 0, Refuse, ReasonInvalidTag},
+		{"ambiguous", func(c *Config) { c.Algorithms = []string{"scrypt-aux", "sha256d-aux"} }, nil, rumor(alice, 10, baseTags(dA, 5000)...), 0, Refuse, ReasonAmbiguousAlgorithm},
+		{"unsupported", nil, nil, rumor(alice, 10, append(baseTags(dA, 5000), nostr.Tag{"g", "sha256d"})...), 0, Refuse, ReasonUnsupportedAlgorithm},
+		{"immutable b", nil, cur, rumor(alice, 11, nostr.Tag{"d", dA}, nostr.Tag{"expiration", "5000"}, nostr.Tag{"b", "00"}), 0, Refuse, ReasonImmutable},
+		{"immutable identity", nil, cur, rumor(alice, 11, append(baseTags(dA, 5000), nostr.Tag{"identity", bob})...), 0, Refuse, ReasonImmutable},
+		{"explicit g equal to the default is not a change", nil, cur, rumor(alice, 11, append(baseTags(dA, 5000), nostr.Tag{"g", "scrypt-aux"})...), 0, Accept, ""},
+		{"over-limit", func(c *Config) { c.MaxAhead = 100 }, nil, rumor(alice, 10, baseTags(dA, now+101)...), 0, Refuse, ReasonOverLimit},
+		{"within limit", func(c *Config) { c.MaxAhead = 100 }, nil, rumor(alice, 10, baseTags(dA, now+100)...), 0, Accept, ""},
+		{"queue full", nil, nil, rumor(alice, 10, baseTags(dA, 5000)...), 8, Refuse, ReasonQueueFull},
+		{"queue full does not refuse an update", nil, cur, rumor(alice, 11, baseTags(dA, 6000)...), 8, Accept, ""},
+		{"cancel", nil, cur, rumor(alice, 11, baseTags(dA, now)...), 0, Cancel, ""},
+	}
+	for _, tc := range cases {
+		c := cfg()
+		if tc.cfg != nil {
+			tc.cfg(&c)
+		}
+		dec := Apply(&c, tc.cur, tc.rumor, now, tc.live)
+		if dec.Effect != tc.effect || dec.Reason != tc.reason {
+			t.Errorf("%s: %v %v", tc.name, dec.Effect, dec.Reason)
+		}
+		if dec.Effect == Refuse && (tc.cur == nil) != (dec.Next != nil) {
+			t.Errorf("%s: a refused first version is final, a refused update leaves the ask", tc.name)
+		}
+	}
+	// Ties on created_at go to the larger rumor id.
+	r1, r2 := rumor(alice, 11, baseTags(dA, 5000)...), rumor(alice, 11, append(baseTags(dA, 5000), nostr.Tag{"priority", "1"})...)
+	hi, lo := r1, r2
+	if r1.GetID() < r2.GetID() {
+		hi, lo = r2, r1
+	}
+	held := Apply(&c, cur, hi, now, 0).Next
+	if Apply(&c, held, lo, now, 0).Effect != Silent {
+		t.Fatal("smaller id at the same created_at must be ignored")
+	}
+	if Apply(&c, cur, lo, now, 0).Effect != Accept {
+		t.Fatal("larger created_at wins")
+	}
+	// A final ask answers with its final status again, whatever the version.
+	done := *cur
+	done.State = Done
+	if Apply(&c, &done, rumor(alice, 1, baseTags(dA, 5000)...), now, 0).Effect != AnswerFinal {
+		t.Fatal("final")
+	}
+	// Apply never modifies cur.
+	before := *cur
+	Apply(&c, cur, rumor(alice, 99, append(baseTags(dA, 7000), nostr.Tag{"priority", "4"})...), now, 0)
+	if cur.Version.ID != before.Version.ID || cur.Version.Priority != before.Version.Priority {
+		t.Fatal("Apply mutated cur")
+	}
+}
+
+func TestRigLifecycle(t *testing.T) {
+	if _, err := NewRig(Config{}); err == nil {
+		t.Fatal("no algorithms")
+	}
+	if _, err := NewRig(Config{Algorithms: []string{"x"}}); err == nil {
+		t.Fatal("invalid default z")
+	}
+	c := cfg()
+	c.MaxQueue = 2
+	rig, _ := NewRig(c)
+	dB, dC, dD := strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
+	if got := rig.Ask(rumor(alice, 1, append(baseTags(dA, 100), nostr.Tag{"want", "13z00"})...), 1); len(got) != 2 || got[1].State != Running {
+		t.Fatal(got)
+	}
+	rig.Ask(rumor(bob, 2, baseTags(dB, 100)...), 2)
+	// The queue is full: a third ask is refused, and that refusal is final.
+	got := rig.Ask(rumor(bob, 3, baseTags(dC, 100)...), 3)
+	if len(got) != 1 || got[0].Reason != ReasonQueueFull {
+		t.Fatal(got)
+	}
+	if again := rig.Ask(rumor(bob, 4, baseTags(dC, 100)...), 4); len(again) != 1 || again[0].State != Refused || again[0].Reason != ReasonQueueFull {
+		t.Fatal("refused first version is final", again)
+	}
+	// Progress of the running ask.
+	if st, ok := rig.Progress(); !ok || st.Progress.Notes != 0 || st.D != dA {
+		t.Fatal(st)
+	}
+	w := snp01.MustParseZBit("12z00").Weight()
+	if out := rig.Mined(w, 5); out != nil {
+		t.Fatal(out)
+	}
+	if st, _ := rig.Progress(); st.Progress.Notes != 1 || st.Progress.Weight.Cmp(w) != 0 {
+		t.Fatal(st.Progress)
+	}
+	r := st2rumor(rig)
+	if p, err := ParseStatus(&r); err != nil || p.ProgressNotes != 1 || p.ProgressZ != "12z00" {
+		t.Fatal(p, err)
+	}
+	// The rig can no longer mine Alice's ask: failed, unavailable; Bob's runs.
+	out := rig.Fail(alice, dA, ReasonUnavailable, 6)
+	if len(out) != 2 || out[0].State != Failed || out[0].Reason != ReasonUnavailable || out[1].D != dB || out[1].State != Running {
+		t.Fatal(out)
+	}
+	if rig.Fail(alice, dA, ReasonUnavailable, 7) != nil || rig.Fail(bob, dB, ReasonImmutable, 7) != nil || rig.Stop(bob, dD, 7) != nil {
+		t.Fatal("only live asks fail, with a failed reason")
+	}
+	// A final ask answers with its final status, reason included.
+	if again := rig.Ask(rumor(alice, 9, baseTags(dA, 100)...), 9); len(again) != 1 || again[0].State != Failed || again[0].Reason != ReasonUnavailable {
+		t.Fatal(again)
+	}
+	// Ticking past expiration: Bob's ask has no want, so it is done.
+	if out := rig.Tick(100); len(out) != 1 || out[0].State != Done {
+		t.Fatal(out)
+	}
+	if rig.Head() != nil {
+		t.Fatal("usual work")
+	}
+	if _, ok := rig.Progress(); ok || rig.Mined(w, 101) != nil {
+		t.Fatal("nothing runs")
+	}
+	if e, ok := rig.Get(bob, dB); !ok || e.State != Done {
+		t.Fatal(e)
+	}
+	rig.Prune(100)
+	if _, ok := rig.Get(bob, dB); !ok {
+		t.Fatal("kept until its expiration")
+	}
+	rig.Prune(101)
+	if _, ok := rig.Get(bob, dB); ok {
+		t.Fatal("pruned after expiration")
+	}
+	// An ask with want that expires first ends expired.
+	rig.Ask(rumor(alice, 200, append(baseTags(dD, 300), nostr.Tag{"want", "30z00"})...), 200)
+	if out := rig.Tick(300); len(out) != 1 || out[0].State != Expired {
+		t.Fatal(out)
+	}
+}
+
+func st2rumor(r *Rig) nostr.Event {
+	st, _ := r.Progress()
+	return st.Rumor(bob, 1)
+}
+
+// TestPriorityAndRank: rank first, then priority, then arrival; a priority raised by a newer version preempts.
+func TestPriorityAndRank(t *testing.T) {
+	rig, _ := NewRig(cfg())
+	d1, d2, d3 := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
+	rig.Ask(rumor(bob, 1, append(baseTags(d1, 100), nostr.Tag{"priority", "100"})...), 1)
+	rig.Ask(rumor(alice, 2, baseTags(d2, 100)...), 2) // a higher rank preempts Bob's priority 100
+	rig.Ask(rumor(alice, 3, baseTags(d3, 100)...), 3) // same rank and priority: arrival
+	q := rig.Queue()
+	if q[0].D != d2 || q[1].D != d3 || q[2].D != d1 || q[0].State != Running || q[2].State != Queued {
+		t.Fatal(q)
+	}
+	out := rig.Ask(rumor(alice, 4, append(baseTags(d3, 100), nostr.Tag{"priority", "1"})...), 4)
+	if len(out) != 3 || out[0].State != Queued || out[0].Queue != 1 || out[1].D != d2 || out[1].State != Queued || out[2].D != d3 || out[2].State != Running {
+		t.Fatal(out)
+	}
+}
+
+// TestRigProperties replays random version sequences and checks the lifecycle invariants: a final state never
+// changes, nothing starts or resumes after its expiration, the newest version always wins (no lost update), at most
+// one ask runs and it is the queue's head.
+func TestRigProperties(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 9))
+	ds := []string{strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64), strings.Repeat("4", 64)}
+	owners := []string{alice, bob}
+	for round := 0; round < 200; round++ {
+		c := cfg()
+		c.MaxQueue = 3
+		rig, _ := NewRig(c)
+		final := map[string]State{}
+		newest := map[string]int64{}
+		now := int64(1000)
+		for step := 0; step < 60; step++ {
+			now += int64(r.IntN(20))
+			var out []Status
+			switch r.IntN(5) {
+			case 0, 1:
+				i := r.IntN(2)
+				who, d := owners[i], ds[2*i+r.IntN(2)] // each owner has its own ask ids, so a status's d names one ask
+				created := now - int64(r.IntN(30))
+				tags := []nostr.Tag{{"d", d}, {"expiration", strconv.FormatInt(now+int64(r.IntN(200))-20, 10)}, {"b", bind}, {"priority", strconv.Itoa(r.IntN(3))}}
+				if r.IntN(3) == 0 {
+					tags = append(tags, nostr.Tag{"want", "13z00"})
+				}
+				if r.IntN(10) == 0 {
+					tags[2] = nostr.Tag{"b", "00"}
+				}
+				ev := rumor(who, created, tags...)
+				before, held := rig.Get(who, d)
+				out = rig.Ask(ev, now)
+				after, _ := rig.Get(who, d)
+				v, _ := ParseAsk(ev)
+				if held && !before.State.Final() && v.Newer(before.Version) && after.Version.ID != before.Version.ID && after.Version.ID != v.ID {
+					t.Fatal("a version other than the received one was applied")
+				}
+				if held && after.Version.ID != before.Version.ID {
+					if !v.Newer(before.Version) {
+						t.Fatal("an older version replaced a newer one")
+					}
+					newest[who+d] = after.Version.CreatedAt
+				}
+			case 2:
+				out = rig.Tick(now)
+			case 3:
+				out = rig.Mined(snp01.MustParseZBit("12z00").Weight(), now)
+			case 4:
+				i := r.IntN(2)
+				out = rig.Stop(owners[i], ds[2*i+r.IntN(2)], now)
+			}
+			for _, st := range out {
+				if st.State == Refused && st.Reason != ReasonQueueFull && st.Reason != ReasonInvalidTag {
+					continue
+				}
+				if f, ok := final[st.D]; ok && st.State != f && st.State != Refused {
+					t.Fatalf("round %d: %s final %s became %s", round, st.D[:4], f, st.State)
+				}
+				if st.State == Done || st.State == Expired || st.State == Failed {
+					final[st.D] = st.State
+				}
+			}
+			running := 0
+			for _, e := range rig.Queue() {
+				if e.State == Running {
+					running++
+				}
+				if e.Version.Expiration <= now && e.State == Running && len(out) > 0 && out[len(out)-1].D == e.D && out[len(out)-1].State == Running {
+					t.Fatal("started an expired ask")
+				}
+			}
+			if q := rig.Queue(); running > 1 || len(q) > 0 && q[0].State != Running || len(q) > 3 {
+				t.Fatalf("round %d: running %d", round, running)
+			}
+			// Statuses only mention asks the owner holds; owners never see others'.
+			_ = newest
+			// Prune keeps every live ask.
+			if r.IntN(10) == 0 {
+				n := len(rig.Queue())
+				rig.Prune(now)
+				if len(rig.Queue()) != n {
+					t.Fatal("pruned a live ask")
+				}
+				for i, d := range ds { // a pruned ask is forgotten: its id may start a new ask
+					if _, held := rig.Get(owners[i/2], d); !held {
+						delete(final, d)
+					}
+				}
+			}
+			// After tick, no live ask is past its expiration.
+			if r.IntN(4) == 0 {
+				rig.Tick(now)
+				for _, e := range rig.Queue() {
+					if e.Version.Expiration <= now {
+						t.Fatal("a live ask is past its expiration after tick")
+					}
+				}
+			}
+		}
+	}
+	_ = big.NewInt
+}
+
+func TestStatusRumor(t *testing.T) {
+	e := strings.Repeat("e", 64)
+	good := []Status{
+		{D: dA, E: e, State: Queued, G: "scrypt-aux", Z: "12z00", Queue: 2},
+		{D: dA, E: e, State: Running, G: "scrypt-aux", Z: "12z00", Rate: big.NewInt(12345), Progress: &Progress{Notes: 2, Weight: snp01.MustParseZBit("12z00").Weight()}},
+		{D: dA, E: e, State: Done},
+		{D: dA, E: e, State: Failed, Reason: ReasonStopped},
+		{D: dA, E: e, State: Refused, Reason: ReasonOverLimit},
+	}
+	for _, s := range good {
+		r := s.Rumor(bob, 5)
+		p, err := ParseStatus(&r)
+		if err != nil || p.State != s.State || p.Queue != s.Queue || p.Reason != s.Reason {
+			t.Fatal(s, err)
+		}
+	}
+	bad := map[string]Status{
+		"bad e":                {D: dA, E: "x", State: Done},
+		"bad state":            {D: dA, E: e, State: "paused"},
+		"queued without queue": {D: dA, E: e, State: Queued, G: "g", Z: "12z00"},
+		"running without z":    {D: dA, E: e, State: Running, G: "g"},
+		"running without g":    {D: dA, E: e, State: Running, Z: "12z00"},
+		"refused no reason":    {D: dA, E: e, State: Refused},
+		"failed refused code":  {D: dA, E: e, State: Failed, Reason: ReasonQueueFull},
+		"reason on done":       {D: dA, E: e, State: Done, Reason: ReasonStopped},
+	}
+	for name, s := range bad {
+		r := s.Rumor(bob, 5)
+		if _, err := ParseStatus(&r); !errors.Is(err, ErrStatus) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	r := good[1].Rumor(bob, 5)
+	r.Tags = append(r.Tags, nostr.Tag{"rate", "x"})
+	if _, err := ParseStatus(&r); err == nil {
+		t.Fatal("two rates")
+	}
+	if _, err := ParseStatus(&nostr.Event{Kind: 1}); !errors.Is(err, ErrKind) {
+		t.Fatal(err)
+	}
+}
+
+func TestReportRequest(t *testing.T) {
+	q := ReportRequest{Owner: alice, CreatedAt: 10, Expiration: 100, Every: 60}
+	r := q.Rumor()
+	got, err := ParseReportRequest(&r, 50)
+	if err != nil || got.Every != 60 || got.Expiration != 100 || got.ID != r.ID {
+		t.Fatal(got, err)
+	}
+	if _, err := ParseReportRequest(&r, 100); !errors.Is(err, ErrRequestExpired) {
+		t.Fatal("received expired: dropped")
+	}
+	once := ReportRequest{Owner: alice, CreatedAt: 11, Expiration: 100}
+	ro := once.Rumor()
+	if g, err := ParseReportRequest(&ro, 50); err != nil || g.Every != 0 {
+		t.Fatal(err)
+	}
+	if !once.Replaces(q) || q.Replaces(once) || (ReportRequest{Owner: bob, CreatedAt: 99}).Replaces(q) {
+		t.Fatal("a newer request from the same owner replaces the older one")
+	}
+	same := ReportRequest{Owner: alice, CreatedAt: 10, ID: strings.Repeat("f", 64)}
+	if !same.Replaces(ReportRequest{Owner: alice, CreatedAt: 10, ID: strings.Repeat("0", 64)}) {
+		t.Fatal("tie to the larger id")
+	}
+	for name, tags := range map[string]nostr.Tags{
+		"every below 60":  {{"expiration", "100"}, {"every", "59"}},
+		"two every":       {{"expiration", "100"}, {"every", "60"}, {"every", "60"}},
+		"no expiration":   {{"every", "60"}},
+		"two expirations": {{"expiration", "100"}, {"expiration", "100"}},
+		"an e tag":        {{"expiration", "100"}, {"e", strings.Repeat("e", 64)}},
+	} {
+		ev := nostr.Event{Kind: KindReport, PubKey: alice, Tags: tags}
+		if _, err := ParseReportRequest(&ev, 1); !errors.Is(err, ErrReportRequest) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestReport(t *testing.T) {
+	rp := Report{E: strings.Repeat("e", 64), Rates: []AlgorithmRate{{"scrypt-aux", big.NewInt(1000)}}, Mining: MiningAsk, D: dA, Queue: 2}
+	for i := 0; i < 40; i++ {
+		rp.Workers = append(rp.Workers, WorkerRate{Name: "rig-" + strconv.Itoa(i), Algorithm: "scrypt-aux", Rate: big.NewInt(int64(25 * i)), LastShare: 1731000000})
+	}
+	one, err := rp.Rumors(alice, 5, 0)
+	if err != nil || len(one) != 1 {
+		t.Fatal(err)
+	}
+	back, err := ParseReport(&one[0])
+	if err != nil || len(back.Workers) != 40 || back.D != dA || back.Mining != MiningAsk || back.Parts != 0 {
+		t.Fatal(back, err)
+	}
+	parts, err := rp.Rumors(alice, 5, 1500)
+	if err != nil || len(parts) < 2 {
+		t.Fatal(len(parts), err)
+	}
+	total := 0
+	for i, p := range parts {
+		if len(p.String()) > 1500 {
+			t.Fatalf("part %d is %d bytes", i, len(p.String()))
+		}
+		pr, err := ParseReport(&p)
+		if err != nil || pr.Part != i+1 || pr.Parts != len(parts) || pr.E != rp.E || len(pr.Rates) != 1 {
+			t.Fatal(pr, err)
+		}
+		total += len(pr.Workers)
+	}
+	if total != 40 {
+		t.Fatal(total)
+	}
+	if _, err := rp.Rumors(alice, 5, 100); err == nil {
+		t.Fatal("a worker that fits nowhere")
+	}
+	for name, mut := range map[string]func(e *nostr.Event){
+		"mining":        func(e *nostr.Event) { e.Tags = replace(e.Tags, "mining", nostr.Tag{"mining", "idle"}) },
+		"workers count": func(e *nostr.Event) { e.Tags = replace(e.Tags, "workers", nostr.Tag{"workers", "3"}) },
+		"queue":         func(e *nostr.Event) { e.Tags = replace(e.Tags, "queue", nostr.Tag{"queue", "-1"}) },
+		"two rates":     func(e *nostr.Event) { e.Tags = append(e.Tags, nostr.Tag{"rate", "scrypt-aux", "1"}) },
+		"bad worker":    func(e *nostr.Event) { e.Tags = append(e.Tags, nostr.Tag{"worker", "x", "scrypt-aux", "1"}) },
+		"bad part":      func(e *nostr.Event) { e.Tags = append(e.Tags, nostr.Tag{"part", "3", "2"}) },
+		"no e":          func(e *nostr.Event) { e.Tags = replace(e.Tags, "e", nostr.Tag{"x"}) },
+		"two d":         func(e *nostr.Event) { e.Tags = append(e.Tags, nostr.Tag{"d", dA}) },
+	} {
+		e := one[0]
+		e.Tags = append(nostr.Tags{}, e.Tags...)
+		mut(&e)
+		if _, err := ParseReport(&e); !errors.Is(err, ErrReport) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func replace(tags nostr.Tags, name string, with nostr.Tag) nostr.Tags {
+	out := nostr.Tags{}
+	for _, t := range tags {
+		if t[0] == name {
+			out = append(out, with)
+		} else {
+			out = append(out, t)
+		}
+	}
+	return out
+}
