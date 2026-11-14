@@ -1,0 +1,206 @@
+package snp07
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+)
+
+const nspURL = "https://nsp.example"
+
+// fakeNSP serves the vector template, the vector note as a known block, and two chain events.
+type fakeNSP struct {
+	snp07v1.UnimplementedTemplatesServer
+	tpl  *snp07v1.Template
+	seen []string // client keys per call
+}
+
+func (f *fakeNSP) record(ctx context.Context) {
+	k, _ := ClientKey(ctx)
+	f.seen = append(f.seen, k)
+}
+
+func (f *fakeNSP) WorkStream(req *snp07v1.WorkRequest, s grpc.ServerStreamingServer[snp07v1.Template]) error {
+	f.record(s.Context())
+	return s.Send(f.tpl)
+}
+
+func (f *fakeNSP) SubmitBlock(ctx context.Context, req *snp07v1.BlockSubmission) (*snp07v1.BlockResult, error) {
+	f.record(ctx)
+	if req.GetTemplateId() != f.tpl.GetId() {
+		return nil, TemplateNotFound(req.GetTemplateId())
+	}
+	n, err := CheckSubmission(req.GetNote(), f.tpl.GetBits())
+	if err != nil {
+		return nil, err
+	}
+	return &snp07v1.BlockResult{Block: hex.EncodeToString(n.H[:]), Accepted: true}, nil
+}
+
+func (f *fakeNSP) ChainEvents(req *snp07v1.ChainEventsRequest, s grpc.ServerStreamingServer[snp07v1.ChainEvent]) error {
+	f.record(s.Context())
+	return s.Send(&snp07v1.ChainEvent{Type: snp07v1.ChainEvent_CONNECTED, Height: 42})
+}
+
+func serve(t *testing.T, v *Verifier) (*fakeNSP, *grpc.ClientConn) {
+	m, _ := good(t)
+	nsp := &fakeNSP{tpl: m}
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer(grpc.UnaryInterceptor(v.UnaryInterceptor()), grpc.StreamInterceptor(v.StreamInterceptor()))
+	snp07v1.RegisterTemplatesServer(srv, nsp)
+	go srv.Serve(lis)
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///bufnet", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return nsp, conn
+}
+
+func TestAuthenticatedCalls(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	nsp, conn := serve(t, &Verifier{BaseURL: nspURL})
+	c := NewClient(conn, sk, nspURL)
+	ctx := t.Context()
+
+	ws, err := c.WorkStream(ctx, &snp07v1.WorkRequest{Chain: "12", Algorithm: "sha256d-aux", PayoutScript: []byte{0x51}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tpl, err := ws.Recv(); err != nil || tpl.GetId() != "t1" {
+		t.Fatal(tpl, err)
+	}
+	ce, err := c.ChainEvents(ctx, &snp07v1.ChainEventsRequest{Chain: "12"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := ce.Recv(); err != nil || ev.GetHeight() != 42 {
+		t.Fatal(ev, err)
+	}
+	v, _ := loadVec(t)
+	res, err := c.SubmitBlock(ctx, &snp07v1.BlockSubmission{TemplateId: "t1", Note: unhex(t, v.Note.Record)})
+	if err != nil || !res.GetAccepted() || res.GetBlock() != v.Note.H {
+		t.Fatal(res, err)
+	}
+	if _, err := c.SubmitBlock(ctx, &snp07v1.BlockSubmission{TemplateId: "gone", Note: unhex(t, v.Note.Record)}); status.Code(err) != codes.NotFound {
+		t.Fatal(err)
+	}
+	if _, err := c.SubmitBlock(ctx, &snp07v1.BlockSubmission{TemplateId: "t1", Note: []byte("not a note")}); status.Code(err) != codes.InvalidArgument {
+		t.Fatal(err)
+	}
+	if len(nsp.seen) != 5 {
+		t.Fatal(nsp.seen)
+	}
+	for _, k := range nsp.seen {
+		if k != pk {
+			t.Fatalf("client key %q, want %q", k, pk)
+		}
+	}
+	// An empty request still carries a payload tag over its (empty) serialization.
+	if _, err := c.WorkStream(ctx, &snp07v1.WorkRequest{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRefusedCalls(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	_, conn := serve(t, &Verifier{BaseURL: nspURL})
+	raw := snp07v1.NewTemplatesClient(conn)
+	ctx := t.Context()
+	req := &snp07v1.BlockSubmission{TemplateId: "t1", Note: []byte{1}}
+	now := time.Now()
+	unauth := func(name string, ctx context.Context) {
+		t.Helper()
+		_, err := raw.SubmitBlock(ctx, req)
+		if status.Code(err) != codes.Unauthenticated {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	unauth("no metadata", ctx)
+	unauth("not Nostr", metadata.AppendToOutgoingContext(ctx, MetadataKey, "Bearer x"))
+	wrongURL, _ := WithAuth(ctx, sk, "https://other.example", snp07v1.Templates_SubmitBlock_FullMethodName, req, now)
+	unauth("wrong url", wrongURL)
+	wrongMethod, _ := WithAuth(ctx, sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, req, now)
+	unauth("u of another method", wrongMethod)
+	wrongPayload, _ := WithAuth(ctx, sk, nspURL, snp07v1.Templates_SubmitBlock_FullMethodName, &snp07v1.BlockSubmission{TemplateId: "t2"}, now)
+	unauth("payload of another message", wrongPayload)
+	old, _ := WithAuth(ctx, sk, nspURL, snp07v1.Templates_SubmitBlock_FullMethodName, req, now.Add(-2*time.Minute))
+	unauth("expired", old)
+	twice, _ := WithAuth(ctx, sk, nspURL, snp07v1.Templates_SubmitBlock_FullMethodName, req, now)
+	twice, _ = WithAuth(twice, sk, nspURL, snp07v1.Templates_SubmitBlock_FullMethodName, req, now)
+	unauth("two authorizations", twice)
+
+	// A streaming call is refused when its request is received, with the same code.
+	streamCtx, _ := WithAuth(ctx, sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, &snp07v1.WorkRequest{Chain: "a"}, now)
+	ws, err := raw.WorkStream(streamCtx, &snp07v1.WorkRequest{Chain: "b"})
+	if err == nil {
+		_, err = ws.Recv()
+	}
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatal("stream with a wrong payload", err)
+	}
+}
+
+func TestAuthorizeHook(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	_, conn := serve(t, &Verifier{BaseURL: nspURL, Now: time.Now, Authorize: func(context.Context, string) error {
+		return status.Error(codes.PermissionDenied, "not on the list")
+	}})
+	c := NewClient(conn, sk, nspURL)
+	c.Now = time.Now
+	if _, err := c.SubmitBlock(t.Context(), &snp07v1.BlockSubmission{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatal(err)
+	}
+	ce, err := c.ChainEvents(t.Context(), &snp07v1.ChainEventsRequest{})
+	if err == nil {
+		_, err = ce.Recv()
+	}
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatal(err)
+	}
+	if _, ok := ClientKey(context.Background()); ok {
+		t.Fatal("no key outside a call")
+	}
+	// A bad secret key fails before any call.
+	bad := NewClient(conn, "zz", nspURL)
+	if _, err := bad.SubmitBlock(t.Context(), &snp07v1.BlockSubmission{}); err == nil || errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := bad.WorkStream(t.Context(), &snp07v1.WorkRequest{}); err == nil {
+		t.Fatal("bad key stream")
+	}
+	if _, err := bad.ChainEvents(t.Context(), &snp07v1.ChainEventsRequest{}); err == nil {
+		t.Fatal("bad key stream")
+	}
+}
+
+func TestAuthEventShape(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	ev, err := AuthEvent(sk, nspURL, snp07v1.Templates_ChainEvents_FullMethodName, &snp07v1.ChainEventsRequest{Chain: "x"}, time.Unix(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Kind != 27235 || ev.Tags.GetFirst([]string{"u"}).Value() != nspURL+"/snp07.v1.Templates/ChainEvents" ||
+		ev.Tags.GetFirst([]string{"method"}).Value() != "POST" || ev.Tags.GetFirst([]string{"payload"}) != nil {
+		t.Fatal(ev)
+	}
+	ev, _ = AuthEvent(sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, &snp07v1.WorkRequest{Chain: "x"}, time.Unix(1, 0))
+	if ev.Tags.GetFirst([]string{"payload"}) == nil {
+		t.Fatal("WorkRequest needs a payload tag")
+	}
+}
