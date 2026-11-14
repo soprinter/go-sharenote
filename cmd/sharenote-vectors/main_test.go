@@ -1,0 +1,188 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"testing"
+
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
+)
+
+// outcomes runs the CLI over a file and decodes its canonical output.
+func outcomes(t *testing.T, path string) map[string]any {
+	t.Helper()
+	o, err := run(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := canonical(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b[len(b)-1] != '\n' {
+		t.Fatal("no trailing newline")
+	}
+	again, _ := canonical(o)
+	if string(again) != string(b) {
+		t.Fatal("not deterministic")
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func expected(t *testing.T, name string) map[string]any {
+	var m map[string]any
+	vectors.Load(t, name, &m)
+	return m
+}
+
+func list(m map[string]any, k string) []any { l, _ := m[k].([]any); return l }
+
+// TestVectorOutcomes: the CLI's outcomes agree with what each vector file states.
+func TestVectorOutcomes(t *testing.T) {
+	dir := vectors.Dir()
+	t.Run("snp01", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp01.json")), expected(t, "snp01.json")
+		for i, r := range list(want, "records") {
+			if g := list(got, "records")[i].(map[string]any); g["verdict"] != r.(map[string]any)["verdict"] {
+				t.Errorf("record %d: %v", i, g)
+			}
+		}
+		for i, r := range list(want, "events") {
+			if g := list(got, "events")[i].(map[string]any); g["verdict"] != r.(map[string]any)["verdict"] {
+				t.Errorf("event %d: %v", i, g)
+			}
+		}
+		for i, r := range list(want, "split") {
+			if g := list(got, "split")[i].(map[string]any); !reflect.DeepEqual(g["shares"], r.(map[string]any)["shares"]) {
+				t.Errorf("split %d: %v", i, g)
+			}
+		}
+	})
+	t.Run("snp02", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp02-merged.json")), expected(t, "snp02-merged.json")
+		for i, v := range list(want, "vectors") {
+			g, w := list(got, "vectors")[i].(map[string]any), v.(map[string]any)
+			if g["H"] != w["H"] || g["aux_root"] != w["aux_root"] {
+				t.Errorf("vector %d", i)
+			}
+			for j, r := range list(w, "rejects") {
+				if gr := list(g, "rejects")[j].(map[string]any); gr["check"] != r.(map[string]any)["check"] {
+					t.Errorf("reject %v: %v", r.(map[string]any)["case"], gr)
+				}
+			}
+		}
+	})
+	t.Run("snp04", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp04.json")), expected(t, "snp04.json")
+		for i, r := range list(want, "invalid_offers") {
+			if g := list(got, "invalid_offers")[i].(map[string]any); g["rule"] != r.(map[string]any)["rule"] {
+				t.Errorf("%v", g)
+			}
+		}
+		for i, r := range list(want, "not_answering") {
+			if g := list(got, "not_answering")[i].(map[string]any); g["fails"] != r.(map[string]any)["fails_check"] {
+				t.Errorf("%v", g)
+			}
+		}
+		amounts := want["split"].(map[string]any)["amounts"].(map[string]any)
+		for name, c := range want["contributions"].(map[string]any) {
+			id := c.(map[string]any)["identity"].(string)
+			if got["split"].(map[string]any)[id] != amounts[name] {
+				t.Errorf("%s: %v", name, got["split"])
+			}
+		}
+	})
+	t.Run("snp05", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp05.json")), expected(t, "snp05.json")
+		for i, r := range list(want, "receipts") {
+			exp := []string{}
+			for _, e := range list(r.(map[string]any), "expect") {
+				exp = append(exp, e.(string))
+			}
+			sort.Strings(exp)
+			g := list(got, "receipts")[i].(map[string]any)
+			gs := []string{}
+			for _, e := range list(g, "findings") {
+				gs = append(gs, e.(string))
+			}
+			if !reflect.DeepEqual(gs, exp) {
+				t.Errorf("%v: %v", g["case"], gs)
+			}
+		}
+		dr := want["destination_request"].(map[string]any)
+		for i, inv := range list(dr, "invoices") {
+			if g := list(got["destination_request"].(map[string]any), "invoices")[i].(map[string]any); g["pay"] != inv.(map[string]any)["pay"] {
+				t.Errorf("%v", g)
+			}
+		}
+	})
+	t.Run("snp06", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp06.json")), expected(t, "snp06.json")
+		for i, r := range list(want, "rejected") {
+			if g := list(got, "rejected")[i].(map[string]any); g["check"] != r.(map[string]any)["check"] {
+				t.Errorf("%v", g)
+			}
+		}
+		if got["order"].(map[string]any)["cost"] != want["cost"].(map[string]any)["amount"] {
+			t.Error("cost")
+		}
+	})
+	t.Run("snp07", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp07.json")), expected(t, "snp07.json")
+		for i, r := range list(want, "dropped") {
+			if g := list(got, "dropped")[i].(map[string]any); g["check"] != r.(map[string]any)["check"] {
+				t.Errorf("%v", g)
+			}
+		}
+		j, wj := got["job"].(map[string]any), want["job"].(map[string]any)
+		for _, k := range []string{"coinbase", "header", "merkle_root", "commitment"} {
+			if j[k] != wj[k] {
+				t.Errorf("job %s", k)
+			}
+		}
+		if j["note"] != want["note"].(map[string]any)["record"] || got["template"].(map[string]any)["check"] != nil {
+			t.Error("note or template")
+		}
+	})
+	t.Run("snp08", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp08.json")), expected(t, "snp08.json")
+		for i, s := range list(want, "steps") {
+			g := list(got, "steps")[i].(map[string]any)
+			if exp := list(s.(map[string]any), "expect"); !reflect.DeepEqual(list(g, "statuses"), append([]any{}, exp...)) {
+				t.Errorf("%v: %v", g["case"], g["statuses"])
+			}
+		}
+	})
+	t.Run("snp09", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "snp09.json")), expected(t, "snp09.json")
+		for i, p := range list(want, "payments") {
+			g, w := list(got, "payments")[i].(map[string]any), p.(map[string]any)
+			if g["status"] != w["status"] || g["error"] != w["error"] || g["check"] != w["check"] {
+				t.Errorf("%v: %v", w["case"], g)
+			}
+		}
+		if got["price"].(map[string]any)["header"] != want["price_header"] {
+			t.Error("header")
+		}
+	})
+	t.Run("extra", func(t *testing.T) {
+		got := outcomes(t, filepath.Join("..", "..", "scripts", "parity", "extra.json"))
+		if len(list(got, "cases")) < 50 {
+			t.Fatal("extra cases")
+		}
+	})
+	t.Run("unknown file", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "other.json")
+		os.WriteFile(p, []byte("{}"), 0o600)
+		if _, err := run(p); err == nil {
+			t.Fatal("unknown file accepted")
+		}
+	})
+}

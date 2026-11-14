@@ -1,0 +1,142 @@
+# Cross-SDK parity
+
+`run.sh` drives the three Sharenote SDKs over the same inputs and fails on any difference in what they compute:
+
+| SDK | CLI |
+|---|---|
+| go-sharenote | `go run ./cmd/sharenote-vectors <file>` |
+| sharenotejs | `node scripts/vectors-cli.mjs <file>` (needs `npm run build`) |
+| sharenotelib | `python -m sharenotelib.vectors_cli <file>` |
+
+Each CLI reads one JSON file — an `snps` vector file (`testdata/vectors/*.json`) or [`extra.json`](./extra.json) —
+runs its own code on the inputs (never echoing an expected value) and prints one **canonical JSON** document of its
+outcomes. `run.sh` compares the three byte for byte and prints a diff on a mismatch.
+
+## Running
+
+The three repositories must be checked out side by side, with their dependencies installed:
+
+```
+soprinter/
+  go-sharenote/     # this repository (or a worktree of it)
+  sharenotejs/      # npm ci && npm run build
+  sharenotelib/     # python -m venv .venv && .venv/bin/pip install -e . idna
+```
+
+```
+scripts/parity/run.sh                 # JS_DIR and PY_DIR default to ../sharenotejs and ../sharenotelib
+JS_DIR=… PY_DIR=… PYTHON=… scripts/parity/run.sh
+```
+
+CI jobs check out the sibling repositories next to the one under test and run `scripts/parity/run.sh` from a
+go-sharenote checkout (see each SDK's `.github/workflows/ci.yml`).
+
+## Canonical JSON
+
+UTF-8, object keys sorted, no whitespace (`separators=(",", ":")`), no ASCII escaping of non-ASCII text and no HTML
+escaping, one trailing newline. Hex is lowercase. Integers that may exceed 2^53 (weights, targets as decimals,
+amounts) are **decimal strings**; counts, check numbers, Z-bit parts, epochs and small amounts are JSON numbers as
+noted. An absent value is `null`, never a missing key, unless noted.
+
+## Outcomes per file
+
+The top-level object has one key per section below.
+
+### `snp01.json`
+
+- `zbits`: per case, `{"zbit", "target", "weight"}` — the Z-bit parsed and re-formatted, its target as 64 hex
+  digits, its weight as a decimal string.
+- `readback`: per case, `{"zbit"}` read back from `target`.
+- `adding`: per case, `{"weight", "zbit"}` — the exact sum of the notes' weights and its read-back.
+- `records`: per case, `{"case", "verdict", "check", "H"}` — SNP-01 checks 1–5; `check` the deciding check number
+  (`null` when ATTRIBUTED), `H` hex when ATTRIBUTED else `null`.
+- `worked_example`: `{"verdict", "H"}`.
+- `events`: per case, `{"case", "verdict", "check"}` — relay acceptance, checks 1–6.
+- `split`: per case, `{"shares": [n…]}` — recipient *i* has the weight of `notes[i]` and smallest H the integer *i*.
+
+### `snp02-merged.json`
+
+- `vectors`: per vector, `{"algorithm", "verdict", "H", "zchain_hash", "slot", "aux_root", "rejects"}`; `rejects`
+  per case `{"case", "verdict", "check"}` where `check` is the failing step of SNP-02 check 5 as text, `"5.1"`…`"5.4"`.
+- `skip`: `{"verdict"}`.
+
+### `snp03.json`
+
+Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
+
+- `provider`: `{"valid", "address", "url", "max", "g": [[alg, zbit]…], "price": [[amount, unit, alg, zbit]…]}`
+- `nsp`: `{"valid", "address", "chains": […], "g": […], "url", "fee"}` (`fee` a number, `null` when absent)
+- `pay`, `pay_lightning`: `{"valid", "address", "d", "pay": [[method, destination]…], "min": [amount, unit] | null,
+  "relays": […], "content"}`
+
+### `snp04.json`
+
+- `offer`: `{"valid", "mode", "algorithm", "z", "reward": [amount, unit] | null}`; `mode` is `offer`, `target` or
+  `via`.
+- `invalid_offers`: per case, `{"case", "rule"}` — the first rule broken, in the spec's words (the vector's `rule`).
+- `notes`: per case, `{"worker", "answers", "H"}`.
+- `not_answering`: per case, `{"case", "answers", "fails"}` — `fails` the answer check, in the spec's words.
+- `duplicate`: `{"counted"}` — whether adding it after `notes` counts it again.
+- `contributions`: `{<identity hex>: {"weight", "zbit", "count"}}` over `notes` and `duplicate`.
+- `split`: `{<identity hex>: amount}` (amount a number).
+- `on_target`: `{"mode", "answering": [{"answers"}…]}`.
+- `via_events`: `{"mode", "answering": [{"answers"}…], "not_answering": [{"case", "answers", "fails"}…]}`.
+
+### `snp05.json`
+
+- `receipts`: per case, `{"case", "findings": [kind…]}` — the audit's finding kinds, sorted, deduplicated
+  (`["consistent"]` when none).
+- `equivocation`: `{"equivocated", "second_receipt_alone": [kind…]}`.
+- `destination_request`: `{"owed_msat", "invoices": [{"case", "pay"}…]}` — `owed_msat` a number from the parsed
+  request (its id computed first); `pay` when the HRP is on `lnbc` and for exactly the amount owed.
+
+### `snp06.json`
+
+- `order`: `{"valid", "cost", "unit"}` — the order against the announcement's terms (parsed by the SNP-03 code), and
+  its cost cap (`cost` a number).
+- `delivered`: per note, `{"passes", "H"}`, one checker for the order.
+- `rejected`: per case, `{"case", "check"}` — a fresh checker for the order with `count` 10 sharing the received
+  store of `delivered`; `check` the failing delivery check, `null` when it passes (`"filled"` for a passing note
+  after `count` passing ones, here and in `extra.json`).
+
+### `snp07.json`
+
+- `template`: `{"check"}` — the client checks on the good template (`null` = mine it).
+- `dropped`: per case, `{"case", "check"}`.
+- `job`: `{"zchain_hash", "aux_root", "commitment", "coinbase", "merkle_root", "header", "note", "verdict", "H",
+  "is_block"}` — built for the job's identity, Z-bit, binding and algorithm with its extra-nonce; the header nonce is
+  the last 4 bytes of the vector's header (little-endian), an input of the miner.
+
+### `snp08.json`
+
+- `steps`: per step, `{"case", "statuses": [status…]}` — a rig built from `rig`, the steps fed in order. A status has
+  the keys `d`, `e`, `state` and only those of `g`, `z`, `queue` (number), `progress` (`[notes, zbit]`), `rate`
+  (string), `reason` that it carries.
+
+### `snp09.json`
+
+- `price`: `{"valid", "header", "prices": [[g, z]…], "epoch", "until", "period", "max", "size", "keyed", "session"}`
+  — the header parsed (defaults applied: `size` 256, `keyed` false, `session` 0) and `header` re-serialized.
+- `binding`: hex of the binding for `binding.origin` and `binding.epoch`.
+- `origin`: the origin of `origin + "/v1/call?x=1"`.
+- `payments`: per case, `{"case", "status", "error", "check"}` — run in order against one spent-set, with `size` and
+  `now_epoch` as given; `status` 200 or 402, `error` the `Sharenote-Error` value or `null`, `check` the check (1–10)
+  that answered or `null`.
+
+### `extra.json`
+
+`{"cases": [{"case", "kind", …inputs}]}`; the output is `{"cases": [{"case", "kind", …outcome}]}` in input order:
+
+| `kind` | inputs | outcome |
+|---|---|---|
+| `record` | `hex` | `verdict`, `check` (SNP-01 checks 1–5) |
+| `note_event` | `event` | `verdict`, `check` (relay acceptance) |
+| `origin` | `url` | `origin` (`null` when it has none) |
+| `price` | `header` (a list of header lines) | `valid`, and when valid `prices`, `epoch`, `until`, `period`, `max`, `size`, `keyed`, `session`, `mcp` — the MCP `data.prices` array the SDK builds for that offer |
+| `provider`, `nsp`, `pay` | `event` | `valid` |
+| `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |
+| `delivery` | `orders` (SNP-06 order bodies), `deliveries`: [{`order`: index into `orders`, `record`: hex}] — one checker per order, one received store for all | `checks`: per delivery the failing delivery check (1–4) or `null` |
+| `status` | `rumor` | `valid` |
+| `rig` | `rig` (as in snp08.json), `steps` (as in snp08.json; an input `kind` may also be `progress`: the running ask's progress status, none when nothing runs) | `steps`: per step `{"case", "statuses"}` |
+| `invoice` | `hrp`, `network`, `owed_msat` | `pay` |
+| `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |

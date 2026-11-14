@@ -1,0 +1,150 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp04"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp06"
+	"github.com/soprinter/go-sharenote/v2/snp08"
+	"github.com/soprinter/go-sharenote/v2/snp09"
+)
+
+// extraCase is one cross-SDK case of scripts/parity/extra.json; Kind selects the fields used.
+type extraCase struct {
+	Case       string        `json:"case"`
+	Kind       string        `json:"kind"`
+	Hex        string        `json:"hex"`
+	Event      *nostr.Event  `json:"event"`
+	URL        string        `json:"url"`
+	Header     []string      `json:"header"`
+	Closes     *uint64       `json:"closes"`
+	FirstSeen  uint64        `json:"first_seen"`
+	Published  uint64        `json:"published"`
+	Orders     []snp06.Order `json:"orders"`
+	Deliveries []struct {
+		Order  int    `json:"order"`
+		Record string `json:"record"`
+	} `json:"deliveries"`
+	Rumor       *nostr.Event    `json:"rumor"`
+	Rig         json.RawMessage `json:"rig"`
+	Steps       json.RawMessage `json:"steps"`
+	HRP         string          `json:"hrp"`
+	Network     string          `json:"network"`
+	OwedMsat    int64           `json:"owed_msat"`
+	PriceHeader string          `json:"price_header"`
+	Origin      string          `json:"origin"`
+}
+
+func extraFile(b []byte) (obj, error) {
+	var v struct {
+		Cases []extraCase `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	var out []any
+	for _, c := range v.Cases {
+		res, err := extraCaseOut(c)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		res["case"], res["kind"] = c.Case, c.Kind
+		out = append(out, res)
+	}
+	return obj{"cases": out}, nil
+}
+
+func extraCaseOut(c extraCase) (obj, error) {
+	switch c.Kind {
+	case "record":
+		raw, err := unhex(c.Hex)
+		if err != nil {
+			return nil, err
+		}
+		vd, check, _ := verdict(raw)
+		return obj{"verdict": vd, "check": check}, nil
+	case "note_event":
+		vd, check := eventVerdict(c.Event)
+		return obj{"verdict": vd, "check": check}, nil
+	case "origin":
+		o, err := snp09.Origin(c.URL)
+		if err != nil {
+			return obj{"origin": nil}, nil
+		}
+		return obj{"origin": o}, nil
+	case "price":
+		o, err := snp09.ParsePrice(c.Header...)
+		if err != nil {
+			return obj{"valid": false}, nil
+		}
+		res := priceOut(o)
+		res["mcp"] = snp09.NewMCPError("https://api.example", &o, "").Data.Prices
+		return res, nil
+	case "provider":
+		_, err := snp03.ParseProvider(c.Event)
+		return obj{"valid": err == nil}, nil
+	case "nsp":
+		_, err := snp03.ParseNSP(c.Event)
+		return obj{"valid": err == nil}, nil
+	case "pay":
+		_, err := snp03.ParsePay(c.Event)
+		return obj{"valid": err == nil}, nil
+	case "counts_for_reward":
+		return obj{"counts": snp04.CountsForReward(&snp04.Offer{Closes: c.Closes}, c.FirstSeen, c.Published)}, nil
+	case "delivery":
+		recv := &snp06.MemoryReceived{}
+		checkers := make([]*snp06.Checker, len(c.Orders))
+		for i := range c.Orders {
+			ch, err := snp06.NewChecker(&c.Orders[i], recv)
+			if err != nil {
+				return nil, err
+			}
+			checkers[i] = ch
+		}
+		checks := []any{}
+		for _, d := range c.Deliveries {
+			check, _, err := deliveryCheck(checkers[d.Order], d.Record)
+			if err != nil {
+				return nil, err
+			}
+			checks = append(checks, check)
+		}
+		return obj{"checks": checks}, nil
+	case "status":
+		_, err := snp08.ParseStatus(c.Rumor)
+		return obj{"valid": err == nil}, nil
+	case "rig":
+		var v rigFile
+		if err := json.Unmarshal(c.Rig, &v.Rig); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(c.Steps, &v.Steps); err != nil {
+			return nil, err
+		}
+		steps, err := runRig(v)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"steps": steps}, nil
+	case "invoice":
+		msat, ok := snp05.HRPMsat(c.HRP, c.Network)
+		return obj{"pay": ok && msat != nil && msat.IsInt64() && msat.Int64() == c.OwedMsat}, nil
+	case "unpaid":
+		o, err := snp09.ParsePrice(c.PriceHeader)
+		if err != nil {
+			return nil, err
+		}
+		ver := &snp09.Verifier{Origin: c.Origin, Spent: memSpent{}}
+		res, err := payOutcome(ver, &o, o.Epoch, nil)
+		if err != nil {
+			return nil, err
+		}
+		delete(res, "check")
+		return res, nil
+	}
+	return nil, fmt.Errorf("unknown kind %q", c.Kind)
+}

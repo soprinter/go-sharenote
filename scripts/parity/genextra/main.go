@@ -1,0 +1,289 @@
+// Command genextra writes scripts/parity/extra.json: the cross-SDK cases beyond the snps vectors, where the SDKs
+// once read the spec differently. Keys, times and nonces are fixed, so a rerun gives the same file.
+//
+//	go run ./scripts/parity/genextra > scripts/parity/extra.json
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+)
+
+type obj = map[string]any
+
+func sk(n uint64) string { return fmt.Sprintf("%064x", n) }
+
+func pub(n uint64) string {
+	p, err := nostr.GetPublicKey(sk(n))
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// rawRecord lays out an SN4U record byte by byte, valid or not.
+func rawRecord(version byte, alg string, id [32]byte, z, cc byte, binding, nonce []byte) string {
+	b := append([]byte("SN4U"), version)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(alg)))
+	b = append(b, alg...)
+	b = append(b, id[:]...)
+	b = append(b, z, cc)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(binding)))
+	b = append(b, binding...)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(nonce)))
+	return hex.EncodeToString(append(b, nonce...))
+}
+
+func identity(n uint64) [32]byte {
+	var id [32]byte
+	copy(id[:], must(hex.DecodeString(pub(n))))
+	return id
+}
+
+func mine(id [32]byte, z string, binding []byte) []byte {
+	r := snp01.Record{Algorithm: "sha256d", Identity: id, ZBit: snp01.MustParseZBit(z), Binding: binding}
+	return must(snp01.Mine(context.Background(), r, 0))
+}
+
+func signed(kind int, secret uint64, tags nostr.Tags, content string) nostr.Event {
+	ev := nostr.Event{Kind: kind, CreatedAt: 1731000000, Tags: tags, Content: content}
+	if err := ev.Sign(sk(secret)); err != nil {
+		panic(err)
+	}
+	return ev
+}
+
+const genesis = "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+
+func main() {
+	var cases []obj
+	add := func(name, kind string, fields obj) {
+		c := obj{"case": name, "kind": kind}
+		for k, v := range fields {
+			c[k] = v
+		}
+		cases = append(cases, c)
+	}
+	alice := identity(0xA11CE)
+
+	// SNP-01 record checks: the version byte belongs to check 1; "lowercase ASCII" is 0x21–0x7E without A–Z.
+	add("SN4U without a version byte", "record", obj{"hex": hex.EncodeToString([]byte("SN4U"))})
+	add("SN4U and a version byte only", "record", obj{"hex": hex.EncodeToString([]byte("SN4U\x01"))})
+	add("a 3-byte tag", "record", obj{"hex": hex.EncodeToString([]byte("SN4"))})
+	add("version 2, otherwise empty", "record", obj{"hex": hex.EncodeToString([]byte("SN4U\x02"))})
+	for _, a := range []struct{ name, alg string }{
+		{"algorithm with DEL (0x7F)", "sha256d\x7f"},
+		{"algorithm with a space (0x20)", "sha 256d"},
+		{"algorithm with a control byte", "sha256d\x09"},
+		{"algorithm with an uppercase letter", "Sha256d"},
+		{"algorithm with a non-ASCII byte", "sha256d\xc3\xa9"},
+		{"algorithm with ~ (0x7E): lowercase, unknown", "sha256d~"},
+		{"algorithm with ! (0x21): lowercase, unknown", "!sha256d"},
+	} {
+		add(a.name, "record", obj{"hex": rawRecord(1, a.alg, alice, 1, 0, nil, []byte{0})})
+	}
+
+	// SNP-01 check 6: the NIP-01 id is required, a sig is ignored.
+	note := must(snp01.Verify(mine(alice, "1z00", []byte{0xab, 0xcd})))
+	ev := note.Event(1731000000)
+	add("note event", "note_event", obj{"event": ev})
+	noID := ev
+	noID.ID = ""
+	add("note event without an id", "note_event", obj{"event": noID})
+	wrongID := ev
+	wrongID.ID = strings.Repeat("0", 64)
+	add("note event with a wrong id", "note_event", obj{"event": wrongID})
+	withSig := ev
+	withSig.Sig = strings.Repeat("ab", 64)
+	add("note event with a garbage sig (ignored)", "note_event", obj{"event": withSig})
+
+	// SNP-09 origin: IDNA A-labels under UTS #46 (non-transitional), lowercase, default port dropped.
+	for _, u := range []string{
+		"https://api.example/v1", "HTTPS://API.Example:443/x?y", "http://api.example:80", "https://api.example:8443/",
+		"https://bücher.example/", "https://BÜCHER.Example", "https://faß.de", "https://例え.テスト",
+		"https://ПРИМЕР.рф:8443", "https://a．example", "https://ﬁ.example", "https://xn--bcher-kva.example",
+		"https://xn--zz.example", "https://a‍b.example", "ftp://x.example", "/relative",
+	} {
+		add("origin of "+u, "origin", obj{"url": u})
+	}
+
+	// SNP-09 price headers: optional fields absent and present, defaults compared after resolving.
+	base := "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
+	for _, h := range []struct {
+		name  string
+		lines []string
+	}{
+		{"required fields only", []string{base}},
+		{"size 256 sent explicitly", []string{base + ";size=256"}},
+		{"size 4096", []string{base + ";size=4096"}},
+		{"size 255", []string{base + ";size=255"}},
+		{"keyed=1", []string{base + ";keyed=1"}},
+		{"keyed=0", []string{base + ";keyed=0"}},
+		{"keyed=2", []string{base + ";keyed=2"}},
+		{"session 60", []string{base + ";session=60"}},
+		{"two prices, size absent and 256: equal after defaults", []string{base + "," + strings.Replace(base, "g=sha256d;z=12z00", "g=scrypt;z=8z00", 1) + ";size=256"}},
+		{"two prices, size 256 and 512", []string{base + ";size=256," + strings.Replace(base, "g=sha256d;z=12z00", "g=scrypt;z=8z00", 1) + ";size=512"}},
+		{"two prices, session absent and 60", []string{base + "," + strings.Replace(base, "g=sha256d;z=12z00", "g=scrypt;z=8z00", 1) + ";session=60"}},
+		{"two header lines combined", []string{base, " g=scrypt;z=8z00;until=1731003600;epoch=7;max=16;period=3600 "}},
+		{"unknown key ignored", []string{base + ";colour=blue"}},
+		{"-aux with size 2048", []string{"g=sha256d-aux;z=12z00;epoch=7;until=1731003600;period=3600;max=16;size=2048"}},
+		{"-aux with size 1024", []string{"g=sha256d-aux;z=12z00;epoch=7;until=1731003600;period=3600;max=16;size=1024"}},
+		{"-aux without size", []string{"g=sha256d-aux;z=12z00;epoch=7;until=1731003600;period=3600;max=16"}},
+		{"max 15", []string{strings.Replace(base, "max=16", "max=15", 1)}},
+		{"no period", []string{strings.Replace(base, ";period=3600", "", 1)}},
+		{"leading zero", []string{strings.Replace(base, "epoch=7", "epoch=07", 1)}},
+	} {
+		add("price: "+h.name, "price", obj{"header": h.lines})
+	}
+
+	// SNP-03 announcements.
+	const provSK, nspSK = 0x9A0, 0x5E4
+	prov := func(extra ...nostr.Tag) nostr.Event {
+		tags := nostr.Tags{{"d", "main"}, {"url", "https://prov.example"}, {"g", "sha256d", "24z00"}}
+		return signed(31724, provSK, append(tags, extra...), "")
+	}
+	add("provider with max 1 and a listed price", "provider", obj{"event": prov(nostr.Tag{"max", "1"}, nostr.Tag{"price", "1", "sat", "sha256d", "16z00"})})
+	add("provider with max 0", "provider", obj{"event": prov(nostr.Tag{"max", "0"})})
+	add("provider pricing an algorithm not in g", "provider", obj{"event": prov(nostr.Tag{"max", "10"}, nostr.Tag{"price", "1", "sat", "scrypt", "16z00"})})
+	nsp := func(fee string) nostr.Event {
+		return signed(31725, nspSK, nostr.Tags{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"fee", fee}}, "")
+	}
+	add("NSP fee 1000000", "nsp", obj{"event": nsp("1000000")})
+	add("NSP fee 1000001", "nsp", obj{"event": nsp("1000001")})
+	add("Pay announcement with a description", "pay", obj{"event": signed(31726, 0xA11CE, nostr.Tags{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}}, "Alice's tips")})
+
+	// SNP-04: a note first seen at or after the offer's publication counts, strictly before closes.
+	closes := uint64(200)
+	for _, c := range []struct {
+		closes          *uint64
+		seen, published uint64
+	}{{&closes, 99, 100}, {&closes, 100, 100}, {&closes, 199, 100}, {&closes, 200, 100}, {nil, 100, 100}, {nil, 99, 100}} {
+		cl := any(nil)
+		if c.closes != nil {
+			cl = *c.closes
+		}
+		name := "no closes"
+		if c.closes != nil {
+			name = fmt.Sprintf("closes %d", *c.closes)
+		}
+		add(fmt.Sprintf("first seen %d, published %d, %s", c.seen, c.published, name), "counts_for_reward",
+			obj{"closes": cl, "first_seen": c.seen, "published": c.published})
+	}
+
+	// SNP-06: a note is received once it passes check 1, whether or not it counts.
+	b1, b2 := bytes.Repeat([]byte{0xb1}, 32), bytes.Repeat([]byte{0xb2}, 32)
+	order := func(binding []byte, z string) obj {
+		return obj{"g": "sha256d", "z": z, "identity": pub(0xA11CE), "binding": hex.EncodeToString(binding), "count": 3}
+	}
+	n1, n2 := hex.EncodeToString(mine(alice, "1z00", b1)), hex.EncodeToString(mine(alice, "1z00", b2))
+	n3 := hex.EncodeToString(mine(alice, "1z00", b1[:31]))
+	forged := []byte(must(hex.DecodeString(n2)))
+	forged[4+1+2+len("sha256d")+32] = 30 // claims 30z00: check 5 fails
+	if _, err := snp01.Verify(forged); err == nil {
+		panic("forged note verifies")
+	}
+	add("received once it passes check 1", "delivery", obj{
+		"orders": []obj{order(b1, "1z00"), order(b2, "1z00"), order(b2, "2z00"), order(b1[:31], "1z00")},
+		"deliveries": []obj{
+			{"order": 0, "record": n1},                         // passes
+			{"order": 0, "record": n2},                         // check 2, but received
+			{"order": 1, "record": n2},                         // received before: check 4
+			{"order": 1, "record": hex.EncodeToString(forged)}, // check 1: not received
+			{"order": 1, "record": n1},                         // check 2 before 4
+			{"order": 2, "record": n2},                         // check 3 before 4
+			{"order": 2, "record": n3},                         // check 2: binding
+			{"order": 3, "record": n3},                         // received before: check 4
+		},
+	})
+
+	// SNP-08 status shape.
+	e := strings.Repeat("e", 64)
+	d := strings.Repeat("a", 64)
+	status := func(tags ...nostr.Tag) obj {
+		return obj{"rumor": nostr.Event{Kind: 1729, PubKey: pub(0x9A1), CreatedAt: 1731000000, Tags: append(nostr.Tags{{"d", d}, {"e", e}}, tags...)}}
+	}
+	for _, s := range []struct {
+		name string
+		tags nostr.Tags
+	}{
+		{"queued", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "2"}}},
+		{"queued without queue", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
+		{"queued with queue 0", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "0"}}},
+		{"running", nostr.Tags{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
+		{"running with progress and rate", nostr.Tags{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"progress", "2", "13z00"}, {"rate", "1000"}}},
+		{"running without g", nostr.Tags{{"state", "running"}, {"z", "12z00"}}},
+		{"running with a queue", nostr.Tags{{"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "1"}}},
+		{"queued with a rate", nostr.Tags{{"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}, {"queue", "1"}, {"rate", "5"}}},
+		{"done", nostr.Tags{{"state", "done"}}},
+		{"done with progress", nostr.Tags{{"state", "done"}, {"progress", "1", "12z00"}}},
+		{"done with progress of 0 notes", nostr.Tags{{"state", "done"}, {"progress", "0", "12z00"}}},
+		{"done with g and z", nostr.Tags{{"state", "done"}, {"g", "scrypt-aux"}, {"z", "12z00"}}},
+		{"expired with a reason", nostr.Tags{{"state", "expired"}, {"reason", "stopped"}}},
+		{"failed, stopped", nostr.Tags{{"state", "failed"}, {"reason", "stopped"}}},
+		{"failed with a refusal code", nostr.Tags{{"state", "failed"}, {"reason", "queue-full"}}},
+		{"refused, queue-full", nostr.Tags{{"state", "refused"}, {"reason", "queue-full"}}},
+		{"refused with g", nostr.Tags{{"state", "refused"}, {"g", "scrypt-aux"}, {"reason", "invalid-tag"}}},
+		{"refused without a reason", nostr.Tags{{"state", "refused"}}},
+	} {
+		add("status: "+s.name, "status", status(s.tags...))
+	}
+
+	// SNP-08 rig: queue-full is not kept, expired asks end before any message, progress once there are notes.
+	owner := pub(0xA11CE)
+	ask := func(dd string, created, exp int64, extra ...nostr.Tag) nostr.Event {
+		tags := nostr.Tags{{"d", dd}, {"expiration", fmt.Sprint(exp)}, {"b", strings.Repeat("cd", 32)}}
+		return nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: nostr.Timestamp(created), Tags: append(tags, extra...)}
+	}
+	dA, dB := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	w12 := snp01.MustParseZBit("12z00").Weight().String()
+	step := func(name string, in obj) obj { return obj{"case": name, "input": in} }
+	add("rig with a queue of one", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 1},
+		"steps": []obj{
+			step("A runs", obj{"kind": "ask", "now": 1000, "rumor": ask(dA, 1000, 2000)}),
+			step("progress before any note: no progress tag", obj{"kind": "progress", "now": 1001}),
+			step("B: queue-full", obj{"kind": "ask", "now": 1002, "rumor": ask(dB, 1002, 5000)}),
+			step("B again, newer: queue-full again, not final", obj{"kind": "ask", "now": 1003, "rumor": ask(dB, 1003, 5000)}),
+			step("A mines a note", obj{"kind": "mined", "now": 1004, "weight": w12}),
+			step("progress with one note", obj{"kind": "progress", "now": 1005}),
+			step("B again once A's expiration passed: A ends first, B runs", obj{"kind": "ask", "now": 2000, "rumor": ask(dB, 2000, 5000)}),
+			step("A again: done again", obj{"kind": "ask", "now": 2001, "rumor": ask(dA, 2001, 6000)}),
+			step("the operator stops B", obj{"kind": "stop", "now": 2002, "owner": owner, "d": dB}),
+			step("B again: failed again, with its reason", obj{"kind": "ask", "now": 2003, "rumor": ask(dB, 2003, 7000)}),
+			step("nothing runs: no progress", obj{"kind": "progress", "now": 2004}),
+		},
+	})
+
+	// SNP-05: an invoice on the issuer's network for exactly the amount owed.
+	for _, i := range []struct {
+		hrp, network string
+	}{{"lnbc2220n", "lnbc"}, {"lntb2220n", "lntb"}, {"lntb2220n", "lnbc"}, {"lnbcrt2220n", "lnbc"}, {"lnbcrt2220n", "lnbcrt"}, {"lnbc2221n", "lnbc"}, {"lnbc", "lnbc"}, {"lnbc22200000001p", "lnbc"}} {
+		add(fmt.Sprintf("invoice %s on %s", i.hrp, i.network), "invoice", obj{"hrp": i.hrp, "network": i.network, "owed_msat": 222000})
+	}
+
+	// SNP-09: a call without notes is unpaid, not refused.
+	add("a call without notes", "unpaid", obj{"price_header": base, "origin": "https://api.example"})
+
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", " ")
+	if err := enc.Encode(obj{"about": "cross-SDK cases beyond the snps vectors (scripts/parity/README.md); generated by scripts/parity/genextra", "cases": cases}); err != nil {
+		panic(err)
+	}
+}
