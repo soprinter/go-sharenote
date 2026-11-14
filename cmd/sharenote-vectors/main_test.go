@@ -177,6 +177,16 @@ func TestVectorOutcomes(t *testing.T) {
 		if len(list(got, "cases")) < 50 {
 			t.Fatal("extra cases")
 		}
+		// The re-serialized header carries size exactly when it is not 256.
+		headers := map[string]any{}
+		for _, c := range list(got, "cases") {
+			c := c.(map[string]any)
+			headers[c["case"].(string)] = c["header"]
+		}
+		base := "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
+		if headers["price: size 256 sent explicitly"] != base || headers["price: size 4096"] != base+";size=4096" {
+			t.Fatal(headers["price: size 256 sent explicitly"], headers["price: size 4096"])
+		}
 	})
 	t.Run("unknown file", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "other.json")
