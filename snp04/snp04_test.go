@@ -379,3 +379,25 @@ func FuzzParseOffer(f *testing.F) {
 		}
 	})
 }
+
+func TestCountsForReward(t *testing.T) {
+	closes := uint64(200)
+	o, open := &Offer{Closes: &closes}, &Offer{}
+	cases := []struct {
+		o         *Offer
+		seen, pub uint64
+		want      bool
+	}{
+		{o, 99, 100, false},  // before publishing
+		{o, 100, 100, true},  // at publishing
+		{o, 199, 100, true},  // before closes
+		{o, 200, 100, false}, // at closes
+		{open, 1 << 40, 100, true},
+		{open, 99, 100, false},
+	}
+	for _, c := range cases {
+		if got := CountsForReward(c.o, c.seen, c.pub); got != c.want {
+			t.Errorf("seen %d published %d: %v", c.seen, c.pub, got)
+		}
+	}
+}

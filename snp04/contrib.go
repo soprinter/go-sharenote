@@ -136,3 +136,11 @@ func (c *Contributions) Split() ([]Share, error) {
 	}
 	return out, nil
 }
+
+// CountsForReward reports whether the issuer counts a note for the reward (SNP-04 §Answering an offer,
+// §Contributions): it first saw the note at or after it published the offer, and strictly before closes when the
+// offer has one. Times are Unix seconds as the issuer observed them; published is when the issuer published the
+// offer, which a note's or the offer's created_at does not prove.
+func CountsForReward(o *Offer, firstSeen, published uint64) bool {
+	return firstSeen >= published && (o.Closes == nil || firstSeen < *o.Closes)
+}
