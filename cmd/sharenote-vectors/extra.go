@@ -95,6 +95,7 @@ func extraCaseOut(c extraCase) (obj, error) {
 			return obj{"valid": false}, nil
 		}
 		res := priceOut(o)
+		res["header"] = o.String()
 		res["mcp"] = snp09.NewMCPError("https://api.example", &o, "").Data.Prices
 		return res, nil
 	case "provider":

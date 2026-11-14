@@ -133,7 +133,7 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `readback` | `target` (64 hex) | `zbit` read back, `null` when out of range (above 247z, or a target above 2^255 or 0) |
 | `note_event` | `event` | `verdict`, `check` (relay acceptance) |
 | `origin` | `url` | `origin` (`null` when it has none) |
-| `price` | `header` (a list of header lines) | `valid`, and when valid `prices`, `epoch`, `until`, `period`, `max`, `size`, `keyed`, `session`, `mcp` — the MCP `data.prices` array the SDK builds for that offer |
+| `price` | `header` (a list of header lines) | `valid`, and when valid `prices`, `epoch`, `until`, `period`, `max`, `size`, `keyed`, `session`, `header` — the offer re-serialized (`size` only when not 256), `mcp` — the MCP `data.prices` array the SDK builds for that offer |
 | `provider`, `nsp`, `pay` | `event` | `valid` |
 | `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |
 | `delivery` | `orders` (SNP-06 order bodies), `deliveries`: [{`order`: index into `orders`, `record`: hex}] — one checker per order, one received store for all | `checks`: per delivery the failing delivery check (1–4) or `null` |
