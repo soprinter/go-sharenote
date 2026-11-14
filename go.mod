@@ -23,4 +23,4 @@ require (
 )
 
 // Local nmilat (feat/sharenote-gaps) until it is tagged.
-replace github.com/ohstr/nmilat => /u/flzpace/xgit/orgs/ohstr/nmilat/.claude/worktrees/sharenote-gaps
+replace github.com/ohstr/nmilat => /u/flzpace/xgit/orgs/ohstr/nmilat/.claude/worktrees/sharenote-pin
