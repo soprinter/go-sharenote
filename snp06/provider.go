@@ -67,10 +67,10 @@ func Decide(cfg *Config, held bool, r *nostr.Event, now int64, open int) Decisio
 	if held {
 		return Decision{Action: Repeat}
 	}
-	o, err := ParseOrder(r)
-	if errors.Is(err, ErrExpiration) || err == nil && o.Expiration <= now {
-		return Decision{Action: Drop}
+	if exp, err := Expiration(r); err != nil || exp <= now {
+		return Decision{Action: Drop} // §Expiration: before any check of §The order
 	}
+	o, err := ParseOrder(r)
 	var re *RefusalError
 	if errors.As(err, &re) {
 		return Decision{Action: Refuse, Reason: re.Reason}

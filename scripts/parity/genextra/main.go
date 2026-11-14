@@ -443,6 +443,9 @@ func generate(w io.Writer) error {
 		{"an expiration of 1731000001, a second ahead", set("expiration", "1731000001")},
 		{"an expiration of 1731000000, now", set("expiration", "1731000000")},
 		{"an expiration tag without a value", set("expiration")},
+		{"received expired and without count: dropped, not refused", func(t nostr.Tags) nostr.Tags {
+			return set("expiration", "1731000000")(set("count", "")(t))
+		}},
 	} {
 		add("order: "+c.name, "order_decision", obj{"rumor": orderOf(c.edit), "announcement": provAnn, "now": 1731000000})
 	}
