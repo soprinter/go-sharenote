@@ -3,11 +3,14 @@
 package nip98
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -49,6 +52,16 @@ type Request struct {
 
 // Build returns the signed kind:27235 event for req at time now.
 func Build(secretKey string, req Request, now time.Time) (nostr.Event, error) {
+	ev := Unsigned(req, now)
+	if err := ev.Sign(secretKey); err != nil {
+		return nostr.Event{}, err
+	}
+	return ev, nil
+}
+
+// Unsigned returns the kind:27235 event for req at time now before signing: tags u, method, payload (when req.Body
+// is non-nil), then req.Tags; no pubkey, id or signature.
+func Unsigned(req Request, now time.Time) nostr.Event {
 	ev := nostr.Event{
 		Kind:      Kind,
 		CreatedAt: nostr.Timestamp(now.Unix()),
@@ -58,8 +71,37 @@ func Build(secretKey string, req Request, now time.Time) (nostr.Event, error) {
 		ev.Tags = append(ev.Tags, nostr.Tag{"payload", PayloadHash(req.Body)})
 	}
 	ev.Tags = append(ev.Tags, req.Tags...)
-	if err := ev.Sign(secretKey); err != nil {
-		return nostr.Event{}, err
+	return ev
+}
+
+// SignFunc signs an event in place — sets its pubkey, id and signature — with a key the caller holds anywhere: a
+// locked keyring, a NIP-46 bunker. It must not change the event otherwise.
+type SignFunc func(ctx context.Context, ev *nostr.Event) error
+
+// SecretKeySigner returns the SignFunc of a raw hex secret key: what Build uses.
+func SecretKeySigner(secretKey string) SignFunc {
+	return func(_ context.Context, ev *nostr.Event) error { return ev.Sign(secretKey) }
+}
+
+// ErrSigner is returned by BuildWith when the signer returns an event that is not the one it was given, validly
+// signed.
+var ErrSigner = errors.New("nip98: the signer returned another event or an invalid signature")
+
+// BuildWith is Build with a signer: the event of Unsigned, signed by sign. A signer's error is returned wrapped; an
+// event the signer changed or signed invalidly is refused (ErrSigner).
+func BuildWith(ctx context.Context, sign SignFunc, req Request, now time.Time) (nostr.Event, error) {
+	ev := Unsigned(req, now)
+	want := ev.Serialize()
+	if err := sign(ctx, &ev); err != nil {
+		return nostr.Event{}, fmt.Errorf("nip98: sign: %w", err)
+	}
+	bare := ev
+	bare.PubKey, bare.ID, bare.Sig = "", "", ""
+	if !bytes.Equal(bare.Serialize(), want) {
+		return nostr.Event{}, ErrSigner
+	}
+	if ok, err := ev.CheckSignature(); err != nil || !ok || ev.ID != ev.GetID() {
+		return nostr.Event{}, ErrSigner
 	}
 	return ev, nil
 }

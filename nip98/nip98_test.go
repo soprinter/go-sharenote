@@ -1,6 +1,7 @@
 package nip98
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -57,5 +58,58 @@ func TestBuildVerify(t *testing.T) {
 	}
 	if Encode(&ev)[len(Encode(&ev))-1] != '=' && len(Encode(&ev))%4 != 0 {
 		t.Fatal("padded base64")
+	}
+}
+
+func TestBuildWith(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	now := time.Unix(1731000000, 0)
+	req := Request{URL: "https://prov.example/orders", Method: "POST", Body: []byte(`{"count":3}`), Tags: nostr.Tags{{"x", "y"}}}
+	u := Unsigned(req, now)
+	if u.Kind != Kind || u.PubKey != "" || u.Sig != "" || len(u.Tags) != 4 || u.Tags[2][0] != "payload" {
+		t.Fatalf("%+v", u)
+	}
+	raw, _ := Build(sk, req, now)
+	ev, err := BuildWith(t.Context(), SecretKeySigner(sk), req, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The signer path gives the raw-key path's event: same tags, same id (BIP-340 signatures differ by aux rand).
+	if ev.ID != raw.ID || ev.PubKey != pk || string(ev.Serialize()) != string(raw.Serialize()) {
+		t.Fatalf("signer event %s, raw-key event %s", ev.ID, raw.ID)
+	}
+	if who, err := Verify(&ev, req, now); err != nil || who != pk {
+		t.Fatal(who, err)
+	}
+	boom := errors.New("bunker unreachable")
+	if _, err := BuildWith(t.Context(), func(context.Context, *nostr.Event) error { return boom }, req, now); !errors.Is(err, boom) {
+		t.Fatal("signer error not surfaced:", err)
+	}
+	for name, sign := range map[string]SignFunc{
+		"changes a tag": func(ctx context.Context, e *nostr.Event) error {
+			e.Tags = append(e.Tags, nostr.Tag{"extra"})
+			return e.Sign(sk)
+		},
+		"changes created_at": func(ctx context.Context, e *nostr.Event) error { e.CreatedAt++; return e.Sign(sk) },
+		"bad signature": func(ctx context.Context, e *nostr.Event) error {
+			if err := e.Sign(sk); err != nil {
+				return err
+			}
+			e.Sig = e.Sig[:len(e.Sig)-2] + "00"
+			return nil
+		},
+		"no signature": func(ctx context.Context, e *nostr.Event) error { e.PubKey = pk; return nil },
+		"wrong id": func(ctx context.Context, e *nostr.Event) error {
+			if err := e.Sign(sk); err != nil {
+				return err
+			}
+			e.ID = raw.ID[:63] + "x"
+			return nil
+		},
+	} {
+		if _, err := BuildWith(t.Context(), sign, req, now); !errors.Is(err, ErrSigner) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
