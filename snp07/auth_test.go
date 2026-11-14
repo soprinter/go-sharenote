@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/nip98"
 	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -202,5 +203,61 @@ func TestAuthEventShape(t *testing.T) {
 	ev, _ = AuthEvent(sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, &snp07v1.WorkRequest{Chain: "x"}, time.Unix(1, 0))
 	if ev.Tags.GetFirst([]string{"payload"}) == nil {
 		t.Fatal("WorkRequest needs a payload tag")
+	}
+}
+
+func TestSignerClient(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	signs := 0
+	sign := func(ctx context.Context, ev *nostr.Event) error { signs++; return nip98.SecretKeySigner(sk)(ctx, ev) }
+	nsp, conn := serve(t, &Verifier{BaseURL: nspURL})
+	c := NewClientWithSigner(conn, sign, nspURL)
+	ws, err := c.WorkStream(t.Context(), &snp07v1.WorkRequest{Chain: "12", Algorithm: "sha256d-aux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := loadVec(t)
+	if res, err := c.SubmitBlock(t.Context(), &snp07v1.BlockSubmission{TemplateId: "t1", Note: unhex(t, v.Note.Record)}); err != nil || !res.GetAccepted() {
+		t.Fatal(res, err)
+	}
+	ce, err := c.ChainEvents(t.Context(), &snp07v1.ChainEventsRequest{Chain: "12"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ce.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	if signs != 3 || len(nsp.seen) != 3 || nsp.seen[0] != pk || nsp.seen[2] != pk {
+		t.Fatal(signs, nsp.seen)
+	}
+	// The signer's event has the raw-key event's tags (and so its id).
+	now := time.Unix(1731000000, 0)
+	msg := &snp07v1.WorkRequest{Chain: "x"}
+	raw, _ := AuthEvent(sk, nspURL, snp07v1.Templates_WorkStream_FullMethodName, msg, now)
+	ev, err := AuthEventWith(t.Context(), sign, nspURL, snp07v1.Templates_WorkStream_FullMethodName, msg, now)
+	if err != nil || ev.ID != raw.ID || len(ev.Tags) != 3 || string(ev.Serialize()) != string(raw.Serialize()) {
+		t.Fatal(ev, raw, err)
+	}
+	// A failing signer surfaces its error and sends nothing.
+	boom := errors.New("keyring locked")
+	failing := NewClientWithSigner(conn, func(context.Context, *nostr.Event) error { return boom }, nspURL)
+	if _, err := failing.SubmitBlock(t.Context(), &snp07v1.BlockSubmission{TemplateId: "t1"}); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	if _, err := failing.WorkStream(t.Context(), &snp07v1.WorkRequest{}); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	if _, err := failing.ChainEvents(t.Context(), &snp07v1.ChainEventsRequest{}); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	if _, err := WithAuthSigner(t.Context(), func(context.Context, *nostr.Event) error { return boom }, nspURL, "/m", nil, now); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	if len(nsp.seen) != 3 {
+		t.Fatal("a call went out unsigned", nsp.seen)
 	}
 }

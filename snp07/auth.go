@@ -45,6 +45,24 @@ func AuthEvent(secretKey, baseURL, fullMethod string, msg any, now time.Time) (n
 	return nip98.Build(secretKey, nip98.Request{URL: CallURL(baseURL, fullMethod), Method: "POST", Body: body}, now)
 }
 
+// AuthEventWith is AuthEvent signed by sign — a key in a keyring or a NIP-46 bunker (nip98.BuildWith).
+func AuthEventWith(ctx context.Context, sign nip98.SignFunc, baseURL, fullMethod string, msg any, now time.Time) (nostr.Event, error) {
+	body, err := payloadOf(msg)
+	if err != nil {
+		return nostr.Event{}, err
+	}
+	return nip98.BuildWith(ctx, sign, nip98.Request{URL: CallURL(baseURL, fullMethod), Method: "POST", Body: body}, now)
+}
+
+// WithAuthSigner is WithAuth signed by sign.
+func WithAuthSigner(ctx context.Context, sign nip98.SignFunc, baseURL, fullMethod string, msg any, now time.Time) (context.Context, error) {
+	ev, err := AuthEventWith(ctx, sign, baseURL, fullMethod, msg, now)
+	if err != nil {
+		return nil, err
+	}
+	return metadata.AppendToOutgoingContext(ctx, MetadataKey, nip98.Authorization(&ev)), nil
+}
+
 // WithAuth returns ctx carrying the `authorization: Nostr <base64 event>` metadata for one call.
 func WithAuth(ctx context.Context, secretKey, baseURL, fullMethod string, msg any, now time.Time) (context.Context, error) {
 	ev, err := AuthEvent(secretKey, baseURL, fullMethod, msg, now)
@@ -60,6 +78,8 @@ func WithAuth(ctx context.Context, secretKey, baseURL, fullMethod string, msg an
 type Client struct {
 	Templates snp07v1.TemplatesClient
 	SecretKey string
+	// Sign, when set, signs the calls instead of SecretKey: a key in a keyring or a NIP-46 bunker.
+	Sign nip98.SignFunc
 	// BaseURL is the url of the NSP's kind:31725 announcement.
 	BaseURL string
 	// Now is the clock; nil means time.Now.
@@ -71,6 +91,19 @@ func NewClient(conn grpc.ClientConnInterface, secretKey, baseURL string) *Client
 	return &Client{Templates: snp07v1.NewTemplatesClient(conn), SecretKey: secretKey, BaseURL: baseURL}
 }
 
+// NewClientWithSigner returns a Client over conn that signs every call with sign.
+func NewClientWithSigner(conn grpc.ClientConnInterface, sign nip98.SignFunc, baseURL string) *Client {
+	return &Client{Templates: snp07v1.NewTemplatesClient(conn), Sign: sign, BaseURL: baseURL}
+}
+
+// auth returns ctx carrying the call's auth, signed by Sign when set, else by SecretKey.
+func (c *Client) auth(ctx context.Context, fullMethod string, msg any) (context.Context, error) {
+	if c.Sign != nil {
+		return WithAuthSigner(ctx, c.Sign, c.BaseURL, fullMethod, msg, c.now())
+	}
+	return WithAuth(ctx, c.SecretKey, c.BaseURL, fullMethod, msg, c.now())
+}
+
 func (c *Client) now() time.Time {
 	if c.Now != nil {
 		return c.Now()
@@ -80,7 +113,7 @@ func (c *Client) now() time.Time {
 
 // WorkStream opens the template stream for req.
 func (c *Client) WorkStream(ctx context.Context, req *snp07v1.WorkRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[snp07v1.Template], error) {
-	ctx, err := WithAuth(ctx, c.SecretKey, c.BaseURL, snp07v1.Templates_WorkStream_FullMethodName, req, c.now())
+	ctx, err := c.auth(ctx, snp07v1.Templates_WorkStream_FullMethodName, req)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +122,7 @@ func (c *Client) WorkStream(ctx context.Context, req *snp07v1.WorkRequest, opts 
 
 // SubmitBlock sends a merged note whose header is a block.
 func (c *Client) SubmitBlock(ctx context.Context, req *snp07v1.BlockSubmission, opts ...grpc.CallOption) (*snp07v1.BlockResult, error) {
-	ctx, err := WithAuth(ctx, c.SecretKey, c.BaseURL, snp07v1.Templates_SubmitBlock_FullMethodName, req, c.now())
+	ctx, err := c.auth(ctx, snp07v1.Templates_SubmitBlock_FullMethodName, req)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +131,7 @@ func (c *Client) SubmitBlock(ctx context.Context, req *snp07v1.BlockSubmission, 
 
 // ChainEvents opens the tip stream of a chain.
 func (c *Client) ChainEvents(ctx context.Context, req *snp07v1.ChainEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[snp07v1.ChainEvent], error) {
-	ctx, err := WithAuth(ctx, c.SecretKey, c.BaseURL, snp07v1.Templates_ChainEvents_FullMethodName, req, c.now())
+	ctx, err := c.auth(ctx, snp07v1.Templates_ChainEvents_FullMethodName, req)
 	if err != nil {
 		return nil, err
 	}
