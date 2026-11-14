@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -94,10 +95,17 @@ type Verifier struct {
 	Spent  SpentSet
 }
 
-// Pay runs service checks 1–10 in order, stopping at the first failure, and on success records every note as spent
-// atomically. Checks 1–9 hash no work and record nothing; when check 10 fails, the notes whose work already passed
-// are recorded. A note taken by a concurrent call fails the whole payment with `spent`.
+// ErrUnpaid is a call without Sharenote notes: it is unpaid, not refused, and gets a 402 with the price and no
+// Sharenote-Error (SNP-09 §Service checks).
+var ErrUnpaid = errors.New("snp09: no Sharenote notes: unpaid, answer 402 with the price and no Sharenote-Error")
+
+// Pay returns ErrUnpaid for a call without notes. Otherwise it runs service checks 1–10 in order, stopping at the
+// first failure, and on success records every note as spent atomically. Checks 1–9 hash no work and record
+// nothing; when check 10 fails, the notes whose work already passed are recorded. A note taken by a concurrent call fails the whole payment with `spent`.
 func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now time.Time) (*Payment, error) {
+	if len(c.Notes) == 0 {
+		return nil, ErrUnpaid
+	}
 	// 1. count
 	if uint64(len(c.Notes)) > o.Max {
 		return nil, refuse(ReasonCount, 1, nil)
@@ -137,13 +145,9 @@ func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now tim
 			return nil, refuse(ReasonAlgorithm, 5, nil)
 		}
 	}
-	if len(recs) > 0 {
-		var ok bool
-		if price, ok = o.Price(recs[0].Algorithm); !ok {
-			return nil, refuse(ReasonAlgorithm, 5, nil)
-		}
-	} else {
-		return nil, refuse(ReasonAmount, 8, nil) // no note: nothing is paid
+	price, ok := o.Price(recs[0].Algorithm)
+	if !ok {
+		return nil, refuse(ReasonAlgorithm, 5, nil)
 	}
 	// 6. no record twice
 	keys := make([][32]byte, len(raws))

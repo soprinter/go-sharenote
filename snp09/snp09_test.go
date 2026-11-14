@@ -88,8 +88,16 @@ func TestOrigin(t *testing.T) {
 		"http://api.example:80":       "http://api.example",
 		"http://api.example:443":      "http://api.example:443",
 		"https://bücher.example/":     "https://xn--bcher-kva.example",
-		"https://[2001:DB8::1]:443/":  "https://[2001:db8::1]",
-		"https://127.0.0.1:8080":      "https://127.0.0.1:8080",
+		// UTS #46, non-transitional: ß and ς are kept, full-width dots and compatibility forms are mapped.
+		"https://BÜCHER.Example":        "https://xn--bcher-kva.example",
+		"https://faß.de":                "https://xn--fa-hia.de",
+		"https://例え.テスト":                "https://xn--r8jz45g.xn--zckzah",
+		"https://ПРИМЕР.рф:8443":        "https://xn--e1afmkfd.xn--p1ai:8443",
+		"https://a．example":             "https://a.example",
+		"https://ﬁ.example":             "https://fi.example",
+		"https://xn--bcher-kva.example": "https://xn--bcher-kva.example",
+		"https://[2001:DB8::1]:443/":    "https://[2001:db8::1]",
+		"https://127.0.0.1:8080":        "https://127.0.0.1:8080",
 	} {
 		if got, err := Origin(in); err != nil || got != want {
 			t.Errorf("%s: %q %v, want %q", in, got, err, want)
@@ -236,7 +244,6 @@ func TestChecks(t *testing.T) {
 		notes []string
 		want  string
 	}{
-		"no notes":      {nil, "amount/8"},
 		"uppercase hex": {[]string{strings.ToUpper(hex.EncodeToString(n4))}, "proof/3"},
 		"odd hex":       {[]string{hex.EncodeToString(n4)[1:]}, "proof/3"},
 		"unknown algorithm": {hexes(func() []byte {
@@ -260,6 +267,14 @@ func TestChecks(t *testing.T) {
 		if err := f.pay(&Call{Notes: c.notes}); reason(err) != c.want {
 			t.Errorf("%s: %v, want %s", name, err, c.want)
 		}
+	}
+	// A call without notes is unpaid, not refused.
+	if _, err := f.ver.Pay(context.Background(), &f.offer, Window{Epoch: 7, Accepting: true}, &Call{}, now); !errors.Is(err, ErrUnpaid) {
+		t.Fatal(err)
+	}
+	var r *Refusal
+	if errors.As(ErrUnpaid, &r) {
+		t.Fatal("unpaid is not a refusal")
 	}
 	// Recovering: nothing is accepted.
 	if _, err := f.ver.Pay(context.Background(), &f.offer, Window{Epoch: 9}, &Call{Notes: hexes(n4)}, now); reason(err) != "binding/4" {
