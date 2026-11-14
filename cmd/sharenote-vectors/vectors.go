@@ -887,6 +887,33 @@ func payOutcome(ver *snp09.Verifier, o *snp09.Offer, epoch uint32, notes []strin
 	return nil, err
 }
 
+// epochStep is one step on an epoch state: a recovery from h, or the window at now (Unix seconds).
+type epochStep struct {
+	Now     *int64  `json:"now"`
+	Recover *uint32 `json:"recover"`
+}
+
+// runEpochs feeds steps to e in order. A recovery gives {"ok"}, whether it was taken; a window gives {"advertised"},
+// {epoch, until, accepting} or null when there is none to advertise. Each step also gives the highest epoch issued
+// after it.
+func runEpochs(e *snp09.Epochs, steps []epochStep) []obj {
+	out := []obj{}
+	for _, st := range steps {
+		var res obj
+		if st.Recover != nil {
+			res = obj{"ok": e.Recover(*st.Recover) == nil}
+		} else {
+			res = obj{"advertised": nil}
+			if w, err := e.Window(time.Unix(*st.Now, 0)); err == nil {
+				res["advertised"] = obj{"epoch": w.Epoch, "until": w.Until, "accepting": w.Accepting}
+			}
+		}
+		res["highest"] = e.Highest
+		out = append(out, res)
+	}
+	return out
+}
+
 func snp09File(b []byte) (obj, error) {
 	var v struct {
 		PriceHeader string `json:"price_header"`
@@ -894,6 +921,14 @@ func snp09File(b []byte) (obj, error) {
 			Case   string
 			Header string
 		} `json:"price_edges"`
+		ScheduleEdges []struct {
+			Case    string
+			E0      int64
+			Period  int64
+			Epoch   *uint32
+			Now     *int64
+			Recover *uint32
+		} `json:"schedule_edges"`
 		Origin  string
 		Binding struct {
 			Origin string
@@ -920,6 +955,28 @@ func snp09File(b []byte) (obj, error) {
 		_, err := snp09.ParsePrice(c.Header)
 		edges = append(edges, obj{"case": c.Case, "valid": err == nil})
 	}
+	sched := []any{}
+	for _, c := range v.ScheduleEdges {
+		s := snp09.Schedule{E0: c.E0, Period: c.Period}
+		res := obj{"case": c.Case, "valid": s.Validate() == nil}
+		switch {
+		case c.Epoch != nil:
+			res["until"] = nil
+			if u, err := s.End(*c.Epoch); err == nil {
+				res["until"] = u
+			}
+		case c.Now != nil:
+			// A refused recovery leaves no epoch to advertise (SNP-09 §Epochs).
+			res["advertised"] = nil
+			e := &snp09.Epochs{Schedule: s}
+			if c.Recover == nil || e.Recover(*c.Recover) == nil {
+				res["advertised"] = runEpochs(e, []epochStep{{Now: c.Now}})[0]["advertised"]
+			}
+		default:
+			return nil, fmt.Errorf("schedule edge %q: neither epoch nor now", c.Case)
+		}
+		sched = append(sched, res)
+	}
 	bind := snp09.Binding(v.Binding.Origin, v.Binding.Epoch)
 	origin, err := snp09.Origin(v.Origin + "/v1/call?x=1")
 	if err != nil {
@@ -937,5 +994,5 @@ func snp09File(b []byte) (obj, error) {
 		res["case"] = c.Case
 		payments = append(payments, res)
 	}
-	return obj{"price": price, "price_edges": edges, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments}, nil
+	return obj{"price": price, "price_edges": edges, "schedule_edges": sched, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments}, nil
 }

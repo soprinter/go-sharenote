@@ -493,6 +493,31 @@ func generate(w io.Writer) error {
 	// SNP-09: a call without notes is unpaid, not refused.
 	add("a call without notes", "unpaid", obj{"price_header": base, "origin": "https://api.example"})
 
+	// SNP-09 §Epochs: one epoch state fed steps in order — the clock (now) or a recovery from h. A refused window or
+	// recovery changes nothing; the epoch never decreases.
+	now := func(t int64) obj { return obj{"now": t} }
+	rec := func(h uint32) obj { return obj{"recover": h} }
+	const e0, max53 = 1731003600 - 8*3600, 1<<53 - 1
+	for _, c := range []struct {
+		name       string
+		e0, period int64
+		steps      []obj
+	}{
+		{"the clock steps back: the epoch holds", e0, 3600, []obj{now(1731003600), now(1731000000), now(1731007200)}},
+		{"the clock reaches epoch 2^32: refused, the highest kept", 0, 1, []obj{now(1<<32 - 2), now(1 << 32), now(1<<32 - 1), now(1 << 40)}},
+		{"the clock reaches an until of 2^53: refused, the highest kept", 1 << 52, 1 << 20, []obj{now(max53 - 1<<20), now(max53 + 1 - 1<<20), now(max53)}},
+		{"recovering: a refused floor leaves the floor", 0, 1, []obj{rec(5), now(0), rec(1<<32 - 2), now(6), now(7), rec(1<<32 - 1)}},
+		{"recovering twice: the floor never decreases", e0, 3600, []obj{rec(9), rec(3), now(1731000000)}},
+		{"recovering to an until past 2^53: refused", 1 << 52, 1 << 20, []obj{rec(1<<32 - 4), rec(1<<32 - 3), now(1 << 52)}},
+		{"a 30-day period near its last epoch", e0, 30 * 86400, []obj{now(e0 + 3474999044*30*86400 - 1), now(e0 + 3474999044*30*86400), rec(3474999041), rec(3474999042)}},
+		{"the largest schedule: epoch 0 only", max53 - 3600, 3600, []obj{now(0), now(max53 - 1), now(max53), rec(0)}},
+		{"E0 + period = 2^53: invalid", max53 + 1 - 3600, 3600, []obj{now(0)}},
+		{"E0 -1: invalid", -1, 3600, []obj{now(0)}},
+		{"period 0: invalid", e0, 0, []obj{now(0)}},
+	} {
+		add("epochs: "+c.name, "epochs", obj{"e0": c.e0, "period": c.period, "steps": c.steps})
+	}
+
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", " ")

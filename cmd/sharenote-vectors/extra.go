@@ -46,6 +46,8 @@ type extraCase struct {
 	Time         uint32          `json:"time"`
 	Origin       string          `json:"origin"`
 	Target       string          `json:"target"`
+	E0           int64           `json:"e0"`
+	Period       int64           `json:"period"`
 }
 
 func extraFile(b []byte) (obj, error) {
@@ -172,6 +174,21 @@ func extraCaseOut(c extraCase) (obj, error) {
 	case "time_roll":
 		t := snp07.Template{Time: c.TemplateTime}
 		return obj{"in_range": t.CheckTime(c.Time) == nil}, nil
+	case "epochs":
+		e := &snp09.Epochs{Schedule: snp09.Schedule{E0: c.E0, Period: c.Period}}
+		if e.Validate() != nil {
+			return obj{"valid": false, "steps": []any{}}, nil
+		}
+		var steps []epochStep
+		if err := json.Unmarshal(c.Steps, &steps); err != nil {
+			return nil, err
+		}
+		for i, st := range steps {
+			if (st.Now == nil) == (st.Recover == nil) {
+				return nil, fmt.Errorf("step %d: exactly one of now and recover", i)
+			}
+		}
+		return obj{"valid": true, "steps": runEpochs(e, steps)}, nil
 	case "unpaid":
 		o, err := snp09.ParsePrice(c.PriceHeader)
 		if err != nil {

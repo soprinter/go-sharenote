@@ -120,6 +120,11 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `price`: `{"valid", "header", "prices": [[g, z]…], "epoch", "until", "period", "max", "size", "keyed", "session"}`
   — the header parsed (defaults applied: `size` 256, `keyed` false, `session` 0) and `header` re-serialized.
 - `price_edges`: per case, `{"case", "valid"}` — each header at the edges of the number rules parsed.
+- `schedule_edges`: per case, `{"case", "valid", "until"}` for a case with an `epoch` — whether the schedule is valid,
+  and when that epoch ends, `null` when it cannot be advertised — or `{"case", "valid", "advertised"}` for a case with
+  `now` — a fresh epoch state, recovered from `recover` first when given, then its window at `now`: `{"epoch",
+  "until", "accepting"}`, `null` when there is none to advertise (an invalid schedule, a refused recovery, an epoch
+  of 2^32 or more, an `until` above 2^53 − 1).
 - `binding`: hex of the binding for `binding.origin` and `binding.epoch`.
 - `origin`: the origin of `origin + "/v1/call?x=1"`.
 - `payments`: per case, `{"case", "status", "error", "check"}` — run in order against one spent-set, with `size` and
@@ -146,4 +151,5 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `invoice` | `hrp`, `network`, `owed_msat` | `pay` |
 | `block_zbit` | `bits` (compact, a number), `zbit` | `max` — the largest Z-bit whose target is at least the parent target of `bits`, `clamped` — `zbit` clamped to it (SNP-07 §Blocks); each `null` when no Z-bit reaches the target |
 | `time_roll` | `template_time`, `time` | `in_range` — whether `time` lies in the rolling range, `template_time` to `template_time` + 600 |
+| `epochs` | `e0`, `period`, `steps`: each `{"now"}` (Unix seconds) or `{"recover": h}` | `valid` — the schedule; `steps` (none when invalid): per step, fed in order to one fresh epoch state, `{"ok", "highest"}` for a recovery — whether it was taken (a floor `h + 2` that cannot be advertised is refused, the floor unchanged) — or `{"advertised", "highest"}` for the window at `now`: `{"epoch", "until", "accepting"}`, `null` when there is none to advertise (nothing changes); `highest` the highest epoch issued after the step |
 | `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |

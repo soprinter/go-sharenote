@@ -181,6 +181,20 @@ func TestVectorOutcomes(t *testing.T) {
 				t.Errorf("%v: %v", w["case"], g)
 			}
 		}
+		sched := list(want, "schedule_edges")
+		if len(sched) == 0 || len(list(got, "schedule_edges")) != len(sched) {
+			t.Fatal("schedule_edges")
+		}
+		for i, e := range sched {
+			g, w := list(got, "schedule_edges")[i].(map[string]any), e.(map[string]any)
+			key := "until"
+			if _, ok := w["advertised"]; ok {
+				key = "advertised"
+			}
+			if g["case"] != w["case"] || g["valid"] != w["valid"] || !reflect.DeepEqual(g[key], w[key]) {
+				t.Errorf("%v: %v", w["case"], g)
+			}
+		}
 	})
 	t.Run("extra", func(t *testing.T) {
 		got := outcomes(t, filepath.Join("..", "..", "scripts", "parity", "extra.json"))

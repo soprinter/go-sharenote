@@ -6,6 +6,22 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-11-14
+
+Follows snps SNP-09 epoch schedule (M0.18; `vectors/snp09.json` gains `schedule_edges`), the rule 2.7.0 settled in
+code. No API change. Byte-identical outcomes with sharenotejs and sharenotelib on every vector file and
+`scripts/parity/extra.json`.
+
+### Added
+
+- `snp09`: `TestVectorsScheduleEdges` holds `Schedule.Validate`, `Schedule.End`, `Epochs.Recover` and
+  `Epochs.Window` to the vectors' verdicts (invalid schedules, an `until` of exactly 2^53 − 1 and one past, epochs
+  2^32 − 1 and 2^32, recovery near 2^32, a 30-day period).
+- `cmd/sharenote-vectors`: the `schedule_edges` outcome of `snp09.json`, and the `epochs` case kind of `extra.json`
+  (one epoch state fed clock and recovery steps, with what it advertises and the highest epoch after each).
+- `scripts/parity`: `epochs` cases — the clock stepping back, reaching epoch 2^32 or an `until` of 2^53, refused
+  recoveries leaving the floor, a 30-day period near its last epoch, the largest schedule, invalid schedules.
+
 ## [2.7.0] - 2026-11-14
 
 Bounds the epoch schedule a service configures, and every epoch it advertises (M0.17). No wire change; parity with

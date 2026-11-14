@@ -3876,6 +3876,193 @@
    "kind": "unpaid",
    "origin": "https://api.example",
    "price_header": "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
+  },
+  {
+   "case": "epochs: the clock steps back: the epoch holds",
+   "e0": 1730974800,
+   "kind": "epochs",
+   "period": 3600,
+   "steps": [
+    {
+     "now": 1731003600
+    },
+    {
+     "now": 1731000000
+    },
+    {
+     "now": 1731007200
+    }
+   ]
+  },
+  {
+   "case": "epochs: the clock reaches epoch 2^32: refused, the highest kept",
+   "e0": 0,
+   "kind": "epochs",
+   "period": 1,
+   "steps": [
+    {
+     "now": 4294967294
+    },
+    {
+     "now": 4294967296
+    },
+    {
+     "now": 4294967295
+    },
+    {
+     "now": 1099511627776
+    }
+   ]
+  },
+  {
+   "case": "epochs: the clock reaches an until of 2^53: refused, the highest kept",
+   "e0": 4503599627370496,
+   "kind": "epochs",
+   "period": 1048576,
+   "steps": [
+    {
+     "now": 9007199253692415
+    },
+    {
+     "now": 9007199253692416
+    },
+    {
+     "now": 9007199254740991
+    }
+   ]
+  },
+  {
+   "case": "epochs: recovering: a refused floor leaves the floor",
+   "e0": 0,
+   "kind": "epochs",
+   "period": 1,
+   "steps": [
+    {
+     "recover": 5
+    },
+    {
+     "now": 0
+    },
+    {
+     "recover": 4294967294
+    },
+    {
+     "now": 6
+    },
+    {
+     "now": 7
+    },
+    {
+     "recover": 4294967295
+    }
+   ]
+  },
+  {
+   "case": "epochs: recovering twice: the floor never decreases",
+   "e0": 1730974800,
+   "kind": "epochs",
+   "period": 3600,
+   "steps": [
+    {
+     "recover": 9
+    },
+    {
+     "recover": 3
+    },
+    {
+     "now": 1731000000
+    }
+   ]
+  },
+  {
+   "case": "epochs: recovering to an until past 2^53: refused",
+   "e0": 4503599627370496,
+   "kind": "epochs",
+   "period": 1048576,
+   "steps": [
+    {
+     "recover": 4294967292
+    },
+    {
+     "recover": 4294967293
+    },
+    {
+     "now": 4503599627370496
+    }
+   ]
+  },
+  {
+   "case": "epochs: a 30-day period near its last epoch",
+   "e0": 1730974800,
+   "kind": "epochs",
+   "period": 2592000,
+   "steps": [
+    {
+     "now": 9007199253022799
+    },
+    {
+     "now": 9007199253022800
+    },
+    {
+     "recover": 3474999041
+    },
+    {
+     "recover": 3474999042
+    }
+   ]
+  },
+  {
+   "case": "epochs: the largest schedule: epoch 0 only",
+   "e0": 9007199254737391,
+   "kind": "epochs",
+   "period": 3600,
+   "steps": [
+    {
+     "now": 0
+    },
+    {
+     "now": 9007199254740990
+    },
+    {
+     "now": 9007199254740991
+    },
+    {
+     "recover": 0
+    }
+   ]
+  },
+  {
+   "case": "epochs: E0 + period = 2^53: invalid",
+   "e0": 9007199254737392,
+   "kind": "epochs",
+   "period": 3600,
+   "steps": [
+    {
+     "now": 0
+    }
+   ]
+  },
+  {
+   "case": "epochs: E0 -1: invalid",
+   "e0": -1,
+   "kind": "epochs",
+   "period": 3600,
+   "steps": [
+    {
+     "now": 0
+    }
+   ]
+  },
+  {
+   "case": "epochs: period 0: invalid",
+   "e0": 1730974800,
+   "kind": "epochs",
+   "period": 0,
+   "steps": [
+    {
+     "now": 0
+    }
+   ]
   }
  ]
 }
