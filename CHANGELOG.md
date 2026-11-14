@@ -6,10 +6,11 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [2.6.1] - 2026-11-14
+## [2.7.0] - 2026-11-14
 
 Bounds the epoch schedule a service configures, and every epoch it advertises (M0.17). No wire change; parity with
-sharenotejs and sharenotelib is unchanged.
+sharenotejs and sharenotelib is unchanged. A minor release, not a patch: `Epochs.Recover` now returns an error, which
+changes its method type (call statements still compile; a caller holding `Recover` as a `func(uint32)` value does not).
 
 ### Added
 
