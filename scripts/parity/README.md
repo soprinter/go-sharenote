@@ -98,6 +98,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `rejected`: per case, `{"case", "check"}` — a fresh checker for the order with `count` 10 sharing the received
   store of `delivered`; `check` the failing delivery check, `null` when it passes (`"filled"` for a passing note
   after `count` passing ones, here and in `extra.json`).
+- `order_bodies`: per case, `{"case", "valid"}` — the body parsed as sent (`count` only as a JSON integer without
+  fraction or exponent) and validated against the announcement's terms.
 
 ### `snp07.json`
 
@@ -134,6 +136,10 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   JSON-RPC error the SDK builds for it; `calls`, per case `{"case", "status", "price_header"}`, run in order on one
   epoch state (`e0`, `period`) and one spent-set: 503 once no epoch can be advertised, paid or not, else the price
   (`g`, `z`, `max`) for that window through the service checks; `price_header` the header of a 402, else `null`.
+- `mcp_errors`: per case, `{"case", "no_price", "price_header", "error"}` — the JSON-RPC error read from its text
+  (`json`): `no_price` when it is the 503 of a service with no price; for a 402 with a usable price,
+  `price_header` its offer re-serialized and `error` its `data.error` (else both `null`). Numbers, `code` included,
+  count only as JSON integers in digits, through the header's number rule as written.
 
 ### `extra.json`
 
@@ -157,4 +163,4 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `time_roll` | `template_time`, `time` | `in_range` — whether `time` lies in the rolling range, `template_time` to `template_time` + 600 |
 | `epochs` | `e0`, `period`, `steps`: each `{"now"}` (Unix seconds) or `{"recover": h}` | `valid` — the schedule; `steps` (none when invalid): per step, fed in order to one fresh epoch state, `{"ok", "highest"}` for a recovery — whether it was taken (a floor `h + 2` that cannot be advertised is refused, the floor unchanged) — or `{"advertised", "highest"}` for the window at `now`: `{"epoch", "until", "accepting"}`, `null` when there is none to advertise (nothing changes); `highest` the highest epoch issued after the step |
 | `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |
-| `mcp_error` | `error` (a JSON-RPC error object) | `no_price` — the client reads it as the 503 of a service with no price (code 503); `valid` — it reads it as a 402 with a usable price |
+| `mcp_error` | `json` (a JSON-RPC error as text) | `no_price`, `price_header`, `error` — as `mcp_errors` of `snp09.json` |

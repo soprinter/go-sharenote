@@ -164,32 +164,8 @@ func parseOnePrice(elem string) (Price, Service, error) {
 		if !ok || k == "" {
 			return p, s, ErrPriceSyntax
 		}
-		var err error
-		switch k {
-		case "g":
-			p.Algorithm = v
-		case "z":
-			p.ZBit, err = snp01.ParseZBit(v)
-		case "epoch":
-			var e uint64
-			e, err = decimal(v, 0, math.MaxUint32)
-			s.Epoch = uint32(e)
-		case "until":
-			s.Until, err = decimal(v, 0, MaxNumber)
-		case "period":
-			s.Period, err = decimal(v, 1, MaxNumber)
-		case "max":
-			s.Max, err = decimal(v, MinMax, MaxNumber)
-		case "size":
-			s.Size, err = decimal(v, MinSize, MaxNumber)
-		case "keyed":
-			if v != "1" {
-				err = ErrPriceField
-			}
-			s.Keyed = true
-		case "session":
-			s.Session, err = decimal(v, 1, MaxSession)
-		default:
+		known, err := setPriceField(&p, &s, k, v)
+		if !known {
 			continue // unknown keys are ignored
 		}
 		if err != nil {
@@ -200,12 +176,53 @@ func parseOnePrice(elem string) (Price, Service, error) {
 		}
 		have[k] = true
 	}
+	return p, s, requirePriceFields(have)
+}
+
+// setPriceField sets field k of one price from its value v as the header writes it. It reports whether k is a
+// price field; for one, a value out of its range is ErrPriceField.
+func setPriceField(p *Price, s *Service, k, v string) (bool, error) {
+	var err error
+	switch k {
+	case "g":
+		p.Algorithm = v
+	case "z":
+		p.ZBit, err = snp01.ParseZBit(v)
+	case "epoch":
+		var e uint64
+		e, err = decimal(v, 0, math.MaxUint32)
+		s.Epoch = uint32(e)
+	case "until":
+		s.Until, err = decimal(v, 0, MaxNumber)
+	case "period":
+		s.Period, err = decimal(v, 1, MaxNumber)
+	case "max":
+		s.Max, err = decimal(v, MinMax, MaxNumber)
+	case "size":
+		s.Size, err = decimal(v, MinSize, MaxNumber)
+	case "keyed":
+		if v != "1" {
+			err = ErrPriceField
+		}
+		s.Keyed = true
+	case "session":
+		s.Session, err = decimal(v, 1, MaxSession)
+	default:
+		return false, nil
+	}
+	if err != nil {
+		return true, ErrPriceField
+	}
+	return true, nil
+}
+
+func requirePriceFields(have map[string]bool) error {
 	for _, k := range []string{"g", "z", "epoch", "until", "period", "max"} {
 		if !have[k] {
-			return p, s, ErrPriceField
+			return ErrPriceField
 		}
 	}
-	return p, s, nil
+	return nil
 }
 
 func decimal(v string, lo, hi uint64) (uint64, error) {

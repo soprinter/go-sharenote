@@ -833,6 +833,62 @@
    "kind": "price"
   },
   {
+   "case": "price: g empty",
+   "header": [
+    "g=;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: g uppercase",
+   "header": [
+    "g=SHA256D;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: g with '='",
+   "header": [
+    "g=sha=256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: g with '-' and digits",
+   "header": [
+    "g=x-11;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: epoch 7.0",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7.0;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: epoch 7e0",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7e0;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: epoch -0",
+   "header": [
+    "g=sha256d;z=12z00;epoch=-0;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: epoch +7",
+   "header": [
+    "g=sha256d;z=12z00;epoch=+7;until=1731003600;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
    "case": "provider with max 1 and a listed price",
    "event": {
     "kind": 31724,
@@ -4066,91 +4122,157 @@
   },
   {
    "case": "mcp error: the 503 of a service with no price",
-   "error": {
-    "code": 503,
-    "message": "Service Unavailable"
-   },
+   "json": "{\"code\": 503, \"message\": \"Service Unavailable\"}",
    "kind": "mcp_error"
   },
   {
    "case": "mcp error: 503 with another message",
-   "error": {
-    "code": 503,
-    "message": "unavailable"
-   },
+   "json": "{\"code\": 503, \"message\": \"unavailable\"}",
    "kind": "mcp_error"
   },
   {
    "case": "mcp error: 503 with data: still no price",
-   "error": {
-    "code": 503,
-    "data": {
-     "origin": "https://api.example",
-     "prices": [
-      {
-       "epoch": 7,
-       "g": "sha256d",
-       "max": 16,
-       "period": 3600,
-       "until": 1731003600,
-       "z": "12z00"
-      }
-     ]
-    },
-    "message": "Service Unavailable"
-   },
+   "json": "{\"code\": 503, \"message\": \"Service Unavailable\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
    "kind": "mcp_error"
   },
   {
-   "case": "mcp error: a 402 with a price",
-   "error": {
-    "code": 402,
-    "data": {
-     "origin": "https://api.example",
-     "prices": [
-      {
-       "epoch": 7,
-       "g": "sha256d",
-       "max": 16,
-       "period": 3600,
-       "until": 1731003600,
-       "z": "12z00"
-      }
-     ]
-    },
-    "message": "Payment Required"
-   },
+   "case": "mcp error: 503 with a newline before it",
+   "json": "{\"code\":\n503}",
    "kind": "mcp_error"
   },
   {
-   "case": "mcp error: a 402 without data",
-   "error": {
-    "code": 402,
-    "message": "Payment Required"
-   },
+   "case": "mcp error: 503.0",
+   "json": "{\"code\": 503.0, \"message\": \"Service Unavailable\"}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: 5.03e2",
+   "json": "{\"code\": 5.03e2, \"message\": \"Service Unavailable\"}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: 5.03E+2",
+   "json": "{\"code\": 5.03E+2, \"message\": \"Service Unavailable\"}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: -503",
+   "json": "{\"code\": -503, \"message\": \"Service Unavailable\"}",
    "kind": "mcp_error"
   },
   {
    "case": "mcp error: code 503 as a string",
-   "error": {
-    "code": "503",
-    "message": "Service Unavailable"
-   },
+   "json": "{\"code\": \"503\", \"message\": \"Service Unavailable\"}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: code 503 and a space, as a string",
+   "json": "{\"code\": \"503 \", \"message\": \"Service Unavailable\"}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: code 503, then code 500: the last wins",
+   "json": "{\"code\": 503, \"code\": 500}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: code 500, then code 503: the last wins",
+   "json": "{\"code\": 500, \"code\": 503}",
    "kind": "mcp_error"
   },
   {
    "case": "mcp error: code 500",
-   "error": {
-    "code": 500,
-    "message": "Service Unavailable"
-   },
+   "json": "{\"code\": 500, \"message\": \"Service Unavailable\"}",
    "kind": "mcp_error"
   },
   {
    "case": "mcp error: no code",
-   "error": {
-    "message": "Service Unavailable"
-   },
+   "json": "{\"message\": \"Service Unavailable\"}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: null",
+   "json": "null",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: 503 alone, not an object",
+   "json": "503",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 with a price",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 without data",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\"}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: 402.0",
+   "json": "{\"code\": 402.0, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: 4.02e2",
+   "json": "{\"code\": 4.02e2, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 whose epoch is 7.0",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7.0, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 whose epoch is -0",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": -0, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 whose until is 1.7310036E9",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1.7310036E9, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 whose max is 16.00",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16.00}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 whose size is 0",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16, \"size\": 0}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 whose size is 4096e0",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16, \"size\": 4096e0}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 with keyed and session, ignored",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16, \"keyed\": 1, \"session\": 60.5}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 with two prices",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}, {\"g\": \"scrypt\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 with two prices, one epoch written 7.0",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}, {\"g\": \"scrypt\", \"z\": \"12z00\", \"epoch\": 7.0, \"until\": 1731003600, \"period\": 3600, \"max\": 16}]}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 refusing with spent",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}], \"error\": \"spent\"}}",
+   "kind": "mcp_error"
+  },
+  {
+   "case": "mcp error: a 402 refusing with 7",
+   "json": "{\"code\": 402, \"message\": \"Payment Required\", \"data\": {\"origin\": \"https://api.example\", \"prices\": [{\"g\": \"sha256d\", \"z\": \"12z00\", \"epoch\": 7, \"until\": 1731003600, \"period\": 3600, \"max\": 16}], \"error\": 7}}",
    "kind": "mcp_error"
   }
  ]

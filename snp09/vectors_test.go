@@ -36,7 +36,14 @@ type vecFile struct {
 		NowEpoch uint32 `json:"now_epoch"`
 		Size     uint64
 	}
-	NoPrice noPriceVec `json:"no_price"`
+	NoPrice   noPriceVec `json:"no_price"`
+	MCPErrors []struct {
+		Case        string
+		JSON        string
+		NoPrice     bool    `json:"no_price"`
+		PriceHeader *string `json:"price_header"`
+		Error       *string
+	} `json:"mcp_errors"`
 }
 
 // noPriceVec is a service past its last epoch: its HTTP status and MCP error, and calls on one epoch state.
@@ -257,4 +264,26 @@ func noPriceCall(t *testing.T, e *Epochs, ver *Verifier, np noPriceVec, now int6
 	}
 	t.Fatal(err)
 	return 0, ""
+}
+
+// TestVectorsMCPErrors reads each JSON-RPC error as sent: 402 and 503 only as written in digits, a 402's numbers
+// through the header's number rule as written.
+func TestVectorsMCPErrors(t *testing.T) {
+	v := load(t)
+	if len(v.MCPErrors) == 0 {
+		t.Fatal("no mcp_errors")
+	}
+	for _, c := range v.MCPErrors {
+		e, o, err := ParseMCPError([]byte(c.JSON))
+		if errors.Is(err, ErrNoPrice) != c.NoPrice || (err == nil) != (c.PriceHeader != nil) {
+			t.Errorf("%s: %v; want no_price %v, price %v", c.Case, err, c.NoPrice, c.PriceHeader)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		if o.String() != *c.PriceHeader || (c.Error == nil) != (e.Data.Error == "") || (c.Error != nil && *c.Error != e.Data.Error) {
+			t.Errorf("%s: %s %q; want %s %v", c.Case, o.String(), e.Data.Error, *c.PriceHeader, c.Error)
+		}
+	}
 }

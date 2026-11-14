@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -677,6 +678,57 @@ func TestMCP(t *testing.T) {
 	}
 	if _, err := ClientOrigin(origin, "https://evil.example"); !errors.Is(err, ErrOriginMismatch) {
 		t.Fatal(err)
+	}
+}
+
+// TestMCPNumbersAsWritten: the error's numbers, code included, count only as JSON integers in digits (SNP-09 §MCP),
+// keys match exactly, and a price field absent or null is no usable price — as the header reads it.
+func TestMCPNumbersAsWritten(t *testing.T) {
+	const price = `{"g":"sha256d","z":"12z00","epoch":7,"until":1731003600,"period":3600,"max":16%s}`
+	err402 := func(code, p, extra string) []byte {
+		return []byte(`{"code":` + code + `,"message":"Payment Required","data":{"origin":"https://api.example","prices":[` + p + `]` + extra + `}}`)
+	}
+	ok := fmt.Sprintf(price, "")
+	e, o, err := ParseMCPError(err402(" 402 ", ok, `,"error":"amount"`))
+	if err != nil || o.String() != "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16" || e.Data.Error != ReasonAmount {
+		t.Fatal(o.String(), e, err)
+	}
+	if want := NewMCPError(origin, &o, ReasonAmount); !reflect.DeepEqual(e, want) {
+		t.Fatalf("%+v, want %+v", e, want)
+	}
+	for _, code := range []string{"503.0", "5.03e2", "503e0", "-503", `"503"`, "5030e-1"} {
+		if _, _, err := ParseMCPError([]byte(`{"code":` + code + `,"message":"Service Unavailable"}`)); !errors.Is(err, ErrMCPError) {
+			t.Errorf("code %s: %v", code, err)
+		}
+	}
+	for _, code := range []string{"402.0", "4.02e2", "-402", `"402"`} {
+		if _, _, err := ParseMCPError(err402(code, ok, "")); !errors.Is(err, ErrMCPError) {
+			t.Errorf("code %s: %v", code, err)
+		}
+	}
+	bad := map[string]string{
+		"epoch 7.0": strings.Replace(ok, `"epoch":7`, `"epoch":7.0`, 1), "epoch -0": strings.Replace(ok, `"epoch":7`, `"epoch":-0`, 1),
+		"epoch 7e0": strings.Replace(ok, `"epoch":7`, `"epoch":7e0`, 1), "epoch null": strings.Replace(ok, `"epoch":7`, `"epoch":null`, 1),
+		"no epoch": strings.Replace(ok, `"epoch":7,`, ``, 1), "EPOCH": strings.Replace(ok, `"epoch"`, `"EPOCH"`, 1),
+		"epoch string": strings.Replace(ok, `"epoch":7`, `"epoch":"7"`, 1), "max 16.0": strings.Replace(ok, `"max":16`, `"max":16.0`, 1),
+		"size 0": fmt.Sprintf(price, `,"size":0`), "size 2048.0": fmt.Sprintf(price, `,"size":2048.0`), "size null": fmt.Sprintf(price, `,"size":null`),
+		"g a number": strings.Replace(ok, `"g":"sha256d"`, `"g":1`, 1), "price null": `null`,
+	}
+	for name, p := range bad {
+		if _, _, err := ParseMCPError(err402("402", p, "")); err == nil {
+			t.Errorf("%s parsed", name)
+		}
+	}
+	for _, extra := range []string{`,"error":"bogus"`, `,"error":null`, `,"error":1`} {
+		if _, _, err := ParseMCPError(err402("402", ok, extra)); !errors.Is(err, ErrMCPError) {
+			t.Errorf("%s: %v", extra, err)
+		}
+	}
+	if _, _, err := ParseMCPError([]byte(`{"Code":402,"data":{"origin":"https://api.example","prices":[` + ok + `]}}`)); !errors.Is(err, ErrMCPError) {
+		t.Error("Code matched code:", err)
+	}
+	if _, o, err := ParseMCPError(err402("402", fmt.Sprintf(price, `,"size":256,"keyed":1,"session":60`), "")); err != nil || o.Size != DefaultSize || o.Keyed || o.Session != 0 {
+		t.Error(o, err)
 	}
 }
 

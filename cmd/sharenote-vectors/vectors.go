@@ -528,6 +528,7 @@ func snp06File(b []byte) (obj, error) {
 		Order        snp06.Order
 		Delivered    []struct{ Record string }
 		Rejected     []struct{ Case, Record string }
+		OrderBodies  []struct{ Case, Body string } `json:"order_bodies"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -569,7 +570,12 @@ func snp06File(b []byte) (obj, error) {
 		}
 		rejected = append(rejected, obj{"case": r.Case, "check": check})
 	}
-	return obj{"order": order, "delivered": delivered, "rejected": rejected}, nil
+	bodies := []any{}
+	for _, c := range v.OrderBodies {
+		o, err := snp06.ParseOrder([]byte(c.Body))
+		bodies = append(bodies, obj{"case": c.Case, "valid": err == nil && o.Validate(t) == nil})
+	}
+	return obj{"order": order, "delivered": delivered, "rejected": rejected, "order_bodies": bodies}, nil
 }
 
 func nullStr(s string) any {
@@ -954,6 +960,10 @@ func snp09File(b []byte) (obj, error) {
 				Notes []string
 			}
 		} `json:"no_price"`
+		MCPErrors []struct {
+			Case string
+			JSON string
+		} `json:"mcp_errors"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -1040,6 +1050,23 @@ func snp09File(b []byte) (obj, error) {
 		}
 		calls = append(calls, res)
 	}
+	mcpErrors := []any{}
+	for _, c := range v.MCPErrors {
+		mcpErrors = append(mcpErrors, mcpErrorOut(c.Case, []byte(c.JSON)))
+	}
 	return obj{"price": price, "price_edges": edges, "schedule_edges": sched, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments,
-		"no_price": obj{"status": snp09.StatusNoPrice, "mcp": snp09.NewMCPNoPrice(), "calls": calls}}, nil
+		"no_price": obj{"status": snp09.StatusNoPrice, "mcp": snp09.NewMCPNoPrice(), "calls": calls}, "mcp_errors": mcpErrors}, nil
+}
+
+// mcpErrorOut reads a JSON-RPC error as a client does: no_price, or the usable price as a header and its data.error.
+func mcpErrorOut(name string, b []byte) obj {
+	e, o, err := snp09.ParseMCPError(b)
+	out := obj{"case": name, "no_price": errors.Is(err, snp09.ErrNoPrice), "price_header": nil, "error": nil}
+	if err == nil {
+		out["price_header"] = o.String()
+		if e.Data.Error != "" {
+			out["error"] = e.Data.Error
+		}
+	}
+	return out
 }

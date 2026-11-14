@@ -48,7 +48,7 @@ type extraCase struct {
 	Target       string          `json:"target"`
 	E0           int64           `json:"e0"`
 	Period       int64           `json:"period"`
-	Error        json.RawMessage `json:"error"`
+	JSON         string          `json:"json"`
 }
 
 func extraFile(b []byte) (obj, error) {
@@ -191,8 +191,9 @@ func extraCaseOut(c extraCase) (obj, error) {
 		}
 		return obj{"valid": true, "steps": runEpochs(e, steps)}, nil
 	case "mcp_error":
-		_, _, err := snp09.ParseMCPError(c.Error)
-		return obj{"no_price": errors.Is(err, snp09.ErrNoPrice), "valid": err == nil}, nil
+		out := mcpErrorOut(c.Case, []byte(c.JSON))
+		delete(out, "case")
+		return out, nil
 	case "unpaid":
 		o, err := snp09.ParsePrice(c.PriceHeader)
 		if err != nil {

@@ -32,6 +32,10 @@ type vecFile struct {
 		Record string
 		Passes bool
 	}
+	OrderBodies []struct {
+		Case, Body string
+		Valid      bool
+	} `json:"order_bodies"`
 }
 
 func load(t *testing.T) vecFile {
@@ -86,6 +90,21 @@ func TestVectorsCost(t *testing.T) {
 	}
 	if c := Cost(big.NewInt(1), 33, snp01.MustParseZBit("12z00"), snp01.MustParseZBit("16z00")); c.Int64() != 3 {
 		t.Fatal("ceiling", c)
+	}
+}
+
+// TestVectorsOrderBodies parses each order body as sent: count only as a JSON integer without fraction or exponent.
+func TestVectorsOrderBodies(t *testing.T) {
+	v := load(t)
+	tm := termsOf(t, v.Announcement)
+	if len(v.OrderBodies) == 0 {
+		t.Fatal("no order_bodies")
+	}
+	for _, c := range v.OrderBodies {
+		o, err := ParseOrder([]byte(c.Body))
+		if got := err == nil && o.Validate(tm) == nil; got != c.Valid {
+			t.Errorf("%s: valid %v, want %v (%v)", c.Case, got, c.Valid, err)
+		}
 	}
 }
 

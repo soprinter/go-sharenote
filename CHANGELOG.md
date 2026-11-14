@@ -6,6 +6,27 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-11-14
+
+Follows snps SNP-09 §MCP and SNP-06 numbers as written (M0.20; `vectors/snp09.json` gains `mcp_errors`,
+`vectors/snp06.json` gains `order_bodies`): the MCP error's numbers, `code` included, count only as JSON integers in
+digits — `7`, never `7.0`, `7e0` or `-0` — and a `code` written otherwise is neither `402` nor `503`. go-sharenote
+already refused fractions and exponents (encoding/json into integers); `ParseMCPError` was lax elsewhere.
+Byte-identical outcomes with sharenotejs and sharenotelib on every vector file and `scripts/parity/extra.json`.
+
+### Fixed
+
+- `snp09.ParseMCPError` reads the error strictly, each `data.prices` number token through the header's number rule
+  as written (shared with `ParsePrice`). It refused before but now also refuses: `size: 0` (read as absent, so
+  256), an absent or `null` `epoch` or `until` (read as 0), keys in another case (`"Code"`,
+  `"EPOCH"`: encoding/json matched them), and a `data.error` that is not a `Sharenote-Error` value (any string, or
+  `null`, was taken).
+- `cmd/sharenote-vectors`: the `mcp_errors` outcome of `snp09.json` and `order_bodies` of `snp06.json`; the
+  `mcp_error` case kind of `extra.json` takes the error as JSON text (`json`) and gives `no_price`, `price_header`,
+  `error`. `scripts/parity`: `mcp_error` cases for each way to write a number (`503.0`, `5.03E+2`, `-503`, `"503 "`,
+  duplicate keys, a 402 whose numbers carry fractions, exponents or `-0`), and `price` cases for `g` (empty,
+  uppercase, with `=`) and numbers with a fraction, exponent or sign.
+
 ## [2.8.0] - 2026-11-14
 
 Follows snps SNP-09 answer past the last epoch (M0.19; `vectors/snp09.json` gains `no_price`): a service with no

@@ -133,6 +133,16 @@ func TestVectorOutcomes(t *testing.T) {
 		if got["order"].(map[string]any)["cost"] != want["cost"].(map[string]any)["amount"] {
 			t.Error("cost")
 		}
+		bodies := list(want, "order_bodies")
+		if len(bodies) == 0 || len(list(got, "order_bodies")) != len(bodies) {
+			t.Fatal("order_bodies")
+		}
+		for i, b := range bodies {
+			g, w := list(got, "order_bodies")[i].(map[string]any), b.(map[string]any)
+			if g["case"] != w["case"] || g["valid"] != w["valid"] {
+				t.Errorf("%v: %v", w["case"], g)
+			}
+		}
 	})
 	t.Run("snp07", func(t *testing.T) {
 		got, want := outcomes(t, filepath.Join(dir, "snp07.json")), expected(t, "snp07.json")
@@ -202,6 +212,16 @@ func TestVectorOutcomes(t *testing.T) {
 		for i, c := range list(wnp, "calls") {
 			g, w := list(gnp, "calls")[i].(map[string]any), c.(map[string]any)
 			if g["case"] != w["case"] || g["status"] != w["status"] || g["price_header"] != w["price_header"] {
+				t.Errorf("%v: %v", w["case"], g)
+			}
+		}
+		mcp := list(want, "mcp_errors")
+		if len(mcp) == 0 || len(list(got, "mcp_errors")) != len(mcp) {
+			t.Fatal("mcp_errors")
+		}
+		for i, c := range mcp {
+			g, w := list(got, "mcp_errors")[i].(map[string]any), c.(map[string]any)
+			if g["case"] != w["case"] || g["no_price"] != w["no_price"] || g["price_header"] != w["price_header"] || g["error"] != w["error"] {
 				t.Errorf("%v: %v", w["case"], g)
 			}
 		}

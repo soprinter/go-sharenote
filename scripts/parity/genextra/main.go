@@ -212,6 +212,16 @@ func generate(w io.Writer) error {
 		{"max 2^53", []string{strings.Replace(base, "max=16", "max=9007199254740992", 1)}},
 		{"size 2^53", []string{base + ";size=9007199254740992"}},
 		{"max 2^64", []string{strings.Replace(base, "max=16", "max=18446744073709551616", 1)}},
+		// g is an algorithm id (lowercase visible ASCII) the header can carry: not empty, without '='.
+		{"g empty", []string{strings.Replace(base, "g=sha256d", "g=", 1)}},
+		{"g uppercase", []string{strings.Replace(base, "g=sha256d", "g=SHA256D", 1)}},
+		{"g with '='", []string{strings.Replace(base, "g=sha256d", "g=sha=256d", 1)}},
+		{"g with '-' and digits", []string{strings.Replace(base, "g=sha256d", "g=x-11", 1)}},
+		// Numbers are decimal without sign, fraction or exponent.
+		{"epoch 7.0", []string{strings.Replace(base, "epoch=7", "epoch=7.0", 1)}},
+		{"epoch 7e0", []string{strings.Replace(base, "epoch=7", "epoch=7e0", 1)}},
+		{"epoch -0", []string{strings.Replace(base, "epoch=7", "epoch=-0", 1)}},
+		{"epoch +7", []string{strings.Replace(base, "epoch=7", "epoch=+7", 1)}},
 	} {
 		add("price: "+h.name, "price", obj{"header": h.lines})
 	}
@@ -518,24 +528,46 @@ func generate(w io.Writer) error {
 		add("epochs: "+c.name, "epochs", obj{"e0": c.e0, "period": c.period, "steps": c.steps})
 	}
 
-	// SNP-09 §Epochs, §MCP: a client reads a JSON-RPC error — the 503 of a service with no price (by its code), or a
-	// 402 with a usable price.
-	price402 := obj{"code": 402, "message": "Payment Required", "data": obj{"origin": "https://api.example",
-		"prices": []obj{{"g": "sha256d", "z": "12z00", "epoch": 7, "until": 1731003600, "period": 3600, "max": 16}}}}
-	for _, c := range []struct {
-		name string
-		err  any
-	}{
-		{"the 503 of a service with no price", obj{"code": 503, "message": "Service Unavailable"}},
-		{"503 with another message", obj{"code": 503, "message": "unavailable"}},
-		{"503 with data: still no price", obj{"code": 503, "message": "Service Unavailable", "data": price402["data"]}},
-		{"a 402 with a price", price402},
-		{"a 402 without data", obj{"code": 402, "message": "Payment Required"}},
-		{"code 503 as a string", obj{"code": "503", "message": "Service Unavailable"}},
-		{"code 500", obj{"code": 500, "message": "Service Unavailable"}},
-		{"no code", obj{"message": "Service Unavailable"}},
+	// SNP-09 §Epochs, §MCP: a client reads a JSON-RPC error as sent — the 503 of a service with no price (by its
+	// code), or a 402 with a usable price. Numbers, code included, count only as JSON integers in digits.
+	const mcpPrice = `{"g": "sha256d", "z": "12z00", "epoch": 7, "until": 1731003600, "period": 3600, "max": 16}`
+	price402 := func(code, price, extra string) string {
+		return `{"code": ` + code + `, "message": "Payment Required", "data": {"origin": "https://api.example", "prices": [` + price + `]` + extra + `}}`
+	}
+	for _, c := range []struct{ name, json string }{
+		{"the 503 of a service with no price", `{"code": 503, "message": "Service Unavailable"}`},
+		{"503 with another message", `{"code": 503, "message": "unavailable"}`},
+		{"503 with data: still no price", `{"code": 503, "message": "Service Unavailable", "data": {"origin": "https://api.example", "prices": [` + mcpPrice + `]}}`},
+		{"503 with a newline before it", "{\"code\":\n503}"},
+		{"503.0", `{"code": 503.0, "message": "Service Unavailable"}`},
+		{"5.03e2", `{"code": 5.03e2, "message": "Service Unavailable"}`},
+		{"5.03E+2", `{"code": 5.03E+2, "message": "Service Unavailable"}`},
+		{"-503", `{"code": -503, "message": "Service Unavailable"}`},
+		{"code 503 as a string", `{"code": "503", "message": "Service Unavailable"}`},
+		{"code 503 and a space, as a string", `{"code": "503 ", "message": "Service Unavailable"}`},
+		{"code 503, then code 500: the last wins", `{"code": 503, "code": 500}`},
+		{"code 500, then code 503: the last wins", `{"code": 500, "code": 503}`},
+		{"code 500", `{"code": 500, "message": "Service Unavailable"}`},
+		{"no code", `{"message": "Service Unavailable"}`},
+		{"null", `null`},
+		{"503 alone, not an object", `503`},
+		{"a 402 with a price", price402("402", mcpPrice, "")},
+		{"a 402 without data", `{"code": 402, "message": "Payment Required"}`},
+		{"402.0", price402("402.0", mcpPrice, "")},
+		{"4.02e2", price402("4.02e2", mcpPrice, "")},
+		{"a 402 whose epoch is 7.0", price402("402", strings.Replace(mcpPrice, `"epoch": 7`, `"epoch": 7.0`, 1), "")},
+		{"a 402 whose epoch is -0", price402("402", strings.Replace(mcpPrice, `"epoch": 7`, `"epoch": -0`, 1), "")},
+		{"a 402 whose until is 1.7310036E9", price402("402", strings.Replace(mcpPrice, `"until": 1731003600`, `"until": 1.7310036E9`, 1), "")},
+		{"a 402 whose max is 16.00", price402("402", strings.Replace(mcpPrice, `"max": 16`, `"max": 16.00`, 1), "")},
+		{"a 402 whose size is 0", price402("402", strings.Replace(mcpPrice, `"max": 16`, `"max": 16, "size": 0`, 1), "")},
+		{"a 402 whose size is 4096e0", price402("402", strings.Replace(mcpPrice, `"max": 16`, `"max": 16, "size": 4096e0`, 1), "")},
+		{"a 402 with keyed and session, ignored", price402("402", strings.Replace(mcpPrice, `"max": 16`, `"max": 16, "keyed": 1, "session": 60.5`, 1), "")},
+		{"a 402 with two prices", price402("402", mcpPrice+`, `+strings.Replace(mcpPrice, `"sha256d"`, `"scrypt"`, 1), "")},
+		{"a 402 with two prices, one epoch written 7.0", price402("402", mcpPrice+`, `+strings.Replace(strings.Replace(mcpPrice, `"sha256d"`, `"scrypt"`, 1), `"epoch": 7`, `"epoch": 7.0`, 1), "")},
+		{"a 402 refusing with spent", price402("402", mcpPrice, `, "error": "spent"`)},
+		{"a 402 refusing with 7", price402("402", mcpPrice, `, "error": 7`)},
 	} {
-		add("mcp error: "+c.name, "mcp_error", obj{"error": c.err})
+		add("mcp error: "+c.name, "mcp_error", obj{"json": c.json})
 	}
 
 	enc := json.NewEncoder(w)

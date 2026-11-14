@@ -3,8 +3,6 @@ package snp09
 import (
 	"encoding/json"
 	"errors"
-
-	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // MCP constants.
@@ -71,40 +69,118 @@ func NewMCPNoPrice() MCPNoPrice { return MCPNoPrice{Code: MCPNoPriceCode, Messag
 // ErrMCPError is returned for a JSON-RPC error that is not a usable SNP-09 402.
 var ErrMCPError = errors.New("snp09: not an SNP-09 402 JSON-RPC error")
 
-// ParseMCPError decodes the JSON-RPC error and returns it with its offer (keyed and session are HTTP-only, so
+// reasons are the Sharenote-Error values, the only ones data.error may carry.
+var reasons = map[string]bool{ReasonCount: true, ReasonSize: true, ReasonProof: true, ReasonBinding: true,
+	ReasonAlgorithm: true, ReasonDuplicate: true, ReasonSpent: true, ReasonAmount: true, ReasonCaller: true,
+	ReasonSession: true}
+
+// ParseMCPError reads the JSON-RPC error as sent and returns it with its offer (keyed and session are HTTP-only, so
 // false and 0). An error whose code is 503 gives ErrNoPrice: the service has no price, so the client does not pay.
+//
+// Its numbers, code included, count only as JSON integers in digits — 7, never 7.0, 7e0 or -0 — and go through
+// the header's number rule as written (SNP-09 §MCP): a code written otherwise is neither 402 nor 503. Keys match
+// exactly; a price field that is absent, null or of another type leaves no usable price, and data.error, when
+// present, is a Sharenote-Error value.
 func ParseMCPError(b []byte) (MCPError, Offer, error) {
-	var head struct {
-		Code *int `json:"code"`
+	var top map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil {
+		return MCPError{}, Offer{}, ErrMCPError
 	}
-	if json.Unmarshal(b, &head) == nil && head.Code != nil && *head.Code == MCPNoPriceCode {
+	switch string(top["code"]) {
+	case "503":
 		return MCPError{}, Offer{}, ErrNoPrice
+	case "402":
+	default:
+		return MCPError{}, Offer{}, ErrMCPError
 	}
-	var e MCPError
-	if err := json.Unmarshal(b, &e); err != nil || e.Code != MCPCode {
+	data, ok := jsonObject(top["data"])
+	if !ok {
+		return MCPError{}, Offer{}, ErrMCPError
+	}
+	e := MCPError{Code: MCPCode}
+	e.Message, _ = jsonString(top["message"])
+	if e.Data.Origin, ok = jsonString(data["origin"]); !ok {
+		return MCPError{}, Offer{}, ErrMCPError
+	}
+	if raw, present := data["error"]; present {
+		if e.Data.Error, ok = jsonString(raw); !ok || !reasons[e.Data.Error] {
+			return MCPError{}, Offer{}, ErrMCPError
+		}
+	}
+	var prices []json.RawMessage
+	if raw := data["prices"]; len(raw) == 0 || raw[0] != '[' || json.Unmarshal(raw, &prices) != nil {
 		return MCPError{}, Offer{}, ErrMCPError
 	}
 	var o Offer
-	for i, mp := range e.Data.Prices {
-		z, err := snp01.ParseZBit(mp.Z)
+	for i, raw := range prices {
+		p, s, err := mcpPrice(raw)
 		if err != nil {
-			return MCPError{}, Offer{}, ErrMCPError
-		}
-		s := Service{Epoch: mp.Epoch, Until: mp.Until, Period: mp.Period, Max: mp.Max, Size: mp.Size}
-		if s.Size == 0 {
-			s.Size = DefaultSize
+			return MCPError{}, Offer{}, err
 		}
 		if i == 0 {
 			o.Service = s
 		} else if s != o.Service {
 			return MCPError{}, Offer{}, ErrPriceDisagree
 		}
-		o.Prices = append(o.Prices, Price{Algorithm: mp.G, ZBit: z})
+		o.Prices = append(o.Prices, p)
+		mp := MCPPrice{G: p.Algorithm, Z: p.ZBit.String(), Epoch: s.Epoch, Until: s.Until, Period: s.Period, Max: s.Max}
+		if s.Size != DefaultSize {
+			mp.Size = s.Size
+		}
+		e.Data.Prices = append(e.Data.Prices, mp)
 	}
 	if err := o.Validate(); err != nil {
 		return MCPError{}, Offer{}, err
 	}
 	return e, o, nil
+}
+
+// mcpPrice reads one entry of data.prices through the header's per-price rule: g and z are JSON strings, the
+// numbers JSON number tokens taken as written; keyed, session and unknown keys are ignored.
+func mcpPrice(raw json.RawMessage) (Price, Service, error) {
+	var p Price
+	s := Service{Size: DefaultSize}
+	f, ok := jsonObject(raw)
+	if !ok {
+		return p, s, ErrMCPError
+	}
+	have := map[string]bool{}
+	for _, k := range []string{"g", "z", "epoch", "until", "period", "max", "size"} {
+		v, present := f[k]
+		if !present {
+			continue
+		}
+		val, isString := jsonString(v)
+		if isString != (k == "g" || k == "z") {
+			return p, s, ErrPriceField // g and z are strings, the rest numbers
+		}
+		if !isString {
+			val = string(v) // the number token as written; a fraction, exponent or sign fails the header's rule
+		}
+		if _, err := setPriceField(&p, &s, k, val); err != nil {
+			return p, s, err
+		}
+		have[k] = true
+	}
+	return p, s, requirePriceFields(have)
+}
+
+// jsonObject decodes raw when it is a JSON object, keys exact.
+func jsonObject(raw json.RawMessage) (map[string]json.RawMessage, bool) {
+	var m map[string]json.RawMessage
+	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &m) != nil {
+		return nil, false
+	}
+	return m, true
+}
+
+// jsonString decodes raw when it is a JSON string.
+func jsonString(raw json.RawMessage) (string, bool) {
+	var s string
+	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &s) != nil {
+		return "", false
+	}
+	return s, true
 }
 
 // Errors of ClientOrigin.
