@@ -138,6 +138,19 @@ func generate(w io.Writer) error {
 	} {
 		add("origin of "+u, "origin", obj{"url": u})
 	}
+	// SNP-09 origin: the pinned UTS #46 options (CheckHyphens, CheckBidi, CheckJoiners, UseSTD3ASCIIRules,
+	// VerifyDnsLength) and IDNA2008 validity (NV8/XV8 refused).
+	l63 := strings.Repeat("a", 63)
+	for _, h := range []string{
+		"under_score.example", "-lead.example", "trail-.example", "ab--cd.example", "☃.example", "xn--n3h.example",
+		"᧚.example", "a..b", "api.example.", "a.example..", l63 + ".example", l63 + "a.example",
+		strings.Join([]string{l63, l63, l63, strings.Repeat("a", 61)}, "."),
+		strings.Join([]string{l63, l63, l63, strings.Repeat("a", 62)}, "."),
+		"bücher.example", "xn--bcher-kva.example", "XN--BCHER-KVA.example", "xn--abc-.example", "xn--wca.example",
+		"xn--jm6c.example", "xn--.example", "0a.א", "אב.example", "a·b.example", "\u0301a.example",
+	} {
+		add("origin of https://"+h, "origin", obj{"url": "https://" + h + "/"})
+	}
 
 	// SNP-09 price headers: optional fields absent and present, defaults compared after resolving.
 	base := "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
@@ -296,6 +309,33 @@ func generate(w io.Writer) error {
 			step("A wants 20z00 until 1010", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1010, nostr.Tag{"want", "20z00"})}),
 			step("B queued behind A until 1005", obj{"kind": "ask", "now": 1000, "rumor": ask(d2, 1000, 1005)}),
 			step("at 1010 both end: A expired, B done, B never runs", obj{"kind": "tick", "now": 1010}),
+		},
+	})
+
+	add("rig: asks without a valid d are dropped without any status", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
+		"steps": []obj{
+			step("no d", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
+				Tags: nostr.Tags{{"expiration", "2000"}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("d of 63 hex", obj{"kind": "ask", "now": 1000, "rumor": ask(strings.Repeat("a", 63), 1000, 2000)}),
+			step("d in uppercase", obj{"kind": "ask", "now": 1000, "rumor": ask(strings.Repeat("A", 64), 1000, 2000)}),
+			step("d without a value", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner, CreatedAt: 1000,
+				Tags: nostr.Tags{{"d"}, {"expiration", "2000"}, {"b", strings.Repeat("cd", 32)}}}}),
+			step("invalid d and no b: still no status", obj{"kind": "ask", "now": 1000, "rumor": nostr.Event{Kind: 1728, PubKey: owner,
+				CreatedAt: 1000, Tags: nostr.Tags{{"d", "xyz"}, {"expiration", "2000"}}}}),
+			step("a valid ask then runs alone", obj{"kind": "ask", "now": 1001, "rumor": ask(dA, 1001, 2000)}),
+		},
+	})
+
+	d3 := strings.Repeat("3", 64)
+	add("rig: two asks end at once, then the third runs", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
+		"steps": []obj{
+			step("A until 1010", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1010)}),
+			step("B until 1010, queued", obj{"kind": "ask", "now": 1001, "rumor": ask(d2, 1001, 1010)}),
+			step("C until 2000, queued", obj{"kind": "ask", "now": 1002, "rumor": ask(d3, 1002, 2000)}),
+			step("at 1010 A and B end, B never runs; C runs", obj{"kind": "tick", "now": 1010}),
+			step("C mines a note", obj{"kind": "mined", "now": 1011, "weight": w12}),
 		},
 	})
 

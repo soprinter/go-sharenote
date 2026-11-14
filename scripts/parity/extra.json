@@ -282,6 +282,131 @@
    "url": "/relative"
   },
   {
+   "case": "origin of https://under_score.example",
+   "kind": "origin",
+   "url": "https://under_score.example/"
+  },
+  {
+   "case": "origin of https://-lead.example",
+   "kind": "origin",
+   "url": "https://-lead.example/"
+  },
+  {
+   "case": "origin of https://trail-.example",
+   "kind": "origin",
+   "url": "https://trail-.example/"
+  },
+  {
+   "case": "origin of https://ab--cd.example",
+   "kind": "origin",
+   "url": "https://ab--cd.example/"
+  },
+  {
+   "case": "origin of https://☃.example",
+   "kind": "origin",
+   "url": "https://☃.example/"
+  },
+  {
+   "case": "origin of https://xn--n3h.example",
+   "kind": "origin",
+   "url": "https://xn--n3h.example/"
+  },
+  {
+   "case": "origin of https://᧚.example",
+   "kind": "origin",
+   "url": "https://᧚.example/"
+  },
+  {
+   "case": "origin of https://a..b",
+   "kind": "origin",
+   "url": "https://a..b/"
+  },
+  {
+   "case": "origin of https://api.example.",
+   "kind": "origin",
+   "url": "https://api.example./"
+  },
+  {
+   "case": "origin of https://a.example..",
+   "kind": "origin",
+   "url": "https://a.example../"
+  },
+  {
+   "case": "origin of https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "kind": "origin",
+   "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example/"
+  },
+  {
+   "case": "origin of https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "kind": "origin",
+   "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example/"
+  },
+  {
+   "case": "origin of https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "origin",
+   "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
+  },
+  {
+   "case": "origin of https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "origin",
+   "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
+  },
+  {
+   "case": "origin of https://bücher.example",
+   "kind": "origin",
+   "url": "https://bücher.example/"
+  },
+  {
+   "case": "origin of https://xn--bcher-kva.example",
+   "kind": "origin",
+   "url": "https://xn--bcher-kva.example/"
+  },
+  {
+   "case": "origin of https://XN--BCHER-KVA.example",
+   "kind": "origin",
+   "url": "https://XN--BCHER-KVA.example/"
+  },
+  {
+   "case": "origin of https://xn--abc-.example",
+   "kind": "origin",
+   "url": "https://xn--abc-.example/"
+  },
+  {
+   "case": "origin of https://xn--wca.example",
+   "kind": "origin",
+   "url": "https://xn--wca.example/"
+  },
+  {
+   "case": "origin of https://xn--jm6c.example",
+   "kind": "origin",
+   "url": "https://xn--jm6c.example/"
+  },
+  {
+   "case": "origin of https://xn--.example",
+   "kind": "origin",
+   "url": "https://xn--.example/"
+  },
+  {
+   "case": "origin of https://0a.א",
+   "kind": "origin",
+   "url": "https://0a.א/"
+  },
+  {
+   "case": "origin of https://אב.example",
+   "kind": "origin",
+   "url": "https://אב.example/"
+  },
+  {
+   "case": "origin of https://a·b.example",
+   "kind": "origin",
+   "url": "https://a·b.example/"
+  },
+  {
+   "case": "origin of https://́a.example",
+   "kind": "origin",
+   "url": "https://́a.example/"
+  },
+  {
    "case": "price: required fields only",
    "header": [
     "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16"
@@ -1600,6 +1725,287 @@
      "input": {
       "kind": "tick",
       "now": 1010
+     }
+    }
+   ]
+  },
+  {
+   "case": "rig: asks without a valid d are dropped without any status",
+   "kind": "rig",
+   "rig": {
+    "algorithms": [
+     "scrypt-aux"
+    ],
+    "default_z": "12z00",
+    "max_queue": 8,
+    "owners": {
+     "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102": 1
+    }
+   },
+   "steps": [
+    {
+     "case": "no d",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "expiration",
+         "2000"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "d of 63 hex",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+         "expiration",
+         "2000"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "d in uppercase",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ],
+        [
+         "expiration",
+         "2000"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "d without a value",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d"
+        ],
+        [
+         "expiration",
+         "2000"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "invalid d and no b: still no status",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "xyz"
+        ],
+        [
+         "expiration",
+         "2000"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "a valid ask then runs alone",
+     "input": {
+      "kind": "ask",
+      "now": 1001,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1001,
+       "tags": [
+        [
+         "d",
+         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+         "expiration",
+         "2000"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "rig: two asks end at once, then the third runs",
+   "kind": "rig",
+   "rig": {
+    "algorithms": [
+     "scrypt-aux"
+    ],
+    "default_z": "12z00",
+    "max_queue": 8,
+    "owners": {
+     "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102": 1
+    }
+   },
+   "steps": [
+    {
+     "case": "A until 1010",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "1010"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "B until 1010, queued",
+     "input": {
+      "kind": "ask",
+      "now": 1001,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1001,
+       "tags": [
+        [
+         "d",
+         "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        [
+         "expiration",
+         "1010"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "C until 2000, queued",
+     "input": {
+      "kind": "ask",
+      "now": 1002,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1002,
+       "tags": [
+        [
+         "d",
+         "3333333333333333333333333333333333333333333333333333333333333333"
+        ],
+        [
+         "expiration",
+         "2000"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "at 1010 A and B end, B never runs; C runs",
+     "input": {
+      "kind": "tick",
+      "now": 1010
+     }
+    },
+    {
+     "case": "C mines a note",
+     "input": {
+      "kind": "mined",
+      "now": 1011,
+      "weight": "1393796574908163946345982392040522594123776"
      }
     }
    ]
