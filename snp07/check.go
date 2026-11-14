@@ -18,7 +18,7 @@ type Terms struct {
 	FeePPM uint64
 	// PayoutScript is the script of the client's WorkRequest.
 	PayoutScript []byte
-	// Tip is the tip the client knows, raw byte order.
+	// Tip is the tip the client knows: a ChainEvents block id, in display order (byte-reversed from prev_block).
 	Tip [32]byte
 }
 
@@ -63,10 +63,9 @@ var (
 //     extra-nonce lie inside the first input's script; tree_size = 2^len(aux_branch); slot = the z-chain's slot for
 //     merkle_nonce.
 //  3. The outputs pay as the NSP must: every non-zero output pays PayoutScript, except at most one — the NSP's — worth
-//     at most ⌊total · FeePPM / 10^6⌋ of the coinbase's total value. SNP-07 does not say how the client knows the
-//     NSP's script, so the NSP output is any single non-zero output not paying PayoutScript; zero-value outputs may
-//     pay anything.
-//  4. prev_block is the client's tip.
+//     at most FeePPM parts per million of the sum of all outputs (value · 10^6 ≤ total · FeePPM). The NSP output is
+//     the at most one other non-zero output — no NSP script is needed; zero-value outputs may pay anything.
+//  4. prev_block is the client's tip: Tip is in display order, so prev_block is compared byte-reversed.
 func Check(m *snp07v1.Template, terms Terms) error {
 	t, err := FromProto(m)
 	if err != nil {
@@ -104,10 +103,18 @@ func (t *Template) Check(terms Terms) error {
 	if err := checkOutputs(parsed.Outputs, terms); err != nil {
 		return &CheckError{3, err}
 	}
-	if t.PrevBlock != terms.Tip {
+	if reverse(t.PrevBlock) != terms.Tip {
 		return &CheckError{4, ErrStale}
 	}
 	return nil
+}
+
+// reverse returns h byte-reversed: raw order to display order and back.
+func reverse(h [32]byte) [32]byte {
+	for i, j := 0, 31; i < j; i, j = i+1, j-1 {
+		h[i], h[j] = h[j], h[i]
+	}
+	return h
 }
 
 // firstScriptOffset returns where the first input's script starts in a coinbase that parsed: after the version, the

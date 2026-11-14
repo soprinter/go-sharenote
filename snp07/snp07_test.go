@@ -81,6 +81,7 @@ func TestChecksEachEdge(t *testing.T) {
 			m.CoinbaseTail = tail(snp02.TxOut{Value: ^uint64(0), Script: payout}, snp02.TxOut{Value: 1, Script: payout})
 		}, nil, 3, ErrValue},
 		{"stale tip", func(m *snp07v1.Template) {}, func(tr *Terms) { tr.Tip[0] ^= 1 }, 4, ErrStale},
+		{"tip given in raw order", func(m *snp07v1.Template) {}, func(tr *Terms) { copy(tr.Tip[:], base.PrevBlock) }, 4, ErrStale},
 	}
 	for _, c := range cases {
 		m := proto.Clone(base).(*snp07v1.Template)

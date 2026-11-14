@@ -60,7 +60,7 @@ func (e *Error) Is(target error) bool {
 
 // The record and event checks, as sentinel errors.
 var (
-	ErrTag              = &Error{Verdict: Reject, Check: 1, Reason: "the bytes do not start with SN4U"}
+	ErrTag              = &Error{Verdict: Reject, Check: 1, Reason: "the bytes do not start with SN4U and a version byte"}
 	ErrVersion          = &Error{Verdict: Skip, Check: 2, Reason: "unknown version"}
 	ErrAlgorithmCase    = &Error{Verdict: Reject, Check: 3, Reason: "algorithm is not lowercase ASCII"}
 	ErrAlgorithmUnknown = &Error{Verdict: Skip, Check: 3, Reason: "algorithm is not a registry id"}

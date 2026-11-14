@@ -93,11 +93,8 @@ func ParseRecord(b []byte) (Record, error) {
 
 // parseRecord is ParseRecord returning the registry entry as well.
 func parseRecord(r *Record, b []byte) (Algorithm, error) {
-	if len(b) < 4 || [4]byte(b[:4]) != Tag {
+	if len(b) < 5 || [4]byte(b[:4]) != Tag { // check 1: the tag and a version byte
 		return nil, ErrTag
-	}
-	if len(b) < 5 {
-		return nil, ErrTruncated
 	}
 	if b[4] != Version {
 		return nil, ErrVersion

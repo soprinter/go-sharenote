@@ -141,12 +141,13 @@ func TestRecordChecks(t *testing.T) {
 		{"empty", nil, ErrTag},
 		{"short tag", []byte("SN4"), ErrTag},
 		{"bad tag", append([]byte("SNOT"), good[4:]...), ErrTag},
-		{"tag only", []byte("SN4U"), ErrTruncated},
+		{"tag without a version byte", []byte("SN4U"), ErrTag},
 		{"version 0", append([]byte("SN4U\x00"), good[5:]...), ErrVersion},
 		{"version 2, truncated", []byte("SN4U\x02"), ErrVersion},
 		{"algorithm length overruns", []byte("SN4U\x01\x00\x09sha"), ErrTruncated},
 		{"algorithm uppercase", raw("SHA256D", gen, 20, 0, nil, []byte{0}), ErrAlgorithmCase},
 		{"algorithm with a space", raw("sha 256", gen, 20, 0, nil, []byte{0}), ErrAlgorithmCase},
+		{"algorithm with DEL", raw("sha256d\x7f", gen, 20, 0, nil, []byte{0}), ErrAlgorithmCase},
 		{"algorithm non-ascii", raw("sha\xc3\xa9", gen, 20, 0, nil, []byte{0}), ErrAlgorithmCase},
 		{"algorithm unknown", raw("blake3", gen, 20, 0, nil, []byte{0}), ErrAlgorithmUnknown},
 		{"algorithm empty", raw("", gen, 20, 0, nil, []byte{0}), ErrAlgorithmUnknown},
@@ -474,6 +475,7 @@ func TestEventBuildAndAccept(t *testing.T) {
 		{"wrong b", rehash(func(e *nostr.Event) { e.Tags[2] = nostr.Tag{"b", "abce"} }), ErrEventTags},
 		{"pubkey", rehash(func(e *nostr.Event) { e.PubKey = "00" + e.PubKey[2:] }), ErrEventPubKey},
 		{"id", func(e *nostr.Event) { e.CreatedAt++ }, ErrEventID},
+		{"id missing", func(e *nostr.Event) { e.ID = "" }, ErrEventID},
 	}
 	for _, c := range cases {
 		if err := mut(c.f); !errors.Is(err, c.want) {
