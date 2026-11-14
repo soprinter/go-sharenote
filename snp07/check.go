@@ -1,0 +1,162 @@
+package snp07
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"math/bits"
+
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+)
+
+// Terms is what a client checks a template against: the announcement version the template names, the client's
+// payout script and the tip it knows from ChainEvents.
+type Terms struct {
+	// FeePPM is the `fee` tag of the kind:31725 version named by the template's announcement, in parts per million
+	// (0 when absent).
+	FeePPM uint64
+	// PayoutScript is the script of the client's WorkRequest.
+	PayoutScript []byte
+	// Tip is the tip the client knows, raw byte order.
+	Tip [32]byte
+}
+
+// CheckError is a failed client check (SNP-07 §Client checks, 1–4).
+type CheckError struct {
+	Check int
+	Err   error
+}
+
+func (e *CheckError) Error() string { return fmt.Sprintf("snp07: client check %d: %v", e.Check, e.Err) }
+func (e *CheckError) Unwrap() error { return e.Err }
+
+// CheckOf returns the client check an error of Check failed, or 0.
+func CheckOf(err error) int {
+	var ce *CheckError
+	if errors.As(err, &ce) {
+		return ce.Check
+	}
+	return 0
+}
+
+// Client check failures.
+var (
+	ErrMarker       = errors.New("snp07: FA BE 6D 6D occurs outside the commitment, or the commitment is not in the first input's script")
+	ErrTreeSize     = errors.New("snp07: tree_size is not 2^len(aux_branch)")
+	ErrSlot         = errors.New("snp07: slot is not the z-chain's slot for merkle_nonce")
+	ErrPaysOther    = errors.New("snp07: more than one non-zero output pays a script other than the client's")
+	ErrFee          = errors.New("snp07: the NSP output exceeds the announced fee")
+	ErrValue        = errors.New("snp07: output values overflow")
+	ErrFeeTerms     = errors.New("snp07: announced fee above 1,000,000 parts per million")
+	ErrStale        = errors.New("snp07: prev_block is not the known tip")
+	ErrExtranonceIn = errors.New("snp07: the extra-nonce is not in the first input's script")
+)
+
+// Check runs the client checks on a template message, in order, and returns the first failure as a *CheckError —
+// nil when the template may be mined. It is a pure function.
+//
+//  1. It parses: the field shapes (FromProto) hold and the coinbase assembled with any commitment and any
+//     extra-nonce parses as an SNP-02 coinbase. Check uses an all-zero root and extra-nonce, which cannot add a
+//     marker.
+//  2. FA BE 6D 6D occurs in the assembled coinbase only as the commitment's own marker, and the commitment and the
+//     extra-nonce lie inside the first input's script; tree_size = 2^len(aux_branch); slot = the z-chain's slot for
+//     merkle_nonce.
+//  3. The outputs pay as the NSP must: every non-zero output pays PayoutScript, except at most one — the NSP's — worth
+//     at most ⌊total · FeePPM / 10^6⌋ of the coinbase's total value. SNP-07 does not say how the client knows the
+//     NSP's script, so the NSP output is any single non-zero output not paying PayoutScript; zero-value outputs may
+//     pay anything.
+//  4. prev_block is the client's tip.
+func Check(m *snp07v1.Template, terms Terms) error {
+	t, err := FromProto(m)
+	if err != nil {
+		return &CheckError{1, err}
+	}
+	return t.Check(terms)
+}
+
+// Check is Check for a decoded template (whose shapes FromProto already checked).
+func (t *Template) Check(terms Terms) error {
+	commit := snp02.Commitment{TreeSize: t.TreeSize, MerkleNonce: t.MerkleNonce}.Bytes()
+	cb, err := t.Coinbase(commit, make([]byte, t.ExtranonceSize))
+	if err != nil {
+		return &CheckError{1, err}
+	}
+	parsed, err := snp02.ParseCoinbase(cb)
+	if err != nil {
+		return &CheckError{1, err}
+	}
+	// 2. The commitment and the extra-nonce sit in the first input's script, and the marker occurs only there.
+	start := firstScriptOffset(cb)
+	end := start + len(parsed.FirstScript)
+	commitAt := len(t.CoinbaseHead)
+	extraAt := commitAt + snp02.CommitmentSize + len(t.CoinbaseMiddle)
+	switch {
+	case bytes.Count(cb, snp02.Marker[:]) != 1 || commitAt < start || commitAt+snp02.CommitmentSize > end:
+		return &CheckError{2, ErrMarker}
+	case extraAt < start || extraAt+t.ExtranonceSize > end:
+		return &CheckError{2, ErrExtranonceIn}
+	case t.TreeSize != uint32(1)<<uint(t.AuxBranch.Len()):
+		return &CheckError{2, ErrTreeSize}
+	case t.Slot != snp02.Slot(t.MerkleNonce, t.AuxBranch.Len()):
+		return &CheckError{2, ErrSlot}
+	}
+	if err := checkOutputs(parsed.Outputs, terms); err != nil {
+		return &CheckError{3, err}
+	}
+	if t.PrevBlock != terms.Tip {
+		return &CheckError{4, ErrStale}
+	}
+	return nil
+}
+
+// firstScriptOffset returns where the first input's script starts in a coinbase that parsed: after the version, the
+// input count, the previous output and the script length.
+func firstScriptOffset(cb []byte) int {
+	i := 4
+	i += compactLen(cb[i])
+	i += 36
+	return i + compactLen(cb[i])
+}
+
+func compactLen(p byte) int {
+	switch p {
+	case 0xfd:
+		return 3
+	case 0xfe:
+		return 5
+	case 0xff:
+		return 9
+	}
+	return 1
+}
+
+func checkOutputs(outs []snp02.TxOut, terms Terms) error {
+	if terms.FeePPM > 1_000_000 {
+		return ErrFeeTerms
+	}
+	var total, nsp uint64
+	others := 0
+	for _, o := range outs {
+		var carry uint64
+		if total, carry = bits.Add64(total, o.Value, 0); carry != 0 {
+			return ErrValue
+		}
+		if o.Value == 0 || bytes.Equal(o.Script, terms.PayoutScript) {
+			continue
+		}
+		others++
+		nsp = o.Value
+	}
+	if others > 1 {
+		return ErrPaysOther
+	}
+	if others == 1 {
+		hi, lo := bits.Mul64(total, terms.FeePPM)
+		limit, _ := bits.Div64(hi, lo, 1_000_000) // hi < 10^6 since FeePPM ≤ 10^6
+		if nsp > limit {
+			return ErrFee
+		}
+	}
+	return nil
+}

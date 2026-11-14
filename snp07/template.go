@@ -1,0 +1,142 @@
+package snp07
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+)
+
+// Extra-nonce size bounds (SNP-07 §Templates).
+const (
+	MinExtranonce = 4
+	MaxExtranonce = 16
+)
+
+// Template is a decoded snp07v1.Template whose fields have their SNP-07 shapes: a 32-byte prev_block, branches of
+// 32-byte hashes with at most 30 each, an extra-nonce of 4 to 16 bytes. Its slices alias the message.
+type Template struct {
+	ID             string
+	Announcement   string
+	Height         uint64
+	Version        int32
+	PrevBlock      [32]byte // raw byte order
+	Time           uint32
+	Bits           uint32
+	VersionMask    uint32
+	Clean          bool
+	CoinbaseHead   []byte
+	CoinbaseMiddle []byte
+	CoinbaseTail   []byte
+	ExtranonceSize int
+	CoinbaseBranch snp02.Branch
+	TreeSize       uint32
+	MerkleNonce    uint32
+	Slot           uint32
+	AuxBranch      snp02.Branch
+}
+
+// Shape errors: a template that fails one does not parse (client check 1).
+var (
+	ErrPrevBlock    = errors.New("snp07: prev_block is not 32 bytes")
+	ErrBranchHash   = errors.New("snp07: a branch hash is not 32 bytes")
+	ErrBranchLength = errors.New("snp07: a branch holds more than 30 hashes")
+	ErrExtranonce   = errors.New("snp07: extranonce_size is not between 4 and 16")
+)
+
+// FromProto decodes m, checking the field shapes.
+func FromProto(m *snp07v1.Template) (Template, error) {
+	t := Template{
+		ID: m.GetId(), Announcement: m.GetAnnouncement(), Height: m.GetHeight(), Version: m.GetVersion(),
+		Time: m.GetTime(), Bits: m.GetBits(), VersionMask: m.GetVersionMask(), Clean: m.GetClean(),
+		CoinbaseHead: m.GetCoinbaseHead(), CoinbaseMiddle: m.GetCoinbaseMiddle(), CoinbaseTail: m.GetCoinbaseTail(),
+		TreeSize: m.GetTreeSize(), MerkleNonce: m.GetMerkleNonce(), Slot: m.GetSlot(),
+	}
+	if len(m.GetPrevBlock()) != 32 {
+		return Template{}, ErrPrevBlock
+	}
+	copy(t.PrevBlock[:], m.GetPrevBlock())
+	if n := m.GetExtranonceSize(); n < MinExtranonce || n > MaxExtranonce {
+		return Template{}, ErrExtranonce
+	}
+	t.ExtranonceSize = int(m.GetExtranonceSize())
+	var err error
+	if t.CoinbaseBranch, err = branch(m.GetCoinbaseBranch()); err != nil {
+		return Template{}, err
+	}
+	if t.AuxBranch, err = branch(m.GetAuxBranch()); err != nil {
+		return Template{}, err
+	}
+	return t, nil
+}
+
+func branch(hs [][]byte) (snp02.Branch, error) {
+	if len(hs) > snp02.MaxBranch {
+		return nil, ErrBranchLength
+	}
+	b := make(snp02.Branch, 0, 32*len(hs))
+	for _, h := range hs {
+		if len(h) != 32 {
+			return nil, ErrBranchHash
+		}
+		b = append(b, h...)
+	}
+	return b, nil
+}
+
+// Proto encodes t as a message.
+func (t *Template) Proto() *snp07v1.Template {
+	split := func(b snp02.Branch) [][]byte {
+		out := make([][]byte, b.Len())
+		for i := range out {
+			out[i] = b[32*i : 32*i+32]
+		}
+		return out
+	}
+	return &snp07v1.Template{
+		Id: t.ID, Announcement: t.Announcement, Height: t.Height, Version: t.Version, PrevBlock: t.PrevBlock[:],
+		Time: t.Time, Bits: t.Bits, VersionMask: t.VersionMask, Clean: t.Clean, CoinbaseHead: t.CoinbaseHead,
+		CoinbaseMiddle: t.CoinbaseMiddle, CoinbaseTail: t.CoinbaseTail, ExtranonceSize: uint32(t.ExtranonceSize),
+		CoinbaseBranch: split(t.CoinbaseBranch), TreeSize: t.TreeSize, MerkleNonce: t.MerkleNonce, Slot: t.Slot,
+		AuxBranch: split(t.AuxBranch),
+	}
+}
+
+// Coinbase assembles coinbase_head ‖ commitment ‖ coinbase_middle ‖ extranonce ‖ coinbase_tail. The extra-nonce
+// must be exactly ExtranonceSize bytes.
+func (t *Template) Coinbase(commitment [snp02.CommitmentSize]byte, extranonce []byte) ([]byte, error) {
+	if len(extranonce) != t.ExtranonceSize {
+		return nil, fmt.Errorf("snp07: extra-nonce is %d bytes, the template wants %d", len(extranonce), t.ExtranonceSize)
+	}
+	cb := make([]byte, 0, len(t.CoinbaseHead)+snp02.CommitmentSize+len(t.CoinbaseMiddle)+len(extranonce)+len(t.CoinbaseTail))
+	cb = append(cb, t.CoinbaseHead...)
+	cb = append(cb, commitment[:]...)
+	cb = append(cb, t.CoinbaseMiddle...)
+	cb = append(cb, extranonce...)
+	return append(cb, t.CoinbaseTail...), nil
+}
+
+// BlockIDFromDisplay converts a block id in display order (64 hex characters, as ChainEvent and BlockResult carry
+// it) to raw byte order (as Template.prev_block carries it).
+func BlockIDFromDisplay(s string) ([32]byte, error) {
+	var raw [32]byte
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		return raw, fmt.Errorf("snp07: %q is not a 32-byte block id in hex", s)
+	}
+	for i := range raw {
+		raw[i] = b[31-i]
+	}
+	return raw, nil
+}
+
+// BlockIDToDisplay converts a raw block id to display order hex.
+func BlockIDToDisplay(raw [32]byte) string {
+	var b [32]byte
+	for i := range b {
+		b[i] = raw[31-i]
+	}
+	return hex.EncodeToString(b[:])
+}
