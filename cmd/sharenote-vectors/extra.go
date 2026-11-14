@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math/big"
 
 	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 	"github.com/soprinter/go-sharenote/v2/snp03"
 	"github.com/soprinter/go-sharenote/v2/snp04"
 	"github.com/soprinter/go-sharenote/v2/snp05"
@@ -37,6 +39,7 @@ type extraCase struct {
 	OwedMsat    int64           `json:"owed_msat"`
 	PriceHeader string          `json:"price_header"`
 	Origin      string          `json:"origin"`
+	Target      string          `json:"target"`
 }
 
 func extraFile(b []byte) (obj, error) {
@@ -67,6 +70,16 @@ func extraCaseOut(c extraCase) (obj, error) {
 		}
 		vd, check, _ := verdict(raw)
 		return obj{"verdict": vd, "check": check}, nil
+	case "readback":
+		t, ok := new(big.Int).SetString(c.Target, 16)
+		if !ok {
+			return nil, fmt.Errorf("target %q", c.Target)
+		}
+		z, err := snp01.FromTarget(t)
+		if err != nil {
+			return obj{"zbit": nil}, nil
+		}
+		return obj{"zbit": z.String()}, nil
 	case "note_event":
 		vd, check := eventVerdict(c.Event)
 		return obj{"verdict": vd, "check": check}, nil

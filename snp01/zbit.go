@@ -19,7 +19,7 @@ type ZBit struct {
 var (
 	ErrZBitSyntax = errors.New("snp01: Z-bit is not canonical NNzcc")
 	ErrZBitRange  = errors.New("snp01: Z-bit out of range (1 <= z <= 255, cc <= 99)")
-	ErrNoZBit     = errors.New("snp01: value has no Z-bit (target above 2^255 or below 1)")
+	ErrNoZBit     = errors.New("snp01: value has no Z-bit (target above 2^255, or reading back above 247z)")
 )
 
 // Valid reports whether z ≥ 1 and cc ≤ 99.
@@ -181,8 +181,12 @@ func (z ZBit) Cmp(o ZBit) int {
 // AtLeast reports whether z's target is at most o's target — z is worth at least o.
 func (z ZBit) AtLeast(o ZBit) bool { return z.Cmp(o) >= 0 }
 
+// MaxReadBackZ is the largest z a read-back gives (SNP-01 §Adding notes).
+const MaxReadBackZ = 247
+
 // FromTarget reads a target back as a Z-bit (SNP-01 §Adding notes): z = 256 − bitlen(T), plus one when T is a
-// power of two, and cc the largest c with T(z, c) ≥ T.
+// power of two, and cc the largest c with T(z, c) ≥ T. The map reverses exactly for 1 ≤ z ≤ 247; a target that would
+// read back above that is out of range (ErrNoZBit).
 func FromTarget(t *big.Int) (ZBit, error) {
 	if t.Sign() <= 0 {
 		return ZBit{}, ErrNoZBit
@@ -192,7 +196,7 @@ func FromTarget(t *big.Int) (ZBit, error) {
 	if isPow2(t) {
 		z++
 	}
-	if z < 1 || z > 255 {
+	if z < 1 || z > MaxReadBackZ {
 		return ZBit{}, ErrNoZBit
 	}
 	zb := ZBit{Z: uint8(z)}

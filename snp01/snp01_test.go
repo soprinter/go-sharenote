@@ -105,6 +105,16 @@ func TestReadbackEdges(t *testing.T) {
 	if _, err := FromWeight(big.NewInt(0)); !errors.Is(err, ErrNoZBit) {
 		t.Fatal(err)
 	}
+	// The read-back range ends at 247z: 248z00 and above are out of range.
+	if z, err := FromTarget(ZBit{247, 99}.Target()); err != nil || z != (ZBit{247, 99}) {
+		t.Fatal(z, err)
+	}
+	if _, err := FromTarget(ZBit{248, 0}.Target()); !errors.Is(err, ErrNoZBit) {
+		t.Fatal(err)
+	}
+	if _, err := FromWeight(ZBit{250, 0}.Weight()); !errors.Is(err, ErrNoZBit) {
+		t.Fatal(err)
+	}
 	if _, err := FromWeight(big.NewInt(1)); !errors.Is(err, ErrNoZBit) { // a value below 1z00
 		t.Fatal(err)
 	}

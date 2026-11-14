@@ -26,7 +26,9 @@ Follows the snps clarifications "from the SDK redesign" and "batch 2" (M0.9), an
 
 ### Changed
 
-- `snp01`: check 1 requires a version byte after `SN4U` (a bare `SN4U` is REJECT at check 1, was check 4).
+- `snp01`: check 1 requires a version byte after `SN4U` (a bare `SN4U` is REJECT at check 1, was check 4); a
+  read-back above `247z` is out of range (`FromTarget`, `FromWeight` and `Tally.ZBit` return `ErrNoZBit`, new
+  `MaxReadBackZ`).
 - `snp03`: a provider's `max` must be at least 1 and each `price` must name an algorithm listed in `g`; a Pay
   announcement's content may be a description (was: must be empty).
 - `snp07`: `Terms.Tip` is a `ChainEvents` id in display order, compared with `prev_block` byte-reversed (check 4).

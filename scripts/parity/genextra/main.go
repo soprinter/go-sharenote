@@ -107,6 +107,14 @@ func generate(w io.Writer) error {
 		add(a.name, "record", obj{"hex": rawRecord(1, a.alg, alice, 1, 0, nil, []byte{0})})
 	}
 
+	// SNP-01 read-back: exact for 1 ≤ z ≤ 247, out of range above.
+	for _, z := range []snp01.ZBit{{1, 0}, {20, 0}, {247, 0}, {247, 99}, {248, 0}, {255, 99}} {
+		add("read back the target of "+z.String(), "readback", obj{"target": fmt.Sprintf("%064x", z.Target())})
+	}
+	for _, t := range []string{"8000000000000000000000000000000000000000000000000000000000000001", "0000000000000000000000000000000000000000000000000000000000000001", "0000000000000000000000000000000000000000000000000000000000000000"} {
+		add("read back target "+t, "readback", obj{"target": t})
+	}
+
 	// SNP-01 check 6: the NIP-01 id is required, a sig is ignored.
 	note := must(snp01.Verify(mine(alice, "1z00", []byte{0xab, 0xcd})))
 	ev := note.Event(1731000000)
