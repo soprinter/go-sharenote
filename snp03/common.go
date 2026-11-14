@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
-	"github.com/soprinter/go-sharenote/v2/snp01"
-	_ "github.com/soprinter/go-sharenote/v2/snp02" // registers the -aux ids in the SNP-01 registry
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	_ "github.com/soprinter/go-sharenote/v3/snp02" // registers the -aux ids in the SNP-01 registry
 )
 
 // The announcement kinds.
@@ -46,19 +46,22 @@ func (e *Error) Is(target error) bool {
 
 // The rules, as sentinel errors.
 var (
-	ErrKind       = &Error{Rule: "kind"}
-	ErrSignature  = &Error{Rule: "signed by its author"}
-	ErrD          = &Error{Rule: "exactly one d"}
-	ErrURL        = &Error{Rule: "exactly one url, https with no trailing slash"}
-	ErrG          = &Error{Rule: "g tags"}
-	ErrMax        = &Error{Rule: "exactly one max"}
-	ErrPrice      = &Error{Rule: "price tags"}
-	ErrChain      = &Error{Rule: "c tags"}
-	ErrFee        = &Error{Rule: "at most one fee"}
-	ErrPayTag     = &Error{Rule: "pay tags"}
-	ErrMin        = &Error{Rule: "at most one min"}
-	ErrRelay      = &Error{Rule: "relay tags"}
-	ErrExpiration = &Error{Rule: "at most one expiration, a decimal of at most 2^53 - 1"}
+	ErrKind      = &Error{Rule: "kind"}
+	ErrSignature = &Error{Rule: "signed by its author"}
+	ErrD         = &Error{Rule: "exactly one d"}
+	ErrURL       = &Error{Rule: "exactly one url, https with no trailing slash"}
+	// ErrProviderURL is a provider announcement carrying a url: SNP-06 has no HTTP transport, a provider is reached
+	// at its author's kind:10050 inbox relays.
+	ErrProviderURL = &Error{Rule: "no url"}
+	ErrG           = &Error{Rule: "g tags"}
+	ErrMax         = &Error{Rule: "exactly one max"}
+	ErrPrice       = &Error{Rule: "price tags"}
+	ErrChain       = &Error{Rule: "c tags"}
+	ErrFee         = &Error{Rule: "at most one fee"}
+	ErrPayTag      = &Error{Rule: "pay tags"}
+	ErrMin         = &Error{Rule: "at most one min"}
+	ErrRelay       = &Error{Rule: "relay tags"}
+	ErrExpiration  = &Error{Rule: "at most one expiration, a decimal of at most 2^53 - 1"}
 )
 
 // MaxExpiration is the largest expiration an announcement may carry: 2^53 − 1.

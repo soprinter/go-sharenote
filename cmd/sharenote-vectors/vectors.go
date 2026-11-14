@@ -11,16 +11,15 @@ import (
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/snp01"
-	"github.com/soprinter/go-sharenote/v2/snp02"
-	"github.com/soprinter/go-sharenote/v2/snp03"
-	"github.com/soprinter/go-sharenote/v2/snp04"
-	"github.com/soprinter/go-sharenote/v2/snp05"
-	"github.com/soprinter/go-sharenote/v2/snp06"
-	"github.com/soprinter/go-sharenote/v2/snp07"
-	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
-	"github.com/soprinter/go-sharenote/v2/snp08"
-	"github.com/soprinter/go-sharenote/v2/snp09"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v3/snp07"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/snp08"
+	"github.com/soprinter/go-sharenote/v3/snp09"
 )
 
 func unhex(s string) ([]byte, error) { return hex.DecodeString(s) }
@@ -226,7 +225,7 @@ func providerOut(ev *nostr.Event) obj {
 	for _, pr := range p.Prices {
 		price = append(price, []any{pr.Amount, pr.Unit, pr.Algorithm, pr.ZBit.String()})
 	}
-	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "url": p.URL, "max": p.MaxNotes, "g": g, "price": price}
+	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "max": p.MaxNotes, "g": g, "price": price}
 }
 
 func nspOut(ev *nostr.Event) obj {
@@ -294,6 +293,10 @@ func snp03File(b []byte) (obj, error) {
 			Case         string      `json:"case"`
 			Announcement nostr.Event `json:"announcement"`
 		} `json:"expiration_edges"`
+		ProviderURL []struct {
+			Case         string      `json:"case"`
+			Announcement nostr.Event `json:"announcement"`
+		} `json:"provider_url"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -308,8 +311,12 @@ func snp03File(b []byte) (obj, error) {
 	for _, c := range v.ExpirationEdges {
 		edges = append(edges, obj{"case": c.Case, "valid": announcementValid(&c.Announcement)})
 	}
+	urls := []any{}
+	for _, c := range v.ProviderURL {
+		urls = append(urls, obj{"case": c.Case, "valid": announcementValid(&c.Announcement)})
+	}
 	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay), "pay_lightning": payOut(&v.PayLightning),
-		"withdrawal": withdrawal, "expiration_edges": edges}, nil
+		"withdrawal": withdrawal, "expiration_edges": edges, "provider_url": urls}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp04
@@ -524,107 +531,6 @@ func snp05File(b []byte) (obj, error) {
 		"equivocation":        obj{"equivocated": snp05.Equivocated(a, bb), "second_receipt_alone": kinds(bb)},
 		"destination_request": obj{"owed_msat": owed.Int64(), "invoices": invoices},
 	}, nil
-}
-
-// ---------------------------------------------------------------------------------------------------- snp06
-
-// termsOf is the SNP-06 terms of a provider announcement read by the SNP-03 code.
-func termsOf(ev *nostr.Event) (snp06.Terms, error) {
-	p, err := snp03.ParseProvider(ev)
-	if err != nil {
-		return snp06.Terms{}, err
-	}
-	t := snp06.Terms{Largest: map[string]snp01.ZBit{}, Max: p.MaxNotes, Prices: map[string]snp06.Price{}}
-	for _, m := range p.Mined {
-		t.Largest[m.Algorithm] = m.Largest
-	}
-	for _, pr := range p.Prices {
-		a, _ := new(big.Int).SetString(pr.Amount, 10)
-		t.Prices[pr.Algorithm] = snp06.Price{Amount: a, Unit: pr.Unit, ZBit: pr.ZBit}
-	}
-	return t, nil
-}
-
-func deliveryCheck(c *snp06.Checker, record string) (any, string, error) {
-	raw, err := unhex(record)
-	if err != nil {
-		return nil, "", err
-	}
-	n, err := c.Check(raw)
-	if err == nil {
-		return nil, hex.EncodeToString(n.H[:]), nil
-	}
-	var de *snp06.DeliveryError
-	if errors.As(err, &de) {
-		return de.Check, "", nil
-	}
-	if errors.Is(err, snp06.ErrOrderFilled) {
-		return "filled", "", nil
-	}
-	return nil, "", err
-}
-
-func snp06File(b []byte) (obj, error) {
-	var v struct {
-		Announcement nostr.Event
-		Order        snp06.Order
-		Delivered    []struct{ Record string }
-		Rejected     []struct{ Case, Record string }
-		OrderBodies  []struct{ Case, Body string } `json:"order_bodies"`
-	}
-	if err := json.Unmarshal(b, &v); err != nil {
-		return nil, err
-	}
-	t, err := termsOf(&v.Announcement)
-	if err != nil {
-		return nil, err
-	}
-	order := obj{"valid": v.Order.Validate(t) == nil}
-	cost, unit, ok := t.Cap(&v.Order)
-	if ok {
-		order["cost"], order["unit"] = cost.Int64(), unit
-	} else {
-		order["cost"], order["unit"] = nil, nil
-	}
-	recv := &snp06.MemoryReceived{}
-	c, err := snp06.NewChecker(&v.Order, recv)
-	if err != nil {
-		return nil, err
-	}
-	var delivered, rejected []any
-	for _, d := range v.Delivered {
-		check, h, err := deliveryCheck(c, d.Record)
-		if err != nil {
-			return nil, err
-		}
-		delivered = append(delivered, obj{"passes": check == nil, "H": nullStr(h)})
-	}
-	for _, r := range v.Rejected {
-		o := v.Order
-		o.Count = 10
-		fresh, err := snp06.NewChecker(&o, recv)
-		if err != nil {
-			return nil, err
-		}
-		check, _, err := deliveryCheck(fresh, r.Record)
-		if err != nil {
-			return nil, err
-		}
-		rejected = append(rejected, obj{"case": r.Case, "check": check})
-	}
-	bodies := []any{}
-	for _, c := range v.OrderBodies {
-		o, err := snp06.ParseOrder([]byte(c.Body))
-		bodies = append(bodies, obj{"case": c.Case, "valid": err == nil && o.Validate(t) == nil})
-	}
-	return obj{"order": order, "delivered": delivered, "rejected": rejected, "order_bodies": bodies}, nil
-}
-
-func nullStr(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
 }
 
 // ---------------------------------------------------------------------------------------------------- snp07

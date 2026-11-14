@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
 // KindDM is the NIP-17 direct-message rumor kind.

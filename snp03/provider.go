@@ -2,8 +2,8 @@ package snp03
 
 import (
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 // Mined is a provider's `g` tag: an algorithm and the largest Z-bit mined in it.
@@ -20,11 +20,11 @@ type Price struct {
 	ZBit      snp01.ZBit
 }
 
-// Provider is a kind:31724 announcement (SNP-03 §Provider).
+// Provider is a kind:31724 announcement (SNP-03 §Provider). It has no URL: the provider is reached at its author's
+// NIP-17 kind:10050 inbox relays, where SNP-06 orders go as gift wraps.
 type Provider struct {
 	PubKey    string // set by Parse; Build signs with the key it is given
 	D         string
-	URL       string
 	Mined     []Mined
 	MaxNotes  uint64
 	Prices    []Price
@@ -35,9 +35,9 @@ type Provider struct {
 	HasExpiration bool
 }
 
-// Event returns the unsigned announcement: tags d, url, g…, max, price…, expiration.
+// Event returns the unsigned announcement: tags d, g…, max, price…, expiration.
 func (p *Provider) Event() nostr.Event {
-	tags := nostr.Tags{{"d", p.D}, {"url", p.URL}}
+	tags := nostr.Tags{{"d", p.D}}
 	for _, m := range p.Mined {
 		tags = append(tags, nostr.Tag{"g", m.Algorithm, m.Largest.String()})
 	}
@@ -79,7 +79,8 @@ func (p *Provider) PriceIn(algorithm string) (Price, bool) {
 	return Price{}, false
 }
 
-// ParseProvider validates a kind:31724 event: a valid signature, exactly one d, exactly one https url, one or more
+// ParseProvider validates a kind:31724 event: a valid signature, exactly one d, no url tag (ErrProviderURL: SNP-06 has no
+// HTTP transport; a provider is reached at its kind:10050 inbox relays), one or more
 // g (a registry id and a Z-bit, one per algorithm), exactly one max (decimal, at least 1), and price tags (decimal
 // amount, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm listed in g, and at most one
 // expiration.
@@ -93,8 +94,8 @@ func ParseProvider(ev *nostr.Event) (Provider, error) {
 		return Provider{}, err
 	}
 	p := Provider{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
-	if p.URL, err = one(ev, "url", ErrURL, evt.IsHTTPS); err != nil {
-		return Provider{}, err
+	if evt.Count(ev, "url") != 0 {
+		return Provider{}, fail(ErrProviderURL, "a provider is reached at its kind:10050 inbox relays")
 	}
 	gs := evt.All(ev, "g")
 	if len(gs) == 0 {

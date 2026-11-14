@@ -7,9 +7,9 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v2/internal/pow"
-	"github.com/soprinter/go-sharenote/v2/internal/race"
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/internal/pow"
+	"github.com/soprinter/go-sharenote/v3/internal/race"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 var alice = func() (k [32]byte) {

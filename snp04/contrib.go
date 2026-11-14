@@ -7,7 +7,7 @@ import (
 	"sort"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 // ErrNoNotes is returned by Split when no note is counted: nothing is split.

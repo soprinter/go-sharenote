@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
 // Kind is the NIP-98 event kind.

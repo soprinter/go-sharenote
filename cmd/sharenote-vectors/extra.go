@@ -7,14 +7,14 @@ import (
 	"math/big"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/snp01"
-	"github.com/soprinter/go-sharenote/v2/snp03"
-	"github.com/soprinter/go-sharenote/v2/snp04"
-	"github.com/soprinter/go-sharenote/v2/snp05"
-	"github.com/soprinter/go-sharenote/v2/snp06"
-	"github.com/soprinter/go-sharenote/v2/snp07"
-	"github.com/soprinter/go-sharenote/v2/snp08"
-	"github.com/soprinter/go-sharenote/v2/snp09"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v3/snp06"
+	"github.com/soprinter/go-sharenote/v3/snp07"
+	"github.com/soprinter/go-sharenote/v3/snp08"
+	"github.com/soprinter/go-sharenote/v3/snp09"
 )
 
 // extraCase is one cross-SDK case of scripts/parity/extra.json; Kind selects the fields used.
@@ -28,7 +28,7 @@ type extraCase struct {
 	Closes     *uint64       `json:"closes"`
 	FirstSeen  uint64        `json:"first_seen"`
 	Published  uint64        `json:"published"`
-	Orders     []snp06.Order `json:"orders"`
+	Orders     []nostr.Event `json:"orders"`
 	Deliveries []struct {
 		Order  int    `json:"order"`
 		Record string `json:"record"`
@@ -52,6 +52,10 @@ type extraCase struct {
 	Announcement *nostr.Event    `json:"announcement"`
 	Deletions    []nostr.Event   `json:"deletions"`
 	Now          nostr.Timestamp `json:"now"`
+	Quote        *nostr.Event    `json:"quote"`
+	Order        *nostr.Event    `json:"order"`
+	Margin       int64           `json:"margin"`
+	PaidBefore   bool            `json:"paid_before"`
 }
 
 func extraFile(b []byte) (obj, error) {
@@ -137,7 +141,11 @@ func extraCaseOut(c extraCase) (obj, error) {
 		recv := &snp06.MemoryReceived{}
 		checkers := make([]*snp06.Checker, len(c.Orders))
 		for i := range c.Orders {
-			ch, err := snp06.NewChecker(&c.Orders[i], recv)
+			o, err := snp06.ParseOrder(&c.Orders[i])
+			if err != nil {
+				return nil, err
+			}
+			ch, err := snp06.NewChecker(&o, recv)
 			if err != nil {
 				return nil, err
 			}
@@ -152,6 +160,29 @@ func extraCaseOut(c extraCase) (obj, error) {
 			checks = append(checks, check)
 		}
 		return obj{"checks": checks}, nil
+	case "order_decision":
+		t, err := termsOf(c.Announcement)
+		if err != nil {
+			return nil, err
+		}
+		d, _ := snp03.ParseProvider(c.Announcement)
+		cfg := snp06.Config{PubKey: c.Announcement.PubKey, Services: map[string]snp06.Terms{d.D: t}}
+		dec := snp06.Decide(&cfg, false, c.Rumor, int64(c.Now), 0)
+		return obj{"action": actions[dec.Action], "reason": reasonOut(dec.Reason)}, nil
+	case "order_quote":
+		t, err := termsOf(c.Announcement)
+		if err != nil {
+			return nil, err
+		}
+		o, err := snp06.ParseOrder(c.Order)
+		if err != nil {
+			return nil, err
+		}
+		_, qerr := snp06.CheckQuote(c.Quote, &o, t, int64(c.Now), c.Margin, c.Network, c.PaidBefore)
+		return quoteOut(qerr), nil
+	case "order_status":
+		_, err := snp06.ParseStatus(c.Rumor)
+		return obj{"valid": err == nil}, nil
 	case "status":
 		_, err := snp08.ParseStatus(c.Rumor)
 		return obj{"valid": err == nil}, nil

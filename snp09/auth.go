@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
-	"github.com/soprinter/go-sharenote/v2/nip98"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/nip98"
 )
 
 // ErrAuthSharenote is a caller proof whose sharenote tag is not the hash of this payment's records.

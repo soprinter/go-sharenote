@@ -7,8 +7,8 @@ import (
 	"strconv"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 // MinEvery is the shortest report interval a request may ask for, in seconds.

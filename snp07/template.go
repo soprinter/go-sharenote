@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/soprinter/go-sharenote/v2/snp02"
-	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 )
 
 // Extra-nonce size bounds (SNP-07 §Templates).

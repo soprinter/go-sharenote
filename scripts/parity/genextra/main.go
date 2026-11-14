@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 type obj = map[string]any
@@ -38,6 +38,44 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// bolt11 is a string of BOLT11 shape for hrp: a fixed data part and a valid bech32 checksum (SNP-06 reads only the
+// amount in the hrp; one SDK also checks the checksum, so every case carries a valid one).
+func bolt11(hrp string) string {
+	const charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+	data := []int{}
+	for _, c := range "pj" + strings.Repeat("q", 20) + "sp5" + strings.Repeat("q", 40) {
+		data = append(data, strings.IndexRune(charset, c))
+	}
+	values := []int{}
+	for _, c := range hrp {
+		values = append(values, int(c)>>5)
+	}
+	values = append(values, 0)
+	for _, c := range hrp {
+		values = append(values, int(c)&31)
+	}
+	values = append(append(values, data...), 0, 0, 0, 0, 0, 0)
+	chk := 1
+	for _, v := range values {
+		b := chk >> 25
+		chk = (chk&0x1ffffff)<<5 ^ v
+		for i, g := range []int{0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3} {
+			if b>>i&1 == 1 {
+				chk ^= g
+			}
+		}
+	}
+	chk ^= 1
+	out := hrp + "1"
+	for _, d := range data {
+		out += string(charset[d])
+	}
+	for i := 0; i < 6; i++ {
+		out += string(charset[chk>>(5*(5-i))&31])
+	}
+	return out
 }
 
 // rawRecord lays out an SN4U record byte by byte, valid or not.
@@ -229,9 +267,11 @@ func generate(w io.Writer) error {
 	// SNP-03 announcements.
 	const provSK, nspSK = 0x9A0, 0x5E4
 	prov := func(extra ...nostr.Tag) nostr.Event {
-		tags := nostr.Tags{{"d", "main"}, {"url", "https://prov.example"}, {"g", "sha256d", "24z00"}}
+		tags := nostr.Tags{{"d", "main"}, {"g", "sha256d", "24z00"}}
 		return signed(31724, provSK, append(tags, extra...), "")
 	}
+	add("provider with a url (SNP-06 has no HTTP transport)", "provider", obj{"event": prov(nostr.Tag{"max", "1"}, nostr.Tag{"url", "https://prov.example"})})
+	add("provider with a URL tag (another tag name)", "provider", obj{"event": prov(nostr.Tag{"max", "1"}, nostr.Tag{"URL", "https://prov.example"})})
 	add("provider with max 1 and a listed price", "provider", obj{"event": prov(nostr.Tag{"max", "1"}, nostr.Tag{"price", "1", "sat", "sha256d", "16z00"})})
 	add("provider with max 0", "provider", obj{"event": prov(nostr.Tag{"max", "0"})})
 	add("provider pricing an algorithm not in g", "provider", obj{"event": prov(nostr.Tag{"max", "10"}, nostr.Tag{"price", "1", "sat", "scrypt", "16z00"})})
@@ -276,7 +316,7 @@ func generate(w io.Writer) error {
 		{"deletion far in the future", nspAnn, []nostr.Event{del(nspSK, 1<<40, nostr.Tag{"a", nspAddr})}, 1731000500},
 		{"deletion one second before the version", nspAnn, []nostr.Event{del(nspSK, 1731000000-1, nostr.Tag{"a", nspAddr})}, 1731000500},
 		{"another key's deletion, then the author's", nspAnn, []nostr.Event{del(0xBAD, 1731000010, nostr.Tag{"a", nspAddr}), del(nspSK, 1731000010, nostr.Tag{"a", nspAddr})}, 1731000500},
-		{"a d with colons", signed(31724, provSK, nostr.Tags{{"d", "main:2"}, {"url", "https://prov.example"}, {"g", "sha256d", "24z00"}, {"max", "1"}}, ""),
+		{"a d with colons", signed(31724, provSK, nostr.Tags{{"d", "main:2"}, {"g", "sha256d", "24z00"}, {"max", "1"}}, ""),
 			[]nostr.Event{del(provSK, 1731000010, nostr.Tag{"a", "31724:" + pub(provSK) + ":main:2"})}, 1731000500},
 		{"expiration 0", withExp("0"), nil, 0},
 		{"expiration 2^53 - 1, now 2^53 - 2", withExp("9007199254740991"), nil, 9007199254740990},
@@ -320,8 +360,12 @@ func generate(w io.Writer) error {
 
 	// SNP-06: a note is received once it passes check 1, whether or not it counts.
 	b1, b2 := bytes.Repeat([]byte{0xb1}, 32), bytes.Repeat([]byte{0xb2}, 32)
-	order := func(binding []byte, z string) obj {
-		return obj{"g": "sha256d", "z": z, "identity": pub(0xA11CE), "binding": hex.EncodeToString(binding), "count": 3}
+	order := func(binding []byte, z string) nostr.Event {
+		r := nostr.Event{PubKey: pub(0xA11CE), CreatedAt: 1731000000, Kind: 1724, Content: "", Tags: nostr.Tags{
+			{"a", "31724:" + pub(provSK) + ":main"}, {"e", strings.Repeat("e", 64)}, {"g", "sha256d"}, {"z", z},
+			{"identity", pub(0xA11CE)}, {"b", hex.EncodeToString(binding)}, {"count", "3"}, {"expiration", "1731003600"}}}
+		r.ID = r.GetID()
+		return r
 	}
 	n1, n2 := hex.EncodeToString(mine(alice, "1z00", b1)), hex.EncodeToString(mine(alice, "1z00", b2))
 	n3 := hex.EncodeToString(mine(alice, "1z00", b1[:31]))
@@ -331,7 +375,7 @@ func generate(w io.Writer) error {
 		panic("forged note verifies")
 	}
 	add("received once it passes check 1", "delivery", obj{
-		"orders": []obj{order(b1, "1z00"), order(b2, "1z00"), order(b2, "2z00"), order(b1[:31], "1z00")},
+		"orders": []nostr.Event{order(b1, "1z00"), order(b2, "1z00"), order(b2, "2z00"), order(b1[:31], "1z00")},
 		"deliveries": []obj{
 			{"order": 0, "record": n1},                         // passes
 			{"order": 0, "record": n2},                         // check 2, but received
@@ -343,6 +387,100 @@ func generate(w io.Writer) error {
 			{"order": 3, "record": n3},                         // received before: check 4
 		},
 	})
+
+	// SNP-06 orders, quotes and statuses at the edges of their rules.
+	provAnn := prov(nostr.Tag{"max", "100"}, nostr.Tag{"price", "1", "sat", "sha256d", "16z00"})
+	orderOf := func(edit func(t nostr.Tags) nostr.Tags) nostr.Event {
+		t := nostr.Tags{{"a", "31724:" + pub(provSK) + ":main"}, {"e", provAnn.ID}, {"g", "sha256d"}, {"z", "12z00"},
+			{"identity", pub(0xA11CE)}, {"b", strings.Repeat("ab", 32)}, {"count", "3"}, {"expiration", "1731003600"}}
+		r := nostr.Event{PubKey: pub(0xA11CE), CreatedAt: 1731000000, Kind: 1724, Content: "", Tags: edit(t)}
+		r.ID = r.GetID()
+		return r
+	}
+	set := func(name string, value ...string) func(t nostr.Tags) nostr.Tags {
+		return func(t nostr.Tags) nostr.Tags {
+			out := nostr.Tags{}
+			done := false
+			for _, x := range t {
+				if x[0] == name && !done {
+					x, done = append(nostr.Tag{name}, value...), true
+				}
+				out = append(out, x)
+			}
+			if !done {
+				out = append(out, append(nostr.Tag{name}, value...))
+			}
+			return out
+		}
+	}
+	for _, c := range []struct {
+		name string
+		edit func(t nostr.Tags) nostr.Tags
+	}{
+		{"as built", func(t nostr.Tags) nostr.Tags { return t }},
+		{"count 2^53 - 1: a number, out of range", set("count", "9007199254740991")},
+		{"count with a plus sign", set("count", "+3")},
+		{"count with spaces", set("count", " 3")},
+		{"count empty", set("count", "")},
+		{"z 256z00: not a Z-bit", set("z", "256z00")},
+		{"z 0z00: not a Z-bit", set("z", "0z00")},
+		{"z 12z5: not a Z-bit", set("z", "12z5")},
+		{"z 24z00 exactly the largest", set("z", "24z00")},
+		{"z 23z99, below the largest", set("z", "23z99")},
+		{"e of 63 hex", set("e", strings.Repeat("e", 63))},
+		{"a with the kind 031724", set("a", "031724:"+pub(provSK)+":main")},
+		{"a with the pubkey in upper case", set("a", "31724:"+strings.ToUpper(pub(provSK))+":main")},
+		{"a with a d of another case", set("a", "31724:"+pub(provSK)+":Main")},
+		{"a without a d", set("a", "31724:"+pub(provSK))},
+		{"identity of 63 hex", set("identity", pub(0xA11CE)[:63])},
+		{"binding of one byte", set("b", "00")},
+		{"binding of 1024 bytes", set("b", strings.Repeat("00", 1024))},
+		{"a relay wss:// with a path", set("relay", "wss://relay.example/inbox")},
+		{"a relay ws://", set("relay", "ws://relay.example")},
+		{"a relay WSS://", set("relay", "WSS://relay.example")},
+		{"a relay wss:// without a host", set("relay", "wss://")},
+		{"an expiration of 2^53 - 1", set("expiration", "9007199254740991")},
+		{"an expiration of 1731000001, a second ahead", set("expiration", "1731000001")},
+		{"an expiration of 1731000000, now", set("expiration", "1731000000")},
+		{"an expiration tag without a value", set("expiration")},
+	} {
+		add("order: "+c.name, "order_decision", obj{"rumor": orderOf(c.edit), "announcement": provAnn, "now": 1731000000})
+	}
+	baseOrder := orderOf(func(t nostr.Tags) nostr.Tags { return t })
+	quoteOf := func(inv, exp string) nostr.Event {
+		r := nostr.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1725, Content: "", Tags: nostr.Tags{
+			{"e", baseOrder.ID}, {"invoice", inv}, {"expiration", exp}}}
+		r.ID = r.GetID()
+		return r
+	}
+	for _, c := range []struct{ name, inv, network string }{
+		{"LNBC10N1 in upper case", strings.ToUpper(bolt11("lnbc10n")), "lnbc"},
+		{"lnbc10n1, 1 sat", bolt11("lnbc10n"), "lnbc"},
+		{"lnbc1u1, 100 sat: over the cap", bolt11("lnbc1u"), "lnbc"},
+		{"lnbc10000p1, 1000 msat", bolt11("lnbc10000p"), "lnbc"},
+		{"lnbc10001p1, not a whole msat", bolt11("lnbc10001p"), "lnbc"},
+		{"lnbc0n1, a zero amount", bolt11("lnbc0n"), "lnbc"},
+		{"lnbc1x1, an unknown multiplier", bolt11("lnbc1x"), "lnbc"},
+		{"lntbs10n1 on signet", bolt11("lntbs10n"), "lntbs"},
+		{"lntbs10n1 under lntb", bolt11("lntbs10n"), "lntb"},
+	} {
+		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.inv, "1731000600"), "order": baseOrder, "announcement": provAnn,
+			"now": 1731000000, "network": c.network, "margin": 60, "paid_before": false})
+	}
+	add("quote: expiration with a leading zero", "order_quote", obj{"quote": quoteOf(bolt11("lnbc10n"), "01731000600"), "order": baseOrder,
+		"announcement": provAnn, "now": 1731000000, "network": "lnbc", "margin": 60, "paid_before": false})
+	ostatus := func(tags ...nostr.Tag) obj {
+		r := nostr.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1731, Content: "", Tags: append(nostr.Tags{{"e", baseOrder.ID}}, tags...)}
+		r.ID = r.GetID()
+		return obj{"rumor": r}
+	}
+	add("order status: a reason without a value", "order_status", ostatus(nostr.Tag{"state", "failed"}, nostr.Tag{"reason"}))
+	add("order status: a state without a value", "order_status", ostatus(nostr.Tag{"state"}))
+	add("order status: a note without a value", "order_status", ostatus(nostr.Tag{"state", "mining"}, nostr.Tag{"note"}))
+	add("order status: part 1 of 1", "order_status", ostatus(nostr.Tag{"state", "queued"}, nostr.Tag{"part", "1", "1"}))
+	add("order status: part 2^53 of 2^53", "order_status", ostatus(nostr.Tag{"state", "queued"}, nostr.Tag{"part", "9007199254740992", "9007199254740992"}))
+	add("order status: queued with a note", "order_status", ostatus(nostr.Tag{"state", "queued"}, nostr.Tag{"note", "ab"}))
+	add("order status: an unknown tag", "order_status", ostatus(nostr.Tag{"state", "done"}, nostr.Tag{"x", "y"}))
 
 	// SNP-08 status shape.
 	e := strings.Repeat("e", 64)

@@ -1,0 +1,302 @@
+package main
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp06"
+)
+
+// ---------------------------------------------------------------------------------------------------- snp06
+
+func termsOf(ev *nostr.Event) (snp06.Terms, error) {
+	p, err := snp03.ParseProvider(ev)
+	if err != nil {
+		return snp06.Terms{}, err
+	}
+	return snp06.TermsOf(&p), nil
+}
+
+// deliveryCheck is one note through a checker: the failing check (1–4), "filled", or nil and its H when it passes.
+func deliveryCheck(c *snp06.Checker, record string) (any, string, error) {
+	raw, err := unhex(record)
+	if err != nil {
+		return nil, "", err
+	}
+	n, err := c.Check(raw)
+	return checkOf(err), hex.EncodeToString(n.H[:]), errIfOther(err)
+}
+
+func checkOf(err error) any {
+	var de *snp06.DeliveryError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &de):
+		return de.Check
+	case errors.Is(err, snp06.ErrOrderFilled):
+		return "filled"
+	}
+	return err.Error()
+}
+
+func errIfOther(err error) error {
+	var de *snp06.DeliveryError
+	if err == nil || errors.As(err, &de) || errors.Is(err, snp06.ErrOrderFilled) {
+		return nil
+	}
+	return err
+}
+
+var actions = map[snp06.Action]string{snp06.Drop: "drop", snp06.Repeat: "repeat", snp06.Refuse: "refuse", snp06.QuoteIt: "quote", snp06.Take: "take"}
+
+func reasonOut(r snp06.Reason) any {
+	if r == "" {
+		return nil
+	}
+	return string(r)
+}
+
+// message is a provider message as the vectors write it.
+func message(m snp06.Message) obj {
+	if m.Quote != nil {
+		return obj{"kind": snp06.KindQuote, "e": m.Quote.Order, "invoice": m.Quote.Invoice, "expiration": m.Quote.Expiration}
+	}
+	s := m.Status
+	out := obj{"kind": snp06.KindStatus, "e": s.Order, "state": string(s.State), "notes": append([]string{}, s.Notes...)}
+	if s.Reason != "" {
+		out["reason"] = string(s.Reason)
+	}
+	return out
+}
+
+type scriptStep struct {
+	Case  string `json:"case"`
+	Order string `json:"order"`
+	Input struct {
+		Kind    string       `json:"kind"`
+		Now     int64        `json:"now"`
+		Rumor   *nostr.Event `json:"rumor"`
+		Invoice string       `json:"invoice"`
+		Order   string       `json:"order"`
+		Record  string       `json:"record"`
+		Reason  string       `json:"reason"`
+	} `json:"input"`
+}
+
+func providerStep(p *snp06.Provider, s scriptStep) ([]any, error) {
+	in := s.Input
+	var out []snp06.Message
+	switch in.Kind {
+	case "order":
+		var err error
+		if out, err = p.Receive(in.Rumor, in.Now, func(snp06.Decision) (string, error) { return in.Invoice, nil }); err != nil {
+			return nil, err
+		}
+	case "paid":
+		out = p.Paid(in.Order, in.Now)
+	case "start":
+		out = p.Start(in.Order, in.Now)
+	case "mined":
+		raw, err := unhex(in.Record)
+		if err != nil {
+			return nil, err
+		}
+		out = p.Mined(in.Order, raw, in.Now)
+	case "stop":
+		out = p.Stop(in.Order, snp06.Reason(in.Reason), in.Now)
+	case "tick":
+		out = p.Expire(in.Now)
+	case "forget":
+		p.Forget(in.Now)
+	default:
+		return nil, fmt.Errorf("step kind %q", in.Kind)
+	}
+	msgs := []any{}
+	for _, m := range out {
+		msgs = append(msgs, message(m))
+	}
+	return msgs, nil
+}
+
+func quoteOut(err error) obj {
+	var qe *snp06.QuoteError
+	if errors.As(err, &qe) {
+		return obj{"pay": false, "reason": qe.Reason}
+	}
+	return obj{"pay": err == nil, "reason": nil}
+}
+
+func customerStep(c *snp06.Customer, s scriptStep) any {
+	switch s.Input.Kind {
+	case "quote":
+		_, err := c.Quote(s.Input.Rumor, s.Input.Now)
+		out := quoteOut(err)
+		if out["reason"] == nil {
+			delete(out, "reason")
+		}
+		out["state"] = string(c.Phase())
+		return out
+	case "paid":
+		c.Paid()
+		return obj{"state": string(c.Phase())}
+	}
+	res, ok := c.Status(s.Input.Rumor)
+	if !ok {
+		return nil
+	}
+	checks := []any{}
+	for _, n := range res.Notes {
+		checks = append(checks, checkOf(n.Err))
+	}
+	out := obj{"state": string(res.Phase), "checks": checks}
+	if res.Reason != "" {
+		out["reason"] = string(res.Reason)
+	}
+	return out
+}
+
+func snp06File(b []byte) (obj, error) {
+	var v struct {
+		Announcement     nostr.Event `json:"announcement"`
+		AnnouncementFree nostr.Event `json:"announcement_free"`
+		Provider         string      `json:"provider"`
+		Order            nostr.Event `json:"order"`
+		Decisions        []struct {
+			Case  string      `json:"case"`
+			Rumor nostr.Event `json:"rumor"`
+			Now   int64       `json:"now"`
+		} `json:"decisions"`
+		ProviderScript struct {
+			MaxOpen  int          `json:"max_open"`
+			QuoteTTL int64        `json:"quote_ttl"`
+			Steps    []scriptStep `json:"steps"`
+		} `json:"provider_script"`
+		Quotes []struct {
+			Case         string      `json:"case"`
+			Quote        nostr.Event `json:"quote"`
+			Announcement nostr.Event `json:"announcement"`
+			Now          int64       `json:"now"`
+			Network      string      `json:"network"`
+			Margin       int64       `json:"margin"`
+			PaidBefore   bool        `json:"paid_before"`
+		} `json:"quotes"`
+		Statuses []struct {
+			Case  string      `json:"case"`
+			Rumor nostr.Event `json:"rumor"`
+		} `json:"statuses"`
+		CustomerScript struct {
+			Orders  map[string]nostr.Event `json:"orders"`
+			Network string                 `json:"network"`
+			Margin  int64                  `json:"margin"`
+			Steps   []scriptStep           `json:"steps"`
+		} `json:"customer_script"`
+		Delivered []struct{ Record string }
+		Rejected  []struct{ Case, Record string }
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	main, err := termsOf(&v.Announcement)
+	if err != nil {
+		return nil, err
+	}
+	free, err := termsOf(&v.AnnouncementFree)
+	if err != nil {
+		return nil, err
+	}
+	o, err := snp06.ParseOrder(&v.Order)
+	if err != nil {
+		return nil, err
+	}
+	order := obj{"id": o.ID, "valid": o.Validate(v.Provider, map[string]snp06.Terms{"main": main}) == nil, "cost": nil, "unit": nil}
+	if cost, unit, ok := main.Cap(&o); ok {
+		order["cost"], order["unit"] = cost.Int64(), unit
+	}
+	cfg := snp06.Config{PubKey: v.Provider, Services: map[string]snp06.Terms{"main": main, "free": free}}
+	decisions := []any{}
+	for _, c := range v.Decisions {
+		d := snp06.Decide(&cfg, false, &c.Rumor, c.Now, 0)
+		decisions = append(decisions, obj{"case": c.Case, "action": actions[d.Action], "reason": reasonOut(d.Reason)})
+	}
+	cfg.MaxOpen, cfg.QuoteTTL = v.ProviderScript.MaxOpen, v.ProviderScript.QuoteTTL
+	p, err := snp06.NewProvider(cfg)
+	if err != nil {
+		return nil, err
+	}
+	pSteps := []any{}
+	for _, s := range v.ProviderScript.Steps {
+		msgs, err := providerStep(p, s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Case, err)
+		}
+		pSteps = append(pSteps, obj{"case": s.Case, "messages": msgs})
+	}
+	quotes := []any{}
+	for _, c := range v.Quotes {
+		t, err := termsOf(&c.Announcement)
+		if err != nil {
+			return nil, err
+		}
+		_, qerr := snp06.CheckQuote(&c.Quote, &o, t, c.Now, c.Margin, c.Network, c.PaidBefore)
+		res := quoteOut(qerr)
+		res["case"] = c.Case
+		quotes = append(quotes, res)
+	}
+	statuses := []any{}
+	for _, c := range v.Statuses {
+		_, err := snp06.ParseStatus(&c.Rumor)
+		statuses = append(statuses, obj{"case": c.Case, "valid": err == nil})
+	}
+	recv := &snp06.MemoryReceived{}
+	customers := map[string]*snp06.Customer{}
+	for name, r := range v.CustomerScript.Orders {
+		co, err := snp06.ParseOrder(&r)
+		if err != nil {
+			return nil, err
+		}
+		if customers[name], err = snp06.NewCustomer(&co, main, recv, v.CustomerScript.Network, v.CustomerScript.Margin); err != nil {
+			return nil, err
+		}
+	}
+	cSteps := []any{}
+	for _, s := range v.CustomerScript.Steps {
+		c, ok := customers[s.Order]
+		if !ok {
+			return nil, fmt.Errorf("%s: no order %q", s.Case, s.Order)
+		}
+		cSteps = append(cSteps, obj{"case": s.Case, "result": customerStep(c, s)})
+	}
+	dRecv := &snp06.MemoryReceived{}
+	ch, err := snp06.NewChecker(&o, dRecv)
+	if err != nil {
+		return nil, err
+	}
+	var delivered, rejected []any
+	for _, d := range v.Delivered {
+		check, h, err := deliveryCheck(ch, d.Record)
+		if err != nil {
+			return nil, err
+		}
+		delivered = append(delivered, obj{"passes": check == nil, "H": h})
+	}
+	for _, r := range v.Rejected {
+		o10 := o
+		o10.Count = 10
+		fresh, err := snp06.NewChecker(&o10, dRecv)
+		if err != nil {
+			return nil, err
+		}
+		check, _, err := deliveryCheck(fresh, r.Record)
+		if err != nil {
+			return nil, err
+		}
+		rejected = append(rejected, obj{"case": r.Case, "check": check})
+	}
+	return obj{"order": order, "decisions": decisions, "provider_script": pSteps, "quotes": quotes, "statuses": statuses,
+		"customer_script": cSteps, "delivered": delivered, "rejected": rejected}, nil
+}

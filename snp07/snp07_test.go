@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v2/snp01"
-	"github.com/soprinter/go-sharenote/v2/snp02"
-	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"

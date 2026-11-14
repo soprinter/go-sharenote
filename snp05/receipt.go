@@ -7,9 +7,9 @@ import (
 	"sort"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
-	"github.com/soprinter/go-sharenote/v2/snp01"
-	"github.com/soprinter/go-sharenote/v2/snp04"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp04"
 )
 
 // KindReceipt is the kind of a payout receipt.

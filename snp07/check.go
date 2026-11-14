@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"math/bits"
 
-	"github.com/soprinter/go-sharenote/v2/snp02"
-	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 )
 
 // Terms is what a client checks a template against: the announcement version the template names, the client's

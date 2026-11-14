@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
 // Destination is a `pay` tag: a method and where to pay.

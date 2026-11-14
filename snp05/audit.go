@@ -6,8 +6,8 @@ import (
 	"sort"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/snp01"
-	"github.com/soprinter/go-sharenote/v2/snp04"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp04"
 )
 
 // FindingKind is one outcome of an audit (SNP-05 §Auditing), named as the vectors name it.

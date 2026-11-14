@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/vectors"
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 type vecFile struct {
@@ -35,7 +35,7 @@ func TestVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.URL != "https://prov.example" || p.MaxNotes != 100 || len(p.Mined) != 1 || p.Mined[0].Largest.String() != "24z00" {
+	if p.MaxNotes != 100 || len(p.Mined) != 1 || p.Mined[0].Largest.String() != "24z00" {
 		t.Fatal(p)
 	}
 	if pr, ok := p.PriceIn("sha256d"); !ok || pr.Amount != "1" || pr.Unit != "sat" || pr.ZBit.String() != "16z00" {
@@ -129,34 +129,35 @@ func set(tags ...nostr.Tag) func(e *nostr.Event) { return func(e *nostr.Event) {
 
 func TestProviderRules(t *testing.T) {
 	v := load(t)
-	d, u, g, m, pr := v.Provider.Tags[0], v.Provider.Tags[1], v.Provider.Tags[2], v.Provider.Tags[3], v.Provider.Tags[4]
+	d, g, m, pr := v.Provider.Tags[0], v.Provider.Tags[1], v.Provider.Tags[2], v.Provider.Tags[3]
+	u := nostr.Tag{"url", "https://prov.example"}
 	cases := map[string]struct {
 		f    func(e *nostr.Event)
 		want *Error
 	}{
 		"kind":            {func(e *nostr.Event) { e.Kind = KindNSP }, ErrKind},
-		"no d":            {set(u, g, m), ErrD},
-		"two d":           {set(d, d, u, g, m), ErrD},
-		"no url":          {set(d, g, m), ErrURL},
-		"two urls":        {set(d, u, u, g, m), ErrURL},
-		"http url":        {set(d, nostr.Tag{"url", "http://prov.example"}, g, m), ErrURL},
-		"trailing slash":  {set(d, nostr.Tag{"url", "https://prov.example/"}, g, m), ErrURL},
-		"no g":            {set(d, u, m), ErrG},
-		"g unregistered":  {set(d, u, nostr.Tag{"g", "blake3", "24z00"}, m), ErrG},
-		"g no z-bit":      {set(d, u, nostr.Tag{"g", "sha256d"}, m), ErrG},
-		"g bad z-bit":     {set(d, u, nostr.Tag{"g", "sha256d", "24Z00"}, m), ErrG},
-		"g twice":         {set(d, u, g, g, m), ErrG},
-		"no max":          {set(d, u, g), ErrMax},
-		"two max":         {set(d, u, g, m, m), ErrMax},
-		"max leading 0":   {set(d, u, g, nostr.Tag{"max", "0100"}), ErrMax},
-		"max too big":     {set(d, u, g, nostr.Tag{"max", "99999999999999999999"}), ErrMax},
-		"price twice":     {set(d, u, g, m, pr, pr), ErrPrice},
-		"price amount":    {set(d, u, g, m, nostr.Tag{"price", "1.5", "sat", "sha256d", "16z00"}), ErrPrice},
-		"price no unit":   {set(d, u, g, m, nostr.Tag{"price", "1", "", "sha256d", "16z00"}), ErrPrice},
-		"price short":     {set(d, u, g, m, nostr.Tag{"price", "1", "sat", "sha256d"}), ErrPrice},
-		"price bad z-bit": {set(d, u, g, m, nostr.Tag{"price", "1", "sat", "sha256d", "0z00"}), ErrPrice},
-		"price unlisted":  {set(d, u, g, m, nostr.Tag{"price", "1", "sat", "scrypt", "16z00"}), ErrPrice},
-		"max 0":           {set(d, u, g, nostr.Tag{"max", "0"}), ErrMax},
+		"no d":            {set(g, m), ErrD},
+		"two d":           {set(d, d, g, m), ErrD},
+		"a url":           {set(d, u, g, m), ErrProviderURL},
+		"two urls":        {set(d, u, u, g, m), ErrProviderURL},
+		"an empty url":    {set(d, nostr.Tag{"url", ""}, g, m), ErrProviderURL},
+		"url no value":    {set(d, g, m, nostr.Tag{"url"}), ErrProviderURL},
+		"no g":            {set(d, m), ErrG},
+		"g unregistered":  {set(d, nostr.Tag{"g", "blake3", "24z00"}, m), ErrG},
+		"g no z-bit":      {set(d, nostr.Tag{"g", "sha256d"}, m), ErrG},
+		"g bad z-bit":     {set(d, nostr.Tag{"g", "sha256d", "24Z00"}, m), ErrG},
+		"g twice":         {set(d, g, g, m), ErrG},
+		"no max":          {set(d, g), ErrMax},
+		"two max":         {set(d, g, m, m), ErrMax},
+		"max leading 0":   {set(d, g, nostr.Tag{"max", "0100"}), ErrMax},
+		"max too big":     {set(d, g, nostr.Tag{"max", "99999999999999999999"}), ErrMax},
+		"price twice":     {set(d, g, m, pr, pr), ErrPrice},
+		"price amount":    {set(d, g, m, nostr.Tag{"price", "1.5", "sat", "sha256d", "16z00"}), ErrPrice},
+		"price no unit":   {set(d, g, m, nostr.Tag{"price", "1", "", "sha256d", "16z00"}), ErrPrice},
+		"price short":     {set(d, g, m, nostr.Tag{"price", "1", "sat", "sha256d"}), ErrPrice},
+		"price bad z-bit": {set(d, g, m, nostr.Tag{"price", "1", "sat", "sha256d", "0z00"}), ErrPrice},
+		"price unlisted":  {set(d, g, m, nostr.Tag{"price", "1", "sat", "scrypt", "16z00"}), ErrPrice},
+		"max 0":           {set(d, g, nostr.Tag{"max", "0"}), ErrMax},
 	}
 	for name, c := range cases {
 		e := mutate(t, v.Provider, provSK, c.f)

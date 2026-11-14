@@ -1,27 +1,81 @@
 package snp06
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
-	"net/http"
+	"reflect"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/soprinter/go-sharenote/v2/internal/vectors"
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp03"
 )
 
+type step struct {
+	Case  string
+	Order string
+	Input struct {
+		Kind    string
+		Now     int64
+		Rumor   *nostr.Event
+		Invoice string
+		Order   string
+		Record  string
+		Reason  string
+	}
+	Expect json.RawMessage
+}
+
 type vecFile struct {
-	Announcement nostr.Event
-	Order        Order
-	Cost         struct {
+	Announcement     nostr.Event
+	AnnouncementFree nostr.Event `json:"announcement_free"`
+	Provider         string
+	Order            nostr.Event
+	OrderID          string `json:"order_id"`
+	Cost             struct {
 		Amount int64
 		Unit   string
 	}
+	Decisions []struct {
+		Case   string
+		Rumor  nostr.Event
+		Now    int64
+		Expect struct{ Action, Reason *string }
+	}
+	ProviderScript struct {
+		MaxOpen  int   `json:"max_open"`
+		QuoteTTL int64 `json:"quote_ttl"`
+		Steps    []step
+	} `json:"provider_script"`
+	Quotes []struct {
+		Case         string
+		Quote        nostr.Event
+		Announcement nostr.Event
+		Now          int64
+		Network      string
+		Margin       int64
+		PaidBefore   bool `json:"paid_before"`
+		Expect       struct {
+			Pay    bool
+			Reason *string
+		}
+	}
+	Statuses []struct {
+		Case  string
+		Rumor nostr.Event
+		Valid bool
+	}
+	CustomerScript struct {
+		Orders  map[string]nostr.Event
+		Network string
+		Margin  int64
+		Steps   []step
+	} `json:"customer_script"`
 	Delivered []struct {
 		Record, H string
 		Passes    bool
@@ -30,37 +84,13 @@ type vecFile struct {
 		Case   string
 		Check  int
 		Record string
-		Passes bool
 	}
-	OrderBodies []struct {
-		Case, Body string
-		Valid      bool
-	} `json:"order_bodies"`
 }
 
 func load(t *testing.T) vecFile {
 	var v vecFile
 	vectors.Load(t, "snp06.json", &v)
 	return v
-}
-
-// termsOf reads the announcement's tags into Terms (snp03 does this for applications).
-func termsOf(t *testing.T, ev nostr.Event) Terms {
-	tm := Terms{Largest: map[string]snp01.ZBit{}, Prices: map[string]Price{}}
-	for _, tg := range ev.Tags {
-		switch tg[0] {
-		case "g":
-			tm.Largest[tg[1]] = snp01.MustParseZBit(tg[2])
-		case "max":
-			if err := json.Unmarshal([]byte(tg[1]), &tm.Max); err != nil {
-				t.Fatal(err)
-			}
-		case "price":
-			a, _ := new(big.Int).SetString(tg[1], 10)
-			tm.Prices[tg[3]] = Price{Amount: a, Unit: tg[2], ZBit: snp01.MustParseZBit(tg[4])}
-		}
-	}
-	return tm
 }
 
 func unhex(t testing.TB, s string) []byte {
@@ -71,47 +101,228 @@ func unhex(t testing.TB, s string) []byte {
 	return b
 }
 
-func TestVectorsCost(t *testing.T) {
-	v := load(t)
-	tm := termsOf(t, v.Announcement)
-	if err := v.Order.Validate(tm); err != nil {
+func termsOf(t testing.TB, ev nostr.Event) Terms {
+	p, err := snp03.ParseProvider(&ev)
+	if err != nil {
 		t.Fatal(err)
 	}
-	ceiling, unit, ok := tm.Cap(&v.Order)
-	if !ok || ceiling.Int64() != v.Cost.Amount || unit != v.Cost.Unit {
-		t.Fatal(ceiling, unit, ok)
+	return TermsOf(&p)
+}
+
+func config(t testing.TB, v vecFile) Config {
+	return Config{PubKey: v.Provider, Services: map[string]Terms{"main": termsOf(t, v.Announcement), "free": termsOf(t, v.AnnouncementFree)},
+		MaxOpen: v.ProviderScript.MaxOpen, QuoteTTL: v.ProviderScript.QuoteTTL}
+}
+
+func order(t testing.TB, r nostr.Event) Order {
+	o, err := ParseOrder(&r)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// SNP-06 worked example: ⌈1 · 3 · 2^140 / 2^144⌉ = 1.
-	if c := Cost(big.NewInt(1), 3, snp01.MustParseZBit("12z00"), snp01.MustParseZBit("16z00")); c.Int64() != 1 {
-		t.Fatal(c)
+	return o
+}
+
+var actions = map[Action]string{Drop: "drop", Repeat: "repeat", Refuse: "refuse", QuoteIt: "quote", Take: "take"}
+
+// compact is a message as the vectors write it.
+func compact(m Message) map[string]any {
+	if m.Quote != nil {
+		return map[string]any{"kind": KindQuote, "e": m.Quote.Order, "invoice": m.Quote.Invoice, "expiration": m.Quote.Expiration}
 	}
-	if c := Cost(big.NewInt(1), 32, snp01.MustParseZBit("12z00"), snp01.MustParseZBit("16z00")); c.Int64() != 2 {
-		t.Fatal("exact multiple stays", c)
+	s := m.Status
+	out := map[string]any{"kind": KindStatus, "e": s.Order, "state": string(s.State), "notes": append([]string{}, s.Notes...)}
+	if s.Reason != "" {
+		out["reason"] = string(s.Reason)
 	}
-	if c := Cost(big.NewInt(1), 33, snp01.MustParseZBit("12z00"), snp01.MustParseZBit("16z00")); c.Int64() != 3 {
-		t.Fatal("ceiling", c)
+	return out
+}
+
+func jsonEqual(t *testing.T, name string, got any, want json.RawMessage) {
+	t.Helper()
+	g, _ := json.Marshal(got)
+	var a, b any
+	_ = json.Unmarshal(g, &a)
+	_ = json.Unmarshal(want, &b)
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("%s:\n got %s\nwant %s", name, g, want)
 	}
 }
 
-// TestVectorsOrderBodies parses each order body as sent: count only as a JSON integer without fraction or exponent.
-func TestVectorsOrderBodies(t *testing.T) {
+func TestVectorsCost(t *testing.T) {
 	v := load(t)
-	tm := termsOf(t, v.Announcement)
-	if len(v.OrderBodies) == 0 {
-		t.Fatal("no order_bodies")
+	o := order(t, v.Order)
+	if o.ID != v.OrderID {
+		t.Fatal("order id")
 	}
-	for _, c := range v.OrderBodies {
-		o, err := ParseOrder([]byte(c.Body))
-		if got := err == nil && o.Validate(tm) == nil; got != c.Valid {
-			t.Errorf("%s: valid %v, want %v (%v)", c.Case, got, c.Valid, err)
+	ceiling, unit, ok := termsOf(t, v.Announcement).Cap(&o)
+	if !ok || ceiling.Int64() != v.Cost.Amount || unit != v.Cost.Unit {
+		t.Fatal(ceiling, unit, ok)
+	}
+	// SNP-06 worked example: ⌈1 · 3 · 2^140 / 2^144⌉ = 1; exact multiples stay, the rest rounds up.
+	for count, want := range map[uint64]int64{3: 1, 32: 2, 33: 3} {
+		if c := Cost(big.NewInt(1), count, snp01.MustParseZBit("12z00"), snp01.MustParseZBit("16z00")); c.Int64() != want {
+			t.Fatal(count, c)
 		}
+	}
+}
+
+func TestVectorsDecisions(t *testing.T) {
+	v := load(t)
+	cfg := config(t, v)
+	cfg.MaxOpen = 0
+	for _, c := range v.Decisions {
+		d := Decide(&cfg, false, &c.Rumor, c.Now, 0)
+		reason := ""
+		if c.Expect.Reason != nil {
+			reason = *c.Expect.Reason
+		}
+		if actions[d.Action] != *c.Expect.Action || string(d.Reason) != reason {
+			t.Errorf("%s: %s %q, want %s %q", c.Case, actions[d.Action], d.Reason, *c.Expect.Action, reason)
+		}
+	}
+}
+
+func TestVectorsProviderScript(t *testing.T) {
+	v := load(t)
+	p, err := NewProvider(config(t, v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range v.ProviderScript.Steps {
+		in := s.Input
+		var out []Message
+		switch in.Kind {
+		case "order":
+			out, err = p.Receive(in.Rumor, in.Now, func(Decision) (string, error) { return in.Invoice, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+		case "paid":
+			out = p.Paid(in.Order, in.Now)
+		case "start":
+			out = p.Start(in.Order, in.Now)
+		case "mined":
+			out = p.Mined(in.Order, unhex(t, in.Record), in.Now)
+		case "stop":
+			out = p.Stop(in.Order, Reason(in.Reason), in.Now)
+		case "tick":
+			out = p.Expire(in.Now)
+		case "forget":
+			p.Forget(in.Now)
+		default:
+			t.Fatal(in.Kind)
+		}
+		got := []any{}
+		for _, m := range out {
+			got = append(got, compact(m))
+			r := m.Rumor()
+			if r.Kind != KindQuote && r.Kind != KindStatus || r.PubKey != v.Provider {
+				t.Fatal("message rumor")
+			}
+		}
+		jsonEqual(t, s.Case, got, s.Expect)
+	}
+}
+
+func TestVectorsQuotes(t *testing.T) {
+	v := load(t)
+	o := order(t, v.Order)
+	for _, c := range v.Quotes {
+		_, err := CheckQuote(&c.Quote, &o, termsOf(t, c.Announcement), c.Now, c.Margin, c.Network, c.PaidBefore)
+		var qe *QuoteError
+		switch {
+		case c.Expect.Pay && err != nil, !c.Expect.Pay && (!errors.As(err, &qe) || qe.Reason != *c.Expect.Reason):
+			t.Errorf("%s: %v, want pay %v %v", c.Case, err, c.Expect.Pay, c.Expect.Reason)
+		}
+	}
+}
+
+func TestVectorsStatuses(t *testing.T) {
+	v := load(t)
+	for _, c := range v.Statuses {
+		s, err := ParseStatus(&c.Rumor)
+		if (err == nil) != c.Valid {
+			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
+		}
+		if err == nil {
+			again := s.Rumor()
+			if again.ID != c.Rumor.GetID() {
+				t.Errorf("%s: rebuilt rumor differs", c.Case)
+			}
+		}
+	}
+}
+
+func checkOf(err error) any {
+	var de *DeliveryError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &de):
+		return de.Check
+	case errors.Is(err, ErrOrderFilled):
+		return "filled"
+	}
+	return err.Error()
+}
+
+func TestVectorsCustomerScript(t *testing.T) {
+	v := load(t)
+	cs := v.CustomerScript
+	recv := &MemoryReceived{}
+	terms := termsOf(t, v.Announcement)
+	customers := map[string]*Customer{}
+	for name, r := range cs.Orders {
+		o := order(t, r)
+		c, err := NewCustomer(&o, terms, recv, cs.Network, cs.Margin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		customers[name] = c
+	}
+	for _, s := range cs.Steps {
+		c := customers[s.Order]
+		var got any
+		switch s.Input.Kind {
+		case "quote":
+			_, err := c.Quote(s.Input.Rumor, s.Input.Now)
+			out := map[string]any{"pay": err == nil, "state": string(c.Phase())}
+			var qe *QuoteError
+			if errors.As(err, &qe) {
+				out["reason"] = qe.Reason
+			}
+			got = out
+		case "paid":
+			c.Paid()
+			got = map[string]any{"state": string(c.Phase())}
+		case "status":
+			res, ok := c.Status(s.Input.Rumor)
+			if !ok {
+				got = nil
+				break
+			}
+			checks := []any{}
+			for _, n := range res.Notes {
+				checks = append(checks, checkOf(n.Err))
+			}
+			out := map[string]any{"state": string(res.Phase), "checks": checks}
+			if res.Reason != "" {
+				out["reason"] = string(res.Reason)
+			}
+			got = out
+		}
+		jsonEqual(t, s.Case, got, s.Expect)
+	}
+	if n := customers["O"].Passed(); len(n) != 3 {
+		t.Fatal("three notes counted for O", len(n))
 	}
 }
 
 func TestVectorsDelivery(t *testing.T) {
 	v := load(t)
+	o := order(t, v.Order)
 	recv := &MemoryReceived{}
-	c, err := NewChecker(&v.Order, recv)
+	c, err := NewChecker(&o, recv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,11 +335,10 @@ func TestVectorsDelivery(t *testing.T) {
 	if !c.Done() || len(c.Passed()) != 3 {
 		t.Fatal("three passed")
 	}
-	// Each rejected note fails the check it names, against a fresh order that already received the good notes.
 	for _, r := range v.Rejected {
-		o := v.Order
-		o.Count = 10
-		fresh, _ := NewChecker(&o, recv)
+		o10 := o
+		o10.Count = 10
+		fresh, _ := NewChecker(&o10, recv)
 		_, err := fresh.Check(unhex(t, r.Record))
 		var de *DeliveryError
 		if !errors.As(err, &de) || de.Check != r.Check {
@@ -137,231 +347,146 @@ func TestVectorsDelivery(t *testing.T) {
 	}
 }
 
-func TestCheckerRepeatsAndCount(t *testing.T) {
+func TestOrderRoundTrip(t *testing.T) {
 	v := load(t)
-	o := v.Order
-	o.Count = 2
-	c, _ := NewChecker(&o, &MemoryReceived{})
-	a, b, x := unhex(t, v.Delivered[0].Record), unhex(t, v.Delivered[1].Record), unhex(t, v.Delivered[2].Record)
-	for _, r := range [][]byte{a, a, b, a} { // a later GET lists a again: checked once, counted once
-		if _, err := c.Check(r); err != nil {
-			t.Fatal(err)
-		}
+	o := order(t, v.Order)
+	if o.Count != 3 || o.Binding != strings.Repeat("ab", 32) || !o.Bound || o.Provider() != v.Provider || o.Customer != v.Order.PubKey {
+		t.Fatal(o)
 	}
-	if len(c.Passed()) != 2 {
-		t.Fatal(len(c.Passed()))
+	r := o.Rumor()
+	if r.ID != v.OrderID {
+		t.Fatal("rebuilt order id")
 	}
-	if _, err := c.Check(x); !errors.Is(err, ErrOrderFilled) {
+	unbound := Order{Customer: o.Customer, Service: o.Service, Version: o.Version, G: "sha256d", Z: "1z00", Identity: o.Identity, Count: 1, Expiration: 9}
+	ur := unbound.Rumor()
+	if p := order(t, ur); p.Bound || p.Binding != "" || p.ID != unbound.ID {
+		t.Fatal("unbound")
+	}
+	if b, ok := unbound.BindingBytes(); !ok || b != nil {
+		t.Fatal("unbound binding")
+	}
+	if _, err := ParseOrder(&nostr.Event{Kind: KindQuote}); !errors.Is(err, ErrKind) {
 		t.Fatal(err)
 	}
-	if _, err := c.Check(x); !errors.Is(err, ErrOrderFilled) {
-		t.Fatal("a repeated note keeps its first result", err)
+	if !errors.Is(refuse(ReasonBusy, "x"), &RefusalError{Reason: ReasonBusy}) || refuse(ReasonBusy, "x").Error() == "" {
+		t.Fatal("RefusalError")
 	}
-	// The same note in another order of the same identity is a re-delivery.
-	c2, _ := NewChecker(&o, c.received)
-	if _, err := c2.Check(a); !errors.Is(err, ErrRedelivered) {
-		t.Fatal(err)
-	}
-	if _, err := NewChecker(&Order{Z: "x"}, nil); err == nil {
-		t.Fatal("bad order")
-	}
-	if _, err := NewChecker(&Order{Z: "1z00", Identity: "00"}, nil); err == nil {
-		t.Fatal("bad identity")
-	}
-	if _, err := NewChecker(&Order{Z: "1z00", Identity: o.Identity, Binding: "x"}, nil); err == nil {
-		t.Fatal("bad binding")
+	if (&Order{Service: "x"}).Provider() != "" || (&Order{Service: "31725:" + v.Provider + ":main"}).Provider() != "" {
+		t.Fatal("provider of a non-provider address")
 	}
 }
 
-func TestValidate(t *testing.T) {
+func TestReasons(t *testing.T) {
+	for _, r := range []Reason{ReasonInvalidTag, ReasonUnknownService, ReasonUnknownAlgorithm, ReasonZTooLarge, ReasonCountOutOfRange,
+		ReasonInvalidIdentity, ReasonInvalidBinding, ReasonInvalidRelays, ReasonBusy, ReasonUnpaid, ReasonStopped, ReasonUnavailable} {
+		if !r.Valid() {
+			t.Fatal(r)
+		}
+	}
+	if Reason("tired").Valid() || !Done.Final() || !Failed.Final() || Mining.Final() {
+		t.Fatal("reason or state")
+	}
+}
+
+func TestStatusRumorsSplit(t *testing.T) {
 	v := load(t)
-	tm := termsOf(t, v.Announcement)
-	cases := map[string]struct {
-		f    func(o *Order)
-		code string
-	}{
-		"unknown algorithm":  {func(o *Order) { o.G = "scrypt" }, CodeUnknownAlgorithm},
-		"z too large":        {func(o *Order) { o.Z = "24z01" }, CodeZTooLarge},
-		"z not a Z-bit":      {func(o *Order) { o.Z = "12Z00" }, ""},
-		"count 0":            {func(o *Order) { o.Count = 0 }, CodeCountOutOfRange},
-		"count above max":    {func(o *Order) { o.Count = 101 }, CodeCountOutOfRange},
-		"identity uppercase": {func(o *Order) { o.Identity = "A" + o.Identity[1:] }, CodeInvalidIdentity},
-		"identity off curve": {func(o *Order) {
-			o.Identity = string(make([]byte, 0)) + "0000000000000000000000000000000000000000000000000000000000000000"
-		}, CodeInvalidIdentity},
-		"binding odd":       {func(o *Order) { o.Binding = "abc" }, CodeInvalidBinding},
-		"binding uppercase": {func(o *Order) { o.Binding = "AB" }, CodeInvalidBinding},
-		"binding over 1024": {func(o *Order) { o.Binding = string(make([]byte, 0)) + hex.EncodeToString(make([]byte, 1025)) }, CodeInvalidBinding},
-		"relay not wss":     {func(o *Order) { o.Relays = []string{"wss://ok.example", "https://r.example"} }, CodeInvalidRelays},
+	notes := []string{}
+	for _, d := range v.Delivered {
+		notes = append(notes, d.Record)
 	}
-	for name, c := range cases {
-		o := v.Order
-		c.f(&o)
-		err := o.Validate(tm)
-		var re *RequestError
-		if !errors.As(err, &re) || re.Code != c.code || re.Error() == "" {
-			t.Errorf("%s: %v, want code %q", name, err, c.code)
+	s := Status{Provider: v.Provider, CreatedAt: 1, Order: v.OrderID, State: Done, Notes: notes}
+	one, err := s.Rumors(0)
+	if err != nil || len(one) != 1 {
+		t.Fatal(err)
+	}
+	limit := len(one[0].String()) - 100
+	parts, err := s.Rumors(limit)
+	if err != nil || len(parts) < 2 {
+		t.Fatal(err, len(parts))
+	}
+	var all []string
+	for i, r := range parts {
+		if len(r.String()) > limit {
+			t.Fatal("part over the limit")
 		}
+		p, err := ParseStatus(&r)
+		if err != nil || p.Part != i+1 || p.Parts != len(parts) || p.State != Done || p.Order != v.OrderID {
+			t.Fatal(err, p)
+		}
+		all = append(all, p.Notes...)
 	}
-	o := v.Order
-	o.Z, o.Count, o.Binding, o.Relays = "24z00", 100, "", []string{"wss://r.example"}
-	if err := o.Validate(tm); err != nil {
-		t.Fatal("largest z, max count, unbound:", err)
+	if !reflect.DeepEqual(all, notes) {
+		t.Fatal("notes across parts")
 	}
-	if !errors.Is(o.Validate(Terms{}), &RequestError{Code: CodeUnknownAlgorithm}) {
-		t.Fatal("errors.Is by code")
-	}
-	o.Binding = hex.EncodeToString(make([]byte, 1024))
-	if err := o.Validate(tm); err != nil {
-		t.Fatal("1024-byte binding:", err)
+	if _, err := s.Rumors(200); err == nil {
+		t.Fatal("a note that fits no part")
 	}
 }
 
-func TestParseOrder(t *testing.T) {
-	o, err := ParseOrder([]byte(`{"g":"sha256d","z":"12z00","identity":"x","binding":"","count":3}`))
-	if err != nil || o.Count != 3 {
-		t.Fatal(o, err)
-	}
-	for _, bad := range []string{`{"count":3.5}`, `{"count":"3"}`, `{"count":-1}`, `{"extra":1}`, `[]`, `{} {}`, ``} {
-		if _, err := ParseOrder([]byte(bad)); !errors.Is(err, ErrOrderJSON) {
-			t.Errorf("%s parsed", bad)
-		}
-	}
-	b, _ := json.Marshal(&Order{G: "sha256d", Z: "12z00", Count: 1})
-	if string(b) != `{"g":"sha256d","z":"12z00","identity":"","binding":"","count":1}` {
-		t.Fatal(string(b))
-	}
-}
-
-// TestWorkedExample walks SNP-06 §Worked example's table from the customer's side.
-func TestWorkedExample(t *testing.T) {
+func TestProviderEdges(t *testing.T) {
 	v := load(t)
-	tm := termsOf(t, v.Announcement)
-	now := time.Unix(1731000000, 0)
-	sk := nostr.GeneratePrivateKey()
-	pk, _ := nostr.GetPublicKey(sk)
-	o := v.Order
-
-	// POST /orders → 402 {"amount":"1","unit":"sat","quote":"q7"}: within the cap, payable.
-	due := PaymentDue{Amount: "1", Unit: "sat", Quote: "q7"}
-	if err := CheckPaymentDue(&due, tm, &o, now, time.Minute); err != nil {
+	if _, err := NewProvider(Config{PubKey: "x"}); err == nil {
+		t.Fatal("bad config")
+	}
+	p, _ := NewProvider(config(t, v))
+	fail := errors.New("wallet down")
+	out, err := p.Receive(&v.Order, 1731000000, func(Decision) (string, error) { return "", fail })
+	if !errors.Is(err, fail) || len(out) != 0 {
 		t.Fatal(err)
 	}
-	for name, c := range map[string]struct {
-		p    PaymentDue
-		want error
-	}{
-		"above cap":  {PaymentDue{Amount: "2", Unit: "sat", Quote: "q7"}, ErrQuoteOverCap},
-		"other unit": {PaymentDue{Amount: "1", Unit: "msat", Quote: "q7"}, ErrQuoteUnit},
-		"bad amount": {PaymentDue{Amount: "01", Unit: "sat", Quote: "q7"}, ErrQuoteForm},
-		"bad quote":  {PaymentDue{Amount: "1", Unit: "sat", Quote: "q 7"}, ErrQuoteForm},
-		"expiring":   {PaymentDue{Amount: "1", Unit: "sat", Quote: "q7", Expires: ptr(now.Unix() + 30)}, ErrQuoteExpired},
-		"expired":    {PaymentDue{Amount: "1", Unit: "sat", Quote: "q7", Expires: ptr(now.Unix() - 1)}, ErrQuoteExpired},
-	} {
-		if err := CheckPaymentDue(&c.p, tm, &o, now, time.Minute); !errors.Is(err, c.want) {
-			t.Errorf("%s: %v", name, err)
-		}
+	if _, held := p.Get(v.OrderID); held || p.Open() != 0 {
+		t.Fatal("an order whose invoice failed is not held")
 	}
-	later := PaymentDue{Amount: "1", Unit: "sat", Quote: "q7", Expires: ptr(now.Unix() + 3600)}
-	if err := CheckPaymentDue(&later, tm, &o, now, time.Minute); err != nil {
-		t.Fatal(err)
+	var d Decision
+	out, err = p.Receive(&v.Order, 1731000000, func(x Decision) (string, error) { d = x; return "lnbc10n1x", nil })
+	if err != nil || len(out) != 1 || out[0].Quote == nil || d.Cap.Int64() != 1 || d.Unit != "sat" || p.Open() != 1 {
+		t.Fatal(err, out, d)
 	}
-	// Without a price the provider asks what it wants.
-	if err := CheckPaymentDue(&PaymentDue{Amount: "999", Unit: "usd", Quote: "q"}, Terms{}, &o, now, 0); err != nil {
-		t.Fatal(err)
+	if e, ok := p.Get(v.OrderID); !ok || e.Quote.ID == "" || e.Paid {
+		t.Fatal(e)
 	}
-
-	// Resend with the quote: a new NIP-98 event over the same body plus quote.
-	o.Quote = "q7"
-	body, auth, err := PostOrder(sk, "https://prov.example", &o, now)
-	if err != nil {
-		t.Fatal(err)
+	if out := p.Stop(v.OrderID, ReasonBusy, 1731000001); len(out) != 0 {
+		t.Fatal("only stopped or unavailable stop an order")
 	}
-	who, err := Authenticate(auth, "https://prov.example/orders", http.MethodPost, body, now)
-	if err != nil || who != pk {
-		t.Fatal(who, err)
+	if out := p.Stop(v.OrderID, ReasonUnavailable, 1731000001); len(out) != 1 || out[0].Status.Reason != ReasonUnavailable {
+		t.Fatal(out)
 	}
-	if _, err := Authenticate(auth, "https://prov.example/orders", http.MethodPost, []byte("{}"), now); err == nil {
-		t.Fatal("payload over another body")
-	}
-	if _, err := Authenticate("Basic x", "https://prov.example/orders", http.MethodPost, body, now); err == nil {
-		t.Fatal("401 for a missing scheme")
-	}
-	id1, _ := EventID(auth)
-	first := o
-	first.Quote = ""
-	_, auth0, _ := PostOrder(sk, "https://prov.example", &first, now)
-	if id0, _ := EventID(auth0); id0 == id1 {
-		t.Fatal("the resend with a quote is a new NIP-98 event")
-	}
-	_, again, _ := PostOrder(sk, "https://prov.example", &o, now)
-	if id2, _ := EventID(again); id2 != id1 {
-		t.Fatal("an identical retry in the same second is the same event: the provider answers it the same")
-	}
-	// The quote scope: the same order and key match; count 4 or another key is a quote-mismatch.
-	s := o.Scope(pk)
-	o4 := o
-	o4.Count = 4
-	if s != o.Scope(pk) || s == o4.Scope(pk) || s == o.Scope("other") {
-		t.Fatal("scope")
-	}
-	withEmpty := o
-	withEmpty.Relays = []string{}
-	if withEmpty.Scope(pk) != s {
-		t.Fatal("absent relays equal []")
-	}
-	withRelay := o
-	withRelay.Relays = []string{"wss://r.example"}
-	if withRelay.Scope(pk) == s {
-		t.Fatal("relays are covered")
-	}
-
-	// GET /orders/<id> by the ordering key.
-	ga, err := GetOrder(sk, "https://prov.example", "abc_-1", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if who, err := Authenticate(ga, OrderURL("https://prov.example", "abc_-1"), http.MethodGet, nil, now); err != nil || who != pk {
-		t.Fatal(err)
-	}
-	st := OrderStatus{Order: v.Order, Status: StatusMining, Notes: []string{}}
-	b, _ := json.Marshal(st)
-	var back OrderStatus
-	if err := json.Unmarshal(b, &back); err != nil || back.Status != StatusMining || back.Count != 3 || back.Notes == nil {
-		t.Fatal(string(b), err)
-	}
-	// Alice orders one note credited to Bob: it passes — a gift.
-	gift := Order{G: "sha256d", Z: "1z00", Identity: "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5", Binding: "", Count: 1}
-	if err := gift.Validate(tm); err != nil {
-		t.Fatal(err)
-	}
-	bob, _ := gift.IdentityKey()
-	rec, err := snp01.Mine(context.Background(), snp01.Record{Algorithm: "sha256d", Identity: bob, ZBit: snp01.ZBit{Z: 1}}, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gc, _ := NewChecker(&gift, &MemoryReceived{})
-	if _, err := gc.Check(rec); err != nil {
-		t.Fatal(err)
+	if Decide(&Config{}, true, &nostr.Event{Kind: KindStatus}, 0, 0).Action != Drop {
+		t.Fatal("another kind is dropped, held or not")
 	}
 }
 
-func ptr(v int64) *int64 { return &v }
-
-func TestIDs(t *testing.T) {
-	for s, ok := range map[string]bool{"a": true, "A-z_09": true, "": false, "a b": false, "é": false, string(make([]byte, 65)): false} {
-		if ValidID(s) != ok {
-			t.Errorf("%q", s)
-		}
+func TestCustomerEdges(t *testing.T) {
+	v := load(t)
+	o := order(t, v.Order)
+	if _, err := NewCustomer(&Order{}, Terms{}, &MemoryReceived{}, "lnbc", 60); err == nil {
+		t.Fatal("an order without id")
 	}
-	long := make([]byte, 64)
-	for i := range long {
-		long[i] = 'x'
+	bad := o
+	bad.Z = "x"
+	if _, err := NewCustomer(&bad, Terms{}, &MemoryReceived{}, "lnbc", 60); err == nil {
+		t.Fatal("an order without a Z-bit")
 	}
-	if !ValidID(string(long)) {
-		t.Fatal("64 characters")
+	c, _ := NewCustomer(&o, termsOf(t, v.Announcement), &MemoryReceived{}, "lnbc", 60)
+	c.Paid()
+	if c.Phase() != Placed || c.Reason() != "" {
+		t.Fatal("paid before a quote changes nothing")
 	}
-	if (&RequestError{Reason: "x"}).Error() != "snp06: x" || ErrRedelivered.Error() == "" {
-		t.Fatal()
+	if _, _, err := CapMsat(Terms{Prices: map[string]Price{"sha256d": {Amount: big.NewInt(1), Unit: "usd", ZBit: snp01.MustParseZBit("16z00")}}}, &o); !errors.Is(err, ErrQuoteUnit) {
+		t.Fatal(err)
+	}
+	if ErrOverCap.Error() == "" || errors.Is(ErrOverCap, ErrQuoteUnit) {
+		t.Fatal("QuoteError")
+	}
+	if _, err := ParseQuote(&nostr.Event{Kind: KindOrder}); !errors.Is(err, ErrKind) {
+		t.Fatal(err)
+	}
+	if _, err := ParseStatus(&nostr.Event{Kind: KindOrder}); !errors.Is(err, ErrKind) {
+		t.Fatal(err)
+	}
+	q := Quote{Provider: v.Provider, CreatedAt: 5, Order: o.ID, Invoice: "lnbc10n1x", Expiration: 10}
+	r := q.Rumor()
+	if p, err := ParseQuote(&r); err != nil || p != q {
+		t.Fatal(err, fmt.Sprint(p))
 	}
 }

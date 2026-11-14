@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 // BuildNote assembles a merged note (SNP-02 §Building step 5): the record r — its algorithm an -aux id, identity,

@@ -5,32 +5,32 @@ built from the SNP specs alone and checked against their shared conformance vect
 TypeScript (`sharenotejs`) and Python (`sharenotelib`) SDKs pass.
 
 ```bash
-go get github.com/soprinter/go-sharenote/v2
+go get github.com/soprinter/go-sharenote/v3
 ```
 
 ## Packages
 
 One package per SNP, the same names in every SDK:
 
-| Import (`github.com/soprinter/go-sharenote/v2/…`) | SNP | What it does |
+| Import (`github.com/soprinter/go-sharenote/v3/…`) | SNP | What it does |
 |---|---|---|
 | `snp01` | Proof of Energy | the SN4U record (encode, parse, verify — verdicts ATTRIBUTED / REJECT / SKIP, checks 1–6), the algorithm registry (`sha256d`, `scrypt`), exact Z-bit arithmetic (scale table, target, weight, read-back, `Tally`, `Split`), the unsigned `kind:1723` note event and relay acceptance |
 | `snp02` | Z-Chain | `sha256d-aux` / `scrypt-aux` (registered into `snp01` on import), the z-chain header and hash, slot of chain id `0x534E`, aux trees and branches, the 44-byte commitment, coinbase parsing, the proof layout, merged-note build and verify, hashrate from shares |
 | `snp03` | Announcement | provider (`31724`), NSP (`31725`) and pay (`31726`) announcements: build, parse, validate, addresses, expiration; withdrawal by kind:5 deletion (`Live`) |
 | `snp04` | Work Offer | the `kind:1726` offer: build and validity rules, the answering checks (incl. `target` / `via`), contributions and the reward split |
 | `snp05` | Payout Receipts | the `kind:1727` receipt with `pay` and `n` tags, the audit with every finding (provably false, equivocation, unverified, omission), the destination-request DM and the BOLT11 exact-amount rule |
-| `snp06` | Mining Providers | order, quote and status types, the cost cap, the NIP-98 requests, and the delivery checks |
+| `snp06` | Mining Providers | order (`1724`), quote (`1725`) and status (`1731`) rumors over relays; the cost cap and the quote check on the BOLT11 amount; the provider's `Decide` and order book (`Provider`), the customer's view (`Customer`), and the delivery checks |
 | `snp07` | Node Service Providers | the `snp07.v1.Templates` gRPC service (generated in `snp07/snp07v1`), job assembly from a template, client checks 1–4, NIP-98 call authentication |
 | `snp08` | Ask | ask (`1728`), status (`1729`), report request and report (`1730`); `Apply` and the `Rig` queue engine; NIP-59 gift wrap over NIP-44 |
 | `snp09` | Access Paid in Work | the `Sharenote-Price` header, the payment binding, the caller proof (`Sharenote-Auth`), service checks 1–10 over a spent-set, epochs |
-| `nip98` | — | NIP-98 HTTP Auth events (`kind:27235`), shared by SNP-06, SNP-07 and SNP-09 |
+| `nip98` | — | NIP-98 HTTP Auth events (`kind:27235`), shared by SNP-07 and SNP-09 |
 
 ## Verifying a note
 
 ```go
 import (
-	"github.com/soprinter/go-sharenote/v2/snp01"
-	_ "github.com/soprinter/go-sharenote/v2/snp02" // also verify merged (-aux) notes
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	_ "github.com/soprinter/go-sharenote/v3/snp02" // also verify merged (-aux) notes
 )
 
 n, err := snp01.Verify(record) // record checks 1–5

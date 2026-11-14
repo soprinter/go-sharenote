@@ -64,7 +64,7 @@ The top-level object has one key per section below.
 
 Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 
-- `provider`: `{"valid", "address", "url", "max", "g": [[alg, zbit]…], "price": [[amount, unit, alg, zbit]…]}`
+- `provider`: `{"valid", "address", "max", "g": [[alg, zbit]…], "price": [[amount, unit, alg, zbit]…]}`
 - `nsp`: `{"valid", "address", "chains": […], "g": […], "url", "fee"}` (`fee` a number, `null` when absent)
 - `pay`, `pay_lightning`: `{"valid", "address", "d", "pay": [[method, destination]…], "min": [amount, unit] | null,
   "relays": […], "content"}`
@@ -72,6 +72,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   client holds at `now`: `withdrawn` by a deletion (SNP-03 §Withdrawal), `expired` when its valid `expiration` is at
   most `now`, `live` when neither and its `expiration`, if any, is valid.
 - `expiration_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind.
+- `provider_url`: per case, `{"case", "valid"}` — the announcement parsed by its kind (a provider with a `url` is not
+  valid).
 
 ### `snp04.json`
 
@@ -96,14 +98,25 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 
 ### `snp06.json`
 
-- `order`: `{"valid", "cost", "unit"}` — the order against the announcement's terms (parsed by the SNP-03 code), and
-  its cost cap (`cost` a number).
+- `order`: `{"id", "valid", "cost", "unit"}` — the order rumor parsed (`id` its rumor id), validated against the
+  `main` announcement's terms (parsed by the SNP-03 code), and its cost cap (`cost` a number).
+- `decisions`: per case, `{"case", "action", "reason"}` — the provider's decision (services `main` and `free`, holding
+  nothing, no bound on open orders) for the rumor at `now`: `drop`, `refuse`, `quote` or `take`; `reason` the refusal,
+  else `null`.
+- `provider_script`: per step, `{"case", "messages"}` — one order book (`max_open`, `quote_ttl`), the steps fed in
+  order; `messages` as the vectors write them: a quote `{"kind": 1725, "e", "invoice", "expiration"}`, a status
+  `{"kind": 1731, "e", "state", "notes"}` plus `"reason"` when failed.
+- `quotes`: per case, `{"case", "pay", "reason"}` — the customer's quote check for `order` under the case's
+  announcement; `reason` `null` when paid.
+- `statuses`: per case, `{"case", "valid"}`.
+- `customer_script`: per step, `{"case", "result"}` — one customer per order of `orders` (terms of `announcement`),
+  sharing one received store: a quote `{"pay", "state"}` plus `"reason"` when not paid, `paid` `{"state"}`, a status
+  `null` when dropped else `{"state", "checks"}` plus `"reason"` when failed — `checks` per listed note the failing
+  delivery check, `null` when counted, `"filled"` past `count`.
 - `delivered`: per note, `{"passes", "H"}`, one checker for the order.
 - `rejected`: per case, `{"case", "check"}` — a fresh checker for the order with `count` 10 sharing the received
   store of `delivered`; `check` the failing delivery check, `null` when it passes (`"filled"` for a passing note
   after `count` passing ones, here and in `extra.json`).
-- `order_bodies`: per case, `{"case", "valid"}` — the body parsed as sent (`count` only as a JSON integer without
-  fraction or exponent) and validated against the announcement's terms.
 
 ### `snp07.json`
 
@@ -160,8 +173,11 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `withdrawal` | `announcement`, `deletions`, `now` | `withdrawn`, `expired`, `live` — as `withdrawal` of `snp03.json` |
 | `deletion` | `event` | `valid` — a validly signed `kind:5`; `addresses` — the announcement addresses of its own key its `a` tags name, deduplicated, in order (`null` when not valid) |
 | `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |
-| `delivery` | `orders` (SNP-06 order bodies), `deliveries`: [{`order`: index into `orders`, `record`: hex}] — one checker per order, one received store for all | `checks`: per delivery the failing delivery check (1–4) or `null` |
-| `status` | `rumor` | `valid` |
+| `delivery` | `orders` (SNP-06 order rumors), `deliveries`: [{`order`: index into `orders`, `record`: hex}] — one checker per order, one received store for all | `checks`: per delivery the failing delivery check (1–4) or `null` |
+| `order_decision` | `rumor`, `announcement` (a provider's; its `d` the one service), `now` | `action`, `reason` — as `decisions` of `snp06.json` |
+| `order_quote` | `quote`, `order`, `announcement`, `now`, `network`, `margin`, `paid_before` | `pay`, `reason` — as `quotes` of `snp06.json` |
+| `order_status` | `rumor` | `valid` — an SNP-06 status |
+| `status` | `rumor` | `valid` — an SNP-08 status |
 | `report_request` | `rumor` | `valid` — well-formed (a request received expired is still well-formed) |
 | `rig` | `rig` (as in snp08.json), `steps` (as in snp08.json; an input `kind` may also be `progress`: the running ask's progress status, none when nothing runs) | `steps`: per step `{"case", "statuses"}` |
 | `invoice` | `hrp`, `network`, `owed_msat` | `pay` |

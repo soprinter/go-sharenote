@@ -6,6 +6,54 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-11-14
+
+Follows snps SNP-06 redesigned on relays only and SNP-03's provider announcement without `url` (M13.1, D-N).
+**Breaking**: the module path is now `github.com/soprinter/go-sharenote/v3`, the SNP-06 HTTP transport is removed and
+`snp03.Provider` has no `URL`. Byte-identical outcomes with sharenotejs 5.0.0 and sharenotelib 6.0.0 on every vector
+file and `scripts/parity/extra.json`.
+
+### Added
+
+- `snp06` over relays — the rumors, each sent gift-wrapped with `snp08.WrapWith` to the recipient's kind:10050 inbox:
+  - `Order` (kind `1724`: `Service` `a`, `Version` `e`, `G`, `Z`, `Identity`, `Binding`/`Bound` `b`, `Count`,
+    `Relays`, `Expiration`; `Rumor`, `Provider`), `ParseOrder` (check 1: `ErrKind`, `ErrExpiration` — dropped —,
+    `*RefusalError` `invalid-tag`), `Order.Validate(provider, services)` and `ValidateTerms` (checks 2–8);
+    `Reason` and its constants, `RefusalError`, `ParseNumber`, `Expiration`, `MaxNumber`.
+  - `Quote` (kind `1725`: `Order`, `Invoice`, `Expiration`; `Rumor`), `ParseQuote`; `CheckQuote(rumor, order, terms,
+    now, margin, network, paidBefore)` — the customer's check before paying, the cap compared with the BOLT11 amount
+    in msat (`snp05.InvoiceMsat`), its `*QuoteError` sentinels `ErrNotForOrder`, `ErrQuoteInvalid`, `ErrPaidBefore`,
+    `ErrQuoteExpiring`, `ErrInvoice`, `ErrQuoteUnit`, `ErrOverCap`; `CapMsat`.
+  - `Status` (kind `1731`: `State` `queued`/`mining`/`done`/`failed`, `Reason`, `Notes`, `Part`/`Parts`; `Rumor`,
+    `Rumors(maxBytes)` splitting into parts, `Records`), `ParseStatus`.
+  - The provider: `Decide(cfg, held, rumor, now, open)` (pure: `Drop`, `Repeat`, `Refuse`, `QuoteIt`, `Take`, with
+    the cap) and `Provider`, its order book — `Receive(rumor, now, issueInvoice)`, `Paid`, `Start`, `Mined`, `Stop`,
+    `Expire`, `Forget`, `Get`, `Open` — answering every resend with the latest message (idempotent by the order's
+    rumor id); `Config`, `Entry`, `Message`, `InvoiceFunc`, `Keep`.
+  - The customer: `Customer` (`NewCustomer`, `Quote`, `Paid`, `Status`, `Phase`, `Reason`, `Passed`), paying at most
+    one quote per order and checking every delivered note once; `Phase`, `NoteResult`, `StatusResult`.
+  - `TermsOf(*snp03.Provider)`.
+- `snp03.ErrProviderURL`.
+- `cmd/sharenote-vectors`: the new `snp06.json` sections (`decisions`, `provider_script`, `quotes`, `statuses`,
+  `customer_script`) and `provider_url` of `snp03.json`; `extra.json` case kinds `order_decision`, `order_quote`,
+  `order_status`; `delivery` cases take order rumors. `scripts/parity`: order tags at their edges (count, Z-bit, `a`,
+  identity, binding, relays, expiration), invoices (upper case, msat precision, zero, unknown multiplier, signet),
+  status tags without values, providers with `url`.
+
+### Changed
+
+- **Module path `github.com/soprinter/go-sharenote/v3`** (every import).
+- `snp03.Provider` has no `URL`; `ParseProvider` refuses an announcement with a `url` tag (`ErrProviderURL`) — a
+  provider is reached at its kind:10050 inbox relays — and `Event` writes none.
+- `snp06.NewChecker` takes the new `Order`; a note listed again by a later status is checked once.
+
+### Removed
+
+- The SNP-06 HTTP transport: `PostOrder`, `GetOrder`, `Authenticate`, `EventID`, `OrdersURL`, `OrderURL`, `Accepted`,
+  `PaymentDue`, `CheckPaymentDue`, `OrderStatus`, `RequestError`, the `Code…` constants, `Scope`, `ValidID`,
+  `StatusMining`/`StatusDone`/`StatusFailed`, `MinReadable`, `ErrOrderJSON`, `ErrQuoteForm`, `ErrQuoteOverCap`, `ErrQuoteExpired`, and the JSON
+  `Order` body. `nip98` stays (SNP-07, SNP-09).
+
 ## [2.9.0] - 2026-11-14
 
 Follows snps SNP-03 §Withdrawal (M5.3a; `vectors/snp03.json` gains `withdrawal` and `expiration_edges`): an author

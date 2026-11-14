@@ -1,4 +1,4 @@
-module github.com/soprinter/go-sharenote/v2
+module github.com/soprinter/go-sharenote/v3
 
 go 1.26.10
 

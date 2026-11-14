@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
 // DeliveryError is a delivered note failing check Check (1–4) of SNP-06 §Checking a delivery.
@@ -79,7 +79,7 @@ func (m *MemoryReceived) Add(id [32]byte, k snp01.Key) error {
 	return nil
 }
 
-// Checker checks the notes one order delivers, across every GET of it. It is safe for concurrent use.
+// Checker checks the notes one order delivers, across every status of it. It is safe for concurrent use.
 type Checker struct {
 	mu       sync.Mutex
 	alg      string

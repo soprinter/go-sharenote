@@ -8,7 +8,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v2/internal/vectors"
+	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 )
 
 // outcomes runs the CLI over a file and decodes its canonical output.
@@ -87,9 +87,14 @@ func TestVectorOutcomes(t *testing.T) {
 				t.Errorf("%v: %v", w["case"], g)
 			}
 		}
-		for i, r := range list(want, "expiration_edges") {
-			if g := list(got, "expiration_edges")[i].(map[string]any); g["valid"] != r.(map[string]any)["valid"] {
-				t.Errorf("%v", g)
+		for _, k := range []string{"expiration_edges", "provider_url"} {
+			if len(list(want, k)) == 0 {
+				t.Fatal("no", k)
+			}
+			for i, r := range list(want, k) {
+				if g := list(got, k)[i].(map[string]any); g["valid"] != r.(map[string]any)["valid"] {
+					t.Errorf("%v", g)
+				}
 			}
 		}
 	})
@@ -147,14 +152,33 @@ func TestVectorOutcomes(t *testing.T) {
 		if got["order"].(map[string]any)["cost"] != want["cost"].(map[string]any)["amount"] {
 			t.Error("cost")
 		}
-		bodies := list(want, "order_bodies")
-		if len(bodies) == 0 || len(list(got, "order_bodies")) != len(bodies) {
-			t.Fatal("order_bodies")
+		same := func(k string, wantOf func(w map[string]any) any, gotKey string) {
+			t.Helper()
+			if len(list(want, k)) == 0 || len(list(got, k)) != len(list(want, k)) {
+				t.Fatal(k)
+			}
+			for i, w := range list(want, k) {
+				g := list(got, k)[i].(map[string]any)
+				if !reflect.DeepEqual(g[gotKey], wantOf(w.(map[string]any))) {
+					t.Errorf("%s %v: %v", k, w.(map[string]any)["case"], g)
+				}
+			}
 		}
-		for i, b := range bodies {
-			g, w := list(got, "order_bodies")[i].(map[string]any), b.(map[string]any)
-			if g["case"] != w["case"] || g["valid"] != w["valid"] {
-				t.Errorf("%v: %v", w["case"], g)
+		same("decisions", func(w map[string]any) any { return w["expect"].(map[string]any)["action"] }, "action")
+		same("decisions", func(w map[string]any) any { return w["expect"].(map[string]any)["reason"] }, "reason")
+		same("quotes", func(w map[string]any) any { return w["expect"].(map[string]any)["pay"] }, "pay")
+		same("quotes", func(w map[string]any) any { return w["expect"].(map[string]any)["reason"] }, "reason")
+		same("statuses", func(w map[string]any) any { return w["valid"] }, "valid")
+		for _, sc := range []struct{ key, field string }{{"provider_script", "messages"}, {"customer_script", "result"}} {
+			steps := list(want[sc.key].(map[string]any), "steps")
+			if len(steps) == 0 || len(list(got, sc.key)) != len(steps) {
+				t.Fatal(sc.key)
+			}
+			for i, w := range steps {
+				g := list(got, sc.key)[i].(map[string]any)
+				if !reflect.DeepEqual(g[sc.field], w.(map[string]any)["expect"]) {
+					t.Errorf("%s %v: %v", sc.key, w.(map[string]any)["case"], g[sc.field])
+				}
 			}
 		}
 	})
