@@ -890,8 +890,12 @@ func payOutcome(ver *snp09.Verifier, o *snp09.Offer, epoch uint32, notes []strin
 func snp09File(b []byte) (obj, error) {
 	var v struct {
 		PriceHeader string `json:"price_header"`
-		Origin      string
-		Binding     struct {
+		PriceEdges  []struct {
+			Case   string
+			Header string
+		} `json:"price_edges"`
+		Origin  string
+		Binding struct {
 			Origin string
 			Epoch  uint32
 		}
@@ -911,6 +915,11 @@ func snp09File(b []byte) (obj, error) {
 	}
 	price := priceOut(o)
 	price["header"] = o.String()
+	edges := []any{}
+	for _, c := range v.PriceEdges {
+		_, err := snp09.ParsePrice(c.Header)
+		edges = append(edges, obj{"case": c.Case, "valid": err == nil})
+	}
 	bind := snp09.Binding(v.Binding.Origin, v.Binding.Epoch)
 	origin, err := snp09.Origin(v.Origin + "/v1/call?x=1")
 	if err != nil {
@@ -928,5 +937,5 @@ func snp09File(b []byte) (obj, error) {
 		res["case"] = c.Case
 		payments = append(payments, res)
 	}
-	return obj{"price": price, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments}, nil
+	return obj{"price": price, "price_edges": edges, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments}, nil
 }

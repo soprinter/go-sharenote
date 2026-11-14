@@ -37,8 +37,12 @@ type Charge struct {
 
 // Charge applies SNP-09 §Sessions around Pay. Without `session` in the offer, it is Pay. With it, a valid token
 // covers the call and its notes are ignored; with an expired, unknown or absent token, notes go through the service
-// checks and a successful payment issues a token, while a call without notes is refused with `session`.
+// checks and a successful payment issues a token, while a call without notes is refused with `session`. An offer
+// whose session is above MaxSession gives ErrPriceField.
 func (v *Verifier) Charge(ctx context.Context, o *Offer, w Window, c *Call, token string, s Sessions, now time.Time) (*Charge, error) {
+	if o.Session > MaxSession {
+		return nil, ErrPriceField
+	}
 	if o.Session == 0 || s == nil {
 		p, err := v.Pay(ctx, o, w, c, now)
 		if err != nil {

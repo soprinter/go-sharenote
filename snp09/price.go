@@ -26,6 +26,10 @@ const (
 	MinSize     = 256  // the smallest size a service may state
 	MinAuxSize  = 2048 // the smallest size of a service pricing an -aux algorithm
 	MinMax      = 16   // the smallest max a service may state
+	// MaxNumber is the largest number of a price field: 2^53 − 1, which every common integer type holds exactly.
+	MaxNumber = 1<<53 - 1
+	// MaxSession is the largest session, in seconds: below 2^32, so it adds to a time without overflow.
+	MaxSession = 1<<32 - 1
 )
 
 // Price is one accepted algorithm and the price in it.
@@ -42,7 +46,7 @@ type Service struct {
 	Max     uint64 // the most notes in one call, at least 16
 	Size    uint64 // the largest record in bytes, at least 256 (256 when absent)
 	Keyed   bool   // calls must carry a caller proof
-	Session uint64 // seconds of access one payment buys; 0 = one call
+	Session uint64 // seconds of access one payment buys, at most MaxSession; 0 = one call
 }
 
 // Offer is a whole Sharenote-Price header: one price per accepted algorithm and the service fields.
@@ -71,7 +75,8 @@ func (o *Offer) Price(alg string) (Price, bool) {
 }
 
 // Validate checks the offer as a service must send it: at least one price, distinct valid algorithms, the field
-// ranges, and size at least 2048 when an -aux algorithm is priced.
+// ranges (numbers at most MaxNumber, session at most MaxSession), and size at least 2048 when an -aux algorithm is
+// priced.
 func (o *Offer) Validate() error {
 	if len(o.Prices) == 0 {
 		return ErrPriceField
@@ -87,7 +92,8 @@ func (o *Offer) Validate() error {
 		seen[p.Algorithm] = true
 	}
 	s := o.Service
-	if s.Period < 1 || s.Max < MinMax || s.Size < MinSize || s.Until > math.MaxInt64 {
+	if s.Until > MaxNumber || s.Period < 1 || s.Period > MaxNumber || s.Max < MinMax || s.Max > MaxNumber ||
+		s.Size < MinSize || s.Size > MaxNumber || s.Session > MaxSession {
 		return ErrPriceField
 	}
 	for _, p := range o.Prices {
@@ -169,20 +175,20 @@ func parseOnePrice(elem string) (Price, Service, error) {
 			e, err = decimal(v, 0, math.MaxUint32)
 			s.Epoch = uint32(e)
 		case "until":
-			s.Until, err = decimal(v, 0, math.MaxInt64)
+			s.Until, err = decimal(v, 0, MaxNumber)
 		case "period":
-			s.Period, err = decimal(v, 1, math.MaxInt64)
+			s.Period, err = decimal(v, 1, MaxNumber)
 		case "max":
-			s.Max, err = decimal(v, MinMax, math.MaxUint64)
+			s.Max, err = decimal(v, MinMax, MaxNumber)
 		case "size":
-			s.Size, err = decimal(v, MinSize, math.MaxUint64)
+			s.Size, err = decimal(v, MinSize, MaxNumber)
 		case "keyed":
 			if v != "1" {
 				err = ErrPriceField
 			}
 			s.Keyed = true
 		case "session":
-			s.Session, err = decimal(v, 1, math.MaxInt64)
+			s.Session, err = decimal(v, 1, MaxSession)
 		default:
 			continue // unknown keys are ignored
 		}

@@ -171,6 +171,16 @@ func TestVectorOutcomes(t *testing.T) {
 		if got["price"].(map[string]any)["header"] != want["price_header"] {
 			t.Error("header")
 		}
+		edges := list(want, "price_edges")
+		if len(edges) == 0 || len(list(got, "price_edges")) != len(edges) {
+			t.Fatal("price_edges")
+		}
+		for i, e := range edges {
+			g, w := list(got, "price_edges")[i].(map[string]any), e.(map[string]any)
+			if g["case"] != w["case"] || g["valid"] != w["valid"] {
+				t.Errorf("%v: %v", w["case"], g)
+			}
+		}
 	})
 	t.Run("extra", func(t *testing.T) {
 		got := outcomes(t, filepath.Join("..", "..", "scripts", "parity", "extra.json"))

@@ -63,7 +63,16 @@ func TestParsePriceEdges(t *testing.T) {
 		ok + ";size=255":  ErrPriceField,
 		ok + ";keyed=0":   ErrPriceField,
 		ok + ";session=0": ErrPriceField,
-		strings.Replace(ok, "g=sha256d", "g=SHA256D", 1): ErrPriceField,
+		// session below 2^32; every other number at most 2^53 − 1; no leading zeros; any length refused, not parsed.
+		ok + ";session=4294967296":                                       ErrPriceField,
+		ok + ";session=18446744073709551616":                             ErrPriceField,
+		ok + ";session=060":                                              ErrPriceField,
+		ok + ";session=" + strings.Repeat("9", 40):                       ErrPriceField,
+		ok + ";size=9007199254740992":                                    ErrPriceField,
+		strings.Replace(ok, "max=16", "max=9007199254740992", 1):         ErrPriceField,
+		strings.Replace(ok, "until=10", "until=9007199254740992", 1):     ErrPriceField,
+		strings.Replace(ok, "period=3600", "period=9007199254740992", 1): ErrPriceField,
+		strings.Replace(ok, "g=sha256d", "g=SHA256D", 1):                 ErrPriceField,
 		ok + "," + ok: ErrPriceTwice,
 		ok + ",g=scrypt;z=4z00;until=10;period=3600;max=16":                                                ErrPriceField,
 		ok + "," + strings.Replace(strings.Replace(ok, "g=sha256d", "g=scrypt", 1), "max=16", "max=17", 1): ErrPriceDisagree,
@@ -74,6 +83,28 @@ func TestParsePriceEdges(t *testing.T) {
 	for h, want := range bad {
 		if _, err := ParsePrice(h); !errors.Is(err, want) {
 			t.Errorf("%q: %v, want %v", h, err, want)
+		}
+	}
+	// The largest of each number is accepted.
+	big, err := ParsePrice(strings.NewReplacer("until=10", "until=9007199254740991", "period=3600", "period=9007199254740991", "max=16", "max=9007199254740991").Replace(ok) + ";size=9007199254740991;session=4294967295")
+	if err != nil || big.Until != MaxNumber || big.Period != MaxNumber || big.Max != MaxNumber || big.Size != MaxNumber || big.Session != MaxSession {
+		t.Fatal(big, err)
+	}
+	// Validate holds an offer built in code to the same bounds.
+	for name, mut := range map[string]func(*Offer){
+		"until":   func(o *Offer) { o.Until = MaxNumber + 1 },
+		"period":  func(o *Offer) { o.Period = MaxNumber + 1 },
+		"max":     func(o *Offer) { o.Max = MaxNumber + 1 },
+		"size":    func(o *Offer) { o.Size = MaxNumber + 1 },
+		"session": func(o *Offer) { o.Session = MaxSession + 1 },
+	} {
+		o := big
+		if err := o.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		mut(&o)
+		if err := o.Validate(); !errors.Is(err, ErrPriceField) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// Empty parameters are skipped (RFC 9110 §5.6.6), unknown keys ignored even when repeated.
@@ -420,6 +451,15 @@ func TestSessions(t *testing.T) {
 	if _, err := f.ver.Charge(ctx, &f.offer, w, &Call{}, "unknown", s, now); reason(err) != "session/0" {
 		t.Fatal(err)
 	}
+	// The longest session is issued for exactly that long; one above it is refused before anything is spent.
+	f.offer.Session = MaxSession
+	if ch, err := f.ver.Charge(ctx, &f.offer, w, &Call{Notes: hexes(f.note(t, 4, 7))}, "", s, now); err != nil || !s.tokens[ch.Session].Equal(now.Add(MaxSession*time.Second)) || s.tokens[ch.Session].Sub(now) != MaxSession*time.Second {
+		t.Fatal(ch, err)
+	}
+	f.offer.Session = MaxSession + 1
+	if _, err := f.ver.Charge(ctx, &f.offer, w, &Call{Notes: hexes(f.note(t, 4, 7))}, "", s, now); !errors.Is(err, ErrPriceField) {
+		t.Fatal(err)
+	}
 	// Without session the call is Pay.
 	f.offer.Session = 0
 	if ch, err := f.ver.Charge(ctx, &f.offer, w, &Call{Notes: hexes(f.note(t, 4, 7))}, "", nil, now); err != nil || ch.Payment == nil {
@@ -489,7 +529,8 @@ func TestMCP(t *testing.T) {
 	if _, back, err := ParseMCPError(b); err != nil || back.Size != 4096 {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{`{}`, `{"code":402,"data":{"prices":[]}}`, `{"code":402,"data":{"prices":[{"g":"sha256d","z":"x"}]}}`, `x`} {
+	for _, bad := range []string{`{}`, `{"code":402,"data":{"prices":[]}}`, `{"code":402,"data":{"prices":[{"g":"sha256d","z":"x"}]}}`, `x`,
+		`{"code":402,"data":{"origin":"https://api.example","prices":[{"g":"sha256d","z":"12z00","epoch":7,"until":9007199254740992,"period":3600,"max":16}]}}`} {
 		if _, _, err := ParseMCPError([]byte(bad)); err == nil {
 			t.Errorf("%s parsed", bad)
 		}

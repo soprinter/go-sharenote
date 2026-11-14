@@ -742,6 +742,97 @@
    "kind": "price"
   },
   {
+   "case": "price: session 2^32 - 1, the largest",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=4294967295"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: session 2^32",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=4294967296"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: session 2^63",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=9223372036854775808"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: session 2^64",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=18446744073709551616"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: session with a leading zero",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=0600"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: session of 400 digits",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: two prices, session 2^32 - 1 in both",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;session=4294967295,g=scrypt;z=8z00;epoch=7;until=1731003600;period=3600;max=16;session=4294967295"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: every number at its largest",
+   "header": [
+    "g=sha256d;z=12z00;epoch=4294967295;until=9007199254740991;period=9007199254740991;max=9007199254740991;size=9007199254740991;session=4294967295"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: until 2^53",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=9007199254740992;period=3600;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: period 2^53",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=9007199254740992;max=16"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: max 2^53",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=9007199254740992"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: size 2^53",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;size=9007199254740992"
+   ],
+   "kind": "price"
+  },
+  {
+   "case": "price: max 2^64",
+   "header": [
+    "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=18446744073709551616"
+   ],
+   "kind": "price"
+  },
+  {
    "case": "provider with max 1 and a listed price",
    "event": {
     "kind": 31724,

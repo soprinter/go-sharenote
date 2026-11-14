@@ -6,16 +6,27 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-No change to the API or to any outcome; byte-identical with sharenotejs and sharenotelib on every vector file and
-`scripts/parity/extra.json`.
+## [2.6.0] - 2026-11-14
+
+Follows snps SNP-09 number bounds (M0.16; `vectors/snp09.json` gains `price_edges`). Byte-identical outcomes with
+sharenotejs and sharenotelib on every vector file and `scripts/parity/extra.json`.
 
 ### Added
+
+- `snp09.MaxNumber` (2^53 − 1) and `snp09.MaxSession` (2^32 − 1).
+- `scripts/parity`: the `price_edges` outcome of `snp09.json`, and price cases at the number bounds (the largest
+  `session` and number, the first invalid ones, 2^63, 2^64, a leading zero, 400 digits).
 
 - `.golangci.yml` (golangci-lint v2: errcheck, govet, ineffassign, unused, staticcheck, gosec, revive, bodyclose,
   noctx, exhaustive, misspell, unconvert; gofmt and goimports) and a `lint` CI job pinned to golangci-lint v2.12.2.
 
 ### Changed
 
+- A `session` above 2^32 − 1 and any other price number above 2^53 − 1 is out of range (SNP-09 §Price):
+  `ParsePrice`, `ParseMCPError` and `Offer.Validate` refuse it with `ErrPriceField`. `session` was accepted up to
+  2^63 − 1, where `Charge`'s `time.Duration(session)·time.Second` overflowed above ~9.2·10^9 s; `until` and `period`
+  up to 2^63 − 1 and `max` and `size` up to 2^64 − 1, where sharenotejs refused anything above 2^53 − 1.
+- `Verifier.Charge` refuses an offer whose `session` is above `MaxSession` with `ErrPriceField`, before any check.
 - `snp05` (`pay` tag of a receipt) and `snp06.Order.IdentityKey` decode their 32-byte hex through
   `internal/evt.ParseHex32`, which validates and decodes in one checked step; the `hex.Decode` results were
   discarded (the input was validated first, so they could not fail).

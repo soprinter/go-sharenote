@@ -13,8 +13,13 @@ import (
 
 type vecFile struct {
 	PriceHeader string `json:"price_header"`
-	Origin      string
-	Binding     struct {
+	PriceEdges  []struct {
+		Case   string
+		Header string
+		Valid  bool
+	} `json:"price_edges"`
+	Origin  string
+	Binding struct {
 		Origin string
 		Epoch  uint32
 		Hex    string
@@ -85,6 +90,19 @@ func TestVectorsPrice(t *testing.T) {
 	}
 	if got, err := Origin(v.Origin + "/v1/call?x=1"); err != nil || got != v.Origin {
 		t.Fatal(got, err)
+	}
+}
+
+// TestVectorsPriceEdges parses each price header at the edges of the number rules.
+func TestVectorsPriceEdges(t *testing.T) {
+	v := load(t)
+	if len(v.PriceEdges) == 0 {
+		t.Fatal("no price edges")
+	}
+	for _, c := range v.PriceEdges {
+		if _, err := ParsePrice(c.Header); (err == nil) != c.Valid {
+			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
+		}
 	}
 }
 

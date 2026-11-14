@@ -198,6 +198,20 @@ func generate(w io.Writer) error {
 		{"max 15", []string{strings.Replace(base, "max=16", "max=15", 1)}},
 		{"no period", []string{strings.Replace(base, ";period=3600", "", 1)}},
 		{"leading zero", []string{strings.Replace(base, "epoch=7", "epoch=07", 1)}},
+		// Number bounds: session below 2^32, every other number at most 2^53 − 1.
+		{"session 2^32 - 1, the largest", []string{base + ";session=4294967295"}},
+		{"session 2^32", []string{base + ";session=4294967296"}},
+		{"session 2^63", []string{base + ";session=9223372036854775808"}},
+		{"session 2^64", []string{base + ";session=18446744073709551616"}},
+		{"session with a leading zero", []string{base + ";session=0600"}},
+		{"session of 400 digits", []string{base + ";session=" + strings.Repeat("9", 400)}},
+		{"two prices, session 2^32 - 1 in both", []string{base + ";session=4294967295," + strings.Replace(base, "g=sha256d;z=12z00", "g=scrypt;z=8z00", 1) + ";session=4294967295"}},
+		{"every number at its largest", []string{strings.NewReplacer("epoch=7", "epoch=4294967295", "until=1731003600", "until=9007199254740991", "period=3600", "period=9007199254740991", "max=16", "max=9007199254740991").Replace(base) + ";size=9007199254740991;session=4294967295"}},
+		{"until 2^53", []string{strings.Replace(base, "until=1731003600", "until=9007199254740992", 1)}},
+		{"period 2^53", []string{strings.Replace(base, "period=3600", "period=9007199254740992", 1)}},
+		{"max 2^53", []string{strings.Replace(base, "max=16", "max=9007199254740992", 1)}},
+		{"size 2^53", []string{base + ";size=9007199254740992"}},
+		{"max 2^64", []string{strings.Replace(base, "max=16", "max=18446744073709551616", 1)}},
 	} {
 		add("price: "+h.name, "price", obj{"header": h.lines})
 	}

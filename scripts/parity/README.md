@@ -119,6 +119,7 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 
 - `price`: `{"valid", "header", "prices": [[g, z]…], "epoch", "until", "period", "max", "size", "keyed", "session"}`
   — the header parsed (defaults applied: `size` 256, `keyed` false, `session` 0) and `header` re-serialized.
+- `price_edges`: per case, `{"case", "valid"}` — each header at the edges of the number rules parsed.
 - `binding`: hex of the binding for `binding.origin` and `binding.epoch`.
 - `origin`: the origin of `origin + "/v1/call?x=1"`.
 - `payments`: per case, `{"case", "status", "error", "check"}` — run in order against one spent-set, with `size` and
