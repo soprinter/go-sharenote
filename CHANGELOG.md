@@ -6,6 +6,26 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-11-14
+
+Bounds the epoch schedule a service configures (M0.17). No wire change; parity with sharenotejs and sharenotelib is
+unchanged.
+
+### Added
+
+- `snp09.Schedule.Validate`: `E0` at least 0, `Period` at least 1, and `E0 + 2^32·Period` at most 2^53 − 1, so the
+  last epoch (2^32 − 1) ends at a valid price number (SNP-09 §Price). With `E0` below 2^32, `Period` is at most
+  2^21 − 1 seconds (about 24 days).
+
+### Fixed
+
+- `snp09.Schedule.Until` computed `E0 + (e+1)·Period` in int64 and wrapped for a large `Period` or `E0`, advertising
+  a garbage (even negative-as-unsigned) `until`. It now computes in uint64 under `Validate`, never overflows, and
+  returns 0 for a schedule that fails `Validate`; `Schedule.At` returns 0 for one too, and no longer overflows on
+  `now − E0`.
+- `snp09.Epochs.Window` refuses a schedule that fails `Validate` with `ErrEpochSchedule` (was: only a period below 1),
+  advancing nothing.
+
 ## [2.6.0] - 2026-11-14
 
 Follows snps SNP-09 number bounds (M0.16; `vectors/snp09.json` gains `price_edges`). Byte-identical outcomes with

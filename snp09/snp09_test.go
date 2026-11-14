@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -506,6 +507,73 @@ func TestEpochs(t *testing.T) {
 	}
 	if !Droppable(5, 7) || Droppable(5, 6) {
 		t.Fatal("droppable")
+	}
+}
+
+// TestSchedule: a schedule is valid iff E0 ≥ 0, Period ≥ 1 and E0 + 2^32·Period ≤ MaxNumber; the last epoch of a valid
+// one ends at most at MaxNumber, and an invalid one yields epoch 0, until 0 and ErrEpochSchedule.
+func TestSchedule(t *testing.T) {
+	const maxPeriod = 1<<21 - 1 // the largest period with E0 below 2^32
+	for _, c := range []struct {
+		s    Schedule
+		last uint64 // Until(2^32 − 1); 0 when invalid
+	}{
+		{Schedule{E0: 0, Period: 1}, 1 << 32},
+		{Schedule{E0: 1731000000, Period: 3600}, 1731000000 + 3600<<32},
+		{Schedule{E0: 0, Period: maxPeriod}, maxPeriod << 32},
+		{Schedule{E0: 1<<32 - 1, Period: maxPeriod}, MaxNumber}, // the last epoch ends exactly at the bound
+		{Schedule{E0: MaxNumber - 1<<32, Period: 1}, MaxNumber}, // the largest E0
+		{Schedule{E0: 1 << 32, Period: maxPeriod}, 0},           // one past, by E0
+		{Schedule{E0: 1<<32 - 1, Period: maxPeriod + 1}, 0},     // one past, by Period
+		{Schedule{E0: MaxNumber - 1<<32 + 1, Period: 1}, 0},
+		{Schedule{E0: MaxNumber, Period: 1}, 0},
+		{Schedule{E0: math.MaxInt64, Period: 1}, 0},
+		{Schedule{E0: -1, Period: 3600}, 0},
+		{Schedule{E0: math.MinInt64, Period: 3600}, 0},
+		{Schedule{E0: 0, Period: 0}, 0},
+		{Schedule{E0: 0, Period: -1}, 0},
+		{Schedule{E0: 0, Period: MaxNumber}, 0},
+		{Schedule{E0: 0, Period: math.MaxInt64}, 0},
+		{Schedule{E0: math.MaxInt64, Period: math.MaxInt64}, 0},
+	} {
+		err := c.s.Validate()
+		if (err == nil) != (c.last != 0) || (err != nil && !errors.Is(err, ErrEpochSchedule)) {
+			t.Errorf("%+v: Validate %v", c.s, err)
+		}
+		if got := c.s.Until(math.MaxUint32); got != c.last {
+			t.Errorf("%+v: Until(2^32 − 1) = %d, want %d", c.s, got, c.last)
+		}
+		if c.last == 0 {
+			if c.s.Until(0) != 0 || c.s.At(now) != 0 {
+				t.Errorf("%+v: invalid schedule yields an epoch", c.s)
+			}
+			e := &Epochs{Schedule: c.s, Highest: 3, Floor: 5}
+			if w, err := e.Window(now); !errors.Is(err, ErrEpochSchedule) || w != (Window{}) || e.Highest != 3 {
+				t.Errorf("%+v: Window %+v %v", c.s, w, err)
+			}
+			continue
+		}
+		if c.s.Until(0) != uint64(c.s.E0+c.s.Period) {
+			t.Errorf("%+v: Until(0)", c.s)
+		}
+	}
+	// At: 0 before E0 (even at the earliest time), capped at 2^32 − 1.
+	s := Schedule{E0: 1000, Period: 10}
+	if s.At(time.Unix(math.MinInt64, 0)) != 0 || s.At(time.Unix(999, 0)) != 0 || s.At(time.Unix(1000, 0)) != 0 ||
+		s.At(time.Unix(1019, 0)) != 1 || s.At(time.Unix(math.MaxInt64, 0)) != math.MaxUint32 {
+		t.Fatal("At")
+	}
+	// A recovery to the last epoch advertises an until that is still a valid price number.
+	e := &Epochs{Schedule: Schedule{E0: 1<<32 - 1, Period: maxPeriod}}
+	e.Recover(math.MaxUint32)
+	w, err := e.Window(now)
+	if err != nil || w.Accepting || w.Epoch != math.MaxUint32 || w.Until != MaxNumber {
+		t.Fatal(w, err)
+	}
+	o := Offer{Prices: []Price{{Algorithm: "sha256d", ZBit: snp01.ZBit{Z: 12}}},
+		Service: Service{Epoch: w.Epoch, Until: w.Until, Period: uint64(e.Period), Max: MinMax, Size: DefaultSize}}
+	if err := o.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 
