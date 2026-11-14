@@ -91,7 +91,7 @@ func TestWrapUnwrap(t *testing.T) {
 	if w.Kind != KindGiftWrap || w.PubKey == ownerPub || w.Tags[0][1] != rigPub || w.Tags[1][1] != "1731086400" {
 		t.Fatal(w)
 	}
-	if int64(w.CreatedAt) > now.Unix() || int64(w.CreatedAt) < now.Unix()-maxTweak {
+	if int64(w.CreatedAt) > now.Unix() || int64(w.CreatedAt) < now.Unix()-int64(MaxTweak/time.Second) {
 		t.Fatal("randomized time out of range")
 	}
 	got, err := Unwrap(&w, rig)

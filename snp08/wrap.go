@@ -21,8 +21,11 @@ const (
 	KindGiftWrap = 1059
 )
 
-// maxTweak is how far back NIP-59 timestamps are randomized: up to two days.
-const maxTweak = 2 * 24 * 60 * 60
+// MaxTweak is how far back NIP-59 seal and wrap timestamps are randomized: up to two days. A reader resuming a
+// subscription of gift wraps overlaps its since by this much, or it misses wraps dated back.
+const MaxTweak = 2 * 24 * time.Hour
+
+const maxTweak = int64(MaxTweak / time.Second)
 
 // Unwrap errors.
 var (
@@ -150,7 +153,7 @@ func Wrap(rumor nostr.Event, senderKey, recipient string, opt WrapOptions) (nost
 func tweak(now time.Time) nostr.Timestamp {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
-	return nostr.Timestamp(now.Unix() - int64(binary.BigEndian.Uint64(b[:])%maxTweak))
+	return nostr.Timestamp(now.Unix() - int64(binary.BigEndian.Uint64(b[:])%uint64(maxTweak)))
 }
 
 // UnwrapWith opens a gift wrap addressed to recipient and returns the rumor with its id computed: the wrap must be

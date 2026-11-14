@@ -6,6 +6,13 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-11-14
+
+### Added
+
+- `snp08.MaxTweak` (two days): how far back gift-wrap timestamps are randomized, for readers that overlap a
+  resumed subscription of gift wraps.
+
 ## [2.4.0] - 2026-11-14
 
 Follows snps SNP-08 expiration bound and forgetting (M6.4; `vectors/snp08.json` updated), and gift wraps over a key
