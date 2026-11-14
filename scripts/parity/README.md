@@ -132,7 +132,7 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `record` | `hex` | `verdict`, `check` (SNP-01 checks 1–5) |
 | `readback` | `target` (64 hex) | `zbit` read back, `null` when out of range (above 247z, or a target above 2^255 or 0) |
 | `note_event` | `event` | `verdict`, `check` (relay acceptance) |
-| `origin` | `url` | `origin` (`null` when it has none) |
+| `origin` | `url` | `origin` (`null` when the URL is not payable: SNP-09, RFC 3986, https with a domain-name host) |
 | `price` | `header` (a list of header lines) | `valid`, and when valid `prices`, `epoch`, `until`, `period`, `max`, `size`, `keyed`, `session`, `header` — the offer re-serialized (`size` only when not 256), `mcp` — the MCP `data.prices` array the SDK builds for that offer |
 | `provider`, `nsp`, `pay` | `event` | `valid` |
 | `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -150,6 +151,22 @@ func generate(w io.Writer) error {
 		"xn--jm6c.example", "xn--.example", "0a.א", "אב.example", "a·b.example", "\u0301a.example",
 	} {
 		add("origin of https://"+h, "origin", obj{"url": "https://" + h + "/"})
+	}
+	// SNP-09 payable URLs: RFC 3986, https with a domain-name host — IP literals in every form, user information,
+	// percent-encoding in the host, whitespace and backslashes refused; the Unicode 15.0 tables (U+1E9E maps to "ss";
+	// code points assigned in 15.1 and 16.0 refused, as U-labels and as A-labels); ordinary IDNs accepted.
+	for _, u := range []string{
+		"https://0x7f.1/", "https://127.1/", "https://2130706433/", "https://127.0.0.1/", "https://１２７.０.０.１/",
+		"https://a.0x7f/", "https://example.0x7g/", "https://1.example/", "https://[::1]/", "https://[2001:db8::1]:8443/",
+		"https://user@api.example/", "https://user:pw@api.example/", "https://b%C3%BCcher.example/",
+		"https://api.example\tx/", "https://api.example\\x/", "https://api .example/", "https://api.example/a b",
+		"https://api.example\u00a0/", "http://api.example/", "https:api.example", "https://api.example:0443/",
+		"https://api.example:/", "https://api.example:65536/", "https://api.example:+443/", "https://a:b:443/",
+		"https://aẞb.example/", "https://\U0002EBF0.example/", "https://xn--8g0n.example/",
+		"https://\U000105C0.example/", "https://xn--4u8c.example/", "https://bücher.example:8443/x",
+		"https://мойсайт.рф/", "https://日本語.jp/", "https://παράδειγμα.δοκιμή/", "https://ドメイン.テスト/",
+	} {
+		add("payable "+strconv.QuoteToASCII(u), "origin", obj{"url": u})
 	}
 
 	// SNP-09 price headers: optional fields absent and present, defaults compared after resolving.

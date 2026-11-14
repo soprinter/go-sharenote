@@ -407,6 +407,181 @@
    "url": "https://́a.example/"
   },
   {
+   "case": "payable \"https://0x7f.1/\"",
+   "kind": "origin",
+   "url": "https://0x7f.1/"
+  },
+  {
+   "case": "payable \"https://127.1/\"",
+   "kind": "origin",
+   "url": "https://127.1/"
+  },
+  {
+   "case": "payable \"https://2130706433/\"",
+   "kind": "origin",
+   "url": "https://2130706433/"
+  },
+  {
+   "case": "payable \"https://127.0.0.1/\"",
+   "kind": "origin",
+   "url": "https://127.0.0.1/"
+  },
+  {
+   "case": "payable \"https://\\uff11\\uff12\\uff17.\\uff10.\\uff10.\\uff11/\"",
+   "kind": "origin",
+   "url": "https://１２７.０.０.１/"
+  },
+  {
+   "case": "payable \"https://a.0x7f/\"",
+   "kind": "origin",
+   "url": "https://a.0x7f/"
+  },
+  {
+   "case": "payable \"https://example.0x7g/\"",
+   "kind": "origin",
+   "url": "https://example.0x7g/"
+  },
+  {
+   "case": "payable \"https://1.example/\"",
+   "kind": "origin",
+   "url": "https://1.example/"
+  },
+  {
+   "case": "payable \"https://[::1]/\"",
+   "kind": "origin",
+   "url": "https://[::1]/"
+  },
+  {
+   "case": "payable \"https://[2001:db8::1]:8443/\"",
+   "kind": "origin",
+   "url": "https://[2001:db8::1]:8443/"
+  },
+  {
+   "case": "payable \"https://user@api.example/\"",
+   "kind": "origin",
+   "url": "https://user@api.example/"
+  },
+  {
+   "case": "payable \"https://user:pw@api.example/\"",
+   "kind": "origin",
+   "url": "https://user:pw@api.example/"
+  },
+  {
+   "case": "payable \"https://b%C3%BCcher.example/\"",
+   "kind": "origin",
+   "url": "https://b%C3%BCcher.example/"
+  },
+  {
+   "case": "payable \"https://api.example\\tx/\"",
+   "kind": "origin",
+   "url": "https://api.example\tx/"
+  },
+  {
+   "case": "payable \"https://api.example\\\\x/\"",
+   "kind": "origin",
+   "url": "https://api.example\\x/"
+  },
+  {
+   "case": "payable \"https://api .example/\"",
+   "kind": "origin",
+   "url": "https://api .example/"
+  },
+  {
+   "case": "payable \"https://api.example/a b\"",
+   "kind": "origin",
+   "url": "https://api.example/a b"
+  },
+  {
+   "case": "payable \"https://api.example\\u00a0/\"",
+   "kind": "origin",
+   "url": "https://api.example /"
+  },
+  {
+   "case": "payable \"http://api.example/\"",
+   "kind": "origin",
+   "url": "http://api.example/"
+  },
+  {
+   "case": "payable \"https:api.example\"",
+   "kind": "origin",
+   "url": "https:api.example"
+  },
+  {
+   "case": "payable \"https://api.example:0443/\"",
+   "kind": "origin",
+   "url": "https://api.example:0443/"
+  },
+  {
+   "case": "payable \"https://api.example:/\"",
+   "kind": "origin",
+   "url": "https://api.example:/"
+  },
+  {
+   "case": "payable \"https://api.example:65536/\"",
+   "kind": "origin",
+   "url": "https://api.example:65536/"
+  },
+  {
+   "case": "payable \"https://api.example:+443/\"",
+   "kind": "origin",
+   "url": "https://api.example:+443/"
+  },
+  {
+   "case": "payable \"https://a:b:443/\"",
+   "kind": "origin",
+   "url": "https://a:b:443/"
+  },
+  {
+   "case": "payable \"https://a\\u1e9eb.example/\"",
+   "kind": "origin",
+   "url": "https://aẞb.example/"
+  },
+  {
+   "case": "payable \"https://\\U0002ebf0.example/\"",
+   "kind": "origin",
+   "url": "https://𮯰.example/"
+  },
+  {
+   "case": "payable \"https://xn--8g0n.example/\"",
+   "kind": "origin",
+   "url": "https://xn--8g0n.example/"
+  },
+  {
+   "case": "payable \"https://\\U000105c0.example/\"",
+   "kind": "origin",
+   "url": "https://𐗀.example/"
+  },
+  {
+   "case": "payable \"https://xn--4u8c.example/\"",
+   "kind": "origin",
+   "url": "https://xn--4u8c.example/"
+  },
+  {
+   "case": "payable \"https://b\\u00fccher.example:8443/x\"",
+   "kind": "origin",
+   "url": "https://bücher.example:8443/x"
+  },
+  {
+   "case": "payable \"https://\\u043c\\u043e\\u0439\\u0441\\u0430\\u0439\\u0442.\\u0440\\u0444/\"",
+   "kind": "origin",
+   "url": "https://мойсайт.рф/"
+  },
+  {
+   "case": "payable \"https://\\u65e5\\u672c\\u8a9e.jp/\"",
+   "kind": "origin",
+   "url": "https://日本語.jp/"
+  },
+  {
+   "case": "payable \"https://\\u03c0\\u03b1\\u03c1\\u03ac\\u03b4\\u03b5\\u03b9\\u03b3\\u03bc\\u03b1.\\u03b4\\u03bf\\u03ba\\u03b9\\u03bc\\u03ae/\"",
+   "kind": "origin",
+   "url": "https://παράδειγμα.δοκιμή/"
+  },
+  {
+   "case": "payable \"https://\\u30c9\\u30e1\\u30a4\\u30f3.\\u30c6\\u30b9\\u30c8/\"",
+   "kind": "origin",
+   "url": "https://ドメイン.テスト/"
+  },
+  {
    "case": "price: required fields only",
    "header": [
     "g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16"

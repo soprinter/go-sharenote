@@ -90,30 +90,43 @@ func TestOrigin(t *testing.T) {
 		"https://api.example":         "https://api.example",
 		"HTTPS://API.Example:443/x?y": "https://api.example",
 		"https://api.example:8443/":   "https://api.example:8443",
-		"http://api.example:80":       "http://api.example",
-		"http://api.example:443":      "http://api.example:443",
+		"https://api.example:0443":    "https://api.example",
+		"https://api.example:/x":      "https://api.example",
+		"https://api.example#frag":    "https://api.example",
+		"https://api.example?q=a@b":   "https://api.example",
 		"https://bücher.example/":     "https://xn--bcher-kva.example",
 		// UTS #46, non-transitional: ß and ς are kept, full-width dots and compatibility forms are mapped.
 		"https://BÜCHER.Example":        "https://xn--bcher-kva.example",
 		"https://faß.de":                "https://xn--fa-hia.de",
+		"https://aẞb.example":           "https://assb.example", // Unicode 15.0 maps U+1E9E to "ss"
 		"https://例え.テスト":                "https://xn--r8jz45g.xn--zckzah",
 		"https://ПРИМЕР.рф:8443":        "https://xn--e1afmkfd.xn--p1ai:8443",
 		"https://a．example":             "https://a.example",
 		"https://ﬁ.example":             "https://fi.example",
 		"https://xn--bcher-kva.example": "https://xn--bcher-kva.example",
-		"https://[2001:DB8::1]:443/":    "https://[2001:db8::1]",
-		"https://127.0.0.1:8080":        "https://127.0.0.1:8080",
+		"https://1.example":             "https://1.example",
+		"https://example.0x7g":          "https://example.0x7g",
 	} {
 		if got, err := Origin(in); err != nil || got != want {
 			t.Errorf("%s: %q %v, want %q", in, got, err, want)
 		}
 	}
-	// Hosts the pinned UTS #46 processing refuses (internal/uts46 tests every rule).
-	for _, in := range []string{"ftp://x.example", "/relative", "https://", "mailto:a@b", "::",
+	// URLs that are not payable, and hosts the pinned UTS #46 processing refuses (internal/uts46 tests every rule).
+	for _, in := range []string{"ftp://x.example", "http://api.example", "/relative", "https://", "https:api.example",
+		"https:/api.example", "mailto:a@b", "::", "https://#x", "https://:443",
+		"https://127.0.0.1", "https://127.0.0.1:8080", "https://127.1", "https://0x7f.1", "https://0X7F.1",
+		"https://2130706433", "https://a.0x", "https://a.0x7F", "https://１２７.０.０.１", "https://[::1]",
+		"https://[2001:db8::1]:443/", "https://[v1.x]", "https://user@api.example", "https://user:pw@api.example",
+		"https://@api.example", "https://b%C3%BCcher.example", "https://api%2eexample", "https://api.example\\x",
+		"https://api.example\tx", "https://api .example", "https://api.example/a b", "https://api.example\n",
+		"https://api.example\u00a0", "https://api.example/\u3000", "https://api.example:65536",
+		"https://api.example:-1", "https://api.example:+443", "https://api.example:1bb", "https://a:b:443",
 		"https://under_score.example", "https://-lead.example", "https://ab--cd.example", "https://☃.example",
-		"https://xn--n3h.example", "https://a..b", "https://api.example./", "https://" + strings.Repeat("a", 64) + ".example"} {
-		if _, err := Origin(in); !errors.Is(err, ErrOrigin) {
-			t.Errorf("%s: %v", in, err)
+		"https://xn--n3h.example", "https://a..b", "https://api.example./", "https://api.example.:443",
+		"https://\U0002EBF0.example", "https://xn--8g0n.example", "https://\U000105C0.example",
+		"https://" + strings.Repeat("a", 64) + ".example"} {
+		if got, err := Origin(in); !errors.Is(err, ErrOrigin) {
+			t.Errorf("%q: %q %v", in, got, err)
 		}
 	}
 }
