@@ -1,0 +1,124 @@
+package snp03
+
+import (
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+)
+
+// Mined is a provider's `g` tag: an algorithm and the largest Z-bit mined in it.
+type Mined struct {
+	Algorithm string
+	Largest   snp01.ZBit
+}
+
+// Price is a provider's `price` tag: Amount (a decimal integer of Unit) buys one note of ZBit in Algorithm.
+type Price struct {
+	Amount    string
+	Unit      string
+	Algorithm string
+	ZBit      snp01.ZBit
+}
+
+// Provider is a kind:31724 announcement (SNP-03 §Provider).
+type Provider struct {
+	PubKey    string // set by Parse; Build signs with the key it is given
+	D         string
+	URL       string
+	Mined     []Mined
+	MaxNotes  uint64
+	Prices    []Price
+	Content   string
+	CreatedAt nostr.Timestamp
+}
+
+// Event returns the unsigned announcement: tags d, url, g…, max, price….
+func (p *Provider) Event() nostr.Event {
+	tags := nostr.Tags{{"d", p.D}, {"url", p.URL}}
+	for _, m := range p.Mined {
+		tags = append(tags, nostr.Tag{"g", m.Algorithm, m.Largest.String()})
+	}
+	tags = append(tags, nostr.Tag{"max", formatUint(p.MaxNotes)})
+	for _, pr := range p.Prices {
+		tags = append(tags, nostr.Tag{"price", pr.Amount, pr.Unit, pr.Algorithm, pr.ZBit.String()})
+	}
+	return nostr.Event{Kind: KindProvider, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
+}
+
+// Build signs the announcement and checks it validates.
+func (p *Provider) Build(secretKey string) (nostr.Event, error) {
+	return sign(p.Event(), secretKey, ParseProvider)
+}
+
+// MinedIn returns the provider's `g` entry for algorithm.
+func (p *Provider) MinedIn(algorithm string) (Mined, bool) {
+	for _, m := range p.Mined {
+		if m.Algorithm == algorithm {
+			return m, true
+		}
+	}
+	return Mined{}, false
+}
+
+// PriceIn returns the provider's price for algorithm.
+func (p *Provider) PriceIn(algorithm string) (Price, bool) {
+	for _, pr := range p.Prices {
+		if pr.Algorithm == algorithm {
+			return pr, true
+		}
+	}
+	return Price{}, false
+}
+
+// ParseProvider validates a kind:31724 event: a valid signature, exactly one d, exactly one https url, one or more
+// g (a registry id and a Z-bit, one per algorithm), exactly one max (decimal), and price tags (decimal amount, a unit,
+// a registry id, a Z-bit) at most one per algorithm.
+func ParseProvider(ev *nostr.Event) (Provider, error) {
+	d, err := checkHead(ev, KindProvider)
+	if err != nil {
+		return Provider{}, err
+	}
+	p := Provider{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt}
+	if p.URL, err = one(ev, "url", ErrURL, evt.IsHTTPS); err != nil {
+		return Provider{}, err
+	}
+	gs := evt.All(ev, "g")
+	if len(gs) == 0 {
+		return Provider{}, fail(ErrG, "no g tag")
+	}
+	for _, t := range gs {
+		if len(t) < 3 || !registered(t[1]) {
+			return Provider{}, fail(ErrG, "%v", t)
+		}
+		z, err := snp01.ParseZBit(t[2])
+		if err != nil {
+			return Provider{}, fail(ErrG, "%v: %v", t, err)
+		}
+		if _, dup := p.MinedIn(t[1]); dup {
+			return Provider{}, fail(ErrG, "two g tags for %s", t[1])
+		}
+		p.Mined = append(p.Mined, Mined{Algorithm: t[1], Largest: z})
+	}
+	max, err := one(ev, "max", ErrMax, evt.IsDecimal)
+	if err != nil {
+		return Provider{}, err
+	}
+	var ok bool
+	if p.MaxNotes, ok = evt.ParseDecimal(max); !ok {
+		return Provider{}, fail(ErrMax, "%s does not fit 64 bits", max)
+	}
+	for _, t := range evt.All(ev, "price") {
+		if len(t) < 5 || !evt.IsDecimal(t[1]) || t[2] == "" || !registered(t[3]) {
+			return Provider{}, fail(ErrPrice, "%v", t)
+		}
+		z, err := snp01.ParseZBit(t[4])
+		if err != nil {
+			return Provider{}, fail(ErrPrice, "%v: %v", t, err)
+		}
+		if _, dup := p.PriceIn(t[3]); dup {
+			return Provider{}, fail(ErrPrice, "two prices for %s", t[3])
+		}
+		p.Prices = append(p.Prices, Price{Amount: t[1], Unit: t[2], Algorithm: t[3], ZBit: z})
+	}
+	return p, nil
+}
