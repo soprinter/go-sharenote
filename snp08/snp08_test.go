@@ -507,3 +507,18 @@ func replace(tags nostr.Tags, name string, with nostr.Tag) nostr.Tags {
 	}
 	return out
 }
+
+// TestTickEndsAllExpiredFirst: two asks expired at once both end before the queue moves; the second is never started.
+func TestTickEndsAllExpiredFirst(t *testing.T) {
+	rig, _ := NewRig(cfg())
+	d1, d2 := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	rig.Ask(rumor(alice, 1000, append(baseTags(d1, 1010), nostr.Tag{"want", "20z00"})...), 1000)
+	rig.Ask(rumor(alice, 1000, baseTags(d2, 1005)...), 1000)
+	out := rig.Tick(1010)
+	if len(out) != 2 || out[0].State != Expired || out[1].State != Done || out[1].D != d2 {
+		t.Fatal(out)
+	}
+	if rig.Head() != nil {
+		t.Fatal("nothing runs")
+	}
+}

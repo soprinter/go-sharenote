@@ -1503,6 +1503,87 @@
    ]
   },
   {
+   "case": "rig: two asks expire at once, neither is started",
+   "kind": "rig",
+   "rig": {
+    "algorithms": [
+     "scrypt-aux"
+    ],
+    "default_z": "12z00",
+    "max_queue": 8,
+    "owners": {
+     "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102": 1
+    }
+   },
+   "steps": [
+    {
+     "case": "A wants 20z00 until 1010",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "1111111111111111111111111111111111111111111111111111111111111111"
+        ],
+        [
+         "expiration",
+         "1010"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ],
+        [
+         "want",
+         "20z00"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "B queued behind A until 1005",
+     "input": {
+      "kind": "ask",
+      "now": 1000,
+      "rumor": {
+       "kind": 1728,
+       "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+       "created_at": 1000,
+       "tags": [
+        [
+         "d",
+         "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        [
+         "expiration",
+         "1005"
+        ],
+        [
+         "b",
+         "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        ]
+       ],
+       "content": ""
+      }
+     }
+    },
+    {
+     "case": "at 1010 both end: A expired, B done, B never runs",
+     "input": {
+      "kind": "tick",
+      "now": 1010
+     }
+    }
+   ]
+  },
+  {
    "case": "invoice lnbc2220n on lnbc",
    "hrp": "lnbc2220n",
    "kind": "invoice",

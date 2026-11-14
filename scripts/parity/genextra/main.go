@@ -286,6 +286,16 @@ func generate(w io.Writer) error {
 		},
 	})
 
+	d1, d2 := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	add("rig: two asks expire at once, neither is started", "rig", obj{
+		"rig": obj{"owners": obj{owner: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": 8},
+		"steps": []obj{
+			step("A wants 20z00 until 1010", obj{"kind": "ask", "now": 1000, "rumor": ask(d1, 1000, 1010, nostr.Tag{"want", "20z00"})}),
+			step("B queued behind A until 1005", obj{"kind": "ask", "now": 1000, "rumor": ask(d2, 1000, 1005)}),
+			step("at 1010 both end: A expired, B done, B never runs", obj{"kind": "tick", "now": 1010}),
+		},
+	})
+
 	// SNP-05: an invoice on the issuer's network for exactly the amount owed.
 	for _, i := range []struct {
 		hrp, network string

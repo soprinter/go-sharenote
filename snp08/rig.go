@@ -236,12 +236,17 @@ func (r *Rig) reschedule(out []Status) []Status {
 }
 
 func (r *Rig) end(a *Entry, state State, reason Reason, out []Status) []Status {
+	return r.reschedule(r.finish(a, state, reason, out))
+}
+
+// finish ends a without rescheduling.
+func (r *Rig) finish(a *Entry, state State, reason Reason, out []Status) []Status {
 	a.State, a.Reason = state, reason
 	out = append(out, r.status(a, a.Version.ID, state, reason))
 	if r.head == a {
 		r.head = nil
 	}
-	return r.reschedule(out)
+	return out
 }
 
 // Ask applies a received kind:1728 rumor (already unwrapped, its seal author checked) at time now. Asks whose
@@ -280,17 +285,22 @@ func (r *Rig) Ask(rumor *nostr.Event, now int64) []Status {
 	return r.reschedule(out)
 }
 
-// Tick ends, at time now, every live ask whose expiration has come: done when it has no want, else expired.
+// Tick ends, at time now, every live ask whose expiration has come — done when it has no want, else expired — and
+// only then puts the queue's head on the hardware, so an expired ask is never started or resumed.
 func (r *Rig) Tick(now int64) []Status {
 	var out []Status
+	ended := false
 	for _, a := range r.byArrival() {
 		if a.live() && a.Version.Expiration <= now {
 			state := Expired
 			if a.Want == nil {
 				state = Done
 			}
-			out = r.end(a, state, "", out)
+			out, ended = r.finish(a, state, "", out), true
 		}
+	}
+	if ended {
+		out = r.reschedule(out)
 	}
 	return out
 }

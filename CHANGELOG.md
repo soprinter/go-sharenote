@@ -32,7 +32,8 @@ Follows the snps clarifications "from the SDK redesign" and "batch 2" (M0.9), an
 - `snp03`: a provider's `max` must be at least 1 and each `price` must name an algorithm listed in `g`; a Pay
   announcement's content may be a description (was: must be empty).
 - `snp07`: `Terms.Tip` is a `ChainEvents` id in display order, compared with `prev_block` byte-reversed (check 4).
-- `snp08`: a `queue-full` refusal of a first version is not kept (the owner may send the ask again); the running
+- `snp08`: `Rig.Tick` ends every expired ask before it moves the queue, so an ask expiring together with the
+  running one is never started; a `queue-full` refusal of a first version is not kept (the owner may send the ask again); the running
   ask's progress status carries `progress` only once it has notes; `ParseStatus` enforces the status shape — `g`
   and `z` exactly while queued or running, `queue` exactly while queued, `rate` only while running, `progress` with
   at least one note.
