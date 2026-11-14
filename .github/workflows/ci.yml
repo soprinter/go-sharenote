@@ -46,3 +46,46 @@ jobs:
 
       - name: Benchmarks (smoke)
         run: go test -run '^$' -bench . -benchtime 100x ./snp01 ./snp02
+
+  parity:
+    # Cross-SDK parity (scripts/parity/README.md): the Go, JS and Python SDKs must compute the same outcomes on
+    # every vector file and on scripts/parity/extra.json. The sibling SDKs are checked out next to this one.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: go-sharenote
+
+      - uses: actions/checkout@v4
+        with:
+          repository: soprinter/sharenotejs
+          path: sharenotejs
+
+      - uses: actions/checkout@v4
+        with:
+          repository: soprinter/sharenotelib
+          path: sharenotelib
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go-sharenote/go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sharenotejs
+        working-directory: sharenotejs
+        run: npm ci && npm run build
+
+      - name: Install sharenotelib
+        working-directory: sharenotelib
+        run: python -m venv .venv && .venv/bin/pip install -e .
+
+      - name: Parity
+        working-directory: go-sharenote
+        run: scripts/parity/run.sh

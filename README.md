@@ -77,6 +77,18 @@ go vet ./... && go test -race ./...
 
 `internal/vectors` also fails a test when the copies differ from a sibling `../snps` checkout.
 
+## Cross-SDK parity
+
+[`scripts/parity`](scripts/parity/README.md) runs this SDK, [sharenotejs](https://github.com/soprinter/sharenotejs)
+and [sharenotelib](https://github.com/soprinter/sharenotelib) over every vector file and over `extra.json` (cases
+where the SDKs once read the spec differently) and fails on any difference. Each SDK has a small CLI printing the
+canonical JSON of its outcomes — here `go run ./cmd/sharenote-vectors <file>`. With the three repositories side by
+side (`sharenotejs` built, `sharenotelib` installed in its `.venv`):
+
+```bash
+scripts/parity/run.sh
+```
+
 ## Development
 
 - Go 1.26. Dependencies: `github.com/nbd-wtf/go-nostr` (events, NIP-44), `github.com/decred/dcrd/dcrec/secp256k1/v4`

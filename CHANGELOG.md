@@ -6,6 +6,40 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-14
+
+Follows the snps clarifications "from the SDK redesign" and "batch 2" (M0.9), and adds the cross-SDK parity harness
+(M1.7).
+
+### Added
+
+- `cmd/sharenote-vectors`: runs the SDK over an snps vector file (or `scripts/parity/extra.json`) and prints the
+  canonical JSON of its outcomes.
+- `scripts/parity`: `run.sh` runs the Go, JS (`sharenotejs`) and Python (`sharenotelib`) CLIs over every vector file
+  and `extra.json` and fails on any difference; `README.md` defines each output; `genextra` generates `extra.json`
+  (IDNA hosts, price headers with optional fields, provider `max`, the received-note rule, status shapes, a rig
+  with a full queue, invoices, unpaid calls). CI runs it with the sibling repositories checked out.
+- `snp04.CountsForReward`: a note counts for the reward when first seen at or after the offer's publication and
+  strictly before `closes`.
+- `snp03.Pay.Content`: a Pay announcement's description.
+- `snp09.ErrUnpaid`: a call without notes is unpaid — `402` with the price and no `Sharenote-Error`.
+
+### Changed
+
+- `snp01`: check 1 requires a version byte after `SN4U` (a bare `SN4U` is REJECT at check 1, was check 4).
+- `snp03`: a provider's `max` must be at least 1 and each `price` must name an algorithm listed in `g`; a Pay
+  announcement's content may be a description (was: must be empty).
+- `snp07`: `Terms.Tip` is a `ChainEvents` id in display order, compared with `prev_block` byte-reversed (check 4).
+- `snp08`: a `queue-full` refusal of a first version is not kept (the owner may send the ask again); the running
+  ask's progress status carries `progress` only once it has notes; `ParseStatus` enforces the status shape — `g`
+  and `z` exactly while queued or running, `queue` exactly while queued, `rate` only while running, `progress` with
+  at least one note.
+- `snp09`: `Verifier.Pay` returns `ErrUnpaid` for a call without notes (was a refusal `amount` at check 8).
+
+### Deprecated
+
+- `snp03.ErrContent`: no longer returned.
+
 ## [2.0.0] - 2026-11-14
 
 The SDK is rebuilt from the Sharenote Proposals series (SNP-01 … SNP-09) alone, one package per SNP, and tested
