@@ -184,8 +184,8 @@ func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 		return bad("queue is sent exactly while queued")
 	}
 	if hasQ {
-		n, ok := evt.ParseDecimal(q)
-		if !ok || n == 0 || n > 1<<31 {
+		n, ok := evt.ParseNumber(q)
+		if !ok || n == 0 {
 			return bad("queue")
 		}
 		p.Queue = int(n)
@@ -194,9 +194,9 @@ func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 		if len(t) < 3 {
 			return bad("progress")
 		}
-		n, ok := evt.ParseDecimal(t[1])
+		n, ok := evt.ParseNumber(t[1])
 		if !ok || n == 0 {
-			return bad("progress: at least one note")
+			return bad("progress: at least one note, at most 2^53 - 1")
 		}
 		if _, err := snp01.ParseZBit(t[2]); err != nil {
 			return bad("progress Z-bit")

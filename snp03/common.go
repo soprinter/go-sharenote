@@ -55,6 +55,7 @@ var (
 	ErrProviderURL = &Error{Rule: "no url"}
 	ErrG           = &Error{Rule: "g tags"}
 	ErrMax         = &Error{Rule: "exactly one max"}
+	ErrHorizon     = &Error{Rule: "at most one horizon"}
 	ErrPrice       = &Error{Rule: "price tags"}
 	ErrChain       = &Error{Rule: "c tags"}
 	ErrFee         = &Error{Rule: "at most one fee"}

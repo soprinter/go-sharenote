@@ -23,25 +23,35 @@ type Price struct {
 // Provider is a kind:31724 announcement (SNP-03 §Provider). It has no URL: the provider is reached at its author's
 // NIP-17 kind:10050 inbox relays, where SNP-06 orders go as gift wraps.
 type Provider struct {
-	PubKey    string // set by Parse; Build signs with the key it is given
-	D         string
-	Mined     []Mined
-	MaxNotes  uint64
-	Prices    []Price
-	Content   string
-	CreatedAt uint64
+	PubKey   string // set by Parse; Build signs with the key it is given
+	D        string
+	Mined    []Mined
+	MaxNotes uint64
+	// Horizon is how far ahead of its receipt an order's expiration may be, in seconds (`horizon`); DefaultHorizon
+	// when the announcement has none (HasHorizon false).
+	Horizon    uint64
+	HasHorizon bool
+	Prices     []Price
+	Content    string
+	CreatedAt  uint64
 	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
 	Expiration    uint64
 	HasExpiration bool
 }
 
-// Event returns the unsigned announcement: tags d, g…, max, price…, expiration.
+// DefaultHorizon is a provider's horizon when its announcement has none: one day.
+const DefaultHorizon = 86400
+
+// Event returns the unsigned announcement: tags d, g…, max, horizon when set, price…, expiration.
 func (p *Provider) Event() nip01.Event {
 	tags := [][]string{{"d", p.D}}
 	for _, m := range p.Mined {
 		tags = append(tags, []string{"g", m.Algorithm, m.Largest.String()})
 	}
 	tags = append(tags, []string{"max", formatUint(p.MaxNotes)})
+	if p.HasHorizon {
+		tags = append(tags, []string{"horizon", formatUint(p.Horizon)})
+	}
 	for _, pr := range p.Prices {
 		tags = append(tags, []string{"price", pr.Amount, pr.Unit, pr.Algorithm, pr.ZBit.String()})
 	}
@@ -81,9 +91,10 @@ func (p *Provider) PriceIn(algorithm string) (Price, bool) {
 
 // ParseProvider validates a kind:31724 event: a valid signature, exactly one d, no url tag (ErrProviderURL: SNP-06 has no
 // HTTP transport; a provider is reached at its kind:10050 inbox relays), one or more
-// g (a registry id and a Z-bit, one per algorithm), exactly one max (decimal, at least 1), and price tags (decimal
-// amount, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm listed in g, and at most one
-// expiration.
+// g (a registry id and a Z-bit, at most one per algorithm), exactly one max (a number from 1 to 2^53 − 1), at most one
+// horizon (a number from 1 to 2^53 − 1; DefaultHorizon when absent), and price tags (an amount — a decimal without
+// sign or leading zeros, unbounded —, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm
+// listed in g, and at most one expiration.
 func ParseProvider(ev *nip01.Event) (Provider, error) {
 	d, err := checkHead(ev, KindProvider)
 	if err != nil {
@@ -119,11 +130,22 @@ func ParseProvider(ev *nip01.Event) (Provider, error) {
 		return Provider{}, err
 	}
 	var ok bool
-	if p.MaxNotes, ok = evt.ParseDecimal(maxTag); !ok {
-		return Provider{}, fail(ErrMax, "%s does not fit 64 bits", maxTag)
+	if p.MaxNotes, ok = evt.ParseNumber(maxTag); !ok || p.MaxNotes < 1 {
+		return Provider{}, fail(ErrMax, "max %s, want 1 to 2^53 - 1", maxTag)
 	}
-	if p.MaxNotes < 1 {
-		return Provider{}, fail(ErrMax, "max is 0, want at least 1")
+	p.Horizon = DefaultHorizon
+	switch hs := evt.All(ev, "horizon"); len(hs) {
+	case 0:
+	case 1:
+		if len(hs[0]) < 2 {
+			return Provider{}, fail(ErrHorizon, "%v", hs[0])
+		}
+		if p.Horizon, ok = evt.ParseNumber(hs[0][1]); !ok || p.Horizon < 1 {
+			return Provider{}, fail(ErrHorizon, "horizon %s, want 1 to 2^53 - 1", hs[0][1])
+		}
+		p.HasHorizon = true
+	default:
+		return Provider{}, fail(ErrHorizon, "%d horizon tags", len(hs))
 	}
 	for _, t := range evt.All(ev, "price") {
 		if len(t) < 5 || !evt.IsDecimal(t[1]) || t[2] == "" || !registered(t[3]) {

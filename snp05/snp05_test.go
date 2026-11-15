@@ -44,6 +44,14 @@ type vecFile struct {
 		Expect   string
 		Alone    []string `json:"second_receipt_alone"`
 	}
+	EquivocationPairs []struct {
+		Case         string
+		Receipts     []nip01.Event
+		Equivocation bool
+		Cutoff       uint64
+		ShownAt      []*uint64 `json:"shown_at"`
+		Expect       [][]string
+	} `json:"equivocation_pairs"`
 	DestinationRequest struct {
 		Request  nip01.Event
 		OwedMsat int64 `json:"owed_msat"`
@@ -127,7 +135,8 @@ func TestVectorMalformedClosed(t *testing.T) {
 		}
 		r, err := ParseReceipt(&c.Receipt, o)
 		var me *MalformedError
-		if errors.As(err, &me) != c.Malformed || !c.Malformed && (err != nil || r.Closed == nil) {
+		hasClosed := evt.Count(&c.Receipt, "closed") > 0
+		if errors.As(err, &me) != c.Malformed || !c.Malformed && (err != nil || (r.Closed != nil) != hasClosed) {
 			t.Errorf("%s: %v", c.Case, err)
 		}
 	}
@@ -156,7 +165,7 @@ func TestBuildClosed(t *testing.T) {
 	if last := ev.Tags[len(ev.Tags)-1]; !reflect.DeepEqual(last, []string{"closed", "1731001800"}) {
 		t.Fatal(last)
 	}
-	if Equivocated(parsed, r) {
+	if Equivocates(o, parsed, r) {
 		t.Fatal("closed is not compared")
 	}
 	withCloses := *o
@@ -222,31 +231,67 @@ func TestVectorEquivocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !Equivocated(a, b) || v.Equivocation.Expect != string(Equivocation) {
+	if !Equivocates(o, a, b) || v.Equivocation.Expect != string(Equivocation) {
 		t.Fatal("pair not equivocated")
 	}
-	if Equivocated(a, a) {
+	if Equivocates(o, a, a) {
 		t.Fatal("identical tags are not equivocation")
 	}
 	if got := Audit(o, b, found(t, v)).Kinds(); !reflect.DeepEqual(got, v.Equivocation.Alone) {
 		t.Fatalf("second alone: %v", got)
 	}
-	// Republishing the same tags in another order and at another time is not equivocation.
+	// Republishing the same tags in another order with the same cutoff is not equivocation; at another time, without
+	// closed, the cutoff moves: it is.
 	re := v.Equivocation.Receipts[0]
 	re.Tags = append([][]string{}, re.Tags...)
 	re.Tags[2], re.Tags[3] = re.Tags[3], re.Tags[2]
-	re.CreatedAt += 60
 	if err := re.Sign(sk(issuerSK)); err != nil {
 		t.Fatal(err)
 	}
 	c, err := ParseReceipt(&re, o)
-	if err != nil || Equivocated(a, c) {
+	if err != nil || Equivocates(o, a, c) {
 		t.Fatal("reordered republish", err)
+	}
+	re.CreatedAt += 60
+	if err := re.Sign(sk(issuerSK)); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = ParseReceipt(&re, o); err != nil || !Equivocates(o, a, c) {
+		t.Fatal("a republish moving the cutoff", err)
 	}
 	other := *b
 	other.OfferID = "00"
-	if Equivocated(a, &other) {
+	if Equivocates(o, a, &other) {
 		t.Fatal("receipts of different offers are not compared")
+	}
+}
+
+// Two receipts equivocate when their tags or cutoffs differ; each is audited at the latest cutoff of both.
+func TestVectorEquivocationPairs(t *testing.T) {
+	v := load(t)
+	o := offerOf(t, v)
+	for _, c := range v.EquivocationPairs {
+		var rs []*Receipt
+		for i := range c.Receipts {
+			r, err := ParseReceipt(&c.Receipts[i], o)
+			if err != nil {
+				t.Fatalf("%s: %v", c.Case, err)
+			}
+			rs = append(rs, r)
+		}
+		if Equivocates(o, rs[0], rs[1]) != c.Equivocation || Equivocates(o, rs[1], rs[0]) != c.Equivocation {
+			t.Errorf("%s: equivocation, want %v", c.Case, c.Equivocation)
+		}
+		if got := LatestCutoff(o, rs...); got != c.Cutoff {
+			t.Errorf("%s: cutoff %d, want %d", c.Case, got, c.Cutoff)
+		}
+		for i, r := range rs {
+			want := append([]string{}, c.Expect[i]...)
+			sort.Strings(want)
+			if got := AuditAt(o, r, foundAt(t, v, c.ShownAt), c.Cutoff).Kinds(); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: receipt %d %v, want %v", c.Case, i, got, want)
+			}
+		}
 	}
 }
 
@@ -269,7 +314,7 @@ func TestBuildReproducesVector(t *testing.T) {
 		t.Fatal(err)
 	}
 	vr, _ := ParseReceipt(&want, o)
-	if Equivocated(parsed, vr) || !Audit(o, parsed, found(t, v)).Consistent() || ev.PubKey != want.PubKey {
+	if Equivocates(o, parsed, vr) || !Audit(o, parsed, found(t, v)).Consistent() || ev.PubKey != want.PubKey {
 		t.Fatal("built receipt differs from the vector's tags")
 	}
 	if _, err := NewReceipt(o, snp04.NewContributions(o), 1); !errors.Is(err, snp04.ErrNoNotes) {

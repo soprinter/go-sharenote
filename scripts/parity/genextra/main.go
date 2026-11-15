@@ -42,14 +42,32 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-// bolt11 is a string of BOLT11 shape for hrp: a fixed data part and a valid bech32 checksum (SNP-06 reads only the
-// amount in the hrp; one SDK also checks the checksum, so every case carries a valid one).
-func bolt11(hrp string) string {
+// bolt11 is an invoice in BOLT11 form for hrp, timestamped 1731000000 with an x of 600 (expiring at 1731000600).
+func bolt11(hrp string) string { return bolt11At(hrp, 1731000000, 600) }
+
+// bolt11At is an invoice in BOLT11 form for hrp: the timestamp ts, a payment hash and secret, an x field of x
+// seconds (none when x < 0), a 104-word signature (not a real one: SNP-06 reads only the amount and the expiry) and a
+// valid bech32 checksum.
+func bolt11At(hrp string, ts int64, x int) string {
 	const charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-	data := []int{}
-	for _, c := range "pj" + strings.Repeat("q", 20) + "sp5" + strings.Repeat("q", 40) {
-		data = append(data, strings.IndexRune(charset, c))
+	words := func(n uint64, k int) []int {
+		out := make([]int, k)
+		for i := range out {
+			out[i] = int(n>>(5*uint(k-1-i))) & 31
+		}
+		return out
 	}
+	data := words(uint64(ts), 7)
+	data = append(append(append(data, 1), words(52, 2)...), make([]int, 52)...)
+	data = append(append(append(data, 16), words(52, 2)...), make([]int, 52)...)
+	if x >= 0 {
+		k := 1
+		for x>>(5*k) > 0 {
+			k++
+		}
+		data = append(append(append(data, 6), words(uint64(k), 2)...), words(uint64(x), k)...)
+	}
+	data = append(data, make([]int, 104)...)
 	values := []int{}
 	for _, c := range hrp {
 		values = append(values, int(c)>>5)
@@ -472,6 +490,21 @@ func generate(w io.Writer) error {
 		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.inv, "1731000600"), "order": baseOrder, "announcement": provAnn,
 			"now": 1731000000, "network": c.network, "margin": 60, "paid_before": false})
 	}
+	for _, c := range []struct {
+		name string
+		inv  string
+	}{
+		{"an invoice expiring with the quote", bolt11At("lnbc10n", 1731000000, 600)},
+		{"an invoice expiring a second after the quote", bolt11At("lnbc10n", 1731000000, 601)},
+		{"an invoice without x: 3600 s, after the quote", bolt11At("lnbc10n", 1731000000, -1)},
+		{"an invoice without x, timestamped 3000 s earlier", bolt11At("lnbc10n", 1730997000, -1)},
+		{"an invoice with x 0, expiring at its timestamp", bolt11At("lnbc10n", 1731000000, 0)},
+		{"an invoice with a 35-bit timestamp past 2^32", bolt11At("lnbc10n", 1<<33, 600)},
+		{"an invoice cut before its signature", bolt11At("lnbc10n", 1731000000, 600)[:200]},
+	} {
+		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.inv, "1731000600"), "order": baseOrder, "announcement": provAnn,
+			"now": 1731000000, "network": "lnbc", "margin": 60, "paid_before": false})
+	}
 	add("quote: expiration with a leading zero", "order_quote", obj{"quote": quoteOf(bolt11("lnbc10n"), "01731000600"), "order": baseOrder,
 		"announcement": provAnn, "now": 1731000000, "network": "lnbc", "margin": 60, "paid_before": false})
 	ostatus := func(tags ...[]string) obj {
@@ -770,6 +803,8 @@ func generate(w io.Writer) error {
 	} {
 		add("mcp error: "+c.name, "mcp_error", obj{"json": c.json})
 	}
+
+	r1a(add, prov, nsp, provAnn, orderOf, set, owner, alice)
 
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)

@@ -216,12 +216,16 @@ func Filter(issuer, offerID string) nip01.SubscriptionFilter {
 	return nip01.SubscriptionFilter{Kinds: []int{KindReceipt}, Authors: []string{issuer}, Tags: map[string][]string{"e": {offerID}}}
 }
 
-// Equivocated reports whether two receipts of one offer by one issuer differ in their reward, pay or n tags, compared
-// as sets on their listed elements. Republishing identical tags is not equivocation; receipts of different offers or
-// issuers are not compared.
-func Equivocated(a, b *Receipt) bool {
+// Equivocates reports whether two receipts of offer o by one issuer equivocate (SNP-05 §Auditing): their reward,
+// pay or n tags differ, compared as sets on their listed elements, or their cutoffs differ (Cutoff: closed, or the
+// created_at that sets it). The same event twice, or identical tags with the same cutoff, is not equivocation;
+// receipts of different offers or issuers are not compared.
+func Equivocates(o *snp04.Offer, a, b *Receipt) bool {
 	if a.OfferID != b.OfferID || a.Issuer != b.Issuer {
 		return false
+	}
+	if Cutoff(o, a) != Cutoff(o, b) {
+		return true
 	}
 	sa, sb := tagSet(a), tagSet(b)
 	if len(sa) != len(sb) {
@@ -235,11 +239,21 @@ func Equivocated(a, b *Receipt) bool {
 	return false
 }
 
+// LatestCutoff is the cutoff an auditor holding several receipts of offer o audits each of them against (AuditAt):
+// the latest of their cutoffs, so republishing an earlier cutoff turns no omission late. It panics on no receipt.
+func LatestCutoff(o *snp04.Offer, rs ...*Receipt) uint64 {
+	at := Cutoff(o, rs[0])
+	for _, r := range rs[1:] {
+		at = max(at, Cutoff(o, r))
+	}
+	return at
+}
+
 func tagSet(r *Receipt) map[string]bool {
 	ev := r.Event()
 	s := map[string]bool{}
 	for _, t := range ev.Tags {
-		if t[0] != "e" {
+		if t[0] == "reward" || t[0] == "pay" || t[0] == "n" {
 			s[fmt.Sprintf("%q", t)] = true
 		}
 	}

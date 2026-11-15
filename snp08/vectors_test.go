@@ -1,6 +1,7 @@
 package snp08
 
 import (
+	"errors"
 	"math/big"
 	"reflect"
 	"testing"
@@ -29,6 +30,22 @@ type askFile struct {
 		}
 		Expect []map[string]any
 	}
+	AskEdges []struct {
+		Case  string
+		Rumor nip01.Event
+		Valid bool
+	} `json:"ask_edges"`
+	ReportRequests []struct {
+		Case   string
+		Rumor  nip01.Event
+		Now    int64
+		Expect string
+	} `json:"report_requests"`
+	Reports []struct {
+		Case  string
+		Rumor nip01.Event
+		Valid bool
+	}
 }
 
 func (s Status) asMap() map[string]any {
@@ -53,10 +70,28 @@ func (s Status) asMap() map[string]any {
 	return m
 }
 
+// ok8 drops a rig method's error (the memory store never fails), panicking on one.
+func ok8(out []Status, err error) []Status {
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
+func noErr(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func vectorConfig(v askFile, store RigStore) Config {
+	return Config{Owners: v.Rig.Owners, Algorithms: v.Rig.Algorithms, DefaultZ: snp01.MustParseZBit(v.Rig.DefaultZ), MaxQueue: v.Rig.MaxQueue, Store: store}
+}
+
 func vectorRig(t *testing.T) (*Rig, askFile) {
 	var v askFile
 	vectors.Load(t, "snp08.json", &v)
-	rig, err := NewRig(Config{Owners: v.Rig.Owners, Algorithms: v.Rig.Algorithms, DefaultZ: snp01.MustParseZBit(v.Rig.DefaultZ), MaxQueue: v.Rig.MaxQueue})
+	rig, err := NewRig(vectorConfig(v, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,23 +101,42 @@ func vectorRig(t *testing.T) (*Rig, askFile) {
 // TestVectorsRig replays the scripted sequence and requires exactly the statuses of each step.
 func TestVectorsRig(t *testing.T) {
 	rig, v := vectorRig(t)
+	testRigScript(t, v, func() *Rig { return rig })
+}
+
+// TestVectorsRigRestarts replays the script with a new rig over the same store before every step: the same statuses.
+func TestVectorsRigRestarts(t *testing.T) {
+	_, v := vectorRig(t)
+	store := &MemoryRigStore{}
+	testRigScript(t, v, func() *Rig {
+		rig, err := NewRig(vectorConfig(v, store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rig
+	})
+}
+
+func testRigScript(t *testing.T, v askFile, next func() *Rig) {
 	if len(v.Steps) == 0 {
 		t.Fatal("no steps")
 	}
+	var rig *Rig
 	for _, s := range v.Steps {
+		rig = next()
 		var got []Status
 		switch in := s.Input; in.Kind {
 		case "ask":
-			got = rig.Ask(in.Rumor, in.Now)
+			got = ok8(rig.Ask(in.Rumor, in.Now))
 		case "tick":
-			got = rig.Tick(in.Now)
+			got = ok8(rig.Tick(in.Now))
 		case "mined":
 			w, _ := new(big.Int).SetString(in.Weight, 10)
-			got = rig.Mined(w, in.Now)
+			got = ok8(rig.Mined(w, in.Now))
 		case "stop":
-			got = rig.Stop(in.Owner, in.D, in.Now)
+			got = ok8(rig.Stop(in.Owner, in.D, in.Now))
 		case "forget":
-			rig.Prune(in.Now)
+			noErr(rig.Prune(in.Now))
 		default:
 			t.Fatalf("%s: input kind %q", s.Case, in.Kind)
 		}
@@ -107,5 +161,36 @@ func TestVectorsRig(t *testing.T) {
 	// After the script: the queue is empty and the rig is back on its usual work.
 	if rig.Head() != nil || len(rig.Queue()) != 0 {
 		t.Fatal("queue not empty")
+	}
+}
+
+// Asks at the edges of the number rule (priority) and of b; report requests and reports, valid or not.
+func TestVectorsNumbers(t *testing.T) {
+	_, v := vectorRig(t)
+	if len(v.AskEdges) == 0 || len(v.ReportRequests) == 0 || len(v.Reports) == 0 {
+		t.Fatal("no edges")
+	}
+	for _, c := range v.AskEdges {
+		if _, err := ParseAsk(&c.Rumor); (err == nil) != c.Valid {
+			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
+		}
+	}
+	for _, c := range v.ReportRequests {
+		_, err := ParseReportRequest(&c.Rumor, c.Now)
+		got := "valid"
+		switch {
+		case errors.Is(err, ErrRequestExpired):
+			got = "expired"
+		case err != nil:
+			got = "invalid"
+		}
+		if got != c.Expect {
+			t.Errorf("%s: %s (%v), want %s", c.Case, got, err, c.Expect)
+		}
+	}
+	for _, c := range v.Reports {
+		if _, err := ParseReport(&c.Rumor); (err == nil) != c.Valid {
+			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
+		}
 	}
 }

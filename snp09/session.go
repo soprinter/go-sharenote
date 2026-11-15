@@ -2,6 +2,9 @@ package snp09
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"sync"
 	"time"
 )
 
@@ -37,7 +40,8 @@ type Charge struct {
 
 // Charge applies SNP-09 §Sessions around Pay. Without `session` in the offer, it is Pay. With it, a valid token
 // covers the call and its notes are ignored; with an expired, unknown or absent token, notes go through the service
-// checks and a successful payment issues a token, while a call without notes is refused with `session`. An offer
+// checks and a successful payment issues a token, while a call without notes is refused with `session` when it sent
+// a token, and is unpaid (ErrUnpaid) when it sent none. An offer
 // whose session is above MaxSession gives ErrPriceField. A nil offer is a service with no price (ErrNoPrice): a valid
 // token of s still covers the call; any other call gives ErrNoPrice, and its notes are not spent.
 func (v *Verifier) Charge(ctx context.Context, o *Offer, w Window, c *Call, token string, s Sessions, now time.Time) (*Charge, error) {
@@ -71,6 +75,9 @@ func (v *Verifier) Charge(ctx context.Context, o *Offer, w Window, c *Call, toke
 		}
 	}
 	if len(c.Notes) == 0 {
+		if token == "" {
+			return nil, ErrUnpaid // neither a token nor notes: unpaid, no Sharenote-Error
+		}
 		return nil, refuse(ReasonSession, 0, nil)
 	}
 	p, err := v.Pay(ctx, o, w, c, now)
@@ -82,4 +89,35 @@ func (v *Verifier) Charge(ctx context.Context, o *Offer, w Window, c *Call, toke
 		return nil, err
 	}
 	return &Charge{Payment: p, Session: tok}, nil
+}
+
+// MemorySessions is an in-memory Sessions for one acceptor: a token issued at t for d covers calls before t + d. It
+// is safe for concurrent use.
+type MemorySessions struct {
+	mu     sync.Mutex
+	expiry map[string]time.Time
+}
+
+// Valid implements Sessions.
+func (m *MemorySessions) Valid(_ context.Context, token string, now time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.expiry[token]
+	return ok && now.Before(e), nil
+}
+
+// Issue implements Sessions: a token of 32 random bytes in lowercase hex.
+func (m *MemorySessions) Issue(_ context.Context, now time.Time, d time.Duration) (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(b[:])
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.expiry == nil {
+		m.expiry = map[string]time.Time{}
+	}
+	m.expiry[tok] = now.Add(d)
+	return tok, nil
 }

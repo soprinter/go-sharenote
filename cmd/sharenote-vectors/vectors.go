@@ -298,6 +298,10 @@ func snp03File(b []byte) (obj, error) {
 			Case         string      `json:"case"`
 			Announcement nip01.Event `json:"announcement"`
 		} `json:"provider_url"`
+		TagEdges []struct {
+			Case         string      `json:"case"`
+			Announcement nip01.Event `json:"announcement"`
+		} `json:"tag_edges"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -316,8 +320,12 @@ func snp03File(b []byte) (obj, error) {
 	for _, c := range v.ProviderURL {
 		urls = append(urls, obj{"case": c.Case, "valid": announcementValid(&c.Announcement)})
 	}
+	tags := []any{}
+	for _, c := range v.TagEdges {
+		tags = append(tags, obj{"case": c.Case, "valid": announcementValid(&c.Announcement)})
+	}
 	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay), "pay_lightning": payOut(&v.PayLightning),
-		"withdrawal": withdrawal, "expiration_edges": edges, "provider_url": urls}, nil
+		"withdrawal": withdrawal, "expiration_edges": edges, "provider_url": urls, "tag_edges": tags}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp04
@@ -348,6 +356,10 @@ func snp04File(b []byte) (obj, error) {
 			Case  string
 			Offer nip01.Event
 		} `json:"invalid_offers"`
+		OfferEdges []struct {
+			Case  string      `json:"case"`
+			Offer nip01.Event `json:"offer"`
+		} `json:"offer_edges"`
 		Notes        []struct{ Worker, Record string }
 		NotAnswering []struct{ Case, Record string } `json:"not_answering"`
 		Duplicate    struct{ Record string }
@@ -394,6 +406,12 @@ func snp04File(b []byte) (obj, error) {
 		notAnswering = append(notAnswering, obj{"case": c.Case, "answers": ok, "fails": fails})
 	}
 	out["invalid_offers"], out["notes"], out["not_answering"] = invalid, notes, notAnswering
+	offerEdges := []any{}
+	for _, c := range v.OfferEdges {
+		_, err := snp04.ParseOffer(&c.Offer)
+		offerEdges = append(offerEdges, obj{"case": c.Case, "valid": err == nil})
+	}
+	out["offer_edges"] = offerEdges
 	cs := snp04.NewContributions(o)
 	for _, c := range v.Notes {
 		raw, _ := unhex(c.Record)
@@ -486,8 +504,13 @@ func snp05File(b []byte) (obj, error) {
 			Offer   *nip01.Event
 			Receipt nip01.Event
 		}
-		Equivocation struct{ Receipts []nip01.Event }
-		Destination  struct {
+		Equivocation      struct{ Receipts []nip01.Event }
+		EquivocationPairs []struct {
+			Case     string        `json:"case"`
+			Receipts []nip01.Event `json:"receipts"`
+			ShownAt  []*uint64     `json:"shown_at"`
+		} `json:"equivocation_pairs"`
+		Destination struct {
 			Request  nip01.Event
 			Invoices []struct{ Case, HRP string }
 		} `json:"destination_request"`
@@ -516,11 +539,12 @@ func snp05File(b []byte) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	audit := func(r *snp05.Receipt, found []snp05.Found) []string {
-		k := snp05.Audit(o, r, found).Kinds()
+	auditAt := func(r *snp05.Receipt, found []snp05.Found, cutoff uint64) []string {
+		k := snp05.AuditAt(o, r, found, cutoff).Kinds()
 		sort.Strings(k)
 		return k
 	}
+	audit := func(r *snp05.Receipt, found []snp05.Found) []string { return auditAt(r, found, snp05.Cutoff(o, r)) }
 	kinds := func(r *snp05.Receipt) []string { return audit(r, found) }
 	var receipts []any
 	for _, c := range v.Receipts {
@@ -565,6 +589,27 @@ func snp05File(b []byte) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
+	pairs := []any{}
+	for _, c := range v.EquivocationPairs {
+		var rs []*snp05.Receipt
+		for i := range c.Receipts {
+			r, err := snp05.ParseReceipt(&c.Receipts[i], o)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", c.Case, err)
+			}
+			rs = append(rs, r)
+		}
+		fs, err := foundAt(c.ShownAt)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		cut := snp05.LatestCutoff(o, rs...)
+		findings := []any{}
+		for _, r := range rs {
+			findings = append(findings, auditAt(r, fs, cut))
+		}
+		pairs = append(pairs, obj{"case": c.Case, "equivocation": snp05.Equivocates(o, rs[0], rs[1]), "cutoff": cut, "findings": findings})
+	}
 	rumor := v.Destination.Request
 	rumor.ID = evt.ID(&rumor)
 	req, err := snp05.ParseDestinationRequest(&rumor)
@@ -581,7 +626,8 @@ func snp05File(b []byte) (obj, error) {
 		"receipts":            receipts,
 		"cutoffs":             cutoffs,
 		"malformed":           malformed,
-		"equivocation":        obj{"equivocated": snp05.Equivocated(a, bb), "second_receipt_alone": kinds(bb)},
+		"equivocation":        obj{"equivocated": snp05.Equivocates(o, a, bb), "second_receipt_alone": kinds(bb)},
+		"equivocation_pairs":  pairs,
 		"destination_request": obj{"owed_msat": owed.Int64(), "invoices": invoices},
 	}, nil
 }
@@ -801,27 +847,31 @@ func runRig(v rigFile) ([]any, error) {
 	var steps []any
 	for _, s := range v.Steps {
 		var got []snp08.Status
+		var err error
 		switch in := s.Input; in.Kind {
 		case "ask":
-			got = rig.Ask(in.Rumor, in.Now)
+			got, err = rig.Ask(in.Rumor, in.Now)
 		case "tick":
-			got = rig.Tick(in.Now)
+			got, err = rig.Tick(in.Now)
 		case "mined":
 			w, ok := new(big.Int).SetString(in.Weight, 10)
 			if !ok {
 				return nil, fmt.Errorf("%s: weight %q", s.Case, in.Weight)
 			}
-			got = rig.Mined(w, in.Now)
+			got, err = rig.Mined(w, in.Now)
 		case "stop":
-			got = rig.Stop(in.Owner, in.D, in.Now)
+			got, err = rig.Stop(in.Owner, in.D, in.Now)
 		case "forget":
-			rig.Prune(in.Now)
+			err = rig.Prune(in.Now)
 		case "progress":
 			if st, ok := rig.Progress(); ok {
 				got = []snp08.Status{st}
 			}
 		default:
 			return nil, fmt.Errorf("%s: input kind %q", s.Case, in.Kind)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Case, err)
 		}
 		sts := []any{}
 		for _, st := range got {
@@ -832,16 +882,58 @@ func runRig(v rigFile) ([]any, error) {
 	return steps, nil
 }
 
+// requestAnswer is what a rig does with a report request at now: valid, invalid or expired (both dropped).
+func requestAnswer(r *nip01.Event, now int64) string {
+	_, err := snp08.ParseReportRequest(r, now)
+	switch {
+	case errors.Is(err, snp08.ErrRequestExpired):
+		return "expired"
+	case err != nil:
+		return "invalid"
+	}
+	return "valid"
+}
+
 func snp08File(b []byte) (obj, error) {
 	var v rigFile
 	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	var e struct {
+		AskEdges []struct {
+			Case  string      `json:"case"`
+			Rumor nip01.Event `json:"rumor"`
+		} `json:"ask_edges"`
+		ReportRequests []struct {
+			Case  string      `json:"case"`
+			Rumor nip01.Event `json:"rumor"`
+			Now   int64       `json:"now"`
+		} `json:"report_requests"`
+		Reports []struct {
+			Case  string      `json:"case"`
+			Rumor nip01.Event `json:"rumor"`
+		} `json:"reports"`
+	}
+	if err := json.Unmarshal(b, &e); err != nil {
 		return nil, err
 	}
 	steps, err := runRig(v)
 	if err != nil {
 		return nil, err
 	}
-	return obj{"steps": steps}, nil
+	asks, requests, reports := []any{}, []any{}, []any{}
+	for _, c := range e.AskEdges {
+		_, err := snp08.ParseAsk(&c.Rumor)
+		asks = append(asks, obj{"case": c.Case, "valid": err == nil})
+	}
+	for _, c := range e.ReportRequests {
+		requests = append(requests, obj{"case": c.Case, "answer": requestAnswer(&c.Rumor, c.Now)})
+	}
+	for _, c := range e.Reports {
+		_, err := snp08.ParseReport(&c.Rumor)
+		reports = append(reports, obj{"case": c.Case, "valid": err == nil})
+	}
+	return obj{"steps": steps, "ask_edges": asks, "report_requests": requests, "reports": reports}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp09
@@ -855,33 +947,14 @@ func priceOut(o snp09.Offer) obj {
 		"size": o.Size, "keyed": o.Keyed, "session": o.Session}
 }
 
-// memSpent is an in-memory SpentSet.
-type memSpent map[[32]byte]bool
-
-func (s memSpent) ContainsAny(_ context.Context, keys [][32]byte) (bool, error) {
-	for _, k := range keys {
-		if s[k] {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (s memSpent) AddAll(_ context.Context, keys [][32]byte) (bool, error) {
-	for _, k := range keys {
-		if s[k] {
-			return false, nil
-		}
-	}
-	for _, k := range keys {
-		s[k] = true
-	}
-	return true, nil
-}
-
 // payOutcome is one call's answer: status, Sharenote-Error and the check that answered.
 func payOutcome(ver *snp09.Verifier, o *snp09.Offer, epoch uint32, notes []string) (obj, error) {
 	_, err := ver.Pay(context.Background(), o, snp09.Window{Epoch: epoch, Accepting: true}, &snp09.Call{Notes: notes}, time.Unix(1731000000, 0))
+	return refusalOut(err)
+}
+
+// refusalOut is a call's answer from Pay's or Charge's error: status, Sharenote-Error and the check that answered.
+func refusalOut(err error) (obj, error) {
 	var r *snp09.Refusal
 	switch {
 	case err == nil:
@@ -965,6 +1038,28 @@ func snp09File(b []byte) (obj, error) {
 			Case string
 			JSON string
 		} `json:"mcp_errors"`
+		Keyed struct {
+			PriceHeader string `json:"price_header"`
+			Calls       []struct {
+				Case   string   `json:"case"`
+				Notes  []string `json:"notes"`
+				Auth   string   `json:"auth"`
+				Target string   `json:"target"`
+				Method string   `json:"method"`
+				Body   *string  `json:"body"`
+				Now    int64    `json:"now"`
+			} `json:"calls"`
+		} `json:"keyed"`
+		Sessions struct {
+			PriceHeader string `json:"price_header"`
+			Calls       []struct {
+				Case      string   `json:"case"`
+				Now       int64    `json:"now"`
+				Notes     []string `json:"notes"`
+				Token     *string  `json:"token"`
+				TokenFrom *int     `json:"token_from"`
+			} `json:"calls"`
+		} `json:"sessions"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -1007,7 +1102,7 @@ func snp09File(b []byte) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	ver := &snp09.Verifier{Origin: v.Origin, Spent: memSpent{}}
+	ver := &snp09.Verifier{Origin: v.Origin, Spent: &snp09.MemorySpentSet{}}
 	var payments []any
 	for _, c := range v.Payments {
 		oc := o
@@ -1026,7 +1121,7 @@ func snp09File(b []byte) (obj, error) {
 		return nil, err
 	}
 	ep := &snp09.Epochs{Schedule: snp09.Schedule{E0: np.E0, Period: np.Period}}
-	npVer := &snp09.Verifier{Origin: v.Origin, Spent: memSpent{}}
+	npVer := &snp09.Verifier{Origin: v.Origin, Spent: &snp09.MemorySpentSet{}}
 	calls := []any{}
 	for _, c := range np.Calls {
 		var off *snp09.Offer
@@ -1055,8 +1150,62 @@ func snp09File(b []byte) (obj, error) {
 	for _, c := range v.MCPErrors {
 		mcpErrors = append(mcpErrors, mcpErrorOut(c.Case, []byte(c.JSON)))
 	}
+	keyed := []any{}
+	if v.Keyed.PriceHeader != "" {
+		ko, err := snp09.ParsePrice(v.Keyed.PriceHeader)
+		if err != nil {
+			return nil, err
+		}
+		kver := &snp09.Verifier{Origin: v.Origin, Spent: &snp09.MemorySpentSet{}}
+		for _, c := range v.Keyed.Calls {
+			call := &snp09.Call{Notes: c.Notes, Auth: c.Auth, Target: c.Target, Method: c.Method}
+			if c.Body != nil {
+				if call.Body, err = unhex(*c.Body); err != nil {
+					return nil, err
+				}
+			}
+			_, perr := kver.Pay(context.Background(), &ko, snp09.Window{Epoch: ko.Epoch, Accepting: true}, call, time.Unix(c.Now, 0))
+			res, err := refusalOut(perr)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", c.Case, err)
+			}
+			res["case"] = c.Case
+			keyed = append(keyed, res)
+		}
+	}
+	sessions := []any{}
+	if v.Sessions.PriceHeader != "" {
+		so, err := snp09.ParsePrice(v.Sessions.PriceHeader)
+		if err != nil {
+			return nil, err
+		}
+		sver := &snp09.Verifier{Origin: v.Origin, Spent: &snp09.MemorySpentSet{}}
+		store := &snp09.MemorySessions{}
+		issued := map[int]string{}
+		for i, c := range v.Sessions.Calls {
+			token := ""
+			switch {
+			case c.TokenFrom != nil:
+				token = issued[*c.TokenFrom]
+			case c.Token != nil:
+				token = *c.Token
+			}
+			ch, cerr := sver.Charge(context.Background(), &so, snp09.Window{Epoch: so.Epoch, Accepting: true}, &snp09.Call{Notes: c.Notes}, token, store, time.Unix(c.Now, 0))
+			res, err := refusalOut(cerr)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", c.Case, err)
+			}
+			delete(res, "check")
+			res["case"], res["issued"], res["covered"] = c.Case, ch != nil && ch.Session != "", ch != nil && ch.Covered
+			if ch != nil && ch.Session != "" {
+				issued[i] = ch.Session
+			}
+			sessions = append(sessions, res)
+		}
+	}
 	return obj{"price": price, "price_edges": edges, "schedule_edges": sched, "binding": hex.EncodeToString(bind[:]), "origin": origin, "payments": payments,
-		"no_price": obj{"status": snp09.StatusNoPrice, "mcp": snp09.NewMCPNoPrice(), "calls": calls}, "mcp_errors": mcpErrors}, nil
+		"no_price": obj{"status": snp09.StatusNoPrice, "mcp": snp09.NewMCPNoPrice(), "calls": calls}, "mcp_errors": mcpErrors,
+		"keyed": keyed, "sessions": sessions}, nil
 }
 
 // mcpErrorOut reads a JSON-RPC error as a client does: no_price, or the usable price as a header and its data.error.

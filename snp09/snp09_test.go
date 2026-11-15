@@ -435,7 +435,8 @@ func TestSessions(t *testing.T) {
 	s := &memSessions{tokens: map[string]time.Time{}}
 	w := Window{Epoch: 7, Accepting: true}
 	ctx := context.Background()
-	if _, err := f.ver.Charge(ctx, &f.offer, w, &Call{}, "", s, now); reason(err) != "session/0" {
+	// Neither a token nor notes: unpaid, no Sharenote-Error.
+	if _, err := f.ver.Charge(ctx, &f.offer, w, &Call{}, "", s, now); !errors.Is(err, ErrUnpaid) {
 		t.Fatal(err)
 	}
 	ch, err := f.ver.Charge(ctx, &f.offer, w, &Call{Notes: hexes(f.note(t, 4, 7))}, "", s, now)

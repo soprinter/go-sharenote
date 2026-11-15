@@ -14,6 +14,36 @@ type vecFile struct {
 	Provider, NSP, Pay nip01.Event
 	PayLightning       nip01.Event `json:"pay_lightning"`
 	Addresses          map[string]string
+	TagEdges           []struct {
+		Case         string
+		Announcement nip01.Event
+		Valid        bool
+	} `json:"tag_edges"`
+}
+
+// Each tag at the edge of its rule: numbers in digits (seconds and items at most 2^53 - 1, amounts unbounded), one g
+// and one price per algorithm.
+func TestVectorTagEdges(t *testing.T) {
+	v := load(t)
+	if len(v.TagEdges) == 0 {
+		t.Fatal("no tag_edges")
+	}
+	for _, c := range v.TagEdges {
+		if _, err := parseAny(&c.Announcement); (err == nil) != c.Valid {
+			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
+		}
+	}
+	p, _ := ParseProvider(&v.Provider)
+	if p.Horizon != DefaultHorizon || p.HasHorizon {
+		t.Fatal("default horizon", p.Horizon)
+	}
+	for _, c := range v.TagEdges {
+		if c.Case == "provider: horizon 1, the smallest" {
+			if p, err := ParseProvider(&c.Announcement); err != nil || p.Horizon != 1 || !p.HasHorizon {
+				t.Fatal(p, err)
+			}
+		}
+	}
 }
 
 func load(t *testing.T) vecFile {

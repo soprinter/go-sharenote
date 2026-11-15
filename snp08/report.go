@@ -29,7 +29,7 @@ var (
 	ErrRequestExpired = errors.New("snp08: report request received expired: dropped without answer")
 )
 
-// ParseReportRequest reads a request: one expiration (ParseExpiration), at most one every (a decimal of at least 60), and
+// ParseReportRequest reads a request: one expiration (ParseExpiration), at most one every (a number of at least 60), and
 // no e tag (that marks a report). A request received at or after its expiration is ErrRequestExpired.
 func ParseReportRequest(r *nip01.Event, now int64) (ReportRequest, error) {
 	if r.Kind != KindReport {
@@ -50,9 +50,9 @@ func ParseReportRequest(r *nip01.Event, now int64) (ReportRequest, error) {
 		return bad("every repeated")
 	} else if c == 1 {
 		v, _ := evt.Value(r, "every")
-		e, ok := evt.ParseDecimal(v)
-		if !ok || e < MinEvery || e > 1<<62 {
-			return bad("every is not a decimal of at least 60")
+		e, ok := evt.ParseNumber(v)
+		if !ok || e < MinEvery {
+			return bad("every is not a number of at least 60")
 		}
 		q.Every = int64(e)
 	}
@@ -213,15 +213,15 @@ func ParseReport(r *nip01.Event) (Report, error) {
 		if len(t) < 5 || !snp01.ValidAlgorithmID(t[2]) || !evt.IsDecimal(t[3]) {
 			return bad("worker")
 		}
-		last, ok := evt.ParseDecimal(t[4])
-		if !ok || last > 1<<62 {
+		last, ok := evt.ParseNumber(t[4])
+		if !ok {
 			return bad("worker last share")
 		}
 		v, _ := new(big.Int).SetString(t[3], 10)
 		rp.Workers = append(rp.Workers, WorkerRate{t[1], t[2], v, int64(last)})
 	}
 	wc, ok := one("workers")
-	n, okn := evt.ParseDecimal(wc)
+	n, okn := evt.ParseNumber(wc)
 	if !ok || !okn {
 		return bad("workers")
 	}
@@ -235,15 +235,15 @@ func ParseReport(r *nip01.Event) (Report, error) {
 		rp.D, _ = evt.Value(r, "d")
 	}
 	qv, ok := one("queue")
-	q, okq := evt.ParseDecimal(qv)
-	if !ok || !okq || q > 1<<31 {
+	q, okq := evt.ParseNumber(qv)
+	if !ok || !okq {
 		return bad("queue")
 	}
 	rp.Queue = int(q)
 	if t, has := evt.First(r, "part"); has {
-		i, ok1 := evt.ParseDecimal(t[min(1, len(t)-1)])
-		k, ok2 := evt.ParseDecimal(t[min(2, len(t)-1)])
-		if len(t) < 3 || !ok1 || !ok2 || i < 1 || i > k || k > 1<<20 || evt.Count(r, "part") != 1 {
+		i, ok1 := evt.ParseNumber(t[min(1, len(t)-1)])
+		k, ok2 := evt.ParseNumber(t[min(2, len(t)-1)])
+		if len(t) < 3 || !ok1 || !ok2 || i < 1 || i > k || evt.Count(r, "part") != 1 {
 			return bad("part")
 		}
 		rp.Part, rp.Parts = int(i), int(k)

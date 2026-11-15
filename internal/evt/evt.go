@@ -145,6 +145,17 @@ func ParseDecimal(s string) (uint64, bool) {
 	return v, err == nil
 }
 
+// MaxNumber is the largest number that counts seconds or items in an SNP: 2^53 − 1, which every common integer type
+// holds exactly.
+const MaxNumber = 1<<53 - 1
+
+// ParseNumber parses an SNP number counting seconds or items: a decimal without sign or leading zeros, at most
+// MaxNumber.
+func ParseNumber(s string) (uint64, bool) {
+	v, ok := ParseDecimal(s)
+	return v, ok && v <= MaxNumber
+}
+
 // IsDecimal reports whether s is a base-10 integer of any size, without sign or leading zeros.
 func IsDecimal(s string) bool {
 	if s == "" || len(s) > 1 && s[0] == '0' {

@@ -79,21 +79,64 @@ func (m *MemoryReceived) Add(id [32]byte, k snp01.Key) error {
 	return nil
 }
 
-// Checker checks the notes one order delivers, across every status of it. It is safe for concurrent use.
+// CheckedNote is one delivered note a Checker has checked, as its store keeps it: the record and its result —
+// Check 0 when it counted, 1–4 for the delivery check it failed, or Filled for a passing note past count.
+type CheckedNote struct {
+	Record []byte
+	Check  int
+	Filled bool
+}
+
+// CheckerStore keeps, per order id, the notes a Checker has checked, in the order it checked them.
+type CheckerStore interface {
+	Checked(orderID string) ([]CheckedNote, error)
+	AddChecked(orderID string, n CheckedNote) error
+}
+
+// MemoryCheckerStore is an in-memory CheckerStore. It is safe for concurrent use.
+type MemoryCheckerStore struct {
+	mu    sync.Mutex
+	notes map[string][]CheckedNote
+}
+
+// Checked implements CheckerStore.
+func (m *MemoryCheckerStore) Checked(orderID string) ([]CheckedNote, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]CheckedNote(nil), m.notes[orderID]...), nil
+}
+
+// AddChecked implements CheckerStore.
+func (m *MemoryCheckerStore) AddChecked(orderID string, n CheckedNote) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.notes == nil {
+		m.notes = map[string][]CheckedNote{}
+	}
+	n.Record = append([]byte(nil), n.Record...)
+	m.notes[orderID] = append(m.notes[orderID], n)
+	return nil
+}
+
+// Checker checks the notes one order delivers, across every status of it, and records each result in its store:
+// a Checker over the same store and received keys resumes exactly. It is safe for concurrent use.
 type Checker struct {
 	mu       sync.Mutex
+	order    string
 	alg      string
 	identity [32]byte
 	binding  []byte
 	z        snp01.ZBit
 	count    uint64
 	received Received
+	store    CheckerStore
 	passed   []snp01.Note
 	seen     map[[32]byte]error // by SHA-256 of the record: a note listed again is the same note, checked once
 }
 
-// NewChecker returns the checker of order o, recording received keys in r.
-func NewChecker(o *Order, r Received) (*Checker, error) {
+// NewChecker returns the checker of order o (its ID set), recording received keys in r and its results in store
+// (nil: a new MemoryCheckerStore); it resumes from the results store holds for o.
+func NewChecker(o *Order, r Received, store CheckerStore) (*Checker, error) {
 	z, err := o.ZBit()
 	if err != nil {
 		return nil, err
@@ -106,14 +149,40 @@ func NewChecker(o *Order, r Received) (*Checker, error) {
 	if !ok {
 		return nil, fmt.Errorf("snp06: order binding invalid")
 	}
-	return &Checker{alg: o.G, identity: id, binding: b, z: z, count: o.Count, received: r, seen: make(map[[32]byte]error)}, nil
+	if store == nil {
+		store = &MemoryCheckerStore{}
+	}
+	c := &Checker{order: o.ID, alg: o.G, identity: id, binding: b, z: z, count: o.Count, received: r, store: store,
+		seen: make(map[[32]byte]error)}
+	done, err := store.Checked(o.ID)
+	if err != nil {
+		return nil, fmt.Errorf("snp06: load the checked notes: %w", err)
+	}
+	for _, n := range done {
+		h := sha256.Sum256(n.Record)
+		switch {
+		case n.Filled:
+			c.seen[h] = ErrOrderFilled
+		case n.Check >= 1 && n.Check <= 4:
+			c.seen[h] = []error{ErrNotAttributed, ErrNotOrdered, ErrTooSmall, ErrRedelivered}[n.Check-1]
+		default:
+			note, err := snp01.Verify(append([]byte(nil), n.Record...))
+			if err != nil {
+				return nil, fmt.Errorf("snp06: a counted note does not verify: %w", err)
+			}
+			c.seen[h] = nil
+			c.passed = append(c.passed, note)
+		}
+	}
+	return c, nil
 }
 
 // Check runs the delivery checks on one delivered record, in order: (1) SNP-01 record checks give ATTRIBUTED, (2)
 // algorithm, identity and binding equal the order's, (3) its Z-bit is at least the order's z, by target, (4) its
 // (algorithm, H) was never received before. A record seen before by this checker returns its first result and is
 // not counted again; a passing note after count passing ones returns ErrOrderFilled. Every ATTRIBUTED note's key is
-// recorded as received under its record's identity.
+// recorded as received under its record's identity. An error of the stores is returned as is, and the note is not
+// recorded as checked.
 func (c *Checker) Check(raw []byte) (snp01.Note, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -129,6 +198,20 @@ func (c *Checker) Check(raw []byte) (snp01.Note, error) {
 		return snp01.Note{}, err
 	}
 	n, err := c.check(append([]byte(nil), raw...)) // the note keeps its own copy of the bytes
+	cn := CheckedNote{Record: append([]byte(nil), raw...)}
+	var de *DeliveryError
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrOrderFilled):
+		cn.Filled = true
+	case errors.As(err, &de):
+		cn.Check = de.Check
+	default:
+		return snp01.Note{}, err // a store error: nothing recorded
+	}
+	if serr := c.store.AddChecked(c.order, cn); serr != nil {
+		return snp01.Note{}, fmt.Errorf("snp06: record a checked note: %w", serr)
+	}
 	c.seen[h] = err
 	if err != nil {
 		return snp01.Note{}, err

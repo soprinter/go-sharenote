@@ -57,7 +57,8 @@ var ErrKind = errors.New("snp08: wrong rumor kind")
 
 // ParseAsk reads a kind:1728 rumor. Every tag of the table must be well-formed: d 64 lowercase hex, expiration a
 // valid expiration (ParseExpiration), b lowercase hex, each relay a wss URL, want and z canonical Z-bits, g a lowercase ASCII id, identity a
-// valid x-only key, priority an integer; d, expiration and b are required and each tag but relay appears at most
+// valid x-only key, priority a number (a decimal without sign or leading zeros, at most 2^53 − 1; b at most 65535
+// bytes, empty for unbound notes); d, expiration and b are required and each tag but relay appears at most
 // once. The rumor's id is computed, not read.
 func ParseAsk(r *nip01.Event) (Ask, error) {
 	if r.Kind != KindAsk {
@@ -101,7 +102,7 @@ func ParseAsk(r *nip01.Event) (Ask, error) {
 			a.Expiration = n
 		case "b":
 			if !evt.IsLowerHex(v) || len(v) > 2*snp01.MaxField {
-				return bad("b is not lowercase hex")
+				return bad("b is not lowercase hex of at most 65535 bytes")
 			}
 			a.Binding, _ = hex.DecodeString(v)
 		case "relay":
@@ -134,11 +135,11 @@ func ParseAsk(r *nip01.Event) (Ask, error) {
 			}
 			a.Identity = v
 		case "priority":
-			p, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || strconv.FormatInt(p, 10) != v {
-				return bad("priority is not an integer")
+			p, ok := evt.ParseNumber(v)
+			if !ok {
+				return bad("priority is not a number: a decimal without sign or leading zeros, at most 2^53 - 1")
 			}
-			a.Priority = p
+			a.Priority = int64(p)
 		}
 	}
 	for _, req := range []string{"d", "expiration", "b"} {

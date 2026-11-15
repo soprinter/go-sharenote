@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -26,9 +27,12 @@ type Config struct {
 	Services map[string]Terms
 	// MaxOpen bounds the orders quoted or queued and not ended (0: no bound); one more is refused busy.
 	MaxOpen int
-	// QuoteTTL is how long a quote stays payable, in seconds: its expiration is now + QuoteTTL (at most the
-	// invoice's own expiry).
+	// QuoteTTL is how long a quote stays payable, in seconds, at least 1: its expiration is now + QuoteTTL, and the
+	// invoice's own expiry is at most that (SNP-06 §Paying, step 1).
 	QuoteTTL int64
+	// Store keeps the order book; nil is a new MemoryProviderStore. A provider over a store resumes where the last
+	// one over it stopped.
+	Store ProviderStore
 }
 
 // Action is what Decide decided for one received order rumor.
@@ -49,16 +53,18 @@ const (
 )
 
 // Decision is Decide's result. Order is set for Refuse past check 1, QuoteIt and Take; Cap, in Unit, when the
-// service prices the order's algorithm.
+// service prices the order's algorithm; QuoteExpiration, for QuoteIt, is the quote's expiration (now + QuoteTTL):
+// the invoice issued for it must expire at most then.
 type Decision struct {
-	Action Action
-	Reason Reason
-	Order  Order
-	Cap    *big.Int
-	Unit   string
+	Action          Action
+	Reason          Reason
+	Order           Order
+	Cap             *big.Int
+	Unit            string
+	QuoteExpiration int64
 }
 
-// Decide decides what one received kind:1724 rumor does — SNP-06 §The order, §Expiration and §Answers: held is
+// Decide decides what one received kind:1724 rumor does — SNP-06 §The order (checks 1–10), §Expiration and §Answers: held is
 // whether the provider holds an order with the rumor's id, open how many orders it has quoted or queued and not
 // ended. It is pure.
 func Decide(cfg *Config, held bool, r *nip01.Event, now int64, open int) Decision {
@@ -79,12 +85,16 @@ func Decide(cfg *Config, held bool, r *nip01.Event, now int64, open int) Decisio
 	if err := o.Validate(cfg.PubKey, cfg.Services); errors.As(err, &re) {
 		return Decision{Action: Refuse, Reason: re.Reason, Order: o}
 	}
+	a, _ := snp03.ParseAddress(o.Service) // Validate passed: a service of this provider
+	terms := cfg.Services[a.D]
+	if err := o.CheckHorizon(terms, now); errors.As(err, &re) {
+		return Decision{Action: Refuse, Reason: re.Reason, Order: o}
+	}
 	if cfg.MaxOpen > 0 && open >= cfg.MaxOpen {
 		return Decision{Action: Refuse, Reason: ReasonBusy, Order: o}
 	}
-	d := Decision{Action: QuoteIt, Order: o}
-	a, _ := snp03.ParseAddress(o.Service) // Validate passed: a service of this provider
-	if c, unit, ok := cfg.Services[a.D].Cap(&o); ok {
+	d := Decision{Action: QuoteIt, Order: o, QuoteExpiration: now + cfg.QuoteTTL}
+	if c, unit, ok := terms.Cap(&o); ok {
 		d.Cap, d.Unit = c, unit
 		if c.Sign() == 0 {
 			d.Action = Take
@@ -117,36 +127,118 @@ type Entry struct {
 	// Taken is false for a refused order.
 	Taken bool
 	// State is "" while quoted and unpaid.
-	State   State
-	Reason  Reason
-	Quote   *Quote
-	Paid    bool
-	Notes   []string
-	Ended   int64 // when it became done or failed
-	arrival int
+	State  State
+	Reason Reason
+	Quote  *Quote
+	Paid   bool
+	Notes  []string
+	Ended  int64 // when it became done or failed (refused orders: when refused)
+	// Arrival orders the entries as they arrived (1, 2, …): expiring quotes end in that order.
+	Arrival int64
 }
 
 func (e *Entry) open() bool { return e.Taken && !e.State.Final() }
 
-// InvoiceFunc issues the invoice of a quote due for d.Order (d.Cap in d.Unit when the service prices it). An error
-// leaves the order unanswered and not held: the customer's resend tries again.
+// InvoiceFunc issues the invoice of a quote due for d.Order (d.Cap in d.Unit when the service prices it), expiring at
+// most at d.QuoteExpiration. An error leaves the order unanswered and not held: the customer's resend tries again.
 type InvoiceFunc func(d Decision) (string, error)
 
-// Provider is a provider's order book (SNP-06 §The order, §Paying, §Statuses): it applies received orders through
-// Decide, issues quotes, matches payments, records notes and answers resends with the latest message. Methods
-// return the messages to send, each gift-wrapped to the order's customer. It is not safe for concurrent use.
-type Provider struct {
-	cfg      Config
-	orders   map[string]*Entry
-	arrivals int
+// ErrInvoiceExpiry is an issued invoice not in BOLT11 form or expiring after its quote: no quote is sent and the
+// order is not held (SNP-06 §Paying, step 1: the provider MUST NOT issue a longer one).
+var ErrInvoiceExpiry = errors.New("snp06: the invoice is not in BOLT11 form or expires after its quote")
+
+// ProviderStore keeps a provider's order book: every Entry it holds. Save writes an entry (new or changed), Delete
+// forgets one, Load returns all of them when a Provider starts.
+type ProviderStore interface {
+	Load() ([]Entry, error)
+	Save(e Entry) error
+	Delete(id string) error
 }
 
-// NewProvider returns an order book for cfg.
-func NewProvider(cfg Config) (*Provider, error) {
-	if len(cfg.PubKey) != 64 || cfg.QuoteTTL < 0 || cfg.MaxOpen < 0 {
-		return nil, fmt.Errorf("snp06: provider config: pubkey, quote TTL and max open")
+// MemoryProviderStore is an in-memory ProviderStore. It is safe for concurrent use.
+type MemoryProviderStore struct {
+	mu      sync.Mutex
+	entries map[string]Entry
+}
+
+// Load implements ProviderStore.
+func (m *MemoryProviderStore) Load() ([]Entry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Entry, 0, len(m.entries))
+	for _, e := range m.entries {
+		out = append(out, cloneEntry(e))
 	}
-	return &Provider{cfg: cfg, orders: map[string]*Entry{}}, nil
+	return out, nil
+}
+
+// Save implements ProviderStore.
+func (m *MemoryProviderStore) Save(e Entry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.entries == nil {
+		m.entries = map[string]Entry{}
+	}
+	m.entries[e.ID] = cloneEntry(e)
+	return nil
+}
+
+// Delete implements ProviderStore.
+func (m *MemoryProviderStore) Delete(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.entries, id)
+	return nil
+}
+
+func cloneEntry(e Entry) Entry {
+	e.Notes = append([]string(nil), e.Notes...)
+	e.Order.Relays = append([]string(nil), e.Order.Relays...)
+	if e.Quote != nil {
+		q := *e.Quote
+		e.Quote = &q
+	}
+	return e
+}
+
+// Provider is a provider's order book (SNP-06 §The order, §Paying, §Statuses): it applies received orders through
+// Decide, issues quotes, matches payments, records notes and answers resends with the latest message. It writes
+// every change to its store before returning, so a Provider over the same store resumes exactly. Methods return the
+// messages to send, each gift-wrapped to the order's customer, and the store's error. It is not safe for concurrent
+// use.
+type Provider struct {
+	cfg      Config
+	store    ProviderStore
+	orders   map[string]*Entry
+	arrivals int64
+}
+
+// NewProvider returns an order book for cfg, loaded from cfg.Store.
+func NewProvider(cfg Config) (*Provider, error) {
+	if len(cfg.PubKey) != 64 || cfg.QuoteTTL < 1 || cfg.MaxOpen < 0 {
+		return nil, fmt.Errorf("snp06: provider config: pubkey, quote TTL (at least 1) and max open")
+	}
+	p := &Provider{cfg: cfg, store: cfg.Store, orders: map[string]*Entry{}}
+	if p.store == nil {
+		p.store = &MemoryProviderStore{}
+	}
+	entries, err := p.store.Load()
+	if err != nil {
+		return nil, fmt.Errorf("snp06: load the order book: %w", err)
+	}
+	for i := range entries {
+		e := cloneEntry(entries[i])
+		p.orders[e.ID] = &e
+		p.arrivals = max(p.arrivals, e.Arrival)
+	}
+	return p, nil
+}
+
+func (p *Provider) save(e *Entry) error {
+	if err := p.store.Save(cloneEntry(*e)); err != nil {
+		return fmt.Errorf("snp06: save order %s: %w", e.ID, err)
+	}
+	return nil
 }
 
 func (p *Provider) openCount() int {
@@ -183,25 +275,31 @@ func (p *Provider) byArrival() []*Entry {
 	for _, e := range p.orders {
 		out = append(out, e)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].arrival < out[j].arrival })
+	sort.Slice(out, func(i, j int) bool { return out[i].Arrival < out[j].Arrival })
 	return out
 }
 
 // Expire ends, at now, every order whose quote expired unpaid: failed, unpaid. Every other method runs it first.
-func (p *Provider) Expire(now int64) []Message {
+func (p *Provider) Expire(now int64) ([]Message, error) {
 	var out []Message
 	for _, e := range p.byArrival() {
 		if e.Quote != nil && !e.Paid && e.State == "" && e.Quote.Expiration <= now {
 			out = append(out, p.end(e, Failed, ReasonUnpaid, now))
+			if err := p.save(e); err != nil {
+				return out, err
+			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // Receive applies a received kind:1724 rumor (already unwrapped, its seal author checked) at now. When a quote is
 // due, issue makes its invoice; its error is returned with the messages so far, and the order is not held.
 func (p *Provider) Receive(r *nip01.Event, now int64, issue InvoiceFunc) ([]Message, error) {
-	out := p.Expire(now)
+	out, err := p.Expire(now)
+	if err != nil {
+		return out, err
+	}
 	id := evt.ID(r)
 	e, held := p.orders[id]
 	d := Decide(&p.cfg, held, r, now, p.openCount())
@@ -213,88 +311,101 @@ func (p *Provider) Receive(r *nip01.Event, now int64, issue InvoiceFunc) ([]Mess
 	case Repeat:
 		return append(out, p.latest(e, now)), nil
 	case Refuse:
-		p.add(fresh)
-		return append(out, p.end(fresh, Failed, d.Reason, now)), nil
+		m := p.end(fresh, Failed, d.Reason, now)
+		return append(out, m), p.add(fresh)
 	case Take:
 		fresh.Order, fresh.Taken, fresh.State = d.Order, true, Queued
-		p.add(fresh)
-		return append(out, p.status(fresh, now)), nil
+		return append(out, p.status(fresh, now)), p.add(fresh)
 	case QuoteIt:
 		inv, err := issue(d)
 		if err != nil {
 			return out, fmt.Errorf("snp06: issue an invoice: %w", err)
 		}
+		if !InvoiceWithin(inv, d.QuoteExpiration) {
+			return out, ErrInvoiceExpiry
+		}
 		fresh.Order, fresh.Taken = d.Order, true
-		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: id, Invoice: inv, Expiration: now + p.cfg.QuoteTTL}
+		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: id, Invoice: inv, Expiration: d.QuoteExpiration}
 		fresh.Quote.Rumor()
-		p.add(fresh)
-		return append(out, p.latest(fresh, now)), nil
+		return append(out, p.latest(fresh, now)), p.add(fresh)
 	}
 	return out, fmt.Errorf("snp06: action %d", d.Action)
 }
 
-func (p *Provider) add(e *Entry) {
+func (p *Provider) add(e *Entry) error {
 	p.arrivals++
-	e.arrival = p.arrivals
+	e.Arrival = p.arrivals
 	p.orders[e.ID] = e
+	return p.save(e)
 }
 
 // Paid records a payment matched to the order's invoice (by its payment hash): the order is queued. A payment for
 // an order not quoted, already paid or ended changes nothing.
-func (p *Provider) Paid(id string, now int64) []Message {
-	out := p.Expire(now)
+func (p *Provider) Paid(id string, now int64) ([]Message, error) {
+	out, err := p.Expire(now)
 	e, ok := p.orders[id]
-	if !ok || e.Quote == nil || e.Paid || e.State != "" {
-		return out
+	if err != nil || !ok || e.Quote == nil || e.Paid || e.State != "" {
+		return out, err
 	}
 	e.Paid, e.State = true, Queued
-	return append(out, p.status(e, now))
+	return append(out, p.status(e, now)), p.save(e)
 }
 
 // Start marks a queued order as being mined.
-func (p *Provider) Start(id string, now int64) []Message {
-	out := p.Expire(now)
+func (p *Provider) Start(id string, now int64) ([]Message, error) {
+	out, err := p.Expire(now)
 	e, ok := p.orders[id]
-	if !ok || e.State != Queued {
-		return out
+	if err != nil || !ok || e.State != Queued {
+		return out, err
 	}
 	e.State = Mining
-	return append(out, p.status(e, now))
+	return append(out, p.status(e, now)), p.save(e)
 }
 
 // Mined adds one note mined for an order being mined; with count notes it is done. Publish each note to the
 // order's relays as kind:1723 too.
-func (p *Provider) Mined(id string, record []byte, now int64) []Message {
-	out := p.Expire(now)
+func (p *Provider) Mined(id string, record []byte, now int64) ([]Message, error) {
+	out, err := p.Expire(now)
 	e, ok := p.orders[id]
-	if !ok || e.State != Mining {
-		return out
+	if err != nil || !ok || e.State != Mining {
+		return out, err
 	}
 	e.Notes = append(e.Notes, hex.EncodeToString(record))
+	var m Message
 	if uint64(len(e.Notes)) >= e.Order.Count {
-		return append(out, p.end(e, Done, "", now))
+		m = p.end(e, Done, "", now)
+	} else {
+		m = p.status(e, now)
 	}
-	return append(out, p.status(e, now))
+	return append(out, m), p.save(e)
 }
 
 // Stop ends a taken order that is not ended: failed with reason (stopped by the operator, or unavailable).
-func (p *Provider) Stop(id string, reason Reason, now int64) []Message {
-	out := p.Expire(now)
+func (p *Provider) Stop(id string, reason Reason, now int64) ([]Message, error) {
+	out, err := p.Expire(now)
 	e, ok := p.orders[id]
-	if !ok || !e.Taken || e.State.Final() || (reason != ReasonStopped && reason != ReasonUnavailable) {
-		return out
+	if err != nil || !ok || !e.Taken || e.State.Final() || (reason != ReasonStopped && reason != ReasonUnavailable) {
+		return out, err
 	}
-	return append(out, p.end(e, Failed, reason, now))
+	m := p.end(e, Failed, reason, now)
+	return append(out, m), p.save(e)
 }
 
-// Forget drops every order whose expiration has come (at or before now), unless it was taken and is not ended, or
-// ended less than Keep ago.
-func (p *Provider) Forget(now int64) {
-	for id, e := range p.orders {
-		if e.Expiration <= now && (!e.Taken || e.State.Final() && e.Ended+keepSeconds <= now) {
-			delete(p.orders, id)
+// Forget drops every order it may forget at now (SNP-06 §Expiration): a refused one at its expiration or
+// RefusedKeep seconds after its refusal, whichever comes first; a taken one once its expiration has come and it
+// ended at least Keep ago. A resend of a forgotten order is a new order.
+func (p *Provider) Forget(now int64) error {
+	for _, e := range p.byArrival() {
+		refused := !e.Taken && min(e.Expiration, e.Ended+RefusedKeep) <= now
+		ended := e.Taken && e.Expiration <= now && e.State.Final() && e.Ended+keepSeconds <= now
+		if refused || ended {
+			if err := p.store.Delete(e.ID); err != nil {
+				return fmt.Errorf("snp06: forget order %s: %w", e.ID, err)
+			}
+			delete(p.orders, e.ID)
 		}
 	}
+	return nil
 }
 
 // Get returns the provider's record of an order.
@@ -303,7 +414,7 @@ func (p *Provider) Get(id string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	return *e, true
+	return cloneEntry(*e), true
 }
 
 // Open returns how many orders are quoted or queued and not ended.

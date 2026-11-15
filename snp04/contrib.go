@@ -38,6 +38,9 @@ func (c *Contribution) Count() int { return c.tally.Count() }
 func (c *Contribution) ZBit() (snp01.ZBit, error) { return c.tally.ZBit() }
 
 // Contributions groups notes that answer one offer by identity, each (algorithm, H) once (SNP-04 §Contributions).
+// It does not know when the issuer first saw a note: for the reward, the issuer applies the window itself, adding
+// only notes for which CountsForReward holds (first seen at or after publishing the offer and before closes). It
+// keeps its state in memory; it can be rebuilt from the offer's relays.
 type Contributions struct {
 	offer *Offer
 	by    map[[32]byte]*Contribution

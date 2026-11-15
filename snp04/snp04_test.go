@@ -32,6 +32,11 @@ type vecFile struct {
 		Rule, Case string
 		Offer      nip01.Event
 	} `json:"invalid_offers"`
+	OfferEdges []struct {
+		Case  string
+		Offer nip01.Event
+		Valid bool
+	} `json:"offer_edges"`
 	Notes        []noteCase
 	NotAnswering []noteCase `json:"not_answering"`
 	Duplicate    struct{ Case, Record string }
@@ -97,6 +102,19 @@ func TestVectorInvalidOffers(t *testing.T) {
 		_, err := ParseOffer(&c.Offer)
 		if got := RuleOf(err); string(got) != c.Rule {
 			t.Errorf("%s: %v, want rule %q", c.Case, err, c.Rule)
+		}
+	}
+}
+
+// closes (at most 2^53 - 1) and reward (unbounded) at the edges of their rules.
+func TestVectorOfferEdges(t *testing.T) {
+	v := load(t)
+	if len(v.OfferEdges) == 0 {
+		t.Fatal("no offer_edges")
+	}
+	for _, c := range v.OfferEdges {
+		if _, err := ParseOffer(&c.Offer); (err == nil) != c.Valid {
+			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
 		}
 	}
 }

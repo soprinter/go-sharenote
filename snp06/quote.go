@@ -64,7 +64,7 @@ var (
 	ErrQuoteInvalid  = &QuoteError{Reason: "invalid"}       // not a valid quote rumor
 	ErrPaidBefore    = &QuoteError{Reason: "paid-before"}   // a quote was paid for this order, or it is taken
 	ErrQuoteExpiring = &QuoteError{Reason: "expiring"}      // within the margin of, or past, its expiration
-	ErrInvoice       = &QuoteError{Reason: "invoice"}       // no amount, another network, or malformed
+	ErrInvoice       = &QuoteError{Reason: "invoice"}       // no amount, another network, malformed, or expiring after the quote
 	ErrQuoteUnit     = &QuoteError{Reason: "unit"}          // priced in a unit other than sat or msat
 	ErrOverCap       = &QuoteError{Reason: "over-cap"}      // more than the announced cap
 )
@@ -87,7 +87,8 @@ func CapMsat(t Terms, o *Order) (*big.Int, bool, error) {
 
 // CheckQuote is the customer's check of a quote rumor for its order o before paying it (SNP-06 §Paying, step 2):
 // from o's provider and naming o; a valid quote; no quote paid for o before (paidBefore); not within margin seconds
-// of its expiration or past it; an invoice with an amount on network (a BOLT11 prefix: lnbc, lntb, lntbs, lnbcrt);
+// of its expiration or past it; an invoice with an amount on network (a BOLT11 prefix: lnbc, lntb, lntbs, lnbcrt),
+// in BOLT11 form and expiring no later than the quote (InvoiceWithin);
 // and, when terms — those of the announcement version o names — price o's algorithm, a price in sat or msat and an
 // amount of at most the cap. The amount is read from the invoice's human-readable part (snp05.InvoiceMsat). It
 // returns the quote to pay, or a *QuoteError.
@@ -106,7 +107,7 @@ func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, network st
 		return Quote{}, ErrQuoteExpiring
 	}
 	msat, ok := snp05.InvoiceMsat(q.Invoice, network)
-	if !ok || msat == nil {
+	if !ok || msat == nil || !InvoiceWithin(q.Invoice, q.Expiration) {
 		return Quote{}, ErrInvoice
 	}
 	ceiling, priced, err := CapMsat(t, o)

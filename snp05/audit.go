@@ -23,7 +23,7 @@ const (
 	Omission     FindingKind = "omission"                // a note that answers the offer, on its relays before the cutoff, is not listed
 	Late         FindingKind = "late"                    // a note that answers the offer, not known on its relays before the cutoff, is not listed
 	Consistent   FindingKind = "consistent"              // no finding
-	Equivocation FindingKind = "equivocated"             // see Equivocated
+	Equivocation FindingKind = "equivocated"             // see Equivocates
 )
 
 // Finding is one audit outcome; Key names the note for Omission, Late, FalseNotes and Unverified.
@@ -114,7 +114,14 @@ type pooled struct {
 //     a listed note found nowhere leaves the receipt unverified instead;
 //   - each found note that answers the offer and is not listed is an omission when shown on the offer's relays before
 //     the receipt's Cutoff, else late: no auditor can know when the issuer first saw it.
+//
+// An auditor holding several receipts of the offer audits each with AuditAt at their LatestCutoff.
 func Audit(o *snp04.Offer, r *Receipt, found []Found) *Report {
+	return AuditAt(o, r, found, Cutoff(o, r))
+}
+
+// AuditAt is Audit with omissions and late notes judged against cutoff instead of the receipt's own Cutoff.
+func AuditAt(o *snp04.Offer, r *Receipt, found []Found, cutoff uint64) *Report {
 	rep := &Report{}
 	add := func(k FindingKind, key snp01.Key) { rep.Findings = append(rep.Findings, Finding{Kind: k, Key: key}) }
 	if r.Reward.Amount.Cmp(o.Reward.Amount) != 0 || r.Reward.Unit != o.Reward.Unit {
@@ -165,7 +172,6 @@ func Audit(o *snp04.Offer, r *Receipt, found []Found) *Report {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
-	cutoff := Cutoff(o, r)
 	for _, k := range keys {
 		p := pool[k]
 		switch {

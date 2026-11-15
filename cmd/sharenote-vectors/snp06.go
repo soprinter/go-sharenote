@@ -91,30 +91,30 @@ type scriptStep struct {
 func providerStep(p *snp06.Provider, s scriptStep) ([]any, error) {
 	in := s.Input
 	var out []snp06.Message
+	var err error
 	switch in.Kind {
 	case "order":
-		var err error
-		if out, err = p.Receive(in.Rumor, in.Now, func(snp06.Decision) (string, error) { return in.Invoice, nil }); err != nil {
-			return nil, err
-		}
+		out, err = p.Receive(in.Rumor, in.Now, func(snp06.Decision) (string, error) { return in.Invoice, nil })
 	case "paid":
-		out = p.Paid(in.Order, in.Now)
+		out, err = p.Paid(in.Order, in.Now)
 	case "start":
-		out = p.Start(in.Order, in.Now)
+		out, err = p.Start(in.Order, in.Now)
 	case "mined":
-		raw, err := unhex(in.Record)
-		if err != nil {
-			return nil, err
+		var raw []byte
+		if raw, err = unhex(in.Record); err == nil {
+			out, err = p.Mined(in.Order, raw, in.Now)
 		}
-		out = p.Mined(in.Order, raw, in.Now)
 	case "stop":
-		out = p.Stop(in.Order, snp06.Reason(in.Reason), in.Now)
+		out, err = p.Stop(in.Order, snp06.Reason(in.Reason), in.Now)
 	case "tick":
-		out = p.Expire(in.Now)
+		out, err = p.Expire(in.Now)
 	case "forget":
-		p.Forget(in.Now)
+		err = p.Forget(in.Now)
 	default:
 		return nil, fmt.Errorf("step kind %q", in.Kind)
+	}
+	if err != nil {
+		return nil, err
 	}
 	msgs := []any{}
 	for _, m := range out {
@@ -131,7 +131,7 @@ func quoteOut(err error) obj {
 	return obj{"pay": err == nil, "reason": nil}
 }
 
-func customerStep(c *snp06.Customer, s scriptStep) any {
+func customerStep(c *snp06.Customer, s scriptStep) (any, error) {
 	switch s.Input.Kind {
 	case "quote":
 		_, err := c.Quote(s.Input.Rumor, s.Input.Now)
@@ -140,14 +140,16 @@ func customerStep(c *snp06.Customer, s scriptStep) any {
 			delete(out, "reason")
 		}
 		out["state"] = string(c.Phase())
-		return out
+		return out, nil
 	case "paid":
-		c.Paid()
-		return obj{"state": string(c.Phase())}
+		if err := c.Paid(); err != nil {
+			return nil, err
+		}
+		return obj{"state": string(c.Phase())}, nil
 	}
-	res, ok := c.Status(s.Input.Rumor)
-	if !ok {
-		return nil
+	res, ok, err := c.Status(s.Input.Rumor)
+	if err != nil || !ok {
+		return nil, err
 	}
 	checks := []any{}
 	for _, n := range res.Notes {
@@ -157,7 +159,7 @@ func customerStep(c *snp06.Customer, s scriptStep) any {
 	if res.Reason != "" {
 		out["reason"] = string(res.Reason)
 	}
-	return out
+	return out, nil
 }
 
 func snp06File(b []byte) (obj, error) {
@@ -176,6 +178,12 @@ func snp06File(b []byte) (obj, error) {
 			QuoteTTL int64        `json:"quote_ttl"`
 			Steps    []scriptStep `json:"steps"`
 		} `json:"provider_script"`
+		ProviderInvoices []struct {
+			Case     string `json:"case"`
+			Invoice  string `json:"invoice"`
+			Now      int64  `json:"now"`
+			QuoteTTL int64  `json:"quote_ttl"`
+		} `json:"provider_invoices"`
 		Quotes []struct {
 			Case         string      `json:"case"`
 			Quote        nip01.Event `json:"quote"`
@@ -259,7 +267,7 @@ func snp06File(b []byte) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		if customers[name], err = snp06.NewCustomer(&co, main, recv, v.CustomerScript.Network, v.CustomerScript.Margin); err != nil {
+		if customers[name], err = snp06.NewCustomer(&co, main, recv, v.CustomerScript.Network, v.CustomerScript.Margin, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -269,10 +277,14 @@ func snp06File(b []byte) (obj, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: no order %q", s.Case, s.Order)
 		}
-		cSteps = append(cSteps, obj{"case": s.Case, "result": customerStep(c, s)})
+		res, err := customerStep(c, s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Case, err)
+		}
+		cSteps = append(cSteps, obj{"case": s.Case, "result": res})
 	}
 	dRecv := &snp06.MemoryReceived{}
-	ch, err := snp06.NewChecker(&o, dRecv)
+	ch, err := snp06.NewChecker(&o, dRecv, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +299,7 @@ func snp06File(b []byte) (obj, error) {
 	for _, r := range v.Rejected {
 		o10 := o
 		o10.Count = 10
-		fresh, err := snp06.NewChecker(&o10, dRecv)
+		fresh, err := snp06.NewChecker(&o10, dRecv, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -297,6 +309,14 @@ func snp06File(b []byte) (obj, error) {
 		}
 		rejected = append(rejected, obj{"case": r.Case, "check": check})
 	}
-	return obj{"order": order, "decisions": decisions, "provider_script": pSteps, "quotes": quotes, "statuses": statuses,
+	invoices := []any{}
+	for _, c := range v.ProviderInvoices {
+		var expiry any
+		if e, ok := snp06.InvoiceExpiry(c.Invoice); ok {
+			expiry = e.Int64()
+		}
+		invoices = append(invoices, obj{"case": c.Case, "expiry": expiry, "ok": snp06.InvoiceWithin(c.Invoice, c.Now+c.QuoteTTL)})
+	}
+	return obj{"order": order, "decisions": decisions, "provider_script": pSteps, "provider_invoices": invoices, "quotes": quotes, "statuses": statuses,
 		"customer_script": cSteps, "delivered": delivered, "rejected": rejected}, nil
 }

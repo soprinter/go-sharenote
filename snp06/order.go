@@ -23,6 +23,12 @@ const (
 // MaxBinding is the largest binding an order may ask for, in bytes.
 const MaxBinding = 1024
 
+// MaxRelays is the most relay tags an order may carry (SNP-06 §The order, check 8).
+const MaxRelays = 8
+
+// RefusedKeep is how long, at most, a provider keeps an order it refused: 10 minutes, or until its expiration.
+const RefusedKeep = 600
+
 // MaxNumber is the largest count or expiration: 2^53 − 1, exact in every common integer type.
 const MaxNumber = 1<<53 - 1
 
@@ -40,6 +46,7 @@ const (
 	ReasonInvalidIdentity  Reason = "invalid-identity"
 	ReasonInvalidBinding   Reason = "invalid-binding"
 	ReasonInvalidRelays    Reason = "invalid-relays"
+	ReasonOverLimit        Reason = "over-limit"
 	ReasonBusy             Reason = "busy"
 	ReasonUnpaid           Reason = "unpaid"
 	ReasonStopped          Reason = "stopped"
@@ -50,7 +57,7 @@ const (
 func (r Reason) Valid() bool {
 	switch r {
 	case ReasonInvalidTag, ReasonUnknownService, ReasonUnknownAlgorithm, ReasonZTooLarge, ReasonCountOutOfRange,
-		ReasonInvalidIdentity, ReasonInvalidBinding, ReasonInvalidRelays, ReasonBusy, ReasonUnpaid, ReasonStopped,
+		ReasonInvalidIdentity, ReasonInvalidBinding, ReasonInvalidRelays, ReasonOverLimit, ReasonBusy, ReasonUnpaid, ReasonStopped,
 		ReasonUnavailable:
 		return true
 	}
@@ -65,16 +72,26 @@ type Price struct {
 }
 
 // Terms are what a provider announces for one service (SNP-03 kind:31724): the largest Z-bit per algorithm (`g`),
-// the most notes per order (`max`) and, optionally, a price per algorithm.
+// the most notes per order (`max`), how far ahead of its receipt an order may expire (`horizon`, seconds; 0 means
+// snp03.DefaultHorizon) and, optionally, a price per algorithm.
 type Terms struct {
 	Largest map[string]snp01.ZBit
 	Max     uint64
+	Horizon uint64
 	Prices  map[string]Price
+}
+
+// HorizonSeconds is the terms' horizon, snp03.DefaultHorizon when unset.
+func (t Terms) HorizonSeconds() uint64 {
+	if t.Horizon == 0 {
+		return snp03.DefaultHorizon
+	}
+	return t.Horizon
 }
 
 // TermsOf returns the terms of a parsed provider announcement.
 func TermsOf(p *snp03.Provider) Terms {
-	t := Terms{Largest: map[string]snp01.ZBit{}, Max: p.MaxNotes, Prices: map[string]Price{}}
+	t := Terms{Largest: map[string]snp01.ZBit{}, Max: p.MaxNotes, Horizon: p.Horizon, Prices: map[string]Price{}}
 	for _, m := range p.Mined {
 		t.Largest[m.Algorithm] = m.Largest
 	}
@@ -299,7 +316,8 @@ func (o *Order) Validate(provider string, services map[string]Terms) error {
 	return o.ValidateTerms(t)
 }
 
-// ValidateTerms runs checks 3–8 of SNP-06 §The order against one service's terms.
+// ValidateTerms runs checks 3–8 of SNP-06 §The order against one service's terms. Check 9 (the horizon) needs the
+// time the order is received: CheckHorizon.
 func (o *Order) ValidateTerms(t Terms) error {
 	largest, ok := t.Largest[o.G]
 	if !ok {
@@ -321,10 +339,22 @@ func (o *Order) ValidateTerms(t Terms) error {
 	if _, ok := o.BindingBytes(); !ok {
 		return refuse(ReasonInvalidBinding, "binding is not lowercase hex of even length, 1 to %d bytes", MaxBinding)
 	}
+	if len(o.Relays) > MaxRelays {
+		return refuse(ReasonInvalidRelays, "%d relay tags, at most %d", len(o.Relays), MaxRelays)
+	}
 	for _, r := range o.Relays {
 		if !evt.IsWSS(r) {
 			return refuse(ReasonInvalidRelays, "relay %q is not a wss:// URL", r)
 		}
+	}
+	return nil
+}
+
+// CheckHorizon is check 9 of SNP-06 §The order: the order's expiration is at most the terms' horizon after now, the
+// time the provider receives it; else a *RefusalError over-limit.
+func (o *Order) CheckHorizon(t Terms, now int64) error {
+	if o.Expiration-now > int64(t.HorizonSeconds()) {
+		return refuse(ReasonOverLimit, "expiration %d is more than %d s after %d", o.Expiration, t.HorizonSeconds(), now)
 	}
 	return nil
 }

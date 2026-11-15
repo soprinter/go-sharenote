@@ -74,12 +74,15 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `expiration_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind.
 - `provider_url`: per case, `{"case", "valid"}` — the announcement parsed by its kind (a provider with a `url` is not
   valid).
+- `tag_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind (`max`, `horizon`, `price`, `fee`,
+  `min` at their bounds; `g` and `price` twice for one algorithm).
 
 ### `snp04.json`
 
 - `offer`: `{"valid", "mode", "algorithm", "z", "reward": [amount, unit] | null}`; `mode` is `offer`, `target` or
   `via`.
 - `invalid_offers`: per case, `{"case", "rule"}` — the first rule broken, in the spec's words (the vector's `rule`).
+- `offer_edges`: per case, `{"case", "valid"}` — the offer parsed (`closes` at most 2^53 − 1, `reward` unbounded).
 - `notes`: per case, `{"worker", "answers", "H"}`.
 - `not_answering`: per case, `{"case", "answers", "fails"}` — `fails` the answer check, in the spec's words.
 - `duplicate`: `{"counted"}` — whether adding it after `notes` counts it again.
@@ -96,6 +99,10 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   finding kinds with each relay note shown at the case's `shown_at` (`null`: unknown).
 - `malformed`: per case, `{"case", "malformed"}` — the receipt parsed against the case's `offer`, else the file's.
 - `equivocation`: `{"equivocated", "second_receipt_alone": [kind…]}`.
+- `equivocation_pairs`: per case, `{"case", "equivocation", "cutoff", "findings": [[kind…], [kind…]]}` — whether the
+  two receipts equivocate (`reward`, `pay` or `n` differ as sets, or their cutoffs differ), the latest of their
+  cutoffs (a number), and each receipt's finding kinds audited against it, each relay note shown at the case's
+  `shown_at`.
 - `destination_request`: `{"owed_msat", "invoices": [{"case", "pay"}…]}` — `owed_msat` a number from the parsed
   request (its id computed first); `pay` when the HRP is on `lnbc` and for exactly the amount owed.
 
@@ -109,6 +116,9 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `provider_script`: per step, `{"case", "messages"}` — one order book (`max_open`, `quote_ttl`), the steps fed in
   order; `messages` as the vectors write them: a quote `{"kind": 1725, "e", "invoice", "expiration"}`, a status
   `{"kind": 1731, "e", "state", "notes"}` plus `"reason"` when failed.
+- `provider_invoices`: per case, `{"case", "expiry", "ok"}` — the invoice's own expiry (BOLT11 timestamp plus its
+  first `x`, 3600 without one; `null` when not in form) and whether a provider may quote with it at `now` (expiry at
+  most `now + quote_ttl`).
 - `quotes`: per case, `{"case", "pay", "reason"}` — the customer's quote check for `order` under the case's
   announcement; `reason` `null` when paid.
 - `statuses`: per case, `{"case", "valid"}`.
@@ -136,6 +146,9 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   (string), `reason` that it carries. A `mined` step is one note of that weight; a weight below 1z00's is no note
   and changes nothing. Once an ask has notes, every status for it carries `progress`. A `forget` step forgets every
   ended ask whose expiration has come (expiration ≤ `now`) and has no statuses.
+- `ask_edges`: per case, `{"case", "valid"}` — the ask rumor parsed (well-formed, or `invalid-tag`).
+- `report_requests`: per case, `{"case", "answer"}` — `valid`, `invalid` or `expired` at the case's `now`.
+- `reports`: per case, `{"case", "valid"}` — the report parsed.
 
 ### `snp09.json`
 
@@ -152,6 +165,10 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `payments`: per case, `{"case", "status", "error", "check"}` — run in order against one spent-set, with `size` and
   `now_epoch` as given; `status` 200 or 402, `error` the `Sharenote-Error` value or `null`, `check` the check (1–10)
   that answered or `null`.
+- `keyed`: per call, `{"case", "status", "error", "check"}` — one verifier for the file's `origin` with the keyed
+  price, its own spent-set, the calls in order (notes, `auth` as `Sharenote-Auth`, `target`, `method`, `body`, `now`).
+- `sessions`: per call, `{"case", "status", "error", "issued", "covered"}` — one service with the session price, its
+  own spent-set and session store; a call sends the token issued by call `token_from`, or `token`, or none.
 - `no_price`: `{"status", "mcp", "calls"}` — `status` the HTTP status of a service with no price (503) and `mcp` the
   JSON-RPC error the SDK builds for it; `calls`, per case `{"case", "status", "price_header"}`, run in order on one
   epoch state (`e0`, `period`) and one spent-set: 503 once no epoch can be advertised, paid or not, else the price
@@ -173,6 +190,11 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `origin` | `url` | `origin` (`null` when the URL is not payable: SNP-09, RFC 3986, https with a domain-name host) |
 | `price` | `header` (a list of header lines) | `valid`, and when valid `prices`, `epoch`, `until`, `period`, `max`, `size`, `keyed`, `session`, `header` — the offer re-serialized (`size` only when not 256), `mcp` — the MCP `data.prices` array the SDK builds for that offer |
 | `provider`, `nsp`, `pay` | `event` | `valid` |
+| `offer` | `event` | `valid` — an SNP-04 offer |
+| `receipt` | `receipt`, `offer` | `malformed` — the receipt parsed against the offer |
+| `ask` | `rumor` | `valid` — an SNP-08 ask, well-formed |
+| `report` | `rumor` | `valid` — an SNP-08 report |
+| `caller_proof` | `notes` (record hex), `auth`, `origin`, `target`, `method`, `body` (hex or `null`), `now` | `ok` — the notes share one identity and `auth` is a valid `Sharenote-Auth` of it for the call (SNP-09 §Caller proof) |
 | `withdrawal` | `announcement`, `deletions`, `now` | `withdrawn`, `expired`, `live` — as `withdrawal` of `snp03.json` |
 | `deletion` | `event` | `valid` — a validly signed `kind:5`; `addresses` — the announcement addresses of its own key its `a` tags name, deduplicated, in order (`null` when not valid) |
 | `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |

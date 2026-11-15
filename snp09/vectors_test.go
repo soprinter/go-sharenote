@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -84,39 +83,8 @@ type scheduleEdge struct {
 	}
 }
 
-// memSpent is an in-memory SpentSet.
-type memSpent struct {
-	mu sync.Mutex
-	m  map[[32]byte]bool
-}
-
-func (s *memSpent) ContainsAny(_ context.Context, keys [][32]byte) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, k := range keys {
-		if s.m[k] {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (s *memSpent) AddAll(_ context.Context, keys [][32]byte) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.m == nil {
-		s.m = map[[32]byte]bool{}
-	}
-	for _, k := range keys {
-		if s.m[k] {
-			return false, nil
-		}
-	}
-	for _, k := range keys {
-		s.m[k] = true
-	}
-	return true, nil
-}
+// memSpent is the memory SpentSet the tests use.
+type memSpent = MemorySpentSet
 
 func load(t *testing.T) vecFile {
 	var v vecFile
@@ -177,6 +145,155 @@ func TestVectorsPayments(t *testing.T) {
 			t.Errorf("%s: %v, want %s at check %v", c.Case, err, *c.Error, *c.Check)
 		}
 	}
+}
+
+func outcome(err error) (int, string, int) {
+	var r *Refusal
+	switch {
+	case err == nil:
+		return 200, "", 0
+	case errors.As(err, &r):
+		return 402, r.Reason, r.Check
+	case errors.Is(err, ErrUnpaid):
+		return 402, "", 0
+	}
+	return -1, err.Error(), 0
+}
+
+func strOf(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func intOf(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+// TestVectorsKeyed runs the keyed calls in order on one keyed verifier: each caller proof checked (check 9).
+func TestVectorsKeyed(t *testing.T) {
+	var v struct {
+		Origin string
+		Keyed  struct {
+			PriceHeader string `json:"price_header"`
+			Calls       []struct {
+				Case, Auth, Target, Method string
+				Notes                      []string
+				Body                       *string
+				Now                        int64
+				Status                     int
+				Error                      *string
+				Check                      *int
+			}
+		}
+	}
+	vectors.Load(t, "snp09.json", &v)
+	o, err := ParsePrice(v.Keyed.PriceHeader)
+	if err != nil || !o.Keyed || len(v.Keyed.Calls) == 0 {
+		t.Fatal(err)
+	}
+	ver := &Verifier{Origin: v.Origin, Spent: &MemorySpentSet{}}
+	for _, c := range v.Keyed.Calls {
+		call := &Call{Notes: c.Notes, Auth: c.Auth, Target: c.Target, Method: c.Method}
+		if c.Body != nil {
+			call.Body, _ = hex.DecodeString(*c.Body)
+		}
+		_, err := ver.Pay(context.Background(), &o, Window{Epoch: o.Epoch, Accepting: true}, call, time.Unix(c.Now, 0))
+		if st, e, ch := outcome(err); st != c.Status || e != strOf(c.Error) || ch != intOf(c.Check) {
+			t.Errorf("%s: %d %q %d (%v)", c.Case, st, e, ch, err)
+		}
+	}
+}
+
+// TestVectorsSessions runs the calls of a service with sessions in order on one spent-set and one session store.
+func TestVectorsSessions(t *testing.T) {
+	var v struct {
+		Origin   string
+		Sessions struct {
+			PriceHeader string `json:"price_header"`
+			Calls       []struct {
+				Case            string
+				Now             int64
+				Notes           []string
+				Token           *string
+				TokenFrom       *int `json:"token_from"`
+				Status          int
+				Error           *string
+				Issued, Covered bool
+			}
+		}
+	}
+	vectors.Load(t, "snp09.json", &v)
+	o, err := ParsePrice(v.Sessions.PriceHeader)
+	if err != nil || o.Session != 600 || len(v.Sessions.Calls) == 0 {
+		t.Fatal(err)
+	}
+	ver, store, issued := &Verifier{Origin: v.Origin, Spent: &MemorySpentSet{}}, &MemorySessions{}, map[int]string{}
+	for i, c := range v.Sessions.Calls {
+		token := strOf(c.Token)
+		if c.TokenFrom != nil {
+			token = issued[*c.TokenFrom]
+		}
+		ch, err := ver.Charge(context.Background(), &o, Window{Epoch: o.Epoch, Accepting: true}, &Call{Notes: c.Notes}, token, store, time.Unix(c.Now, 0))
+		st, e, _ := outcome(err)
+		got := [2]bool{ch != nil && ch.Session != "", ch != nil && ch.Covered}
+		if st != c.Status || e != strOf(c.Error) || got != [2]bool{c.Issued, c.Covered} {
+			t.Errorf("%s: %d %q %v (%v)", c.Case, st, e, got, err)
+		}
+		if got[0] {
+			issued[i] = ch.Session
+		}
+	}
+}
+
+// Dropping an epoch forgets its spent notes only.
+func TestMemorySpentSetDrop(t *testing.T) {
+	s, ctx := &MemorySpentSet{}, context.Background()
+	if ok, _ := s.AddAll(ctx, []SpentEntry{{Key: [32]byte{1}, Epoch: 6}, {Key: [32]byte{2}, Epoch: 7}}); !ok {
+		t.Fatal("add")
+	}
+	if ok, _ := s.AddAll(ctx, []SpentEntry{{Key: [32]byte{3}, Epoch: 7}, {Key: [32]byte{3}, Epoch: 7}}); ok || s.Len() != 2 {
+		t.Fatal("a key twice in one call adds nothing")
+	}
+	if err := s.Drop(ctx, 6); err != nil || s.Len() != 1 {
+		t.Fatal(err, s.Len())
+	}
+	if spent, _ := s.ContainsAny(ctx, [][32]byte{{1}}); spent {
+		t.Fatal("epoch 6 dropped")
+	}
+	if spent, _ := s.ContainsAny(ctx, [][32]byte{{2}}); !spent {
+		t.Fatal("epoch 7 kept")
+	}
+}
+
+// A payment records each note under the epoch its binding names.
+func TestSpentEpochs(t *testing.T) {
+	v := load(t)
+	o, _ := ParsePrice(v.PriceHeader)
+	spent := &MemorySpentSet{}
+	ver := &Verifier{Origin: v.Origin, Spent: spent}
+	for _, c := range v.Payments {
+		if c.Status != 200 || c.NowEpoch != 8 {
+			continue
+		}
+		oc := o
+		oc.Epoch = 8
+		if _, err := ver.Pay(context.Background(), &oc, Window{Epoch: 8, Accepting: true}, &Call{Notes: c.Notes}, time.Unix(1731000000, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if err := spent.Drop(context.Background(), 6); err != nil || spent.Len() != 1 {
+			t.Fatal("a note bound to epoch 7 is kept through epoch 6", spent.Len())
+		}
+		if err := spent.Drop(context.Background(), 7); err != nil || spent.Len() != 0 {
+			t.Fatal("and dropped with epoch 7")
+		}
+		return
+	}
+	t.Fatal("no payment in epoch 8")
 }
 
 // TestVectorsScheduleEdges holds Schedule.Validate, Schedule.End, Epochs.Recover and Epochs.Window to the vectors'

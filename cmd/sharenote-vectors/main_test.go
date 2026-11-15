@@ -280,6 +280,62 @@ func TestVectorOutcomes(t *testing.T) {
 			t.Fatal(headers["price: size 256 sent explicitly"], headers["price: size 4096"])
 		}
 	})
+	// The R1-A sections: each CLI outcome agrees with the vector's expectation.
+	t.Run("r1a sections", func(t *testing.T) {
+		type sec struct {
+			file, key   string
+			sub         string // the cases' list inside want[key], when key is an object
+			got, wanted []string
+		}
+		for _, c := range []sec{
+			{"snp03.json", "tag_edges", "", []string{"valid"}, []string{"valid"}},
+			{"snp04.json", "offer_edges", "", []string{"valid"}, []string{"valid"}},
+			{"snp05.json", "equivocation_pairs", "", []string{"equivocation", "cutoff"}, []string{"equivocation", "cutoff"}},
+			{"snp06.json", "provider_invoices", "", []string{"expiry", "ok"}, []string{"expiry", "ok"}},
+			{"snp08.json", "ask_edges", "", []string{"valid"}, []string{"valid"}},
+			{"snp08.json", "report_requests", "", []string{"answer"}, []string{"expect"}},
+			{"snp08.json", "reports", "", []string{"valid"}, []string{"valid"}},
+			{"snp09.json", "keyed", "calls", []string{"status", "error", "check"}, []string{"status", "error", "check"}},
+			{"snp09.json", "sessions", "calls", []string{"status", "error", "issued", "covered"}, []string{"status", "error", "issued", "covered"}},
+		} {
+			got, want := outcomes(t, filepath.Join(dir, c.file)), expected(t, c.file)
+			ws := list(want, c.key)
+			if c.sub != "" {
+				ws = list(want[c.key].(map[string]any), c.sub)
+			}
+			gs := list(got, c.key)
+			if len(ws) == 0 || len(gs) != len(ws) {
+				t.Fatalf("%s %s: %d outcomes for %d cases", c.file, c.key, len(gs), len(ws))
+			}
+			for i := range ws {
+				g, w := gs[i].(map[string]any), ws[i].(map[string]any)
+				for j := range c.got {
+					if !reflect.DeepEqual(g[c.got[j]], w[c.wanted[j]]) || g["case"] != w["case"] {
+						t.Errorf("%s %s %v: %s %v, want %v", c.file, c.key, w["case"], c.got[j], g[c.got[j]], w[c.wanted[j]])
+					}
+				}
+			}
+		}
+		// equivocation_pairs: each receipt's findings at the latest cutoff.
+		got, want := outcomes(t, filepath.Join(dir, "snp05.json")), expected(t, "snp05.json")
+		for i, w := range list(want, "equivocation_pairs") {
+			g := list(got, "equivocation_pairs")[i].(map[string]any)
+			for j, exp := range list(w.(map[string]any), "expect") {
+				e := []string{}
+				for _, k := range exp.([]any) {
+					e = append(e, k.(string))
+				}
+				sort.Strings(e)
+				gk := []string{}
+				for _, k := range list(g, "findings")[j].([]any) {
+					gk = append(gk, k.(string))
+				}
+				if !reflect.DeepEqual(gk, e) {
+					t.Errorf("%v %d: %v, want %v", g["case"], j, gk, e)
+				}
+			}
+		}
+	})
 	t.Run("unknown file", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "other.json")
 		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {

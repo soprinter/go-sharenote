@@ -35,15 +35,15 @@ func cfg() Config {
 func TestParseAsk(t *testing.T) {
 	ok := rumor(alice, 1, append(baseTags(dA, 100), []string{"relay", "wss://r.example"}, []string{"relay", "wss://s.example"},
 		[]string{"want", "20z00"}, []string{"z", "12z00"}, []string{"g", "scrypt-aux"}, []string{"identity", bob},
-		[]string{"priority", "-3"}, []string{"unlisted", "x"})...)
+		[]string{"priority", "3"}, []string{"unlisted", "x"})...)
 	a, err := ParseAsk(ok)
 	if err != nil || a.D != dA || a.Expiration != 100 || len(a.Binding) != 32 || len(a.Relays) != 2 || a.Want.String() != "20z00" ||
-		a.Z.String() != "12z00" || a.G != "scrypt-aux" || a.Identity != bob || a.Priority != -3 || a.ID != evt.ID(ok) {
+		a.Z.String() != "12z00" || a.G != "scrypt-aux" || a.Identity != bob || a.Priority != 3 || a.ID != evt.ID(ok) {
 		t.Fatal(a, err)
 	}
 	// The builder writes the same tags back.
 	r := a.Rumor()
-	if b, err := ParseAsk(&r); err != nil || b.Want.String() != "20z00" || b.Priority != -3 {
+	if b, err := ParseAsk(&r); err != nil || b.Want.String() != "20z00" || b.Priority != 3 {
 		t.Fatal(err)
 	}
 	bad := map[string][][]string{
@@ -66,6 +66,7 @@ func TestParseAsk(t *testing.T) {
 		"identity short":      append(baseTags(dA, 100), []string{"identity", "ab"}),
 		"priority float":      append(baseTags(dA, 100), []string{"priority", "1.5"}),
 		"priority plus":       append(baseTags(dA, 100), []string{"priority", "+1"}),
+		"priority negative":   append(baseTags(dA, 100), []string{"priority", "-3"}),
 		"valueless tag":       append(baseTags(dA, 100), []string{"want"}),
 	}
 	for name, tags := range bad {
@@ -184,18 +185,18 @@ func TestRigLifecycle(t *testing.T) {
 	c.MaxQueue = 2
 	rig, _ := NewRig(c)
 	dB, dC, dD := strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64)
-	if got := rig.Ask(rumor(alice, 1, append(baseTags(dA, 100), []string{"want", "13z00"})...), 1); len(got) != 2 || got[1].State != Running {
+	if got := ok8(rig.Ask(rumor(alice, 1, append(baseTags(dA, 100), []string{"want", "13z00"})...), 1)); len(got) != 2 || got[1].State != Running {
 		t.Fatal(got)
 	}
-	rig.Ask(rumor(bob, 2, baseTags(dB, 100)...), 2)
+	ok8(rig.Ask(rumor(bob, 2, baseTags(dB, 100)...), 2))
 	// The queue is full: a third ask is refused queue-full, which is not kept: the same ask is refused again
 	// while the queue stays full, naming the new rumor, and is not held.
-	got := rig.Ask(rumor(bob, 3, baseTags(dC, 100)...), 3)
+	got := ok8(rig.Ask(rumor(bob, 3, baseTags(dC, 100)...), 3))
 	if len(got) != 1 || got[0].Reason != ReasonQueueFull {
 		t.Fatal(got)
 	}
 	r4 := rumor(bob, 4, baseTags(dC, 100)...)
-	if again := rig.Ask(r4, 4); len(again) != 1 || again[0].State != Refused || again[0].Reason != ReasonQueueFull || again[0].E != evt.ID(r4) {
+	if again := ok8(rig.Ask(r4, 4)); len(again) != 1 || again[0].State != Refused || again[0].Reason != ReasonQueueFull || again[0].E != evt.ID(r4) {
 		t.Fatal("queue-full is not kept", again)
 	}
 	if _, held := rig.Get(bob, dC); held {
@@ -206,7 +207,7 @@ func TestRigLifecycle(t *testing.T) {
 		t.Fatal(st)
 	}
 	w := snp01.MustParseZBit("12z00").Weight()
-	if out := rig.Mined(w, 5); out != nil {
+	if out := ok8(rig.Mined(w, 5)); out != nil {
 		t.Fatal(out)
 	}
 	if st, _ := rig.Progress(); st.Progress.Notes != 1 || st.Progress.Weight.Cmp(w) != 0 {
@@ -217,41 +218,41 @@ func TestRigLifecycle(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	// The rig can no longer mine Alice's ask: failed, unavailable; Bob's runs.
-	out := rig.Fail(alice, dA, ReasonUnavailable, 6)
+	out := ok8(rig.Fail(alice, dA, ReasonUnavailable, 6))
 	if len(out) != 2 || out[0].State != Failed || out[0].Reason != ReasonUnavailable || out[1].D != dB || out[1].State != Running {
 		t.Fatal(out)
 	}
-	if rig.Fail(alice, dA, ReasonUnavailable, 7) != nil || rig.Fail(bob, dB, ReasonImmutable, 7) != nil || rig.Stop(bob, dD, 7) != nil {
+	if ok8(rig.Fail(alice, dA, ReasonUnavailable, 7)) != nil || ok8(rig.Fail(bob, dB, ReasonImmutable, 7)) != nil || ok8(rig.Stop(bob, dD, 7)) != nil {
 		t.Fatal("only live asks fail, with a failed reason")
 	}
 	// A final ask answers with its final status, reason included.
-	if again := rig.Ask(rumor(alice, 9, baseTags(dA, 100)...), 9); len(again) != 1 || again[0].State != Failed || again[0].Reason != ReasonUnavailable {
+	if again := ok8(rig.Ask(rumor(alice, 9, baseTags(dA, 100)...), 9)); len(again) != 1 || again[0].State != Failed || again[0].Reason != ReasonUnavailable {
 		t.Fatal(again)
 	}
 	// Ticking past expiration: Bob's ask has no want, so it is done.
-	if out := rig.Tick(100); len(out) != 1 || out[0].State != Done {
+	if out := ok8(rig.Tick(100)); len(out) != 1 || out[0].State != Done {
 		t.Fatal(out)
 	}
 	if rig.Head() != nil {
 		t.Fatal("usual work")
 	}
-	if _, ok := rig.Progress(); ok || rig.Mined(w, 101) != nil {
+	if _, ok := rig.Progress(); ok || ok8(rig.Mined(w, 101)) != nil {
 		t.Fatal("nothing runs")
 	}
 	if e, ok := rig.Get(bob, dB); !ok || e.State != Done {
 		t.Fatal(e)
 	}
-	rig.Prune(99)
+	noErr(rig.Prune(99))
 	if _, ok := rig.Get(bob, dB); !ok {
 		t.Fatal("kept until its expiration")
 	}
-	rig.Prune(100)
+	noErr(rig.Prune(100))
 	if _, ok := rig.Get(bob, dB); ok {
 		t.Fatal("forgotten once its expiration has come")
 	}
 	// An ask with want that expires first ends expired.
-	rig.Ask(rumor(alice, 200, append(baseTags(dD, 300), []string{"want", "30z00"})...), 200)
-	if out := rig.Tick(300); len(out) != 1 || out[0].State != Expired {
+	ok8(rig.Ask(rumor(alice, 200, append(baseTags(dD, 300), []string{"want", "30z00"})...), 200))
+	if out := ok8(rig.Tick(300)); len(out) != 1 || out[0].State != Expired {
 		t.Fatal(out)
 	}
 }
@@ -265,14 +266,14 @@ func st2rumor(r *Rig) nip01.Event {
 func TestPriorityAndRank(t *testing.T) {
 	rig, _ := NewRig(cfg())
 	d1, d2, d3 := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
-	rig.Ask(rumor(bob, 1, append(baseTags(d1, 100), []string{"priority", "100"})...), 1)
-	rig.Ask(rumor(alice, 2, baseTags(d2, 100)...), 2) // a higher rank preempts Bob's priority 100
-	rig.Ask(rumor(alice, 3, baseTags(d3, 100)...), 3) // same rank and priority: arrival
+	ok8(rig.Ask(rumor(bob, 1, append(baseTags(d1, 100), []string{"priority", "100"})...), 1))
+	ok8(rig.Ask(rumor(alice, 2, baseTags(d2, 100)...), 2)) // a higher rank preempts Bob's priority 100
+	ok8(rig.Ask(rumor(alice, 3, baseTags(d3, 100)...), 3)) // same rank and priority: arrival
 	q := rig.Queue()
 	if q[0].D != d2 || q[1].D != d3 || q[2].D != d1 || q[0].State != Running || q[2].State != Queued {
 		t.Fatal(q)
 	}
-	out := rig.Ask(rumor(alice, 4, append(baseTags(d3, 100), []string{"priority", "1"})...), 4)
+	out := ok8(rig.Ask(rumor(alice, 4, append(baseTags(d3, 100), []string{"priority", "1"})...), 4))
 	if len(out) != 3 || out[0].State != Queued || out[0].Queue != 1 || out[1].D != d2 || out[1].State != Queued || out[2].D != d3 || out[2].State != Running {
 		t.Fatal(out)
 	}
@@ -309,7 +310,7 @@ func TestRigProperties(t *testing.T) {
 				}
 				ev := rumor(who, created, tags...)
 				before, held := rig.Get(who, d)
-				out = rig.Ask(ev, now)
+				out = ok8(rig.Ask(ev, now))
 				after, _ := rig.Get(who, d)
 				v, _ := ParseAsk(ev)
 				if held && !before.State.Final() && v.Newer(before.Version) && after.Version.ID != before.Version.ID && after.Version.ID != v.ID {
@@ -322,12 +323,12 @@ func TestRigProperties(t *testing.T) {
 					newest[who+d] = after.Version.CreatedAt
 				}
 			case 2:
-				out = rig.Tick(now)
+				out = ok8(rig.Tick(now))
 			case 3:
-				out = rig.Mined(snp01.MustParseZBit("12z00").Weight(), now)
+				out = ok8(rig.Mined(snp01.MustParseZBit("12z00").Weight(), now))
 			case 4:
 				i := r.IntN(2)
-				out = rig.Stop(owners[i], ds[2*i+r.IntN(2)], now)
+				out = ok8(rig.Stop(owners[i], ds[2*i+r.IntN(2)], now))
 			}
 			for _, st := range out {
 				if st.State == Refused && st.Reason != ReasonQueueFull && st.Reason != ReasonInvalidTag {
@@ -357,7 +358,7 @@ func TestRigProperties(t *testing.T) {
 			// Prune keeps every live ask.
 			if r.IntN(10) == 0 {
 				n := len(rig.Queue())
-				rig.Prune(now)
+				noErr(rig.Prune(now))
 				if len(rig.Queue()) != n {
 					t.Fatal("pruned a live ask")
 				}
@@ -369,7 +370,7 @@ func TestRigProperties(t *testing.T) {
 			}
 			// After tick, no live ask is past its expiration.
 			if r.IntN(4) == 0 {
-				rig.Tick(now)
+				ok8(rig.Tick(now))
 				for _, e := range rig.Queue() {
 					if e.Version.Expiration <= now {
 						t.Fatal("a live ask is past its expiration after tick")
@@ -534,9 +535,9 @@ func replace(tags [][]string, name string, with []string) [][]string {
 func TestTickEndsAllExpiredFirst(t *testing.T) {
 	rig, _ := NewRig(cfg())
 	d1, d2 := strings.Repeat("1", 64), strings.Repeat("2", 64)
-	rig.Ask(rumor(alice, 1000, append(baseTags(d1, 1010), []string{"want", "20z00"})...), 1000)
-	rig.Ask(rumor(alice, 1000, baseTags(d2, 1005)...), 1000)
-	out := rig.Tick(1010)
+	ok8(rig.Ask(rumor(alice, 1000, append(baseTags(d1, 1010), []string{"want", "20z00"})...), 1000))
+	ok8(rig.Ask(rumor(alice, 1000, baseTags(d2, 1005)...), 1000))
+	out := ok8(rig.Tick(1010))
 	if len(out) != 2 || out[0].State != Expired || out[1].State != Done || out[1].D != d2 {
 		t.Fatal(out)
 	}
@@ -605,40 +606,40 @@ func TestRigProgressOnEveryStatus(t *testing.T) {
 			t.Fatalf("status %d: progress %d %v, want %d %s", i, sts[i].Progress.Notes, got, notes, z)
 		}
 	}
-	rig.Ask(rumor(bob, 10, append(baseTags(dA, 5000), []string{"want", "14z00"})...), 10)
-	if sts := rig.Mined(big.NewInt(1), 11); len(sts) != 0 || rig.Head().Progress.Notes != 0 {
+	ok8(rig.Ask(rumor(bob, 10, append(baseTags(dA, 5000), []string{"want", "14z00"})...), 10))
+	if sts := ok8(rig.Mined(big.NewInt(1), 11)); len(sts) != 0 || rig.Head().Progress.Notes != 0 {
 		t.Fatal("a weight below 1z00 is no note", sts)
 	}
-	if sts := rig.Mined(new(big.Int).Sub(snp01.MustParseZBit("1z00").Weight(), big.NewInt(1)), 11); len(sts) != 0 || rig.Head().Progress.Notes != 0 {
+	if sts := ok8(rig.Mined(new(big.Int).Sub(snp01.MustParseZBit("1z00").Weight(), big.NewInt(1)), 11)); len(sts) != 0 || rig.Head().Progress.Notes != 0 {
 		t.Fatal("just below 1z00 is no note", sts)
 	}
 	if st, _ := rig.Progress(); st.Progress != nil {
 		t.Fatal("no notes, no progress")
 	}
-	rig.Mined(w12, 12)
+	ok8(rig.Mined(w12, 12))
 	st, _ := rig.Progress()
 	has([]Status{st}, 0, 1, "12z00")
 	// Alice outranks Bob: his A is preempted back to queued, with its progress; her B runs without any.
-	sts := rig.Ask(rumor(alice, 13, baseTags(dB, 5000)...), 13)
+	sts := ok8(rig.Ask(rumor(alice, 13, baseTags(dB, 5000)...), 13))
 	if len(sts) != 3 || sts[1].State != Queued || sts[2].State != Running || sts[2].Progress != nil {
 		t.Fatal(sts)
 	}
 	has(sts, 1, 1, "12z00")
 	// A refused later version of A carries A's progress.
-	sts = rig.Ask(rumor(bob, 14, []string{"d", dA}, []string{"expiration", "5000"}, []string{"b", "00"}), 14)
+	sts = ok8(rig.Ask(rumor(bob, 14, []string{"d", dA}, []string{"expiration", "5000"}, []string{"b", "00"}), 14))
 	if len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonImmutable {
 		t.Fatal(sts)
 	}
 	has(sts, 0, 1, "12z00")
-	rig.Stop(alice, dB, 15) // A runs again
-	rig.Mined(w12, 16)
-	sts = rig.Mined(new(big.Int).Mul(w12, big.NewInt(2)), 17)
+	ok8(rig.Stop(alice, dB, 15)) // A runs again
+	ok8(rig.Mined(w12, 16))
+	sts = ok8(rig.Mined(new(big.Int).Mul(w12, big.NewInt(2)), 17))
 	if len(sts) != 1 || sts[0].State != Done {
 		t.Fatal(sts)
 	}
 	has(sts, 0, 3, "14z00")
 	// The final status, answered again, carries it too; every one is a rumor ParseStatus accepts with it.
-	sts = rig.Ask(rumor(bob, 18, baseTags(dA, 6000)...), 18)
+	sts = ok8(rig.Ask(rumor(bob, 18, baseTags(dA, 6000)...), 18))
 	has(sts, 0, 3, "14z00")
 	r := sts[0].Rumor(bob, 18)
 	if p, err := ParseStatus(&r); err != nil || p.ProgressNotes != 3 || p.ProgressZ != "14z00" {
@@ -650,33 +651,33 @@ func TestRigProgressOnEveryStatus(t *testing.T) {
 // version without a valid expiration is dropped and nothing is kept.
 func TestRigRefusedFirstKeptUntilExpiration(t *testing.T) {
 	rig, _ := NewRig(cfg())
-	sts := rig.Ask(rumor(bob, 10, []string{"d", dA}, []string{"want", "x"}, []string{"expiration", "500"}, []string{"b", bind}), 10)
+	sts := ok8(rig.Ask(rumor(bob, 10, []string{"d", dA}, []string{"want", "x"}, []string{"expiration", "500"}, []string{"b", bind}), 10))
 	if len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonInvalidTag {
 		t.Fatal(sts)
 	}
-	rig.Prune(100)
+	noErr(rig.Prune(100))
 	if e, ok := rig.Get(bob, dA); !ok || e.State != Refused || e.Version.Expiration != 500 {
 		t.Fatal("a refused first version is final until its expiration", e, ok)
 	}
-	if sts := rig.Ask(rumor(bob, 11, baseTags(dA, 500)...), 101); len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonInvalidTag {
+	if sts := ok8(rig.Ask(rumor(bob, 11, baseTags(dA, 500)...), 101)); len(sts) != 1 || sts[0].State != Refused || sts[0].Reason != ReasonInvalidTag {
 		t.Fatal("answered with the final refusal again", sts)
 	}
-	rig.Prune(499)
+	noErr(rig.Prune(499))
 	if _, ok := rig.Get(bob, dA); !ok {
 		t.Fatal("kept until its expiration")
 	}
-	rig.Prune(500)
+	noErr(rig.Prune(500))
 	if _, ok := rig.Get(bob, dA); ok {
 		t.Fatal("forgotten at its expiration")
 	}
 	dB := strings.Repeat("b", 64)
-	if sts := rig.Ask(rumor(bob, 12, []string{"d", dB}, []string{"expiration", "soon"}, []string{"b", bind}), 502); len(sts) != 0 {
+	if sts := ok8(rig.Ask(rumor(bob, 12, []string{"d", dB}, []string{"expiration", "soon"}, []string{"b", bind}), 502)); len(sts) != 0 {
 		t.Fatal("no valid expiration: dropped", sts)
 	}
 	if _, ok := rig.Get(bob, dB); ok {
 		t.Fatal("nothing kept")
 	}
-	if sts := rig.Ask(rumor(bob, 13, baseTags(dB, 900)...), 503); len(sts) != 2 || sts[1].State != Running {
+	if sts := ok8(rig.Ask(rumor(bob, 13, baseTags(dB, 900)...), 503)); len(sts) != 2 || sts[1].State != Running {
 		t.Fatal("then a valid version is a first version", sts)
 	}
 }

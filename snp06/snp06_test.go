@@ -183,45 +183,104 @@ func TestVectorsDecisions(t *testing.T) {
 	}
 }
 
+func providerStep(t *testing.T, p *Provider, s step) []Message {
+	in := s.Input
+	var out []Message
+	var err error
+	switch in.Kind {
+	case "order":
+		out, err = p.Receive(in.Rumor, in.Now, func(d Decision) (string, error) {
+			if d.QuoteExpiration != in.Now+p.cfg.QuoteTTL {
+				t.Fatalf("%s: quote expiration %d", s.Case, d.QuoteExpiration)
+			}
+			return in.Invoice, nil
+		})
+	case "paid":
+		out, err = p.Paid(in.Order, in.Now)
+	case "start":
+		out, err = p.Start(in.Order, in.Now)
+	case "mined":
+		out, err = p.Mined(in.Order, unhex(t, in.Record), in.Now)
+	case "stop":
+		out, err = p.Stop(in.Order, Reason(in.Reason), in.Now)
+	case "tick":
+		out, err = p.Expire(in.Now)
+	case "forget":
+		err = p.Forget(in.Now)
+	default:
+		t.Fatal(in.Kind)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", s.Case, err)
+	}
+	return out
+}
+
+// The provider script, with one provider and with a new provider over the same store before every step: the same
+// messages.
 func TestVectorsProviderScript(t *testing.T) {
 	v := load(t)
-	p, err := NewProvider(config(t, v))
-	if err != nil {
+	for _, restart := range []bool{false, true} {
+		cfg := config(t, v)
+		cfg.Store = &MemoryProviderStore{}
+		p, err := NewProvider(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range v.ProviderScript.Steps {
+			if restart {
+				if p, err = NewProvider(cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := []any{}
+			for _, m := range providerStep(t, p, s) {
+				got = append(got, compact(m))
+				r := m.Rumor()
+				if r.Kind != KindQuote && r.Kind != KindStatus || r.PubKey != v.Provider {
+					t.Fatal("message rumor")
+				}
+			}
+			jsonEqual(t, s.Case, got, s.Expect)
+		}
+	}
+}
+
+func TestVectorsProviderInvoices(t *testing.T) {
+	var v struct {
+		ProviderInvoices []struct {
+			Case, Invoice string
+			Now           int64
+			QuoteTTL      int64 `json:"quote_ttl"`
+			Expiry        *int64
+			OK            bool `json:"ok"`
+		} `json:"provider_invoices"`
+	}
+	vectors.Load(t, "snp06.json", &v)
+	if len(v.ProviderInvoices) == 0 {
+		t.Fatal("no provider_invoices")
+	}
+	for _, c := range v.ProviderInvoices {
+		e, ok := InvoiceExpiry(c.Invoice)
+		if ok != (c.Expiry != nil) || ok && e.Int64() != *c.Expiry {
+			t.Errorf("%s: expiry %v %v, want %v", c.Case, e, ok, c.Expiry)
+		}
+		if InvoiceWithin(c.Invoice, c.Now+c.QuoteTTL) != c.OK {
+			t.Errorf("%s: want ok %v", c.Case, c.OK)
+		}
+	}
+	// The provider quotes only with such an invoice: an invoice outliving its quote is an error, the order not held.
+	full := load(t)
+	p, _ := NewProvider(config(t, full))
+	long := v.ProviderInvoices[2]
+	if _, err := p.Receive(&full.Order, long.Now, func(Decision) (string, error) { return long.Invoice, nil }); !errors.Is(err, ErrInvoiceExpiry) {
 		t.Fatal(err)
 	}
-	for _, s := range v.ProviderScript.Steps {
-		in := s.Input
-		var out []Message
-		switch in.Kind {
-		case "order":
-			out, err = p.Receive(in.Rumor, in.Now, func(Decision) (string, error) { return in.Invoice, nil })
-			if err != nil {
-				t.Fatal(err)
-			}
-		case "paid":
-			out = p.Paid(in.Order, in.Now)
-		case "start":
-			out = p.Start(in.Order, in.Now)
-		case "mined":
-			out = p.Mined(in.Order, unhex(t, in.Record), in.Now)
-		case "stop":
-			out = p.Stop(in.Order, Reason(in.Reason), in.Now)
-		case "tick":
-			out = p.Expire(in.Now)
-		case "forget":
-			p.Forget(in.Now)
-		default:
-			t.Fatal(in.Kind)
-		}
-		got := []any{}
-		for _, m := range out {
-			got = append(got, compact(m))
-			r := m.Rumor()
-			if r.Kind != KindQuote && r.Kind != KindStatus || r.PubKey != v.Provider {
-				t.Fatal("message rumor")
-			}
-		}
-		jsonEqual(t, s.Case, got, s.Expect)
+	if _, held := p.Get(full.OrderID); held {
+		t.Fatal("held")
+	}
+	if _, err := NewProvider(Config{PubKey: full.Provider, QuoteTTL: 0}); err == nil {
+		t.Fatal("quote TTL 0")
 	}
 }
 
@@ -267,55 +326,69 @@ func checkOf(err error) any {
 	return err.Error()
 }
 
+// The customer script, with customers kept and with new customers over the same stores before every step.
 func TestVectorsCustomerScript(t *testing.T) {
 	v := load(t)
 	cs := v.CustomerScript
-	recv := &MemoryReceived{}
 	terms := termsOf(t, v.Announcement)
-	customers := map[string]*Customer{}
-	for name, r := range cs.Orders {
-		o := order(t, r)
-		c, err := NewCustomer(&o, terms, recv, cs.Network, cs.Margin)
-		if err != nil {
-			t.Fatal(err)
+	for _, restart := range []bool{false, true} {
+		recv, store := &MemoryReceived{}, &MemoryCustomerStore{}
+		customers := map[string]*Customer{}
+		open := func() {
+			for name, r := range cs.Orders {
+				o := order(t, r)
+				c, err := NewCustomer(&o, terms, recv, cs.Network, cs.Margin, store)
+				if err != nil {
+					t.Fatal(err)
+				}
+				customers[name] = c
+			}
 		}
-		customers[name] = c
-	}
-	for _, s := range cs.Steps {
-		c := customers[s.Order]
-		var got any
-		switch s.Input.Kind {
-		case "quote":
-			_, err := c.Quote(s.Input.Rumor, s.Input.Now)
-			out := map[string]any{"pay": err == nil, "state": string(c.Phase())}
-			var qe *QuoteError
-			if errors.As(err, &qe) {
-				out["reason"] = qe.Reason
+		open()
+		for _, s := range cs.Steps {
+			if restart {
+				open()
 			}
-			got = out
-		case "paid":
-			c.Paid()
-			got = map[string]any{"state": string(c.Phase())}
-		case "status":
-			res, ok := c.Status(s.Input.Rumor)
-			if !ok {
-				got = nil
-				break
+			c := customers[s.Order]
+			var got any
+			switch s.Input.Kind {
+			case "quote":
+				_, err := c.Quote(s.Input.Rumor, s.Input.Now)
+				out := map[string]any{"pay": err == nil, "state": string(c.Phase())}
+				var qe *QuoteError
+				if errors.As(err, &qe) {
+					out["reason"] = qe.Reason
+				}
+				got = out
+			case "paid":
+				if err := c.Paid(); err != nil {
+					t.Fatal(err)
+				}
+				got = map[string]any{"state": string(c.Phase())}
+			case "status":
+				res, ok, err := c.Status(s.Input.Rumor)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !ok {
+					got = nil
+					break
+				}
+				checks := []any{}
+				for _, n := range res.Notes {
+					checks = append(checks, checkOf(n.Err))
+				}
+				out := map[string]any{"state": string(res.Phase), "checks": checks}
+				if res.Reason != "" {
+					out["reason"] = string(res.Reason)
+				}
+				got = out
 			}
-			checks := []any{}
-			for _, n := range res.Notes {
-				checks = append(checks, checkOf(n.Err))
-			}
-			out := map[string]any{"state": string(res.Phase), "checks": checks}
-			if res.Reason != "" {
-				out["reason"] = string(res.Reason)
-			}
-			got = out
+			jsonEqual(t, s.Case, got, s.Expect)
 		}
-		jsonEqual(t, s.Case, got, s.Expect)
-	}
-	if n := customers["O"].Passed(); len(n) != 3 {
-		t.Fatal("three notes counted for O", len(n))
+		if n := customers["O"].Passed(); len(n) != 3 {
+			t.Fatal("three notes counted for O", len(n))
+		}
 	}
 }
 
@@ -323,7 +396,7 @@ func TestVectorsDelivery(t *testing.T) {
 	v := load(t)
 	o := order(t, v.Order)
 	recv := &MemoryReceived{}
-	c, err := NewChecker(&o, recv)
+	c, err := NewChecker(&o, recv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +412,7 @@ func TestVectorsDelivery(t *testing.T) {
 	for _, r := range v.Rejected {
 		o10 := o
 		o10.Count = 10
-		fresh, _ := NewChecker(&o10, recv)
+		fresh, _ := NewChecker(&o10, recv, nil)
 		_, err := fresh.Check(unhex(t, r.Record))
 		var de *DeliveryError
 		if !errors.As(err, &de) || de.Check != r.Check {
@@ -439,17 +512,18 @@ func TestProviderEdges(t *testing.T) {
 		t.Fatal("an order whose invoice failed is not held")
 	}
 	var d Decision
-	out, err = p.Receive(&v.Order, 1731000000, func(x Decision) (string, error) { d = x; return "lnbc10n1x", nil })
+	inv, _ := oneValue(&v.Quotes[0].Quote, "invoice") // 1 sat, expiring at 1731000600 with its quote
+	out, err = p.Receive(&v.Order, 1731000000, func(x Decision) (string, error) { d = x; return inv, nil })
 	if err != nil || len(out) != 1 || out[0].Quote == nil || d.Cap.Int64() != 1 || d.Unit != "sat" || p.Open() != 1 {
 		t.Fatal(err, out, d)
 	}
 	if e, ok := p.Get(v.OrderID); !ok || e.Quote.ID == "" || e.Paid {
 		t.Fatal(e)
 	}
-	if out := p.Stop(v.OrderID, ReasonBusy, 1731000001); len(out) != 0 {
+	if out, _ := p.Stop(v.OrderID, ReasonBusy, 1731000001); len(out) != 0 {
 		t.Fatal("only stopped or unavailable stop an order")
 	}
-	if out := p.Stop(v.OrderID, ReasonUnavailable, 1731000001); len(out) != 1 || out[0].Status.Reason != ReasonUnavailable {
+	if out, _ := p.Stop(v.OrderID, ReasonUnavailable, 1731000001); len(out) != 1 || out[0].Status.Reason != ReasonUnavailable {
 		t.Fatal(out)
 	}
 	if Decide(&Config{}, true, &nip01.Event{Kind: KindStatus}, 0, 0).Action != Drop {
@@ -460,17 +534,16 @@ func TestProviderEdges(t *testing.T) {
 func TestCustomerEdges(t *testing.T) {
 	v := load(t)
 	o := order(t, v.Order)
-	if _, err := NewCustomer(&Order{}, Terms{}, &MemoryReceived{}, "lnbc", 60); err == nil {
+	if _, err := NewCustomer(&Order{}, Terms{}, &MemoryReceived{}, "lnbc", 60, nil); err == nil {
 		t.Fatal("an order without id")
 	}
 	bad := o
 	bad.Z = "x"
-	if _, err := NewCustomer(&bad, Terms{}, &MemoryReceived{}, "lnbc", 60); err == nil {
+	if _, err := NewCustomer(&bad, Terms{}, &MemoryReceived{}, "lnbc", 60, nil); err == nil {
 		t.Fatal("an order without a Z-bit")
 	}
-	c, _ := NewCustomer(&o, termsOf(t, v.Announcement), &MemoryReceived{}, "lnbc", 60)
-	c.Paid()
-	if c.Phase() != Placed || c.Reason() != "" {
+	c, _ := NewCustomer(&o, termsOf(t, v.Announcement), &MemoryReceived{}, "lnbc", 60, nil)
+	if err := c.Paid(); err != nil || c.Phase() != Placed || c.Reason() != "" {
 		t.Fatal("paid before a quote changes nothing")
 	}
 	if _, _, err := CapMsat(Terms{Prices: map[string]Price{"sha256d": {Amount: big.NewInt(1), Unit: "usd", ZBit: snp01.MustParseZBit("16z00")}}}, &o); !errors.Is(err, ErrQuoteUnit) {

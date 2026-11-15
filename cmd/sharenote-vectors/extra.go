@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
+	"time"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp01"
@@ -56,6 +58,46 @@ type extraCase struct {
 	Order        *nip01.Event    `json:"order"`
 	Margin       int64           `json:"margin"`
 	PaidBefore   bool            `json:"paid_before"`
+	Receipt      *nip01.Event    `json:"receipt"`
+	Offer        *nip01.Event    `json:"offer"`
+	Notes        []string        `json:"notes"`
+	Auth         string          `json:"auth"`
+	Method       string          `json:"method"`
+	Body         *string         `json:"body"`
+}
+
+// callerProofOK reports whether the notes share one identity and auth is a valid Sharenote-Auth for that identity
+// on the call (SNP-09 §Caller proof).
+func callerProofOK(c extraCase) bool {
+	if len(c.Notes) == 0 {
+		return false
+	}
+	raws := make([][]byte, len(c.Notes))
+	var id string
+	for i, h := range c.Notes {
+		raw, err := unhex(h)
+		if err != nil {
+			return false
+		}
+		r, err := snp01.ParseRecord(raw)
+		if err != nil {
+			return false
+		}
+		if i > 0 && hex.EncodeToString(r.Identity[:]) != id {
+			return false
+		}
+		id, raws[i] = hex.EncodeToString(r.Identity[:]), raw
+	}
+	req := snp09.AuthRequest{Origin: c.Origin, Target: c.Target, Method: c.Method}
+	if c.Body != nil {
+		b, err := unhex(*c.Body)
+		if err != nil {
+			return false
+		}
+		req.Body = b
+	}
+	signer, err := snp09.VerifyAuth(c.Auth, req, raws, time.Unix(int64(c.Now), 0))
+	return err == nil && signer == id
 }
 
 func extraFile(b []byte) (obj, error) {
@@ -114,6 +156,28 @@ func extraCaseOut(c extraCase) (obj, error) {
 		res["header"] = o.String()
 		res["mcp"] = snp09.NewMCPError("https://api.example", &o, "").Data.Prices
 		return res, nil
+	case "offer":
+		_, err := snp04.ParseOffer(c.Event)
+		return obj{"valid": err == nil}, nil
+	case "ask":
+		_, err := snp08.ParseAsk(c.Rumor)
+		return obj{"valid": err == nil}, nil
+	case "report":
+		_, err := snp08.ParseReport(c.Rumor)
+		return obj{"valid": err == nil}, nil
+	case "receipt":
+		o, err := snp04.ParseOffer(c.Offer)
+		if err != nil {
+			return nil, err
+		}
+		_, err = snp05.ParseReceipt(c.Receipt, o)
+		var me *snp05.MalformedError
+		if err != nil && !errors.As(err, &me) {
+			return nil, err
+		}
+		return obj{"malformed": err != nil}, nil
+	case "caller_proof":
+		return obj{"ok": callerProofOK(c)}, nil
 	case "provider":
 		_, err := snp03.ParseProvider(c.Event)
 		return obj{"valid": err == nil}, nil
@@ -145,7 +209,7 @@ func extraCaseOut(c extraCase) (obj, error) {
 			if err != nil {
 				return nil, err
 			}
-			ch, err := snp06.NewChecker(&o, recv)
+			ch, err := snp06.NewChecker(&o, recv, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -245,7 +309,7 @@ func extraCaseOut(c extraCase) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		ver := &snp09.Verifier{Origin: c.Origin, Spent: memSpent{}}
+		ver := &snp09.Verifier{Origin: c.Origin, Spent: &snp09.MemorySpentSet{}}
 		res, err := payOutcome(ver, &o, o.Epoch, nil)
 		if err != nil {
 			return nil, err

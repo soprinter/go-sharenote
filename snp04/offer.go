@@ -127,7 +127,7 @@ func (o *Offer) Build(secretKey string) (nip01.Event, *Offer, error) {
 
 // ParseOffer validates a kind:1726 event and returns the offer, or an *InvalidError naming the first rule it breaks:
 // a signed kind:1726 event; exactly one g (a registry id) and one z (a canonical Z-bit); at least one relay (wss); at
-// most one reward (positive decimal and a unit), closes (decimal Unix seconds) and target (a 64-hex event id); method
+// most one reward (positive decimal and a unit), closes (decimal Unix seconds, at most 2^53 − 1) and target (a 64-hex event id); method
 // tags lightning or onchain, one per method, with reward only; via tags (decimal kinds up to 65535), one per kind,
 // with target only. Tags not listed do not affect validity.
 func ParseOffer(ev *nip01.Event) (*Offer, error) {
@@ -193,7 +193,7 @@ func ParseOffer(ev *nip01.Event) (*Offer, error) {
 			if len(t) < 2 {
 				return nil, bad(t)
 			}
-			v, ok := evt.ParseDecimal(t[1])
+			v, ok := evt.ParseNumber(t[1]) // Unix seconds, at most 2^53 − 1
 			if !ok {
 				return nil, bad(t)
 			}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"sync"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
@@ -24,6 +25,65 @@ type Config struct {
 	MaxQueue int
 	// MaxAhead is the furthest expiration ahead of now the rig accepts, in seconds; 0 means no limit.
 	MaxAhead int64
+	// Store keeps the rig's asks; nil is a new MemoryRigStore. A rig over a store resumes where the last one over it
+	// stopped: a replayed wrap of an earlier version does nothing after a restart either.
+	Store RigStore
+}
+
+// RigStore keeps a rig's asks: every Entry it holds. Save writes an entry (new or changed), Delete forgets one, Load
+// returns all of them when a Rig starts.
+type RigStore interface {
+	Load() ([]Entry, error)
+	Save(e Entry) error
+	Delete(owner, d string) error
+}
+
+// MemoryRigStore is an in-memory RigStore. It is safe for concurrent use.
+type MemoryRigStore struct {
+	mu      sync.Mutex
+	entries map[askKey]Entry
+}
+
+// Load implements RigStore.
+func (m *MemoryRigStore) Load() ([]Entry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Entry, 0, len(m.entries))
+	for _, e := range m.entries {
+		out = append(out, cloneEntry(e))
+	}
+	return out, nil
+}
+
+// Save implements RigStore.
+func (m *MemoryRigStore) Save(e Entry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.entries == nil {
+		m.entries = map[askKey]Entry{}
+	}
+	m.entries[askKey{e.Owner, e.D}] = cloneEntry(e)
+	return nil
+}
+
+// Delete implements RigStore.
+func (m *MemoryRigStore) Delete(owner, d string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.entries, askKey{owner, d})
+	return nil
+}
+
+func cloneEntry(e Entry) Entry {
+	if e.Want != nil {
+		e.Want = new(big.Int).Set(e.Want)
+	}
+	if e.Progress.Weight != nil {
+		e.Progress.Weight = new(big.Int).Set(e.Progress.Weight)
+	}
+	e.Version.Binding = append([]byte(nil), e.Version.Binding...)
+	e.Version.Relays = append([]string(nil), e.Version.Relays...)
+	return e
 }
 
 // Entry is the rig's record of one ask: (Owner, D), the version applied, the resolved fields and the progress.
@@ -164,15 +224,19 @@ type askKey struct{ owner, d string }
 
 // Rig is the rig's ask engine (SNP-08 §Lifecycle, §Queue): it applies received versions, keeps one queue ordered by
 // owner rank, then priority, then arrival, runs its head, preempts, expires and ends asks, and returns the statuses
-// to send after each input. It is deterministic and does no I/O; it is not safe for concurrent use.
+// to send after each input. It is deterministic; it writes every changed ask to its store before returning, and
+// returns the store's error. It is not safe for concurrent use.
 type Rig struct {
 	cfg      Config
+	store    RigStore
 	asks     map[askKey]*Entry
 	arrivals uint64
 	head     *Entry
+	dirty    map[askKey]bool
 }
 
-// NewRig returns an engine for cfg.
+// NewRig returns an engine for cfg, loaded from cfg.Store: the asks it holds, their arrival order and the running
+// ask.
 func NewRig(cfg Config) (*Rig, error) {
 	if len(cfg.Algorithms) == 0 {
 		return nil, errors.New("snp08: a rig mines at least one algorithm")
@@ -180,7 +244,41 @@ func NewRig(cfg Config) (*Rig, error) {
 	if !cfg.DefaultZ.Valid() {
 		return nil, fmt.Errorf("snp08: invalid default Z-bit %v", cfg.DefaultZ)
 	}
-	return &Rig{cfg: cfg, asks: make(map[askKey]*Entry)}, nil
+	r := &Rig{cfg: cfg, store: cfg.Store, asks: make(map[askKey]*Entry), dirty: map[askKey]bool{}}
+	if r.store == nil {
+		r.store = &MemoryRigStore{}
+	}
+	entries, err := r.store.Load()
+	if err != nil {
+		return nil, fmt.Errorf("snp08: load the asks: %w", err)
+	}
+	for i := range entries {
+		e := cloneEntry(entries[i])
+		r.asks[askKey{e.Owner, e.D}] = &e
+		r.arrivals = max(r.arrivals, e.Arrival)
+		if e.State == Running {
+			if r.head != nil {
+				return nil, errors.New("snp08: the store holds two running asks")
+			}
+			r.head = &e
+		}
+	}
+	return r, nil
+}
+
+func (r *Rig) touch(a *Entry) { r.dirty[askKey{a.Owner, a.D}] = true }
+
+// flush writes every changed ask to the store.
+func (r *Rig) flush(out []Status) ([]Status, error) {
+	for k := range r.dirty {
+		delete(r.dirty, k)
+		if a, ok := r.asks[k]; ok {
+			if err := r.store.Save(cloneEntry(*a)); err != nil {
+				return out, fmt.Errorf("snp08: save ask %s: %w", k.d, err)
+			}
+		}
+	}
+	return out, nil
 }
 
 func (r *Rig) queue() []*Entry {
@@ -234,11 +332,13 @@ func (r *Rig) reschedule(out []Status) []Status {
 		return out
 	}
 	if r.head != nil && r.head.State == Running {
+		r.touch(r.head)
 		r.head.State = Queued
 		out = append(out, r.status(r.head, r.head.Version.ID, Queued, ""))
 	}
 	r.head = next
 	if next != nil {
+		r.touch(next)
 		next.State = Running
 		out = append(out, r.status(next, next.Version.ID, Running, ""))
 	}
@@ -251,6 +351,7 @@ func (r *Rig) end(a *Entry, state State, reason Reason, out []Status) []Status {
 
 // finish ends a without rescheduling.
 func (r *Rig) finish(a *Entry, state State, reason Reason, out []Status) []Status {
+	r.touch(a)
 	a.State, a.Reason = state, reason
 	out = append(out, r.status(a, a.Version.ID, state, reason))
 	if r.head == a {
@@ -261,8 +362,10 @@ func (r *Rig) finish(a *Entry, state State, reason Reason, out []Status) []Statu
 
 // Ask applies a received kind:1728 rumor (already unwrapped, its seal author checked) at time now. Asks whose
 // expiration has come end first (Tick), so an expired ask is never started or resumed.
-func (r *Rig) Ask(rumor *nip01.Event, now int64) []Status {
-	out := r.Tick(now)
+func (r *Rig) Ask(rumor *nip01.Event, now int64) ([]Status, error) { return r.flush(r.ask(rumor, now)) }
+
+func (r *Rig) ask(rumor *nip01.Event, now int64) []Status {
+	out := r.tick(now)
 	d, _, _ := peek(rumor)
 	k := askKey{rumor.PubKey, d}
 	cur := r.asks[k]
@@ -276,6 +379,7 @@ func (r *Rig) Ask(rumor *nip01.Event, now int64) []Status {
 	case Refuse:
 		if dec.Next != nil {
 			r.asks[k] = dec.Next
+			r.touch(dec.Next)
 			return append(out, r.status(dec.Next, dec.Version.ID, Refused, dec.Reason))
 		}
 		if cur != nil { // a refused later version leaves the ask as it was; its status carries the ask's progress
@@ -293,6 +397,7 @@ func (r *Rig) Ask(rumor *nip01.Event, now int64) []Status {
 	} else {
 		*a = *dec.Next
 	}
+	r.touch(a)
 	if dec.Effect == Cancel {
 		return r.end(a, Expired, "", out)
 	}
@@ -302,7 +407,9 @@ func (r *Rig) Ask(rumor *nip01.Event, now int64) []Status {
 
 // Tick ends, at time now, every live ask whose expiration has come — done when it has no want, else expired — and
 // only then puts the queue's head on the hardware, so an expired ask is never started or resumed.
-func (r *Rig) Tick(now int64) []Status {
+func (r *Rig) Tick(now int64) ([]Status, error) { return r.flush(r.tick(now)) }
+
+func (r *Rig) tick(now int64) []Status {
 	var out []Status
 	ended := false
 	for _, a := range r.byArrival() {
@@ -323,12 +430,17 @@ func (r *Rig) Tick(now int64) []Status {
 // Mined adds one new note's SNP-01 weight to the running ask's progress (the caller counts each proof once); the ask
 // is done when its progress reaches the weight of want. A weight below 1z00's is no note's and adds nothing (SNP-01:
 // z ≥ 1). Expired asks end first (Tick).
-func (r *Rig) Mined(weight *big.Int, now int64) []Status {
-	out := r.Tick(now)
+func (r *Rig) Mined(weight *big.Int, now int64) ([]Status, error) {
+	return r.flush(r.mined(weight, now))
+}
+
+func (r *Rig) mined(weight *big.Int, now int64) []Status {
+	out := r.tick(now)
 	a := r.head
 	if a == nil || weight == nil || weight.Cmp(minNoteWeight) < 0 {
 		return out
 	}
+	r.touch(a)
 	if a.Progress.Weight == nil {
 		a.Progress.Weight = new(big.Int)
 	}
@@ -341,16 +453,18 @@ func (r *Rig) Mined(weight *big.Int, now int64) []Status {
 }
 
 // Stop is the operator stopping an ask: it ends failed with reason stopped.
-func (r *Rig) Stop(owner, d string, now int64) []Status { return r.Fail(owner, d, ReasonStopped, now) }
+func (r *Rig) Stop(owner, d string, now int64) ([]Status, error) {
+	return r.Fail(owner, d, ReasonStopped, now)
+}
 
 // Fail ends a live ask failed with reason (unavailable or stopped). Expired asks end first (Tick).
-func (r *Rig) Fail(owner, d string, reason Reason, now int64) []Status {
-	out := r.Tick(now)
+func (r *Rig) Fail(owner, d string, reason Reason, now int64) ([]Status, error) {
+	out := r.tick(now)
 	a := r.asks[askKey{owner, d}]
 	if a == nil || !a.live() || !reason.valid(Failed) {
-		return out
+		return r.flush(out)
 	}
-	return r.end(a, Failed, reason, out)
+	return r.flush(r.end(a, Failed, reason, out))
 }
 
 // Head returns the running ask, or nil when the rig is on its usual work.
@@ -358,7 +472,7 @@ func (r *Rig) Head() *Entry {
 	if r.head == nil {
 		return nil
 	}
-	c := *r.head
+	c := cloneEntry(*r.head)
 	return &c
 }
 
@@ -367,7 +481,7 @@ func (r *Rig) Queue() []Entry {
 	q := r.queue()
 	out := make([]Entry, len(q))
 	for i, a := range q {
-		out[i] = *a
+		out[i] = cloneEntry(*a)
 	}
 	return out
 }
@@ -378,7 +492,7 @@ func (r *Rig) Get(owner, d string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	return *a, true
+	return cloneEntry(*a), true
 }
 
 // Progress returns the running ask's status for the periodic progress a rig sends while running; like every status,
@@ -393,12 +507,16 @@ func (r *Rig) Progress() (Status, bool) {
 
 // Prune forgets final asks whose expiration has come (at or before now): a rig keeps each ask's state until its
 // expiration and may forget it from then on.
-func (r *Rig) Prune(now int64) {
-	for k, a := range r.asks {
+func (r *Rig) Prune(now int64) error {
+	for _, a := range r.byArrival() {
 		if a.State.Final() && a.Version.Expiration <= now {
-			delete(r.asks, k)
+			if err := r.store.Delete(a.Owner, a.D); err != nil {
+				return fmt.Errorf("snp08: forget ask %s: %w", a.D, err)
+			}
+			delete(r.asks, askKey{a.Owner, a.D})
 		}
 	}
+	return nil
 }
 
 func (r *Rig) byArrival() []*Entry {

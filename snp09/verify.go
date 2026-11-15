@@ -3,12 +3,14 @@ package snp09
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
@@ -57,13 +59,79 @@ func refuse(reason string, check int, err error) *Refusal {
 	return &Refusal{Reason: reason, Check: check, Err: err}
 }
 
+// SpentEntry is one spent note: the SHA-256 of its record bytes and the epoch its binding names.
+type SpentEntry struct {
+	Key   [32]byte
+	Epoch uint32
+}
+
 // SpentSet is the service's record of spent notes, keyed by SHA-256 of the record bytes. All acceptors at one origin
 // share one. Implementations must make AddAll atomic.
 type SpentSet interface {
 	// ContainsAny reports whether any key is spent.
 	ContainsAny(ctx context.Context, keys [][32]byte) (bool, error)
-	// AddAll records every key as spent, atomically: when any is already spent it adds none and returns false.
-	AddAll(ctx context.Context, keys [][32]byte) (bool, error)
+	// AddAll records every entry as spent, atomically: when any key is already spent it adds none and returns false.
+	AddAll(ctx context.Context, entries []SpentEntry) (bool, error)
+	// Drop forgets the entries whose epoch is at most through. A service calls it once every acceptor at its origin
+	// reaches epoch through + 2 (SNP-09 §Epochs): those notes are refused at check 4 from then on.
+	Drop(ctx context.Context, through uint32) error
+}
+
+// MemorySpentSet is an in-memory SpentSet for one acceptor. It is safe for concurrent use.
+type MemorySpentSet struct {
+	mu sync.Mutex
+	m  map[[32]byte]uint32
+}
+
+// ContainsAny implements SpentSet.
+func (s *MemorySpentSet) ContainsAny(_ context.Context, keys [][32]byte) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range keys {
+		if _, ok := s.m[k]; ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// AddAll implements SpentSet.
+func (s *MemorySpentSet) AddAll(_ context.Context, entries []SpentEntry) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = map[[32]byte]uint32{}
+	}
+	seen := make(map[[32]byte]bool, len(entries))
+	for _, e := range entries {
+		if _, ok := s.m[e.Key]; ok || seen[e.Key] {
+			return false, nil
+		}
+		seen[e.Key] = true
+	}
+	for _, e := range entries {
+		s.m[e.Key] = e.Epoch
+	}
+	return true, nil
+}
+
+// Drop implements SpentSet.
+func (s *MemorySpentSet) Drop(_ context.Context, through uint32) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, e := range s.m {
+		if e <= through {
+			delete(s.m, k)
+		}
+	}
+	return nil
+}
+
+// Len returns how many notes are recorded as spent.
+func (s *MemorySpentSet) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.m)
 }
 
 // Window is the epoch a service accepts payments in: notes bound to Epoch or Epoch−1, and none at all while it
@@ -163,10 +231,12 @@ func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now tim
 		return nil, refuse(ReasonAlgorithm, 5, nil)
 	}
 	// 6. no record twice
+	entries := make([]SpentEntry, len(raws))
 	keys := make([][32]byte, len(raws))
 	seen := make(map[[32]byte]bool, len(raws))
 	for i, r := range raws {
 		keys[i] = sha256.Sum256(r)
+		entries[i] = SpentEntry{Key: keys[i], Epoch: binary.BigEndian.Uint32(recs[i].Binding[32:])}
 		if seen[keys[i]] {
 			return nil, refuse(ReasonDuplicate, 6, nil)
 		}
@@ -211,7 +281,7 @@ func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now tim
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return weights[b].Cmp(weights[a]) })
 	notes := make([]snp01.Note, len(recs))
-	var passed [][32]byte
+	var passed []SpentEntry
 	for _, i := range order {
 		n, err := snp01.Verify(raws[i])
 		if err != nil {
@@ -223,9 +293,9 @@ func (v *Verifier) Pay(ctx context.Context, o *Offer, w Window, c *Call, now tim
 			return nil, refuse(ReasonProof, 10, err)
 		}
 		notes[i] = n
-		passed = append(passed, keys[i])
+		passed = append(passed, entries[i])
 	}
-	ok, err := v.Spent.AddAll(ctx, keys)
+	ok, err := v.Spent.AddAll(ctx, entries)
 	if err != nil {
 		return nil, err
 	}
