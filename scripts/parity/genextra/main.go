@@ -501,6 +501,7 @@ func generate(w io.Writer) error {
 		{"an invoice with x 0, expiring at its timestamp", bolt11At("lnbc10n", 1731000000, 0)},
 		{"an invoice with a 35-bit timestamp past 2^32", bolt11At("lnbc10n", 1<<33, 600)},
 		{"an invoice cut before its signature", bolt11At("lnbc10n", 1731000000, 600)[:200]},
+		{"a lightning: URI, not a BOLT11 invoice", "lightning:" + bolt11At("lnbc10n", 1731000000, 600)},
 	} {
 		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.inv, "1731000600"), "order": baseOrder, "announcement": provAnn,
 			"now": 1731000000, "network": "lnbc", "margin": 60, "paid_before": false})

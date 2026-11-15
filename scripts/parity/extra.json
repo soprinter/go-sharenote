@@ -5901,6 +5901,106 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
+   "case": "quote: a lightning: URI, not a BOLT11 invoice",
+   "kind": "order_quote",
+   "margin": 60,
+   "network": "lnbc",
+   "now": 1731000000,
+   "order": {
+    "kind": 1724,
+    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "a",
+      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
+     ],
+     [
+      "e",
+      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "12z00"
+     ],
+     [
+      "identity",
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
+     ],
+     [
+      "b",
+      "abababababababababababababababababababababababababababababababab"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "expiration",
+      "1731003600"
+     ]
+    ],
+    "content": ""
+   },
+   "paid_before": false,
+   "quote": {
+    "kind": 1725,
+    "id": "20d698a92a3fd4e0f5912aa483b17aa7adc1c628f1042c5bcf1005c105c96cc8",
+    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "e",
+      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
+     ],
+     [
+      "invoice",
+      "lightning:lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq6schpr"
+     ],
+     [
+      "expiration",
+      "1731000600"
+     ]
+    ],
+    "content": ""
+   }
+  },
+  {
+   "announcement": {
+    "kind": 31724,
+    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
+    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "g",
+      "sha256d",
+      "24z00"
+     ],
+     [
+      "max",
+      "100"
+     ],
+     [
+      "price",
+      "1",
+      "sat",
+      "sha256d",
+      "16z00"
+     ]
+    ],
+    "content": "",
+    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
+   },
    "case": "quote: expiration with a leading zero",
    "kind": "order_quote",
    "margin": 60,
