@@ -53,6 +53,9 @@ The top-level object has one key per section below.
 - `worked_example`: `{"verdict", "H"}`.
 - `events`: per case, `{"case", "verdict", "check"}` — relay acceptance, checks 1–6.
 - `split`: per case, `{"shares": [n…]}` — recipient *i* has the weight of `notes[i]` and smallest H the integer *i*.
+- `one_algorithm`: per case, `{"case", "weight", "error"}` — the notes verified and added in order to one sum in
+  the first note's algorithm: `weight` the exact sum (each proof once), or `null` with `error` `"mixed-algorithms"` for
+  a note in another algorithm (`error` `null` otherwise).
 
 ### `snp02-merged.json`
 
@@ -127,8 +130,9 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `provider_invoices`: per case, `{"case", "expiry", "ok"}` — the invoice's own expiry (BOLT11 timestamp plus its
   first `x`, 3600 without one; `null` when not in form) and whether a provider may quote with it at `now` (expiry at
   most `now + quote_ttl`).
-- `quotes`: per case, `{"case", "pay", "reason"}` — the customer's quote check for `order` under the case's
-  announcement; `reason` `null` when paid.
+- `quotes`: per case, `{"case", "pay", "reason"}` — the customer's quote check for the case's `order` under the
+  case's announcement, the version that order names (terms of another version are an error, not an outcome);
+  `reason` `null` when paid.
 - `statuses`: per case, `{"case", "valid"}`.
 - `customer_script`: per step, `{"case", "result"}` — one customer per order of `orders` (terms of `announcement`),
   sharing one received store: a quote `{"pay", "state"}` plus `"reason"` when not paid, `paid` `{"state"}`, a status
@@ -144,8 +148,12 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `template`: `{"check"}` — the client checks on the good template (`null` = mine it).
 - `dropped`: per case, `{"case", "check"}`.
 - `job`: `{"zchain_hash", "aux_root", "commitment", "coinbase", "merkle_root", "header", "note", "verdict", "H",
-  "is_block"}` — built for the job's identity, Z-bit, binding and algorithm with its extra-nonce; the header nonce is
-  the last 4 bytes of the vector's header (little-endian), an input of the miner.
+  "is_block", "share_target"}` — built for the job's identity, Z-bit, binding and algorithm with its extra-nonce; the header nonce is
+  the last 4 bytes of the vector's header (little-endian), an input of the miner; `share_target` 64 hex digits.
+- `share_targets`: per case, `{"case", "share_target", "block_target"}` — for `zbit` under `bits`: the easier of
+  T(z) and the parent target, and the parent target, each 64 hex digits.
+- `headers`: per case, `{"case", "share", "block", "submit"}` — the header's `H` against T(`zbit`) and the parent
+  target of `bits`; `submit` whether the client submits it (every block).
 - `nsp`: per submission, `{"case", "answer", "block", "share"}` — one NSP answering `nsp.submissions` in order:
   `INVALID_ARGUMENT` for a record that is not a merged record (SNP-01 checks 1–4, SNP-02 checks 1–3); `earlier`
   for a block (by id) it already submitted, whatever its template; `NOT_FOUND` when `template_id` is not in `served`
@@ -163,6 +171,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `ask_edges`: per case, `{"case", "valid"}` — the ask rumor parsed (well-formed, or `invalid-tag`).
 - `report_requests`: per case, `{"case", "answer"}` — `valid`, `invalid` or `expired` at the case's `now`.
 - `reports`: per case, `{"case", "valid"}` — the report parsed.
+- `queue_bounds`: per case, `{"case", "steps"}` — a fresh rig from the case's `rig` (`max_queue` `null`: no bound),
+  its steps as `steps` above.
 
 ### `snp09.json`
 

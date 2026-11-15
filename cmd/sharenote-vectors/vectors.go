@@ -80,6 +80,10 @@ func snp01File(b []byte) (obj, error) {
 			Reward int64
 			Notes  []string
 		} `json:"split"`
+		OneAlgorithm []struct {
+			Case  string
+			Notes []string
+		} `json:"one_algorithm"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -155,8 +159,43 @@ func snp01File(b []byte) (obj, error) {
 		}
 		split = append(split, obj{"shares": ns})
 	}
+	oneAlg := []any{}
+	for _, c := range v.OneAlgorithm {
+		res, err := tallyOut(c.Notes)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		res["case"] = c.Case
+		oneAlg = append(oneAlg, res)
+	}
 	out["zbits"], out["readback"], out["adding"], out["records"], out["events"], out["split"] = zbits, readback, adding, records, events, split
+	out["one_algorithm"] = oneAlg
 	return out, nil
+}
+
+// tallyOut sums verified notes in order in a Tally of the first note's algorithm (SNP-01 §Adding notes): the weight,
+// or the error mixed-algorithms for a note in another algorithm.
+func tallyOut(notes []string) (obj, error) {
+	var t *snp01.Tally
+	for _, r := range notes {
+		raw, err := unhex(r)
+		if err != nil {
+			return nil, err
+		}
+		n, err := snp01.Verify(raw)
+		if err != nil {
+			return nil, err
+		}
+		if t == nil {
+			t = snp01.NewTally(n.Algorithm)
+		}
+		if _, err := t.Add(&n); errors.Is(err, snp01.ErrMixedAlgorithms) {
+			return obj{"weight": nil, "error": "mixed-algorithms"}, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return obj{"weight": t.Weight().String(), "error": nil}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp02
@@ -743,7 +782,18 @@ func snp07File(b []byte) (obj, error) {
 			Case     string
 			Template jsonTemplate
 		}
-		NSP nspVectors `json:"nsp"`
+		NSP          nspVectors `json:"nsp"`
+		ShareTargets []struct {
+			Case string
+			Bits uint32
+			ZBit string
+		} `json:"share_targets"`
+		Headers []struct {
+			Case string
+			Bits uint32
+			ZBit string
+			H    string
+		} `json:"headers"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -834,13 +884,50 @@ func snp07File(b []byte) (obj, error) {
 	if n, err := snp01.Verify(note); err == nil {
 		isBlock = snp02.IsBlock(n.H, tpl.Bits)
 	}
+	shareTarget, err := job.ShareTarget()
+	if err != nil {
+		return nil, err
+	}
+	targets := []any{}
+	for _, c := range v.ShareTargets {
+		z, err := snp01.ParseZBit(c.ZBit)
+		if err != nil {
+			return nil, err
+		}
+		st, err := snp07.ShareTarget(z, c.Bits)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		targets = append(targets, obj{"case": c.Case, "share_target": fmt.Sprintf("%064x", st),
+			"block_target": fmt.Sprintf("%064x", snp02.CompactTarget(c.Bits))})
+	}
+	headers := []any{}
+	for _, c := range v.Headers {
+		z, err := snp01.ParseZBit(c.ZBit)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := unhex(c.H)
+		if err != nil || len(raw) != 32 {
+			return nil, fmt.Errorf("%s: H %v", c.Case, err)
+		}
+		var h [32]byte
+		copy(h[:], raw)
+		o, err := snp07.ClassifyHeader(&h, z, c.Bits)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		headers = append(headers, obj{"case": c.Case, "share": o.Share, "block": o.Block, "submit": o.Submit()})
+	}
 	return obj{
-		"template": obj{"check": good},
-		"dropped":  dropped,
+		"share_targets": targets,
+		"headers":       headers,
+		"template":      obj{"check": good},
+		"dropped":       dropped,
 		"job": obj{"zchain_hash": hex.EncodeToString(job.ZChainHash[:]), "aux_root": hex.EncodeToString(job.AuxRoot[:]),
 			"commitment": hex.EncodeToString(job.Commitment[:]), "coinbase": hex.EncodeToString(cb),
 			"merkle_root": hex.EncodeToString(mr[:]), "header": hex.EncodeToString(hdr[:]), "note": hex.EncodeToString(note),
-			"verdict": vd, "H": h, "is_block": isBlock},
+			"verdict": vd, "H": h, "is_block": isBlock, "share_target": fmt.Sprintf("%064x", shareTarget)},
 		"nsp": submissions,
 	}, nil
 }
@@ -1024,6 +1111,10 @@ func snp08File(b []byte) (obj, error) {
 			Case  string      `json:"case"`
 			Rumor nip01.Event `json:"rumor"`
 		} `json:"reports"`
+		QueueBounds []struct {
+			Case string
+			rigFile
+		} `json:"queue_bounds"`
 	}
 	if err := json.Unmarshal(b, &e); err != nil {
 		return nil, err
@@ -1044,7 +1135,15 @@ func snp08File(b []byte) (obj, error) {
 		_, err := snp08.ParseReport(&c.Rumor)
 		reports = append(reports, obj{"case": c.Case, "valid": err == nil})
 	}
-	return obj{"steps": steps, "ask_edges": asks, "report_requests": requests, "reports": reports}, nil
+	bounds := []any{}
+	for _, c := range e.QueueBounds {
+		st, err := runRig(c.rigFile)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		bounds = append(bounds, obj{"case": c.Case, "steps": st})
+	}
+	return obj{"steps": steps, "ask_edges": asks, "report_requests": requests, "reports": reports, "queue_bounds": bounds}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp09

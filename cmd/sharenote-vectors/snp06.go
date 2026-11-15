@@ -194,6 +194,7 @@ func snp06File(b []byte) (obj, error) {
 		} `json:"provider_invoices"`
 		Quotes []struct {
 			Case         string      `json:"case"`
+			Order        nip01.Event `json:"order"`
 			Quote        nip01.Event `json:"quote"`
 			Announcement nip01.Event `json:"announcement"`
 			Now          int64       `json:"now"`
@@ -258,7 +259,14 @@ func snp06File(b []byte) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, qerr := snp06.CheckQuote(&c.Quote, &o, t, c.Now, c.Margin, c.Network, c.PaidBefore)
+		qo, err := snp06.ParseOrder(&c.Order)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		_, qerr := snp06.CheckQuote(&c.Quote, &qo, t, c.Now, c.Margin, c.Network, c.PaidBefore)
+		if errors.Is(qerr, snp06.ErrTermsVersion) {
+			return nil, fmt.Errorf("%s: %w", c.Case, qerr)
+		}
 		res := quoteOut(qerr)
 		res["case"] = c.Case
 		quotes = append(quotes, res)

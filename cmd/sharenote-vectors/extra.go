@@ -248,6 +248,9 @@ func extraCaseOut(c extraCase) (obj, error) {
 			return nil, err
 		}
 		_, qerr := snp06.CheckQuote(c.Quote, &o, t, int64(c.Now), c.Margin, c.Network, c.PaidBefore)
+		if errors.Is(qerr, snp06.ErrTermsVersion) {
+			return nil, qerr
+		}
 		return quoteOut(qerr), nil
 	case "order_status":
 		_, err := snp06.ParseStatus(c.Rumor)
