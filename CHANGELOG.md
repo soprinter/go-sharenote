@@ -6,6 +6,42 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.3.0] - unreleased, pending the nmilat release
+
+Not released, as 3.2.0 (R1-A-07). Follows snps review round R2 part A (snps `r2-spec`: SNP-07 blocks whatever the
+Z-bit, template ids unique per NSP, a block sent again answers its earlier result; SNP-08 `want` lowered below the
+progress; SNP-03 newest version and `min` units; new vector sections `snp03` `versions` and `min_payments`, `snp07`
+`nsp`, new `snp08` steps). **Breaking** for callers of `snp07.CheckSubmission` (it returns a `Block`) and for
+exhaustive switches over `snp08.Effect` (a new `Complete`).
+
+### Added
+
+- `snp03.Newest`, `Current`, `IsVersion`, `Validate` and `ErrNoVersion`: the versions of an address are its author's
+  events of its kind with its first `d` whose id and signature check; the newest (`created_at`, then lowest id) is the
+  announcement, and `Current` fails when it is invalid — an invalid newest leaves the address without one, never an
+  older version (R2-A-06).
+- `snp03.Pay.Due(amount, unit)` and `Due` (`DuePay`, `DueCarry`, `DueNone`): `min` compared only in the payment's
+  unit, or between `sat` and `msat`; a `min` it cannot compare is `DueNone`, and the payer does not pay by the
+  announcement (R2-A-08).
+- `snp07.Block` (`Share`, `Note`) and `snp07.ParseBlock`: a submitted merged record checked without its template
+  (SNP-01 checks 1–4, SNP-02 checks 1–3), its parent block `ID` and `H`, so an NSP finds a block it already submitted
+  before the template lookup and answers its earlier result (R2-A-03).
+- `snp08.Complete`: `Apply`'s effect for a version whose `want` is at or below the progress made (R2-A-05).
+
+### Changed
+
+- `snp07.CheckSubmission` and `Template.CheckSubmission` accept a block that is no share — a header that clears
+  `bits` but not T(z) — and return a `Block` instead of an `snp01.Note`; before, they refused it as a note that does
+  not verify, so an ask's or order's z above the parent's lost its blocks (R2-A-01).
+- `snp08.Rig` ends an ask `done` at once when a version lowers `want` to or below its progress, running or queued;
+  before, it stayed live until its next note and, queued, ended `expired` at its expiration (R2-A-05).
+- `snp07.MaxZBitForBits` and `ClampZBit` are for a Z-bit the client chooses itself; `Job.Note` and `Mint` say that a
+  header clearing `bits` but not T(z) is still a block.
+- `snp07/proto/snp07.proto` carries the new comments (template ids, the submitted record); the generated code
+  changes only in comments.
+- The proto sync test reads `$SNPS_DIR`, as the vectors sync test does.
+- Parity: `extra.json` gains the `versions`, `min_due` and `submissions` kinds and two `rig` cases.
+
 ## [3.2.0] - unreleased, pending the nmilat release
 
 Not released: `go.mod` builds it only against the local nmilat `replace`, and modules that import go-sharenote
