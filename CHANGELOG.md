@@ -6,11 +6,17 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.2.0] - unreleased, pending the nmilat release
+
+Not released: `go.mod` builds it only against the local nmilat `replace`, and modules that import go-sharenote
+ignore `replace`. It is released once nmilat is tagged with the commits it needs and the `replace` is dropped
+(R1-A-07).
+
 Follows snps review round R1 part A (snps `9c75ec2`: one number rule, SNP-03 provider `horizon`, SNP-06 `over-limit`
 and invoice expiry, SNP-05 equivocation over the cutoff, SNP-08 numbers and `b`, SNP-09 one `sharenote` tag; new
 vector sections in `snp03`–`snp09`). **Breaking** for callers of the snp05, snp06, snp08 and snp09 types listed
-below. No 3.x was ever released (see 3.0.0), so the proposed version is **3.2.0 on the v3 module path**; a strict
-semver reading would make it 4.0.0 and move the module to `/v4` for no consumer outside this host.
+below. No 3.x was ever released (see 3.0.0), so it is **3.2.0 on the v3 module path**; a strict semver reading
+would make it 4.0.0 and move the module to `/v4` for no consumer outside this host.
 
 ### Added
 
