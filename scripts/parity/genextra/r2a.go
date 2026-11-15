@@ -158,7 +158,7 @@ func r2a(add func(string, string, obj), step func(string, obj) obj, owner string
 		panic(err)
 	}
 	huge["id"], huge["bits"] = "huge", 0x2200ffff // a target above 256 bits: no hash clears it
-	zAt := 4 + 1 + 2 + len("sha256d-aux") + 32 // the record's z byte
+	zAt := 4 + 1 + 2 + len("sha256d-aux") + 32    // the record's z byte
 	otherZ := append([]byte(nil), rec...)
 	otherZ[zAt]++
 	sub := func(name, id string, r []byte, served ...string) obj {
