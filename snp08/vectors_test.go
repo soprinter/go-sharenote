@@ -46,6 +46,10 @@ type askFile struct {
 		Rumor nip01.Event
 		Valid bool
 	}
+	QueueBounds []struct {
+		Case string
+		askFile
+	} `json:"queue_bounds"`
 }
 
 func (s Status) asMap() map[string]any {
@@ -191,6 +195,48 @@ func TestVectorsNumbers(t *testing.T) {
 	for _, c := range v.Reports {
 		if _, err := ParseReport(&c.Rumor); (err == nil) != c.Valid {
 			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
+		}
+	}
+}
+
+// TestR3A15QueueBounds: a rig with no bound set (MaxQueue 0, the vectors' null) takes every ask; one with a bound
+// refuses the ask past it with queue-full (SNP-08 §Queue), as in the vectors.
+func TestR3A15QueueBounds(t *testing.T) {
+	_, v := vectorRig(t)
+	if len(v.QueueBounds) != 2 || v.QueueBounds[0].Rig.MaxQueue != 0 {
+		t.Fatal("want an unbounded and a bounded rig")
+	}
+	for _, c := range v.QueueBounds {
+		rig, err := NewRig(vectorConfig(c.askFile, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range c.Steps {
+			got := ok8(rig.Ask(s.Input.Rumor, s.Input.Now))
+			gm := make([]map[string]any, len(got))
+			for i, st := range got {
+				gm[i] = st.asMap()
+			}
+			if !reflect.DeepEqual(gm, s.Expect) {
+				t.Fatalf("%s, %s:\n got  %v\n want %v", c.Case, s.Case, gm, s.Expect)
+			}
+		}
+	}
+	// 0 and less are no bound
+	for _, mq := range []int{0, -1} {
+		var u askFile
+		u.Rig = v.QueueBounds[0].Rig
+		u.Rig.MaxQueue = mq
+		rig, err := NewRig(vectorConfig(u, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range v.QueueBounds[0].Steps {
+			for _, st := range ok8(rig.Ask(s.Input.Rumor, s.Input.Now)) {
+				if st.State == Refused {
+					t.Fatalf("MaxQueue %d: %s refused %s", mq, s.Case, st.Reason)
+				}
+			}
 		}
 	}
 }

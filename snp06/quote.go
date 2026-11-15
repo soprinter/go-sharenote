@@ -91,8 +91,12 @@ func CapMsat(t Terms, o *Order) (*big.Int, bool, error) {
 // in BOLT11 form and expiring no later than the quote (InvoiceWithin);
 // and, when terms — those of the announcement version o names — price o's algorithm, a price in sat or msat and an
 // amount of at most the cap. The amount is read from the invoice's human-readable part (snp05.InvoiceMsat). It
-// returns the quote to pay, or a *QuoteError.
+// returns the quote to pay, or a *QuoteError; terms of another version than o names are refused first, with
+// ErrTermsVersion (Terms.ForOrder).
 func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, network string, paidBefore bool) (Quote, error) {
+	if err := t.ForOrder(o); err != nil {
+		return Quote{}, err
+	}
 	if e, _ := oneValue(r, "e"); r.Kind != KindQuote || r.PubKey != o.Provider() || e != o.ID {
 		return Quote{}, ErrNotForOrder
 	}

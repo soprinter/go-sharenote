@@ -23,8 +23,9 @@ const (
 // MaxBinding is the largest binding an order may ask for, in bytes.
 const MaxBinding = 1024
 
-// MaxRelays is the most relay tags an order may carry (SNP-06 §The order, check 8).
-const MaxRelays = 8
+// MaxRelays is the most relay tags an order may carry (SNP-06 §The order, check 8), as for an SNP-03 Pay
+// announcement and an SNP-04 offer.
+const MaxRelays = snp03.MaxRelays
 
 // RefusedKeep is how long, at most, a provider keeps an order it refused: 10 minutes, or until its expiration.
 const RefusedKeep = 600
@@ -75,6 +76,11 @@ type Price struct {
 // the most notes per order (`max`), how far ahead of its receipt an order may expire (`horizon`, seconds; 0 means
 // snp03.DefaultHorizon) and, optionally, a price per algorithm.
 type Terms struct {
+	// Version is the id of the announcement version the terms are read from, and Address its address
+	// (31724:<provider>:<d>); TermsOf sets both. An order relies on one version, its e and a: a customer checks its
+	// quotes against that version's terms only, so NewCustomer and CheckQuote refuse terms of another (ForOrder).
+	Version string
+	Address string
 	Largest map[string]snp01.ZBit
 	Max     uint64
 	Horizon uint64
@@ -89,9 +95,23 @@ func (t Terms) HorizonSeconds() uint64 {
 	return t.Horizon
 }
 
-// TermsOf returns the terms of a parsed provider announcement.
+// ErrTermsVersion is returned for terms that are not those of the announcement version an order names (its e and
+// a): a customer would otherwise check a quote against a price the order never relied on.
+var ErrTermsVersion = errors.New("snp06: the terms are not those of the announcement version the order names")
+
+// ForOrder returns ErrTermsVersion unless the terms are those of the announcement version o names: Version is o's e
+// and Address its a.
+func (t Terms) ForOrder(o *Order) error {
+	if t.Version != o.Version || t.Address != o.Service {
+		return fmt.Errorf("%w: terms of %s at %s, the order names %s at %s", ErrTermsVersion, t.Version, t.Address, o.Version, o.Service)
+	}
+	return nil
+}
+
+// TermsOf returns the terms of a parsed provider announcement (ParseProvider), with its version and address.
 func TermsOf(p *snp03.Provider) Terms {
-	t := Terms{Largest: map[string]snp01.ZBit{}, Max: p.MaxNotes, Horizon: p.Horizon, Prices: map[string]Price{}}
+	t := Terms{Version: p.ID, Address: p.Address().String(), Largest: map[string]snp01.ZBit{}, Max: p.MaxNotes, Horizon: p.Horizon,
+		Prices: map[string]Price{}}
 	for _, m := range p.Mined {
 		t.Largest[m.Algorithm] = m.Largest
 	}

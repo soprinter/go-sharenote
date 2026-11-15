@@ -142,7 +142,7 @@ func Filter(identity, chain string) nip01.SubscriptionFilter {
 // ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
 // pay tags (["pay","lightning",<address or LNURL>] or ["pay","onchain",<address>]; lightning only when d is
 // "lightning"; never a destination carrying a secret such as a wallet connection), at most one min (decimal amount
-// and a unit), relay tags in wss and at most one expiration. Content is a description, or empty.
+// and a unit), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
 func ParsePay(ev *nip01.Event) (Pay, error) {
 	d, err := checkHead(ev, KindPay)
 	if err != nil {

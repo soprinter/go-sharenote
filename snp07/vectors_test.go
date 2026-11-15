@@ -2,6 +2,8 @@ package snp07
 
 import (
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
@@ -58,7 +60,21 @@ type vecFile struct {
 		AuxRoot                                  string `json:"aux_root"`
 		Commitment, Extranonce, Coinbase, Header string
 		MerkleRoot                               string `json:"merkle_root"`
+		ShareTarget                              string `json:"share_target"`
 	} `json:"job"`
+	ShareTargets []struct {
+		Case        string
+		Bits        uint32
+		ZBit        string
+		ShareTarget string `json:"share_target"`
+		BlockTarget string `json:"block_target"`
+	} `json:"share_targets"`
+	Headers []struct {
+		Case                 string
+		Bits                 uint32
+		ZBit, H              string
+		Share, Block, Submit bool
+	}
 	Note struct {
 		Record, Verdict, H string
 		IsBlock            bool `json:"is_block"`
@@ -151,5 +167,37 @@ func TestVectorsJob(t *testing.T) {
 	}
 	if _, err := CheckSubmission(note, tpl.Bits); (err == nil) != v.Note.IsBlock {
 		t.Fatal(err)
+	}
+	if st, err := job.ShareTarget(); err != nil || fmt.Sprintf("%064x", st) != j.ShareTarget {
+		t.Fatalf("share target %x %v, want %s", st, err, j.ShareTarget)
+	}
+}
+
+// TestR3A16ShareTargetsAndHeaders: a job's share target is the easier of T(z) and the parent target of bits, and a
+// client submits every header that clears bits, a block that is no share included (SNP-07 §Blocks).
+func TestR3A16ShareTargetsAndHeaders(t *testing.T) {
+	v, _ := loadVec(t)
+	if len(v.ShareTargets) == 0 || len(v.Headers) == 0 {
+		t.Fatal("no share_targets or headers")
+	}
+	for _, c := range v.ShareTargets {
+		st, err := ShareTarget(snp01.MustParseZBit(c.ZBit), c.Bits)
+		if err != nil || fmt.Sprintf("%064x", st) != c.ShareTarget || fmt.Sprintf("%064x", snp02.CompactTarget(c.Bits)) != c.BlockTarget {
+			t.Errorf("%s: %x %v, want %s", c.Case, st, err, c.ShareTarget)
+		}
+	}
+	for _, c := range v.Headers {
+		var h [32]byte
+		copy(h[:], unhex(t, c.H))
+		o, err := ClassifyHeader(&h, snp01.MustParseZBit(c.ZBit), c.Bits)
+		if err != nil || o.Share != c.Share || o.Block != c.Block || o.Submit() != c.Submit {
+			t.Errorf("%s: %+v %v, want share %v block %v submit %v", c.Case, o, err, c.Share, c.Block, c.Submit)
+		}
+	}
+	if _, err := ShareTarget(snp01.MustParseZBit("8z00"), 0); !errors.Is(err, ErrBitsTarget) {
+		t.Fatal(err)
+	}
+	if _, err := ClassifyHeader(&[32]byte{}, snp01.ZBit{}, 0x207fffff); err == nil {
+		t.Fatal("a Z-bit out of range")
 	}
 }

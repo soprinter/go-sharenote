@@ -3,6 +3,7 @@ package snp01
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"reflect"
@@ -41,6 +42,11 @@ type vecFile struct {
 		Notes  []string
 		Shares []int64
 	}
+	OneAlgorithm []struct {
+		Case, Algorithm string
+		Notes           []string
+		Weight, Error   *string
+	} `json:"one_algorithm"`
 }
 
 func load(t *testing.T) vecFile {
@@ -186,6 +192,39 @@ func TestVectorsSplit(t *testing.T) {
 			if got[i].Int64() != c.Shares[i] {
 				t.Fatalf("shares %v want %v", got, c.Shares)
 			}
+		}
+	}
+}
+
+// TestR3A14OneAlgorithm: notes summed in a Tally of the first note's algorithm; a note in another algorithm is
+// ErrMixedAlgorithms, never left out, and each proof counts once (SNP-01 §Adding notes).
+func TestR3A14OneAlgorithm(t *testing.T) {
+	v := load(t)
+	if len(v.OneAlgorithm) == 0 {
+		t.Fatal("no one_algorithm cases")
+	}
+	for _, c := range v.OneAlgorithm {
+		var tl *Tally
+		var err error
+		for _, r := range c.Notes {
+			n, verr := Verify(mustHex(t, r))
+			if verr != nil {
+				t.Fatal(c.Case, verr)
+			}
+			if tl == nil {
+				tl = NewTally(n.Algorithm)
+			}
+			if _, err = tl.Add(&n); err != nil {
+				break
+			}
+		}
+		switch {
+		case tl.Algorithm() != c.Algorithm:
+			t.Errorf("%s: algorithm %s", c.Case, tl.Algorithm())
+		case c.Error != nil && (*c.Error != "mixed-algorithms" || !errors.Is(err, ErrMixedAlgorithms)):
+			t.Errorf("%s: %v, want %s", c.Case, err, *c.Error)
+		case c.Error == nil && (err != nil || tl.Weight().String() != *c.Weight):
+			t.Errorf("%s: %v %v, want %s", c.Case, err, tl.Weight(), *c.Weight)
 		}
 	}
 }

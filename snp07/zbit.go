@@ -66,3 +66,46 @@ func ClampZBit(z snp01.ZBit, bits uint32) (snp01.ZBit, error) {
 	}
 	return z, nil
 }
+
+// ShareTarget returns a job's share target (SNP-07 §Blocks): the easier — the larger — of T(z) and the parent
+// target of compact bits. A client tests every header against both, and keeps every header at or below the share
+// target: a share, a block or both (ClassifyHeader). ErrBitsTarget is returned for bits that encode no target.
+func ShareTarget(z snp01.ZBit, bits uint32) (*big.Int, error) {
+	if !z.Valid() {
+		return nil, snp01.ErrZBitRange
+	}
+	parent := snp02.CompactTarget(bits)
+	if parent.Sign() <= 0 {
+		return nil, ErrBitsTarget
+	}
+	if t := z.Target(); t.Cmp(parent) > 0 {
+		return t, nil
+	}
+	return parent, nil
+}
+
+// ShareTarget is the job's share target: ShareTarget of its record's Z-bit and its template's bits.
+func (j *Job) ShareTarget() (*big.Int, error) { return ShareTarget(j.Record.ZBit, j.Template.Bits) }
+
+// HeaderOutcome is what one header of a job is (SNP-07 §Blocks): a share when its proof of work H is at most T(z),
+// a block when H is at most the parent target of bits, each independently.
+type HeaderOutcome struct {
+	Share bool
+	Block bool
+}
+
+// Submit reports whether the client MUST submit the header to the NSP: every header that clears bits, whatever the
+// job's Z-bit — a block that is no share included.
+func (h HeaderOutcome) Submit() bool { return h.Block }
+
+// ClassifyHeader tests a header's proof of work h (big-endian) of a job of Z-bit z under compact bits against both
+// targets (SNP-07 §Blocks). ErrBitsTarget is returned for bits that encode no target.
+func ClassifyHeader(h *[32]byte, z snp01.ZBit, bits uint32) (HeaderOutcome, error) {
+	if !z.Valid() {
+		return HeaderOutcome{}, snp01.ErrZBitRange
+	}
+	if snp02.CompactTarget(bits).Sign() <= 0 {
+		return HeaderOutcome{}, ErrBitsTarget
+	}
+	return HeaderOutcome{Share: snp01.WorkMeets(h, z), Block: snp02.IsBlock(*h, bits)}, nil
+}

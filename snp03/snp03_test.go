@@ -323,3 +323,42 @@ func FuzzParse(f *testing.F) {
 		_, _ = ParseAddress(a + ":" + b)
 	})
 }
+
+// TestR3A03PayRelays: a Pay announcement carries at most MaxRelays relay tags, each wss (CheckRelays); one with more
+// is not valid, never truncated.
+func TestR3A03PayRelays(t *testing.T) {
+	relays := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("wss://r%d.example", i)
+		}
+		return out
+	}
+	if err := CheckRelays(relays(MaxRelays)); err != nil {
+		t.Fatal(err)
+	}
+	for name, rs := range map[string][]string{"9 relays": relays(MaxRelays + 1), "not wss": {"https://r.example"}, "empty": {""}} {
+		if err := CheckRelays(rs); !errors.Is(err, ErrRelay) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	v := load(t)
+	var seen int
+	for _, c := range v.TagEdges {
+		switch c.Case {
+		case "pay: 8 relays, the most":
+			if p, err := ParsePay(&c.Announcement); err != nil || len(p.Relays) != MaxRelays {
+				t.Fatal(c.Case, err)
+			}
+			seen++
+		case "pay: 9 relays":
+			if _, err := ParsePay(&c.Announcement); !errors.Is(err, ErrRelay) {
+				t.Fatal(c.Case, err)
+			}
+			seen++
+		}
+	}
+	if seen != 2 {
+		t.Fatal("relay cases missing")
+	}
+}

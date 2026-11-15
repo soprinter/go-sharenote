@@ -57,6 +57,7 @@ type vecFile struct {
 	} `json:"provider_script"`
 	Quotes []struct {
 		Case         string
+		Order        nip01.Event
 		Quote        nip01.Event
 		Announcement nip01.Event
 		Now          int64
@@ -295,8 +296,8 @@ func TestVectorsProviderInvoices(t *testing.T) {
 
 func TestVectorsQuotes(t *testing.T) {
 	v := load(t)
-	o := order(t, v.Order)
 	for _, c := range v.Quotes {
+		o := order(t, c.Order)
 		_, err := CheckQuote(&c.Quote, &o, termsOf(t, c.Announcement), c.Now, c.Margin, c.Network, c.PaidBefore)
 		var qe *QuoteError
 		switch {
@@ -548,8 +549,8 @@ func TestCustomerEdges(t *testing.T) {
 	}
 	bad := o
 	bad.Z = "x"
-	if _, err := NewCustomer(&bad, Terms{}, &MemoryReceived{}, "lnbc", 60, nil); err == nil {
-		t.Fatal("an order without a Z-bit")
+	if _, err := NewCustomer(&bad, termsOf(t, v.Announcement), &MemoryReceived{}, "lnbc", 60, nil); err == nil || errors.Is(err, ErrTermsVersion) {
+		t.Fatal("an order without a Z-bit", err)
 	}
 	c, _ := NewCustomer(&o, termsOf(t, v.Announcement), &MemoryReceived{}, "lnbc", 60, nil)
 	if err := c.Paid(); err != nil || c.Phase() != Placed || c.Reason() != "" {
@@ -571,5 +572,45 @@ func TestCustomerEdges(t *testing.T) {
 	r := q.Rumor()
 	if p, err := ParseQuote(&r); err != nil || p != q {
 		t.Fatal(err, fmt.Sprint(p))
+	}
+}
+
+// TestR3A09TermsOfTheOrdersVersion: Terms carry the version and address they were read from (TermsOf), and a
+// customer refuses terms of another version or service than its order names, in NewCustomer and in CheckQuote.
+func TestR3A09TermsOfTheOrdersVersion(t *testing.T) {
+	v := load(t)
+	o := order(t, v.Order)
+	main := termsOf(t, v.Announcement)
+	if main.Version != v.Announcement.ID || main.Address != o.Service || main.ForOrder(&o) != nil {
+		t.Fatalf("terms %s at %s, order %s at %s", main.Version, main.Address, o.Version, o.Service)
+	}
+	n := 0
+	for _, c := range v.Quotes {
+		if c.Announcement.ID == v.Announcement.ID {
+			continue
+		}
+		n++
+		other := termsOf(t, c.Announcement)
+		// the order of the vector's other cases names the main version: terms of another one are refused
+		if _, err := CheckQuote(&c.Quote, &o, other, c.Now, c.Margin, c.Network, c.PaidBefore); !errors.Is(err, ErrTermsVersion) {
+			t.Errorf("%s: %v, want ErrTermsVersion", c.Case, err)
+		}
+		if _, err := NewCustomer(&o, other, &MemoryReceived{}, "lnbc", 60, nil); !errors.Is(err, ErrTermsVersion) {
+			t.Errorf("%s: NewCustomer %v, want ErrTermsVersion", c.Case, err)
+		}
+		// and the case's own order, naming that version, takes them
+		co := order(t, c.Order)
+		if _, err := NewCustomer(&co, other, &MemoryReceived{}, "lnbc", 60, nil); err != nil {
+			t.Errorf("%s: NewCustomer %v", c.Case, err)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no quote case under another version")
+	}
+	for name, bad := range map[string]Terms{"no version": {Address: main.Address}, "no address": {Version: main.Version},
+		"another service": {Version: main.Version, Address: o.Service + "x"}} {
+		if _, err := NewCustomer(&o, bad, &MemoryReceived{}, "lnbc", 60, nil); !errors.Is(err, ErrTermsVersion) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

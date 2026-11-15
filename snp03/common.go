@@ -127,14 +127,36 @@ func one(ev *nip01.Event, name string, rule *Error, ok func(string) bool) (strin
 	return tags[0][1], nil
 }
 
-// relays reads the optional relay tags, each a wss URL.
+// MaxRelays is the most relay tags a Pay announcement may carry; an SNP-04 offer and an SNP-06 order are bounded
+// the same.
+const MaxRelays = 8
+
+// CheckRelays checks a relay list as the relay tags of a Pay announcement (and of an SNP-04 offer or an SNP-06
+// order) are bounded: at most MaxRelays, each a wss:// URL. The error matches ErrRelay. An event whose list breaks
+// it is not valid: refuse it, never truncate the list.
+func CheckRelays(relays []string) error {
+	if len(relays) > MaxRelays {
+		return fail(ErrRelay, "%d relay tags, at most %d", len(relays), MaxRelays)
+	}
+	for _, r := range relays {
+		if !evt.IsWSS(r) {
+			return fail(ErrRelay, "relay %q is not a wss:// URL", r)
+		}
+	}
+	return nil
+}
+
+// relays reads the optional relay tags (CheckRelays).
 func relays(ev *nip01.Event) ([]string, error) {
 	var out []string
 	for _, t := range evt.All(ev, "relay") {
-		if len(t) < 2 || !evt.IsWSS(t[1]) {
+		if len(t) < 2 {
 			return nil, fail(ErrRelay, "%v", t)
 		}
 		out = append(out, t[1])
+	}
+	if err := CheckRelays(out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -421,3 +421,28 @@ func TestCountsForReward(t *testing.T) {
 		}
 	}
 }
+
+// TestR3A03OfferRelays: an offer lists 1 to 8 relays; one with more breaks "at most 8 relays" (never truncated).
+func TestR3A03OfferRelays(t *testing.T) {
+	v := load(t)
+	var seen int
+	for _, c := range v.InvalidOffers {
+		if c.Case == "9 relays" {
+			if _, err := ParseOffer(&c.Offer); RuleOf(err) != RuleMaxRelays {
+				t.Fatal(err)
+			}
+			seen++
+		}
+	}
+	for _, c := range v.OfferEdges {
+		if c.Case == "8 relays, the most" {
+			if o, err := ParseOffer(&c.Offer); err != nil || len(o.Relays) != 8 {
+				t.Fatal(err)
+			}
+			seen++
+		}
+	}
+	if seen != 2 {
+		t.Fatal("relay cases missing")
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	_ "github.com/soprinter/go-sharenote/v3/snp02" // registers the -aux ids in the SNP-01 registry
+	"github.com/soprinter/go-sharenote/v3/snp03"
 )
 
 // KindOffer is the kind of a work offer.
@@ -33,6 +34,7 @@ const (
 	RuleOneG         Rule = "exactly one g"
 	RuleOneZ         Rule = "exactly one z"
 	RuleRelay        Rule = "at least one relay"
+	RuleMaxRelays    Rule = "at most 8 relays" // snp03.MaxRelays
 	RuleOneReward    Rule = "at most one reward"
 	RuleOneCloses    Rule = "at most one closes"
 	RuleOneTarget    Rule = "at most one target"
@@ -126,7 +128,7 @@ func (o *Offer) Build(secretKey string) (nip01.Event, *Offer, error) {
 }
 
 // ParseOffer validates a kind:1726 event and returns the offer, or an *InvalidError naming the first rule it breaks:
-// a signed kind:1726 event; exactly one g (a registry id) and one z (a canonical Z-bit); at least one relay (wss); at
+// a signed kind:1726 event; exactly one g (a registry id) and one z (a canonical Z-bit); 1 to 8 relays (wss); at
 // most one reward (positive decimal and a unit), closes (decimal Unix seconds, at most 2^53 − 1) and target (a 64-hex event id); method
 // tags lightning or onchain, one per method, with reward only; via tags (decimal kinds up to 65535), one per kind,
 // with target only. Tags not listed do not affect validity.
@@ -145,6 +147,7 @@ func ParseOffer(ev *nip01.Event) (*Offer, error) {
 		{"g", func(n int) bool { return n == 1 }, RuleOneG},
 		{"z", func(n int) bool { return n == 1 }, RuleOneZ},
 		{"relay", func(n int) bool { return n >= 1 }, RuleRelay},
+		{"relay", func(n int) bool { return n <= snp03.MaxRelays }, RuleMaxRelays},
 		{"reward", func(n int) bool { return n <= 1 }, RuleOneReward},
 		{"closes", func(n int) bool { return n <= 1 }, RuleOneCloses},
 		{"target", func(n int) bool { return n <= 1 }, RuleOneTarget},

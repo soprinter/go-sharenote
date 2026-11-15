@@ -23,6 +23,8 @@ type Price struct {
 // Provider is a kind:31724 announcement (SNP-03 §Provider). It has no URL: the provider is reached at its author's
 // NIP-17 kind:10050 inbox relays, where SNP-06 orders go as gift wraps.
 type Provider struct {
+	// ID is the event id, set by Parse: the version a job, an order or a receipt names (SNP-03 §Common rules).
+	ID       string
 	PubKey   string // set by Parse; Build signs with the key it is given
 	D        string
 	Mined    []Mined
@@ -38,6 +40,9 @@ type Provider struct {
 	Expiration    uint64
 	HasExpiration bool
 }
+
+// Address returns the announcement's address, 31724:<pubkey>:<d>.
+func (p *Provider) Address() Address { return Address{Kind: KindProvider, PubKey: p.PubKey, D: p.D} }
 
 // DefaultHorizon is a provider's horizon when its announcement has none: one day.
 const DefaultHorizon = 86400
@@ -104,7 +109,7 @@ func ParseProvider(ev *nip01.Event) (Provider, error) {
 	if err != nil {
 		return Provider{}, err
 	}
-	p := Provider{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
+	p := Provider{ID: ev.ID, PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
 	if evt.Count(ev, "url") != 0 {
 		return Provider{}, fail(ErrProviderURL, "a provider is reached at its kind:10050 inbox relays")
 	}

@@ -88,12 +88,15 @@ type Customer struct {
 }
 
 // NewCustomer returns the view of order o (its ID set, as by ParseOrder or Rumor) under terms — those of the
-// announcement version o names — paying on network (a BOLT11 prefix: lnbc, lntb, lntbs, lnbcrt) only quotes not
+// announcement version o names, else ErrTermsVersion (Terms.ForOrder) — paying on network (a BOLT11 prefix: lnbc, lntb, lntbs, lnbcrt) only quotes not
 // within margin seconds of their expiration. Delivered notes are recorded in r, shared across orders; the order's
 // phase and checked notes in store (nil: a new MemoryCustomerStore), from which it resumes.
 func NewCustomer(o *Order, terms Terms, r Received, network string, margin int64, store CustomerStore) (*Customer, error) {
 	if o.ID == "" || o.Provider() == "" {
 		return nil, errors.New("snp06: an order with its id and a provider service")
+	}
+	if err := terms.ForOrder(o); err != nil {
+		return nil, err
 	}
 	if store == nil {
 		store = &MemoryCustomerStore{}

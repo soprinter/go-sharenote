@@ -21,7 +21,8 @@ type Config struct {
 	Algorithms []string
 	// DefaultZ is the rig's share size, the Z-bit of asks without z.
 	DefaultZ snp01.ZBit
-	// MaxQueue bounds the live asks (queued or running); 0 means unbounded.
+	// MaxQueue bounds the live asks (queued or running), refusing a new one past it with queue-full (SNP-08 §Queue);
+	// 0 (unset) or less means no bound: the queue is unbounded.
 	MaxQueue int
 	// MaxAhead is the furthest expiration ahead of now the rig accepts, in seconds; 0 means no limit.
 	MaxAhead int64
