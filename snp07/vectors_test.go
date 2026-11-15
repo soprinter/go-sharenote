@@ -84,6 +84,14 @@ type vecFile struct {
 		Check    int
 		Template jsonTemplate
 	}
+	Accepted string `json:"accepted_announcement"`
+	Versions []struct {
+		Case     string
+		Accepted string
+		FeePPM   uint64 `json:"fee_ppm"`
+		Template jsonTemplate
+		Check    *int
+	}
 }
 
 func unhex(t testing.TB, s string) []byte {
@@ -98,7 +106,7 @@ func unhex(t testing.TB, s string) []byte {
 func loadVec(t testing.TB) (vecFile, Terms) {
 	var v vecFile
 	vectors.Load(t, "snp07.json", &v)
-	terms := Terms{FeePPM: v.FeePPM, PayoutScript: unhex(t, v.PayoutScript)}
+	terms := Terms{Announcement: v.Accepted, FeePPM: v.FeePPM, PayoutScript: unhex(t, v.PayoutScript)}
 	copy(terms.Tip[:], unhex(t, v.Tip))
 	return v, terms
 }
@@ -108,13 +116,64 @@ func TestVectorsChecks(t *testing.T) {
 	if err := Check(v.Template.proto(t), terms); err != nil {
 		t.Fatalf("good template dropped: %v", err)
 	}
-	if len(v.Dropped) != 5 {
+	if len(v.Dropped) != 10 {
 		t.Fatalf("%d dropped templates", len(v.Dropped))
 	}
 	for _, d := range v.Dropped {
 		if got := CheckOf(Check(d.Template.proto(t), terms)); got != d.Check {
 			t.Errorf("%s: failed check %d, want %d", d.Case, got, d.Check)
 		}
+	}
+}
+
+// TestR4C10AcceptedVersion: client check 3 is against the version the client accepted for the stream — a template
+// naming an older or not yet accepted version is dropped whatever it pays, and the accepted one's fee bounds the NSP
+// output (SNP-07 §Client checks).
+func TestR4C10AcceptedVersion(t *testing.T) {
+	v, base := loadVec(t)
+	if len(v.Versions) != 7 {
+		t.Fatalf("%d version cases", len(v.Versions))
+	}
+	for _, c := range v.Versions {
+		terms := base
+		terms.Announcement, terms.FeePPM = c.Accepted, c.FeePPM
+		want := 0
+		if c.Check != nil {
+			want = *c.Check
+		}
+		err := Check(c.Template.proto(t), terms)
+		if got := CheckOf(err); got != want {
+			t.Errorf("%s: check %d (%v), want %d", c.Case, got, err, want)
+		}
+		if want == 3 && c.Template.Announcement != c.Accepted && !errors.Is(err, ErrVersion) {
+			t.Errorf("%s: %v, want ErrVersion", c.Case, err)
+		}
+	}
+	// no version accepted: every template is dropped
+	if got := CheckOf(Check(v.Template.proto(t), Terms{FeePPM: v.FeePPM, PayoutScript: base.PayoutScript, Tip: base.Tip})); got != 3 {
+		t.Fatalf("no accepted version: check %d", got)
+	}
+}
+
+// TestR4A08BitsWithNoTarget: a template whose bits encode no target fails client check 1 with ErrBitsTarget, so it
+// never reaches ShareTarget or ClassifyHeader.
+func TestR4A08BitsWithNoTarget(t *testing.T) {
+	v, terms := loadVec(t)
+	n := 0
+	for _, d := range v.Dropped {
+		if d.Check != 1 {
+			continue
+		}
+		n++
+		if err := Check(d.Template.proto(t), terms); !errors.Is(err, ErrBitsTarget) || CheckOf(err) != 1 {
+			t.Errorf("%s: %v", d.Case, err)
+		}
+		if _, err := ShareTarget(snp01.MustParseZBit("8z00"), d.Template.Bits); !errors.Is(err, ErrBitsTarget) {
+			t.Errorf("%s: ShareTarget %v", d.Case, err)
+		}
+	}
+	if n != 5 {
+		t.Fatalf("%d bits cases", n)
 	}
 }
 

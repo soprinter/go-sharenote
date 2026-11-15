@@ -10,11 +10,14 @@ import (
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 )
 
-// Terms is what a client checks a template against: the announcement version the template names, the client's
-// payout script and the tip it knows from ChainEvents.
+// Terms is what a client checks a template against: the announcement version it accepted for the stream, the
+// client's payout script and the tip it knows from ChainEvents.
 type Terms struct {
-	// FeePPM is the `fee` tag of the kind:31725 version named by the template's announcement, in parts per million
-	// (0 when absent).
+	// Announcement is the event id of the kind:31725 version the client accepted for the stream: the one it
+	// subscribed under, or a newer version of the same announcement it has since accepted (SNP-07 client check 3).
+	// A template naming any other version is dropped.
+	Announcement string
+	// FeePPM is the `fee` tag of that version, in parts per million (0 when absent).
 	FeePPM uint64
 	// PayoutScript is the script of the client's WorkRequest.
 	PayoutScript []byte
@@ -50,19 +53,21 @@ var (
 	ErrValue        = errors.New("snp07: output values overflow")
 	ErrFeeTerms     = errors.New("snp07: announced fee above 1,000,000 parts per million")
 	ErrStale        = errors.New("snp07: prev_block is not the known tip")
+	ErrVersion      = errors.New("snp07: the template names an announcement version the client has not accepted for the stream")
 	ErrExtranonceIn = errors.New("snp07: the extra-nonce is not in the first input's script")
 )
 
 // Check runs the client checks on a template message, in order, and returns the first failure as a *CheckError —
 // nil when the template may be mined. It is a pure function.
 //
-//  1. It parses: the field shapes (FromProto) hold and the coinbase assembled with any commitment and any
-//     extra-nonce parses as an SNP-02 coinbase. Check uses an all-zero root and extra-nonce, which cannot add a
-//     marker.
+//  1. It parses: the field shapes (FromProto) hold, bits encode a target above zero (else ErrBitsTarget), and the
+//     coinbase assembled with any commitment and any extra-nonce parses as an SNP-02 coinbase. Check uses an
+//     all-zero root and extra-nonce, which cannot add a marker.
 //  2. FA BE 6D 6D occurs in the assembled coinbase only as the commitment's own marker, and the commitment and the
 //     extra-nonce lie inside the first input's script; tree_size = 2^len(aux_branch); slot = the z-chain's slot for
 //     merkle_nonce.
-//  3. The outputs pay as the NSP must: every non-zero output pays PayoutScript, except at most one — the NSP's — worth
+//  3. The template names the version the client accepted, terms.Announcement (else ErrVersion, whatever it pays),
+//     and the outputs pay as the NSP must: every non-zero output pays PayoutScript, except at most one — the NSP's — worth
 //     at most FeePPM parts per million of the sum of all outputs (value · 10^6 ≤ total · FeePPM). The NSP output is
 //     the at most one other non-zero output — no NSP script is needed; zero-value outputs may pay anything.
 //  4. prev_block is the client's tip: Tip is in display order, so prev_block is compared byte-reversed.
@@ -76,6 +81,9 @@ func Check(m *snp07v1.Template, terms Terms) error {
 
 // Check is Check for a decoded template (whose shapes FromProto already checked).
 func (t *Template) Check(terms Terms) error {
+	if snp02.CompactTarget(t.Bits).Sign() <= 0 {
+		return &CheckError{1, ErrBitsTarget}
+	}
 	commit := snp02.Commitment{TreeSize: t.TreeSize, MerkleNonce: t.MerkleNonce}.Bytes()
 	cb, err := t.Coinbase(commit, make([]byte, t.ExtranonceSize))
 	if err != nil {
@@ -99,6 +107,9 @@ func (t *Template) Check(terms Terms) error {
 		return &CheckError{2, ErrTreeSize}
 	case t.Slot != snp02.Slot(t.MerkleNonce, t.AuxBranch.Len()):
 		return &CheckError{2, ErrSlot}
+	}
+	if t.Announcement != terms.Announcement {
+		return &CheckError{3, ErrVersion}
 	}
 	if err := checkOutputs(parsed.Outputs, terms); err != nil {
 		return &CheckError{3, err}

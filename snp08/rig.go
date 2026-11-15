@@ -24,7 +24,8 @@ type Config struct {
 	// MaxQueue bounds the live asks (queued or running), refusing a new one past it with queue-full (SNP-08 §Queue);
 	// 0 (unset) or less means no bound: the queue is unbounded.
 	MaxQueue int
-	// MaxAhead is the furthest expiration ahead of now the rig accepts, in seconds; 0 means no limit.
+	// MaxAhead is the furthest expiration ahead of now the rig accepts, in seconds, refusing one further ahead with
+	// over-limit (SNP-08 §Expiration); 0 or less is no bound set: any expiration.
 	MaxAhead int64
 	// Store keeps the rig's asks; nil is a new MemoryRigStore. A rig over a store resumes where the last one over it
 	// stopped: a replayed wrap of an earlier version does nothing after a restart either.

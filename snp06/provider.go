@@ -370,8 +370,10 @@ func (p *Provider) Start(id string, now int64) ([]Message, error) {
 	return []Message{p.status(e, now)}, p.save(e)
 }
 
-// Mined adds one note mined for an order being mined; with count notes it is done. Publish each note to the
-// order's relays as kind:1723 too.
+// Mined adds one note mined for an order being mined: its status lists only that note, From its index; with count
+// notes it is done, and the done status lists every note (SNP-06 §Statuses). Publish each note to the order's
+// relays as kind:1723 too. A status not yet sent may be replaced by a later one in the same state with
+// Status.Merge.
 func (p *Provider) Mined(id string, record []byte, now int64) ([]Message, error) {
 	e, ok := p.orders[id]
 	if !ok || e.State != Mining {
@@ -383,6 +385,8 @@ func (p *Provider) Mined(id string, record []byte, now int64) ([]Message, error)
 		m = p.end(e, Done, "", now)
 	} else {
 		m = p.status(e, now)
+		m.Status.From = uint64(len(e.Notes) - 1)
+		m.Status.Notes = m.Status.Notes[m.Status.From:]
 	}
 	return []Message{m}, p.save(e)
 }

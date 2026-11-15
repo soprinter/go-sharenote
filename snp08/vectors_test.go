@@ -17,6 +17,7 @@ type askFile struct {
 		Algorithms []string
 		DefaultZ   string `json:"default_z"`
 		MaxQueue   int    `json:"max_queue"`
+		MaxAhead   int64  `json:"max_ahead"`
 	}
 	Steps []struct {
 		Case  string
@@ -50,6 +51,10 @@ type askFile struct {
 		Case string
 		askFile
 	} `json:"queue_bounds"`
+	AheadBounds []struct {
+		Case string
+		askFile
+	} `json:"ahead_bounds"`
 }
 
 func (s Status) asMap() map[string]any {
@@ -89,7 +94,7 @@ func noErr(err error) {
 }
 
 func vectorConfig(v askFile, store RigStore) Config {
-	return Config{Owners: v.Rig.Owners, Algorithms: v.Rig.Algorithms, DefaultZ: snp01.MustParseZBit(v.Rig.DefaultZ), MaxQueue: v.Rig.MaxQueue, Store: store}
+	return Config{Owners: v.Rig.Owners, Algorithms: v.Rig.Algorithms, DefaultZ: snp01.MustParseZBit(v.Rig.DefaultZ), MaxQueue: v.Rig.MaxQueue, MaxAhead: v.Rig.MaxAhead, Store: store}
 }
 
 func vectorRig(t *testing.T) (*Rig, askFile) {
@@ -239,4 +244,36 @@ func TestR3A15QueueBounds(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestR4A07AheadBounds: a rig with no expiration bound set, or a bound of 0 (the vectors' null and 0), accepts any
+// expiration; one with a bound refuses an expiration past it with over-limit (SNP-08 §Expiration), as in the vectors.
+func TestR4A07AheadBounds(t *testing.T) {
+	_, v := vectorRig(t)
+	if len(v.AheadBounds) != 3 || v.AheadBounds[1].Rig.MaxAhead != 0 || v.AheadBounds[2].Rig.MaxAhead != 600 {
+		t.Fatal("want rigs with no bound, a bound of 0 and one of 600 s")
+	}
+	run := func(name string, c askFile) {
+		rig, err := NewRig(vectorConfig(c, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range c.Steps {
+			got := ok8(rig.Ask(s.Input.Rumor, s.Input.Now))
+			gm := make([]map[string]any, len(got))
+			for i, st := range got {
+				gm[i] = st.asMap()
+			}
+			if !reflect.DeepEqual(gm, s.Expect) {
+				t.Fatalf("%s, %s:\n got  %v\n want %v", name, s.Case, gm, s.Expect)
+			}
+		}
+	}
+	for _, c := range v.AheadBounds {
+		run(c.Case, c.askFile)
+	}
+	// less than 0 is no bound, as 0
+	u := v.AheadBounds[1].askFile
+	u.Rig.MaxAhead = -1
+	run("MaxAhead -1", u)
 }

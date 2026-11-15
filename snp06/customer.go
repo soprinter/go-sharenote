@@ -31,19 +31,26 @@ type NoteResult struct {
 }
 
 // StatusResult is what a status did to an order: its Phase after it, the reason when failed, and each listed
-// note's result.
+// note's result. Resend is set for a gap — the status's from is past the notes held (SNP-06 §Statuses): nothing of
+// it was applied (no Notes, the Phase unchanged), and the order should be resent, whose answer lists every note.
 type StatusResult struct {
 	Phase  Phase
 	Reason Reason
 	Notes  []NoteResult
+	Resend bool
 }
 
-// CustomerStore keeps a customer's orders: per order id its Phase and Reason, and the notes its Checker checked.
+// CustomerStore keeps a customer's orders: per order id its Phase and Reason, how many of its notes it holds by
+// index, and the notes its Checker checked.
 type CustomerStore interface {
 	CheckerStore
 	// Phase returns the order's phase and reason; ok is false for an order the store has not seen.
 	Phase(orderID string) (phase Phase, reason Reason, ok bool, err error)
 	SetPhase(orderID string, phase Phase, reason Reason) error
+	// Held returns how many of the order's notes the customer holds by index (every index below it listed by an
+	// applied status; 0 for an order the store has not seen).
+	Held(orderID string) (uint64, error)
+	SetHeld(orderID string, n uint64) error
 }
 
 // MemoryCustomerStore is an in-memory CustomerStore. It is safe for concurrent use.
@@ -51,6 +58,25 @@ type MemoryCustomerStore struct {
 	MemoryCheckerStore
 	mu     sync.Mutex
 	phases map[string][2]string
+	held   map[string]uint64
+}
+
+// Held implements CustomerStore.
+func (m *MemoryCustomerStore) Held(orderID string) (uint64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.held[orderID], nil
+}
+
+// SetHeld implements CustomerStore.
+func (m *MemoryCustomerStore) SetHeld(orderID string, n uint64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.held == nil {
+		m.held = map[string]uint64{}
+	}
+	m.held[orderID] = n
+	return nil
 }
 
 // Phase implements CustomerStore.
@@ -74,7 +100,8 @@ func (m *MemoryCustomerStore) SetPhase(orderID string, phase Phase, reason Reaso
 
 // Customer is the customer's view of one order it placed (SNP-06 §Paying, §Statuses, §Checking a delivery): it
 // decides whether to pay a quote, records the payment, and applies statuses — from the order's provider only,
-// never moving the order back — checking every note once with a Checker over the shared received store. It writes
+// never moving the order back, accumulating the notes by index and applying nothing of a status past them (a gap)
+// — checking every note once with a Checker over the shared received store. It writes
 // every change to its store, so a Customer over the same store resumes exactly. It is not safe for concurrent use.
 type Customer struct {
 	order   Order
@@ -83,6 +110,7 @@ type Customer struct {
 	margin  int64
 	phase   Phase
 	reason  Reason
+	held    uint64
 	store   CustomerStore
 	checker *Checker
 }
@@ -112,6 +140,9 @@ func NewCustomer(o *Order, terms Terms, r Received, network string, margin int64
 	}
 	if ok {
 		cu.phase, cu.reason = ph, rs
+	}
+	if cu.held, err = store.Held(o.ID); err != nil {
+		return nil, fmt.Errorf("snp06: load the notes held: %w", err)
 	}
 	return cu, nil
 }
@@ -156,11 +187,17 @@ func (c *Customer) Paid() error {
 }
 
 // Status applies a status rumor (already unwrapped, its seal author checked). ok is false when it is dropped: not
-// a valid status, not from the order's provider, or naming another order. err is a store's error.
+// a valid status, not from the order's provider, or naming another order. A status whose From is past the notes
+// held is a gap: res.Resend is set and nothing is applied — resend the order (SNP-06 §Statuses). Else its state is
+// applied, its notes checked (one listed again keeps its first result) and the notes held grow to its End. err is
+// a store's error.
 func (c *Customer) Status(r *nip01.Event) (res StatusResult, ok bool, err error) {
 	s, perr := ParseStatus(r)
 	if perr != nil || r.PubKey != c.order.Provider() || s.Order != c.order.ID {
 		return StatusResult{}, false, nil
+	}
+	if s.From > c.held {
+		return StatusResult{Phase: c.phase, Reason: c.reason, Notes: []NoteResult{}, Resend: true}, true, nil
 	}
 	if c.phase.rank() < 3 && s.State.rank() >= c.phase.rank() {
 		if err := c.setPhase(Phase(s.State), s.Reason); err != nil {
@@ -176,9 +213,18 @@ func (c *Customer) Status(r *nip01.Event) (res StatusResult, ok bool, err error)
 		}
 		res.Notes = append(res.Notes, NoteResult{Record: rec, Note: n, Err: err})
 	}
+	if end := s.End(); end > c.held {
+		if err := c.store.SetHeld(c.order.ID, end); err != nil {
+			return res, true, fmt.Errorf("snp06: save the notes held: %w", err)
+		}
+		c.held = end
+	}
 	res.Phase, res.Reason = c.phase, c.reason
 	return res, true, nil
 }
+
+// Held returns how many of the order's notes the customer holds by index.
+func (c *Customer) Held() uint64 { return c.held }
 
 // Passed returns the notes counted toward the order, at most count, in the order they passed.
 func (c *Customer) Passed() []snp01.Note { return c.checker.Passed() }

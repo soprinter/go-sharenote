@@ -135,6 +135,9 @@ func compact(m Message) map[string]any {
 	}
 	s := m.Status
 	out := map[string]any{"kind": KindStatus, "e": s.Order, "state": string(s.State), "notes": append([]string{}, s.Notes...)}
+	if s.From != 0 {
+		out["from"] = s.From
+	}
 	if s.Reason != "" {
 		out["reason"] = string(s.Reason)
 	}
@@ -315,8 +318,16 @@ func TestVectorsStatuses(t *testing.T) {
 			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
 		}
 		if err == nil {
+			// Rumor writes from only when not 0: a rumor spelling ["from", "0"] rebuilds without it, to the same status
 			again := s.Rumor()
-			if again.ID != evt.ID(&c.Rumor) {
+			zero := false
+			for _, tg := range evt.All(&c.Rumor, "from") {
+				zero = zero || tg[1] == "0"
+			}
+			if back, err := ParseStatus(&again); err != nil || !reflect.DeepEqual(back, s) && !zero {
+				t.Errorf("%s: rebuilt status differs: %v", c.Case, err)
+			}
+			if again.ID != evt.ID(&c.Rumor) && !zero {
 				t.Errorf("%s: rebuilt rumor differs", c.Case)
 			}
 		}
@@ -391,6 +402,9 @@ func TestVectorsCustomerScript(t *testing.T) {
 				out := map[string]any{"state": string(res.Phase), "checks": checks}
 				if res.Reason != "" {
 					out["reason"] = string(res.Reason)
+				}
+				if res.Resend {
+					out["resend"] = true
 				}
 				got = out
 			}
