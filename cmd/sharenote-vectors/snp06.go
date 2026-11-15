@@ -68,6 +68,9 @@ func message(m snp06.Message) obj {
 	}
 	s := m.Status
 	out := obj{"kind": snp06.KindStatus, "e": s.Order, "state": string(s.State), "notes": append([]string{}, s.Notes...)}
+	if s.From != 0 {
+		out["from"] = s.From
+	}
 	if s.Reason != "" {
 		out["reason"] = string(s.Reason)
 	}
@@ -166,6 +169,9 @@ func customerStep(c *snp06.Customer, s scriptStep) (any, error) {
 	out := obj{"state": string(res.Phase), "checks": checks}
 	if res.Reason != "" {
 		out["reason"] = string(res.Reason)
+	}
+	if res.Resend {
+		out["resend"] = true
 	}
 	return out, nil
 }

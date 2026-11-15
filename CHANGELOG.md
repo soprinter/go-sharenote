@@ -6,6 +6,41 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.5.0] - unreleased, pending the nmilat release
+
+Not released, as 3.4.0. Follows snps review round R4, the spec track (snps `r4-spec`: SNP-06 statuses may list only
+the later notes, `from`; SNP-07 client check 3 against the accepted announcement version, check 1 refuses `bits`
+with no target; SNP-08 an expiration bound of 0 is none). **Breaking**: `snp06.CustomerStore` gains `Held` and
+`SetHeld`; `snp07.Terms` gains `Announcement`, without which every template fails check 3; `snp06.Provider.Mined`
+returns a status listing only the new note (`From` its index) before the order is done.
+
+### Added
+
+- `snp06.Status.From` (the `from` tag: the index of the first note listed; 0 is every note) and `Status.End()`;
+  `Status.Rumors` gives each part the `from` of its own first note (R4-B-04).
+- `snp06.Status.Merge(later)` and `ErrMerge`: the status that replaces one not yet sent by a later one of the same
+  order and state, listing every note either lists (R4-B-04).
+- `snp06.StatusResult.Resend`: a status past the notes the customer holds (a gap) applies nothing; resend the
+  order. `snp06.Customer.Held()`; `CustomerStore.Held`/`SetHeld` (and on `MemoryCustomerStore`) keep the notes held
+  by index (R4-B-04).
+- `snp07.Terms.Announcement` (the version the client accepted for the stream) and `snp07.ErrVersion` (R4-C-10).
+
+### Changed
+
+- `snp06.ParseStatus` reads `from` (at most one, a number); a final status, unsplit or as its first part, with
+  `from` other than 0 is not valid (R4-B-04).
+- `snp06.Provider.Mined`: a status that is not final lists only the note mined, `From` its index; `done` and every
+  answer (`Receive` of a held order) still list every note (R4-B-04).
+- `snp06.Customer.Status` holds notes by index: a status whose `From` is past them sets `Resend` and applies neither
+  its state nor its notes; one that is not grows the notes held to its `End` (R4-B-04).
+- `snp07.Check`/`Template.Check`: check 1 refuses `bits` whose compact target is 0 with `ErrBitsTarget` (R4-A-08);
+  check 3 refuses a template whose `announcement` is not `Terms.Announcement` with `ErrVersion`, before the outputs
+  (R4-C-10).
+- `snp08.Config.MaxAhead`: 0 or less is documented as no bound, as SNP-08 §Expiration now says (unchanged
+  behaviour; sharenotejs and sharenotelib now agree, R4-A-07).
+- The vectors CLI and the parity harness cover the `snp06` status `from` and the customer's `resend`, `snp07`
+  `versions` (and `accepted_announcement`) and `snp08` `ahead_bounds`.
+
 ## [3.4.0] - unreleased, pending the nmilat release
 
 Not released, as 3.3.0. Follows snps review round R3, the spec track (snps `r3-spec`: SNP-03 Pay and SNP-04 offer

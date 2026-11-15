@@ -782,6 +782,13 @@ func snp07File(b []byte) (obj, error) {
 			Case     string
 			Template jsonTemplate
 		}
+		Accepted string `json:"accepted_announcement"`
+		Versions []struct {
+			Case     string
+			Accepted string
+			FeePPM   uint64 `json:"fee_ppm"`
+			Template jsonTemplate
+		}
 		NSP          nspVectors `json:"nsp"`
 		ShareTargets []struct {
 			Case string
@@ -806,19 +813,20 @@ func snp07File(b []byte) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	terms := snp07.Terms{FeePPM: v.FeePPM, PayoutScript: payout}
+	terms := snp07.Terms{Announcement: v.Accepted, FeePPM: v.FeePPM, PayoutScript: payout}
 	tip, err := unhex(v.Tip)
 	if err != nil || len(tip) != 32 {
 		return nil, fmt.Errorf("tip: %v", err)
 	}
 	copy(terms.Tip[:], tip)
-	check := func(j jsonTemplate) (any, error) {
+	checkUnder := func(j jsonTemplate, terms snp07.Terms) (any, error) {
 		m, err := j.proto()
 		if err != nil {
 			return nil, err
 		}
 		return checkOrNull(snp07.CheckOf(snp07.Check(m, terms))), nil
 	}
+	check := func(j jsonTemplate) (any, error) { return checkUnder(j, terms) }
 	good, err := check(v.Template)
 	if err != nil {
 		return nil, err
@@ -830,6 +838,16 @@ func snp07File(b []byte) (obj, error) {
 			return nil, err
 		}
 		dropped = append(dropped, obj{"case": d.Case, "check": c})
+	}
+	versions := []any{}
+	for _, c := range v.Versions {
+		under := terms
+		under.Announcement, under.FeePPM = c.Accepted, c.FeePPM
+		got, err := checkUnder(c.Template, under)
+		if err != nil {
+			return nil, err
+		}
+		versions = append(versions, obj{"case": c.Case, "check": got})
 	}
 	m, err := v.Template.proto()
 	if err != nil {
@@ -924,6 +942,7 @@ func snp07File(b []byte) (obj, error) {
 		"headers":       headers,
 		"template":      obj{"check": good},
 		"dropped":       dropped,
+		"versions":      versions,
 		"job": obj{"zchain_hash": hex.EncodeToString(job.ZChainHash[:]), "aux_root": hex.EncodeToString(job.AuxRoot[:]),
 			"commitment": hex.EncodeToString(job.Commitment[:]), "coinbase": hex.EncodeToString(cb),
 			"merkle_root": hex.EncodeToString(mr[:]), "header": hex.EncodeToString(hdr[:]), "note": hex.EncodeToString(note),
@@ -994,6 +1013,7 @@ type rigFile struct {
 		Algorithms []string
 		DefaultZ   string `json:"default_z"`
 		MaxQueue   int    `json:"max_queue"`
+		MaxAhead   int64  `json:"max_ahead"`
 	}
 	Steps []struct {
 		Case  string
@@ -1038,7 +1058,7 @@ func runRig(v rigFile) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rig, err := snp08.NewRig(snp08.Config{Owners: v.Rig.Owners, Algorithms: v.Rig.Algorithms, DefaultZ: z, MaxQueue: v.Rig.MaxQueue})
+	rig, err := snp08.NewRig(snp08.Config{Owners: v.Rig.Owners, Algorithms: v.Rig.Algorithms, DefaultZ: z, MaxQueue: v.Rig.MaxQueue, MaxAhead: v.Rig.MaxAhead})
 	if err != nil {
 		return nil, err
 	}
@@ -1115,6 +1135,10 @@ func snp08File(b []byte) (obj, error) {
 			Case string
 			rigFile
 		} `json:"queue_bounds"`
+		AheadBounds []struct {
+			Case string
+			rigFile
+		} `json:"ahead_bounds"`
 	}
 	if err := json.Unmarshal(b, &e); err != nil {
 		return nil, err
@@ -1143,7 +1167,16 @@ func snp08File(b []byte) (obj, error) {
 		}
 		bounds = append(bounds, obj{"case": c.Case, "steps": st})
 	}
-	return obj{"steps": steps, "ask_edges": asks, "report_requests": requests, "reports": reports, "queue_bounds": bounds}, nil
+	ahead := []any{}
+	for _, c := range e.AheadBounds {
+		st, err := runRig(c.rigFile)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		ahead = append(ahead, obj{"case": c.Case, "steps": st})
+	}
+	return obj{"steps": steps, "ask_edges": asks, "report_requests": requests, "reports": reports, "queue_bounds": bounds,
+		"ahead_bounds": ahead}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp09
