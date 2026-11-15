@@ -131,8 +131,9 @@ func (j *Job) HeaderAt(merkleRoot [32]byte, version int32, time, nonce uint32) (
 	return snp02.NewHeader(version, t.PrevBlock, merkleRoot, time, t.Bits, nonce), nil
 }
 
-// Note returns the merged note for a header found on this job with coinbase (SNP-02 §Building step 5). Verify it with
-// snp01.Verify, or use Mint; it is a block when snp02.IsBlock(H, template bits).
+// Note returns the merged record for a header found on this job with coinbase (SNP-02 §Building step 5): a note when
+// its H ≤ T(z) (verify it with snp01.Verify, or use Mint), and a block to submit when snp02.IsBlock(H, template bits)
+// — share or not (SNP-07 §Blocks).
 func (j *Job) Note(coinbase []byte, header snp02.Header) ([]byte, error) {
 	p := snp02.Proof{
 		Header: header, Coinbase: coinbase, CoinbaseBranch: j.Template.CoinbaseBranch,
@@ -149,7 +150,8 @@ func (j *Job) Note(coinbase []byte, header snp02.Header) ([]byte, error) {
 
 // Mint builds the merged note for a header found on this job (Note) and verifies it (snp01.Verify, record checks
 // 1–5), without running the identity's secp256k1 check again: NewJob ran it. The note is a block when
-// snp02.IsBlock(note.H, template bits).
+// snp02.IsBlock(note.H, template bits). A header that clears bits but not T(z) fails here (snp01.ErrWork) and is
+// still a block: submit its Note.
 func (j *Job) Mint(coinbase []byte, header snp02.Header) (snp01.Note, error) {
 	raw, err := j.Note(coinbase, header)
 	if err != nil {

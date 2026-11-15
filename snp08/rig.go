@@ -120,6 +120,9 @@ const (
 	Accept
 	// Cancel: the version is applied and its expiration has passed: the ask ends expired.
 	Cancel
+	// Complete: the version is applied and its want is at or below the progress already made: the ask ends done at
+	// once (SNP-08 §Lifecycle), running or queued.
+	Complete
 )
 
 // Decision is Apply's result.
@@ -127,7 +130,7 @@ type Decision struct {
 	Effect  Effect
 	Reason  Reason
 	Version Ask    // the received version (partial when its tags are invalid)
-	Next    *Entry // the entry after the decision, for Refuse (first version), Accept and Cancel
+	Next    *Entry // the entry after the decision, for Refuse (first version), Accept, Cancel and Complete
 }
 
 // Apply decides what one received kind:1728 rumor does to the ask it names — SNP-08 §Versions, §Lifecycle and
@@ -136,8 +139,9 @@ type Decision struct {
 // received expired is dropped unless it
 // updates a held ask; a final ask answers with its final status again; an older or equal version is ignored; tags
 // must be valid; g resolves against the rig's algorithms; b, g and identity are fixed; expiration may be bounded
-// (over-limit); a new ask is refused queue-full when live already holds MaxQueue asks. cur is the held entry or nil.
-// Apply is pure: it never modifies cur.
+// (over-limit); a new ask is refused queue-full when live already holds MaxQueue asks; a version received expired
+// cancels the ask (Cancel), and one whose want is at or below the progress made completes it (Complete). cur is the
+// held entry or nil. Apply is pure: it never modifies cur.
 func Apply(cfg *Config, cur *Entry, rumor *nip01.Event, now int64, live int) Decision {
 	if rumor.Kind != KindAsk {
 		return Decision{Effect: Silent}
@@ -204,6 +208,10 @@ func Apply(cfg *Config, cur *Entry, rumor *nip01.Event, now int64, live int) Dec
 	if v.Expiration <= now {
 		next.State = Expired
 		return Decision{Effect: Cancel, Version: v, Next: &next}
+	}
+	if next.Want != nil && next.Progress.Weight != nil && next.Progress.Weight.Cmp(next.Want) >= 0 {
+		next.State = Done
+		return Decision{Effect: Complete, Version: v, Next: &next}
 	}
 	return Decision{Effect: Accept, Version: v, Next: &next}
 }
@@ -386,7 +394,7 @@ func (r *Rig) ask(rumor *nip01.Event, now int64) []Status {
 			return append(out, r.status(cur, dec.Version.ID, Refused, dec.Reason))
 		}
 		return append(out, Status{D: d, E: dec.Version.ID, State: Refused, Reason: dec.Reason})
-	case Accept, Cancel: // applied below
+	case Accept, Cancel, Complete: // applied below
 	}
 	a := cur
 	if a == nil {
@@ -400,6 +408,9 @@ func (r *Rig) ask(rumor *nip01.Event, now int64) []Status {
 	r.touch(a)
 	if dec.Effect == Cancel {
 		return r.end(a, Expired, "", out)
+	}
+	if dec.Effect == Complete {
+		return r.end(a, Done, "", out)
 	}
 	out = append(out, r.status(a, a.Version.ID, a.State, ""))
 	return r.reschedule(out)

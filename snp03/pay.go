@@ -1,6 +1,7 @@
 package snp03
 
 import (
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,6 +69,64 @@ func (p *Pay) Select(supported ...string) (Destination, bool) {
 		}
 	}
 	return Destination{}, false
+}
+
+// Due is what a payer does with a payment to a Pay announcement, by its min (SNP-03 §Pay).
+type Due int
+
+// The dues.
+const (
+	// DuePay: the payment reaches min, or the announcement has none: pay it.
+	DuePay Due = iota
+	// DueCarry: the payment is below min: carry it over to the next payment.
+	DueCarry
+	// DueNone: min is in a unit the payer cannot compare with the payment's: it MUST NOT pay by this announcement.
+	DueNone
+)
+
+// String returns pay, carry or none.
+func (d Due) String() string {
+	switch d {
+	case DuePay:
+		return "pay"
+	case DueCarry:
+		return "carry"
+	default:
+		return "none"
+	}
+}
+
+// msatPer is the msat in one of each unit a payer compares across: sat and msat (1 sat = 1000 msat).
+var msatPer = map[string]int64{"sat": 1000, "msat": 1}
+
+// Due compares a payment of amount in unit with the announcement's min (SNP-03 §Pay): only in the same unit, or
+// between sat and msat. A min in any other unit than the payment's is DueNone: the payer does not pay by this
+// announcement. Units are compared exactly (SAT is not sat). A negative or nil amount is no payment: DueNone.
+func (p *Pay) Due(amount *big.Int, unit string) Due {
+	if amount == nil || amount.Sign() < 0 {
+		return DueNone
+	}
+	if p.Min == nil {
+		return DuePay
+	}
+	m, ok := new(big.Int).SetString(p.Min.Amount, 10)
+	if !ok {
+		return DueNone // ParsePay never yields one
+	}
+	a := amount
+	if p.Min.Unit != unit {
+		mu, ok1 := msatPer[p.Min.Unit]
+		au, ok2 := msatPer[unit]
+		if !ok1 || !ok2 {
+			return DueNone
+		}
+		m.Mul(m, big.NewInt(mu))
+		a = new(big.Int).Mul(amount, big.NewInt(au))
+	}
+	if a.Cmp(m) < 0 {
+		return DueCarry
+	}
+	return DuePay
 }
 
 // Filter is the query a payer uses to find where to pay identity for work on chain: that chain's announcement and

@@ -32,7 +32,7 @@ const (
 type TemplatesClient interface {
 	// Templates for one chain, algorithm and payout script, pushed on every change.
 	WorkStream(ctx context.Context, in *WorkRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Template], error)
-	// A merged note whose header is a block of the parent chain.
+	// A merged record whose header is a block of the parent chain; sent again, it answers the earlier result.
 	SubmitBlock(ctx context.Context, in *BlockSubmission, opts ...grpc.CallOption) (*BlockResult, error)
 	// Tips connected and disconnected on one chain.
 	ChainEvents(ctx context.Context, in *ChainEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ChainEvent], error)
@@ -100,7 +100,7 @@ type Templates_ChainEventsClient = grpc.ServerStreamingClient[ChainEvent]
 type TemplatesServer interface {
 	// Templates for one chain, algorithm and payout script, pushed on every change.
 	WorkStream(*WorkRequest, grpc.ServerStreamingServer[Template]) error
-	// A merged note whose header is a block of the parent chain.
+	// A merged record whose header is a block of the parent chain; sent again, it answers the earlier result.
 	SubmitBlock(context.Context, *BlockSubmission) (*BlockResult, error)
 	// Tips connected and disconnected on one chain.
 	ChainEvents(*ChainEventsRequest, grpc.ServerStreamingServer[ChainEvent]) error

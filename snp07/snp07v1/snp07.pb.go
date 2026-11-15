@@ -139,7 +139,7 @@ type Template struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	Id             string   `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id             string   `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                     // unique across all the NSP's streams, never reused
 	Announcement   string   `protobuf:"bytes,2,opt,name=announcement,proto3" json:"announcement,omitempty"` // event id of the kind:31725 version in effect
 	Height         uint64   `protobuf:"varint,3,opt,name=height,proto3" json:"height,omitempty"`
 	Version        int32    `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
@@ -323,7 +323,7 @@ type BlockSubmission struct {
 	unknownFields protoimpl.UnknownFields
 
 	TemplateId string `protobuf:"bytes,1,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
-	Note       []byte `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"` // the SN4U merged note record
+	Note       []byte `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"` // the SN4U merged record; a share only when H <= T(z)
 }
 
 func (x *BlockSubmission) Reset() {

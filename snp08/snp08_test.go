@@ -166,6 +166,30 @@ func TestApply(t *testing.T) {
 	if ref.Effect != Refuse || ref.Reason != ReasonInvalidTag || ref.Next == nil || ref.Next.Version.Expiration != 5000 {
 		t.Fatal("refused first version expiration", ref)
 	}
+	// A version whose want is at or below the progress made completes the ask, running or queued; a version received
+	// expired still cancels it (R2-A-05).
+	w12 := snp01.MustParseZBit("12z00").Weight()
+	mined := *cur
+	mined.Progress = Progress{Notes: 2, Weight: new(big.Int).Lsh(w12, 1)} // 13z00
+	for _, st := range []State{Running, Queued} {
+		mined.State = st
+		for _, tc := range []struct {
+			want   string
+			exp    int64
+			effect Effect
+		}{{"13z00", 5000, Complete}, {"12z00", 5000, Complete}, {"13z01", 5000, Accept}, {"12z00", now, Cancel}} {
+			dec := Apply(&c, &mined, rumor(alice, 11, append(baseTags(dA, tc.exp), []string{"want", tc.want})...), now, 0)
+			if dec.Effect != tc.effect {
+				t.Errorf("%s ask, want %s, expiration %d: %v, want %v", st, tc.want, tc.exp, dec.Effect, tc.effect)
+			}
+			if dec.Effect == Complete && (dec.Next.State != Done || dec.Next.Progress.Notes != 2) {
+				t.Errorf("complete: %+v", dec.Next)
+			}
+		}
+	}
+	if dec := Apply(&c, &mined, rumor(alice, 11, baseTags(dA, 5000)...), now, 0); dec.Effect != Accept {
+		t.Errorf("no want mines until expiration: %v", dec.Effect)
+	}
 	// Apply never modifies cur.
 	before := *cur
 	Apply(&c, cur, rumor(alice, 99, append(baseTags(dA, 7000), []string{"priority", "4"})...), now, 0)
