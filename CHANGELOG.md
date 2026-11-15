@@ -6,7 +6,70 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [3.1.0] - 2026-11-14
+Follows snps review round R1 part A (snps `9c75ec2`: one number rule, SNP-03 provider `horizon`, SNP-06 `over-limit`
+and invoice expiry, SNP-05 equivocation over the cutoff, SNP-08 numbers and `b`, SNP-09 one `sharenote` tag; new
+vector sections in `snp03`–`snp09`). **Breaking** for callers of the snp05, snp06, snp08 and snp09 types listed
+below. No 3.x was ever released (see 3.0.0), so the proposed version is **3.2.0 on the v3 module path**; a strict
+semver reading would make it 4.0.0 and move the module to `/v4` for no consumer outside this host.
+
+### Added
+
+- `internal/evt.ParseNumber` and `MaxNumber`: an SNP number counting seconds or items, a decimal without sign or
+  leading zeros, at most 2^53 − 1.
+- `snp03.Provider.Horizon`, `HasHorizon`, `DefaultHorizon` (86400) and `ErrHorizon`: the provider's `horizon`, at most
+  one, a number from 1 to 2^53 − 1; `Event` writes it when set.
+- `snp05.Equivocates(offer, a, b)`: `reward`, `pay` or `n` tags differ as sets, or the cutoffs differ (R1-A-05).
+  `snp05.LatestCutoff(offer, receipts...)` and `snp05.AuditAt(offer, receipt, found, cutoff)`: several receipts of one
+  offer are audited against the latest of their cutoffs; `Audit` is `AuditAt` at the receipt's own `Cutoff`.
+- `snp06.InvoiceExpiry` and `InvoiceWithin`: a BOLT11 invoice's own expiry (timestamp plus its first `x`, 3600 s
+  without one) from a checksummed bech32 string whose fields end before its signature (R1-A-11).
+- `snp06.ReasonOverLimit` (check 9), `Terms.Horizon` and `HorizonSeconds`, `Order.CheckHorizon`, `MaxRelays` (8),
+  `RefusedKeep` (600 s), `Decision.QuoteExpiration` (the invoice issuer's deadline) and `ErrInvoiceExpiry`
+  (R1-A-06, R1-A-10).
+- Stores (R1-A-12, the snp06 types hashub flagged in M13.2 and M13.3): each engine writes every change to a
+  caller-supplied store before returning and resumes from it, so a new instance over the same store answers
+  exactly as the old one would. `snp06.ProviderStore` / `MemoryProviderStore` (`Config.Store`),
+  `snp06.CheckerStore` / `MemoryCheckerStore` with `CheckedNote`, `snp06.CustomerStore` / `MemoryCustomerStore`,
+  `snp08.RigStore` / `MemoryRigStore` (`Config.Store`). `snp06.Entry.Arrival` and `snp08.Entry.Arrival` order the
+  restored entries.
+- `snp09.SpentEntry` (key and the note's binding epoch), `SpentSet.Drop(ctx, through)` and `MemorySpentSet`: entries
+  of epoch e are dropped once every acceptor reaches e + 2 (R1-A-15). `snp09.MemorySessions`.
+- `cmd/sharenote-vectors`: `tag_edges` (snp03), `offer_edges` (snp04), `equivocation_pairs` (snp05),
+  `provider_invoices` (snp06), `ask_edges`, `report_requests`, `reports` (snp08), `keyed` and `sessions` (snp09);
+  `extra.json` kinds `offer`, `ask`, `receipt`, `caller_proof`, `report`, and more `provider`, `nsp`, `pay`,
+  `report_request`, `order_decision` and `order_quote` cases, at the edges where the SDKs once disagreed.
+
+### Changed
+
+- **Breaking** `snp06.Provider`: `Expire`, `Paid`, `Start`, `Mined`, `Stop` return `([]Message, error)` and `Forget`
+  returns `error` (the store's); `NewProvider` refuses a `QuoteTTL` below 1; the quote's expiration is
+  `Decision.QuoteExpiration`, and an issued invoice not in BOLT11 form or expiring after it returns
+  `ErrInvoiceExpiry`, the order not held. `Forget` drops a refused order at its expiration or `RefusedKeep` after its
+  refusal, whichever comes first (R1-A-06).
+- **Breaking** `snp06.NewChecker(o, received, store)` and `snp06.NewCustomer(o, terms, received, network, margin,
+  store)` take a store (nil: memory); `Customer.Paid` returns `error`; `Customer.Status` returns `(StatusResult, bool,
+  error)`.
+- **Breaking** `snp08.Rig`: `Ask`, `Tick`, `Mined`, `Stop`, `Fail` return `([]Status, error)` and `Prune` returns
+  `error`.
+- **Breaking** `snp09.SpentSet.AddAll(ctx, []SpentEntry)` (was `[][32]byte`) and the new `Drop`.
+- **Breaking** `snp05.Equivocated(a, b)` is replaced by `snp05.Equivocates(offer, a, b)`.
+- `snp03.ParseProvider`: `max` at most 2^53 − 1 (R1-A-01). `snp04.ParseOffer`: `closes` at most 2^53 − 1 (R1-A-03).
+- `snp06`: an order with more than 8 relay tags is `invalid-relays`; one expiring more than `horizon` after its
+  receipt is `over-limit` (check 9; `busy` is check 10); `CheckQuote` refuses with `invoice` an invoice not in BOLT11
+  form or expiring after its quote.
+- `snp08`: `priority` is a number, 0 to 2^53 − 1 (negative priorities are refused `invalid-tag`, R1-A-04); `b` is at
+  most 65535 bytes; `every`, `queue`, `workers`, last shares, `part` and progress notes are numbers (at most
+  2^53 − 1; R1-A-16).
+- `snp09.Verifier.Charge`: a call with neither a session token nor notes is unpaid (`ErrUnpaid`), not refused with
+  `session`.
+- `snp04.Contributions` documents that the reward window is applied with `CountsForReward` before `Add` (R1-A-27).
+- `testdata/vectors` synced with snps `9c75ec2`; `scripts/parity/genextra` writes invoices in BOLT11 form.
+
+## [3.1.0] - unreleased, pending the nmilat release
+
+Not released: `go.mod` builds it only against the local nmilat `replace`, and modules that import go-sharenote
+ignore `replace`. It is released once nmilat is tagged with the commits it needs and the `replace` is dropped
+(R1-A-07).
 
 Follows snps SNP-05's receipt `closed` and late notes (M10.6; `vectors/snp05.json` gains `relay_shown_at`, `cutoffs`
 and `malformed`): a receipt of an offer without `closes` may say when the issuer stopped counting, and a note left
@@ -32,7 +95,11 @@ sharenotejs 5.1.0 and sharenotelib 6.1.0 on every vector file and `scripts/parit
   receipt's `Cutoff`; otherwise — at or after it, or `nil` — it is `Late`. Before, every such note was an omission;
   callers that passed no `Shown` now get `Late`.
 
-## [3.0.0] - 2026-11-14
+## [3.0.0] - unreleased, pending the nmilat release
+
+Not released: `go.mod` builds it only against the local nmilat `replace`, and modules that import go-sharenote
+ignore `replace`. It is released once nmilat is tagged with the commits it needs and the `replace` is dropped
+(R1-A-07).
 
 Follows snps SNP-06 redesigned on relays only and SNP-03's provider announcement without `url` (M13.1, D-N), and
 moves every Nostr type and NIP from `github.com/nbd-wtf/go-nostr` to `github.com/ohstr/nmilat` (M14.1, D-O).
