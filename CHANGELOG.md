@@ -6,6 +6,38 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.4.0] - unreleased, pending the nmilat release
+
+Not released, as 3.3.0. Follows snps review round R3, the spec track (snps `r3-spec`: SNP-03 Pay and SNP-04 offer
+relay lists at most 8; SNP-08 no queue bound set is unbounded; new vector sections `snp01` `one_algorithm`,
+`snp07` `share_targets` and `headers`, `snp08` `queue_bounds`; `snp07` `job.share_target`; `snp06` quotes each with
+its order and a payment settled exactly at its quote's expiration). **Breaking** for callers that build
+`snp06.Terms` by hand for a customer: `NewCustomer` and `CheckQuote` now refuse terms without the order's version and
+address (use `TermsOf`), and for Pay announcements and offers with more than 8 relays (now not valid).
+
+### Added
+
+- `snp03.MaxRelays` (8) and `snp03.CheckRelays(relays)`: the relay bound of a Pay announcement, an offer and an
+  order — at most 8, each `wss://`; an error matching `ErrRelay`. A list past it is refused, never truncated
+  (R3-A-03).
+- `snp04.RuleMaxRelays` ("at most 8 relays"): an offer with more than 8 relays is not valid (R3-A-03).
+- `snp03.Provider.ID` (set by `ParseProvider`) and `Provider.Address()`.
+- `snp06.Terms.Version` and `Terms.Address`, set by `TermsOf`; `Terms.ForOrder(o)` and `ErrTermsVersion` (R3-A-09).
+- `snp07.ShareTarget(z, bits)` and `Job.ShareTarget()`: a job's share target, the easier of T(z) and the parent
+  target of `bits`; `snp07.ClassifyHeader(h, z, bits)` and `HeaderOutcome` (`Share`, `Block`, `Submit`): a header is
+  submitted whenever it clears `bits`, share or not (R3-A-16).
+
+### Changed
+
+- `snp03.ParsePay` refuses more than 8 relay tags; `snp04.ParseOffer` more than 8 relays (`RuleMaxRelays`, checked
+  after `RuleRelay`); `snp06.MaxRelays` is `snp03.MaxRelays` (R3-A-03).
+- `snp06.NewCustomer` and `snp06.CheckQuote` refuse terms that are not those of the announcement version the order
+  names (its `e` and `a`) with `ErrTermsVersion`, before any other check (R3-A-09).
+- `snp08.Config.MaxQueue`: 0 (unset) or less is documented as no bound, as SNP-08 §Queue now says (unchanged
+  behaviour; sharenotejs and sharenotelib now agree, R3-A-15).
+- The vectors CLI and the parity harness cover `snp01` `one_algorithm`, `snp07` `share_targets`, `headers` and
+  `job.share_target`, `snp08` `queue_bounds`, and take each `snp06` quote's own `order` (R3-A-14, R3-A-16).
+
 ## [3.3.0] - unreleased, pending the nmilat release
 
 Not released, as 3.2.0 (R1-A-07). Follows snps review round R2 part A (snps `r2-spec`: SNP-07 blocks whatever the
