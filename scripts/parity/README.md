@@ -76,6 +76,13 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   valid).
 - `tag_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind (`max`, `horizon`, `price`, `fee`,
   `min` at their bounds; `g` and `price` twice for one algorithm).
+- `versions`: per case, `{"case", "newest", "valid"}` — of the case's `events`, the newest version at `address` (the
+  author's events of its kind whose first `d` is its `d` and whose id and signature check; greatest `created_at`,
+  then lowest id): `newest` its id (`null` when there is none), `valid` whether it is a valid announcement (an
+  invalid newest leaves the address without one; no older version is used).
+- `min_payments`: per case, `{"case", "due"}` — the Pay announcement parsed, and what a payer does with `payment`
+  (`[amount, unit]`): `pay`, `carry` (below `min`) or `none` (a `min` in a unit it cannot compare: only the same
+  unit, or `sat` against `msat`).
 
 ### `snp04.json`
 
@@ -138,6 +145,12 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `job`: `{"zchain_hash", "aux_root", "commitment", "coinbase", "merkle_root", "header", "note", "verdict", "H",
   "is_block"}` — built for the job's identity, Z-bit, binding and algorithm with its extra-nonce; the header nonce is
   the last 4 bytes of the vector's header (little-endian), an input of the miner.
+- `nsp`: per submission, `{"case", "answer", "block", "share"}` — one NSP answering `nsp.submissions` in order:
+  `INVALID_ARGUMENT` for a record that is not a merged record (SNP-01 checks 1–4, SNP-02 checks 1–3); `earlier`
+  for a block (by id) it already submitted, whatever its template; `NOT_FOUND` when `template_id` is not in `served`
+  (or has no template); `INVALID_ARGUMENT` when the header does not clear the template's `bits` or its time is outside
+  the rolling range; else `submit`. `block` the block id (display order) and `share` whether it is also a share, for
+  `submit` and `earlier`, else `null`.
 
 ### `snp08.json`
 
@@ -207,6 +220,9 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `rig` | `rig` (as in snp08.json), `steps` (as in snp08.json; an input `kind` may also be `progress`: the running ask's progress status, none when nothing runs) | `steps`: per step `{"case", "statuses"}` |
 | `invoice` | `hrp`, `network`, `owed_msat` | `pay` |
 | `block_zbit` | `bits` (compact, a number), `zbit` | `max` — the largest Z-bit whose target is at least the parent target of `bits`, `clamped` — `zbit` clamped to it (SNP-07 §Blocks); each `null` when no Z-bit reaches the target |
+| `versions` | `address`, `events` | `newest`, `valid` — as `versions` of `snp03.json` |
+| `min_due` | `announcement` (a Pay), `payment` (`[amount, unit]`) | `due` — as `min_payments` of `snp03.json` |
+| `submissions` | `templates` (id → template, as in snp07.json), `submissions` (as in snp07.json's `nsp`) | `submissions` — as `nsp` of `snp07.json` |
 | `time_roll` | `template_time`, `time` | `in_range` — whether `time` lies in the rolling range, `template_time` to `template_time` + 600 |
 | `epochs` | `e0`, `period`, `steps`: each `{"now"}` (Unix seconds) or `{"recover": h}` | `valid` — the schedule; `steps` (none when invalid): per step, fed in order to one fresh epoch state, `{"ok", "highest"}` for a recovery — whether it was taken (a floor `h + 2` that cannot be advertised is refused, the floor unchanged) — or `{"advertised", "highest"}` for the window at `now`: `{"epoch", "until", "accepting"}`, `null` when there is none to advertise (nothing changes); `highest` the highest epoch issued after the step |
 | `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |

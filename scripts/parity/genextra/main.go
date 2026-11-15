@@ -806,6 +806,7 @@ func generate(w io.Writer) error {
 	}
 
 	r1a(add, prov, nsp, provAnn, orderOf, set, owner, alice)
+	r2a(add, step, owner)
 
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)

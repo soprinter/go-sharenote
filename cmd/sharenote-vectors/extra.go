@@ -64,6 +64,11 @@ type extraCase struct {
 	Auth         string          `json:"auth"`
 	Method       string          `json:"method"`
 	Body         *string         `json:"body"`
+	Address      string          `json:"address"`
+	Events       []nip01.Event   `json:"events"`
+	Payment      [2]string       `json:"payment"`
+	Templates    json.RawMessage `json:"templates"`
+	Submissions  json.RawMessage `json:"submissions"`
 }
 
 // callerProofOK reports whether the notes share one identity and auth is a valid Sharenote-Auth for that identity
@@ -282,6 +287,40 @@ func extraCaseOut(c extraCase) (obj, error) {
 			out["clamped"] = cl.String()
 		}
 		return out, nil
+	case "versions":
+		a, err := snp03.ParseAddress(c.Address)
+		if err != nil {
+			return nil, err
+		}
+		var newest any
+		if ev, ok := snp03.Newest(c.Events, a); ok {
+			newest = ev.ID
+		}
+		_, err = snp03.Current(c.Events, a)
+		return obj{"newest": newest, "valid": err == nil}, nil
+	case "min_due":
+		p, err := snp03.ParsePay(c.Announcement)
+		if err != nil {
+			return nil, err
+		}
+		amount, ok := new(big.Int).SetString(c.Payment[0], 10)
+		if !ok {
+			return nil, fmt.Errorf("payment amount %q", c.Payment[0])
+		}
+		return obj{"due": p.Due(amount, c.Payment[1]).String()}, nil
+	case "submissions":
+		var v nspVectors
+		if err := json.Unmarshal(c.Templates, &v.Templates); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(c.Submissions, &v.Submissions); err != nil {
+			return nil, err
+		}
+		out, err := nspOutcomes(v)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"submissions": out}, nil
 	case "time_roll":
 		t := snp07.Template{Time: c.TemplateTime}
 		return obj{"in_range": t.CheckTime(c.Time) == nil}, nil

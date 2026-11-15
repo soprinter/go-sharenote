@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"time"
 
@@ -302,9 +303,35 @@ func snp03File(b []byte) (obj, error) {
 			Case         string      `json:"case"`
 			Announcement nip01.Event `json:"announcement"`
 		} `json:"tag_edges"`
+		Versions []struct {
+			Case    string        `json:"case"`
+			Address string        `json:"address"`
+			Events  []nip01.Event `json:"events"`
+		} `json:"versions"`
+		MinPayments []struct {
+			Case         string      `json:"case"`
+			Announcement nip01.Event `json:"announcement"`
+			Payment      [2]string   `json:"payment"`
+		} `json:"min_payments"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
+	}
+	versions, err := versionsOut(v.Versions)
+	if err != nil {
+		return nil, err
+	}
+	mins := []any{}
+	for _, c := range v.MinPayments {
+		p, err := snp03.ParsePay(&c.Announcement)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		amount, ok := new(big.Int).SetString(c.Payment[0], 10)
+		if !ok {
+			return nil, fmt.Errorf("%s: payment amount %q", c.Case, c.Payment[0])
+		}
+		mins = append(mins, obj{"case": c.Case, "due": p.Due(amount, c.Payment[1]).String()})
 	}
 	withdrawal := []any{}
 	for _, c := range v.Withdrawal {
@@ -325,7 +352,31 @@ func snp03File(b []byte) (obj, error) {
 		tags = append(tags, obj{"case": c.Case, "valid": announcementValid(&c.Announcement)})
 	}
 	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay), "pay_lightning": payOut(&v.PayLightning),
-		"withdrawal": withdrawal, "expiration_edges": edges, "provider_url": urls, "tag_edges": tags}, nil
+		"withdrawal": withdrawal, "expiration_edges": edges, "provider_url": urls, "tag_edges": tags,
+		"versions": versions, "min_payments": mins}, nil
+}
+
+// versionsOut is, per case, the newest version at the address (its id, null when none) and whether the address has
+// a valid announcement (SNP-03 §Common rules).
+func versionsOut(cases []struct {
+	Case    string        `json:"case"`
+	Address string        `json:"address"`
+	Events  []nip01.Event `json:"events"`
+}) ([]any, error) {
+	out := []any{}
+	for _, c := range cases {
+		a, err := snp03.ParseAddress(c.Address)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		var newest any
+		if ev, ok := snp03.Newest(c.Events, a); ok {
+			newest = ev.ID
+		}
+		_, err = snp03.Current(c.Events, a)
+		out = append(out, obj{"case": c.Case, "newest": newest, "valid": err == nil})
+	}
+	return out, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp04
@@ -692,8 +743,13 @@ func snp07File(b []byte) (obj, error) {
 			Case     string
 			Template jsonTemplate
 		}
+		NSP nspVectors `json:"nsp"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	submissions, err := nspOutcomes(v.NSP)
+	if err != nil {
 		return nil, err
 	}
 	payout, err := unhex(v.PayoutScript)
@@ -785,7 +841,62 @@ func snp07File(b []byte) (obj, error) {
 			"commitment": hex.EncodeToString(job.Commitment[:]), "coinbase": hex.EncodeToString(cb),
 			"merkle_root": hex.EncodeToString(mr[:]), "header": hex.EncodeToString(hdr[:]), "note": hex.EncodeToString(note),
 			"verdict": vd, "H": h, "is_block": isBlock},
+		"nsp": submissions,
 	}, nil
+}
+
+type nspVectors struct {
+	Templates   map[string]jsonTemplate `json:"templates"`
+	Submissions []struct {
+		Case       string   `json:"case"`
+		TemplateID string   `json:"template_id"`
+		Record     string   `json:"record"`
+		Served     []string `json:"served"`
+	} `json:"submissions"`
+}
+
+// nspOutcomes answers the submissions in order as an NSP (SNP-07 §Blocks): a record that fails ParseBlock is
+// INVALID_ARGUMENT; a block already submitted answers its earlier result (earlier), whatever its template; an
+// unserved template is NOT_FOUND; Template.CheckSubmission's failures are INVALID_ARGUMENT; else submit. block is the
+// block id in display order and share whether it is also a share, for submit and earlier, else null.
+func nspOutcomes(v nspVectors) ([]any, error) {
+	out := []any{}
+	submitted := map[[32]byte]bool{}
+	for _, c := range v.Submissions {
+		rec, err := unhex(c.Record)
+		if err != nil {
+			return nil, err
+		}
+		res := obj{"case": c.Case, "answer": "INVALID_ARGUMENT", "block": nil, "share": nil}
+		out = append(out, res)
+		blk, err := snp07.ParseBlock(rec)
+		if err != nil {
+			continue
+		}
+		if submitted[blk.ID] {
+			res["answer"], res["block"], res["share"] = "earlier", snp07.BlockIDToDisplay(blk.ID), blk.Share()
+			continue
+		}
+		jt, ok := v.Templates[c.TemplateID]
+		if !ok || !slices.Contains(c.Served, c.TemplateID) {
+			res["answer"] = "NOT_FOUND"
+			continue
+		}
+		m, err := jt.proto()
+		if err != nil {
+			return nil, err
+		}
+		tpl, err := snp07.FromProto(m)
+		if err != nil {
+			return nil, err
+		}
+		if blk, err = tpl.CheckSubmission(rec); err != nil {
+			continue
+		}
+		submitted[blk.ID] = true
+		res["answer"], res["block"], res["share"] = "submit", snp07.BlockIDToDisplay(blk.ID), blk.Share()
+	}
+	return out, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- snp08
