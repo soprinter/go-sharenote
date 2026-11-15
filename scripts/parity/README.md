@@ -122,7 +122,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   else `null`.
 - `provider_script`: per step, `{"case", "messages"}` — one order book (`max_open`, `quote_ttl`), the steps fed in
   order; `messages` as the vectors write them: a quote `{"kind": 1725, "e", "invoice", "expiration"}`, a status
-  `{"kind": 1731, "e", "state", "notes"}` plus `"reason"` when failed.
+  `{"kind": 1731, "e", "state", "notes"}` plus `"reason"` when failed; for an `expired` step, the ids of the orders
+  whose quote expired unpaid, in arrival order.
 - `provider_invoices`: per case, `{"case", "expiry", "ok"}` — the invoice's own expiry (BOLT11 timestamp plus its
   first `x`, 3600 without one; `null` when not in form) and whether a provider may quote with it at `now` (expiry at
   most `now + quote_ttl`).

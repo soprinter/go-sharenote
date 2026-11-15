@@ -202,10 +202,10 @@ func cloneEntry(e Entry) Entry {
 }
 
 // Provider is a provider's order book (SNP-06 §The order, §Paying, §Statuses): it applies received orders through
-// Decide, issues quotes, matches payments, records notes and answers resends with the latest message. It writes
-// every change to its store before returning, so a Provider over the same store resumes exactly. Methods return the
-// messages to send, each gift-wrapped to the order's customer, and the store's error. It is not safe for concurrent
-// use.
+// Decide, issues quotes, matches payments by their settle time, lists the expired quotes whose payment to look up,
+// records notes and answers resends with the latest message. It writes every change to its store before returning,
+// so a Provider over the same store resumes exactly. Methods return the messages to send, each gift-wrapped to the
+// order's customer, and the store's error. It is not safe for concurrent use.
 type Provider struct {
 	cfg      Config
 	store    ProviderStore
@@ -279,27 +279,35 @@ func (p *Provider) byArrival() []*Entry {
 	return out
 }
 
-// Expire ends, at now, every order whose quote expired unpaid: failed, unpaid. Every other method runs it first.
-func (p *Provider) Expire(now int64) ([]Message, error) {
-	var out []Message
+// quoted is an order quoted and not paid or ended.
+func (e *Entry) quoted() bool { return e.Quote != nil && !e.Paid && e.State == "" }
+
+// Expired returns the orders whose quote has expired unpaid at now, in arrival order. Nothing ends them: look up
+// each one's payment (by its invoice's payment hash), then call Paid with its settle time if one was found, else
+// Unpaid (SNP-06 §Paying, step 4). Until then each stays quoted, counts as open and is answered with its quote.
+func (p *Provider) Expired(now int64) []string {
+	var out []string
 	for _, e := range p.byArrival() {
-		if e.Quote != nil && !e.Paid && e.State == "" && e.Quote.Expiration <= now {
-			out = append(out, p.end(e, Failed, ReasonUnpaid, now))
-			if err := p.save(e); err != nil {
-				return out, err
-			}
+		if e.quoted() && e.Quote.Expiration <= now {
+			out = append(out, e.ID)
 		}
 	}
-	return out, nil
+	return out
+}
+
+// Unpaid ends an order whose quote has expired unpaid at now — its lookup found no payment settled by the quote's
+// expiration: failed, unpaid, which is final. Any other order changes nothing.
+func (p *Provider) Unpaid(id string, now int64) ([]Message, error) {
+	e, ok := p.orders[id]
+	if !ok || !e.quoted() || e.Quote.Expiration > now {
+		return nil, nil
+	}
+	return []Message{p.end(e, Failed, ReasonUnpaid, now)}, p.save(e)
 }
 
 // Receive applies a received kind:1724 rumor (already unwrapped, its seal author checked) at now. When a quote is
-// due, issue makes its invoice; its error is returned with the messages so far, and the order is not held.
+// due, issue makes its invoice; on its error nothing is sent and the order is not held.
 func (p *Provider) Receive(r *nip01.Event, now int64, issue InvoiceFunc) ([]Message, error) {
-	out, err := p.Expire(now)
-	if err != nil {
-		return out, err
-	}
 	id := evt.ID(r)
 	e, held := p.orders[id]
 	d := Decide(&p.cfg, held, r, now, p.openCount())
@@ -307,29 +315,29 @@ func (p *Provider) Receive(r *nip01.Event, now int64, issue InvoiceFunc) ([]Mess
 	fresh := &Entry{ID: id, Customer: r.PubKey, Expiration: exp}
 	switch d.Action {
 	case Drop:
-		return out, nil
+		return nil, nil
 	case Repeat:
-		return append(out, p.latest(e, now)), nil
+		return []Message{p.latest(e, now)}, nil
 	case Refuse:
 		m := p.end(fresh, Failed, d.Reason, now)
-		return append(out, m), p.add(fresh)
+		return []Message{m}, p.add(fresh)
 	case Take:
 		fresh.Order, fresh.Taken, fresh.State = d.Order, true, Queued
-		return append(out, p.status(fresh, now)), p.add(fresh)
+		return []Message{p.status(fresh, now)}, p.add(fresh)
 	case QuoteIt:
 		inv, err := issue(d)
 		if err != nil {
-			return out, fmt.Errorf("snp06: issue an invoice: %w", err)
+			return nil, fmt.Errorf("snp06: issue an invoice: %w", err)
 		}
 		if !InvoiceWithin(inv, d.QuoteExpiration) {
-			return out, ErrInvoiceExpiry
+			return nil, ErrInvoiceExpiry
 		}
 		fresh.Order, fresh.Taken = d.Order, true
 		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: id, Invoice: inv, Expiration: d.QuoteExpiration}
 		fresh.Quote.Rumor()
-		return append(out, p.latest(fresh, now)), p.add(fresh)
+		return []Message{p.latest(fresh, now)}, p.add(fresh)
 	}
-	return out, fmt.Errorf("snp06: action %d", d.Action)
+	return nil, fmt.Errorf("snp06: action %d", d.Action)
 }
 
 func (p *Provider) add(e *Entry) error {
@@ -339,36 +347,35 @@ func (p *Provider) add(e *Entry) error {
 	return p.save(e)
 }
 
-// Paid records a payment matched to the order's invoice (by its payment hash): the order is queued. A payment for
-// an order not quoted, already paid or ended changes nothing.
-func (p *Provider) Paid(id string, now int64) ([]Message, error) {
-	out, err := p.Expire(now)
+// Paid records, at now, a payment matched to the order's invoice (by its payment hash) that settled at settledAt:
+// one settled at or before the quote's expiration queues the order, even when now is past it (a restart, a lookup
+// in flight). A payment settled later, or for an order not quoted, already paid or ended, changes nothing
+// (SNP-06 §Paying, step 3).
+func (p *Provider) Paid(id string, settledAt, now int64) ([]Message, error) {
 	e, ok := p.orders[id]
-	if err != nil || !ok || e.Quote == nil || e.Paid || e.State != "" {
-		return out, err
+	if !ok || !e.quoted() || settledAt > e.Quote.Expiration {
+		return nil, nil
 	}
 	e.Paid, e.State = true, Queued
-	return append(out, p.status(e, now)), p.save(e)
+	return []Message{p.status(e, now)}, p.save(e)
 }
 
 // Start marks a queued order as being mined.
 func (p *Provider) Start(id string, now int64) ([]Message, error) {
-	out, err := p.Expire(now)
 	e, ok := p.orders[id]
-	if err != nil || !ok || e.State != Queued {
-		return out, err
+	if !ok || e.State != Queued {
+		return nil, nil
 	}
 	e.State = Mining
-	return append(out, p.status(e, now)), p.save(e)
+	return []Message{p.status(e, now)}, p.save(e)
 }
 
 // Mined adds one note mined for an order being mined; with count notes it is done. Publish each note to the
 // order's relays as kind:1723 too.
 func (p *Provider) Mined(id string, record []byte, now int64) ([]Message, error) {
-	out, err := p.Expire(now)
 	e, ok := p.orders[id]
-	if err != nil || !ok || e.State != Mining {
-		return out, err
+	if !ok || e.State != Mining {
+		return nil, nil
 	}
 	e.Notes = append(e.Notes, hex.EncodeToString(record))
 	var m Message
@@ -377,18 +384,17 @@ func (p *Provider) Mined(id string, record []byte, now int64) ([]Message, error)
 	} else {
 		m = p.status(e, now)
 	}
-	return append(out, m), p.save(e)
+	return []Message{m}, p.save(e)
 }
 
 // Stop ends a taken order that is not ended: failed with reason (stopped by the operator, or unavailable).
 func (p *Provider) Stop(id string, reason Reason, now int64) ([]Message, error) {
-	out, err := p.Expire(now)
 	e, ok := p.orders[id]
-	if err != nil || !ok || !e.Taken || e.State.Final() || (reason != ReasonStopped && reason != ReasonUnavailable) {
-		return out, err
+	if !ok || !e.Taken || e.State.Final() || (reason != ReasonStopped && reason != ReasonUnavailable) {
+		return nil, nil
 	}
 	m := p.end(e, Failed, reason, now)
-	return append(out, m), p.save(e)
+	return []Message{m}, p.save(e)
 }
 
 // Forget drops every order it may forget at now (SNP-06 §Expiration): a refused one at its expiration or

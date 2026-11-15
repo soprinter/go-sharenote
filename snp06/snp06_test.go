@@ -28,6 +28,8 @@ type step struct {
 		Order   string
 		Record  string
 		Reason  string
+		// SettledAt is a paid step's settle time.
+		SettledAt int64 `json:"settled_at"`
 	}
 	Expect json.RawMessage
 }
@@ -196,15 +198,15 @@ func providerStep(t *testing.T, p *Provider, s step) []Message {
 			return in.Invoice, nil
 		})
 	case "paid":
-		out, err = p.Paid(in.Order, in.Now)
+		out, err = p.Paid(in.Order, in.SettledAt, in.Now)
 	case "start":
 		out, err = p.Start(in.Order, in.Now)
 	case "mined":
 		out, err = p.Mined(in.Order, unhex(t, in.Record), in.Now)
 	case "stop":
 		out, err = p.Stop(in.Order, Reason(in.Reason), in.Now)
-	case "tick":
-		out, err = p.Expire(in.Now)
+	case "unpaid":
+		out, err = p.Unpaid(in.Order, in.Now)
 	case "forget":
 		err = p.Forget(in.Now)
 	default:
@@ -234,6 +236,13 @@ func TestVectorsProviderScript(t *testing.T) {
 				}
 			}
 			got := []any{}
+			if s.Input.Kind == "expired" { // the ids of the orders to look up, not messages
+				for _, id := range p.Expired(s.Input.Now) {
+					got = append(got, id)
+				}
+				jsonEqual(t, s.Case, got, s.Expect)
+				continue
+			}
 			for _, m := range providerStep(t, p, s) {
 				got = append(got, compact(m))
 				r := m.Rumor()

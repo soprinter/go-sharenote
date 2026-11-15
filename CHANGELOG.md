@@ -11,8 +11,10 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Not released, as 3.2.0 (R1-A-07). Follows snps review round R2 part A (snps `r2-spec`: SNP-07 blocks whatever the
 Z-bit, template ids unique per NSP, a block sent again answers its earlier result; SNP-08 `want` lowered below the
 progress; SNP-03 newest version and `min` units; new vector sections `snp03` `versions` and `min_payments`, `snp07`
-`nsp`, new `snp08` steps). **Breaking** for callers of `snp07.CheckSubmission` (it returns a `Block`) and for
-exhaustive switches over `snp08.Effect` (a new `Complete`).
+`nsp`, new `snp08` steps) and R2-B-02 (SNP-06: a payment settled by the quote's expiration counts whenever it is
+matched; new `snp06` `provider_script` steps). **Breaking** for callers of `snp07.CheckSubmission` (it returns a
+`Block`), for exhaustive switches over `snp08.Effect` (a new `Complete`) and for callers of `snp06.Provider.Paid`
+and `Expire`.
 
 ### Added
 
@@ -27,6 +29,9 @@ exhaustive switches over `snp08.Effect` (a new `Complete`).
   (SNP-01 checks 1–4, SNP-02 checks 1–3), its parent block `ID` and `H`, so an NSP finds a block it already submitted
   before the template lookup and answers its earlier result (R2-A-03).
 - `snp08.Complete`: `Apply`'s effect for a version whose `want` is at or below the progress made (R2-A-05).
+- `snp06.Provider.Expired(now)` and `Unpaid(id, now)`: `Expired` lists the orders whose quote has expired unpaid,
+  in arrival order, and ends none; the caller looks each payment up, then calls `Paid` with its settle time or
+  `Unpaid`, which ends the order `failed` `unpaid` (R2-B-02).
 
 ### Changed
 
@@ -37,10 +42,19 @@ exhaustive switches over `snp08.Effect` (a new `Complete`).
   before, it stayed live until its next note and, queued, ended `expired` at its expiration (R2-A-05).
 - `snp07.MaxZBitForBits` and `ClampZBit` are for a Z-bit the client chooses itself; `Job.Note` and `Mint` say that a
   header clearing `bits` but not T(z) is still a block.
+- `snp06.Provider.Paid(id, settledAt, now)` takes the payment's settle time and queues the order when it settled at
+  or before the quote's expiration, even when `now` is past it; a payment settled later changes nothing. Before,
+  `Paid(id, now)` ran `Expire(now)` first, so a payment made in time but matched after the expiration — a restart, a
+  lookup in flight — ended the order `failed` `unpaid` and the customer paid for nothing (R2-B-02).
+- `snp06.Provider.Expire` is removed, and no method expires quotes first any more: an order ends `unpaid` only by
+  `Unpaid`, after its lookup. An expired quote not yet looked up stays quoted, counts toward `MaxOpen` and is the
+  answer to a resend. `unpaid` stays final: a payment matched after it changes nothing (R2-B-02).
 - `snp07/proto/snp07.proto` carries the new comments (template ids, the submitted record); the generated code
   changes only in comments.
 - The proto sync test reads `$SNPS_DIR`, as the vectors sync test does.
 - Parity: `extra.json` gains the `versions`, `min_due` and `submissions` kinds and two `rig` cases.
+- `cmd/sharenote-vectors`: `provider_script` steps `paid` (with `settled_at`), `expired` (the ids, as `messages`) and
+  `unpaid`; `tick` is gone (R2-B-02).
 
 ## [3.2.0] - unreleased, pending the nmilat release
 

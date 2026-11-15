@@ -85,6 +85,8 @@ type scriptStep struct {
 		Order   string       `json:"order"`
 		Record  string       `json:"record"`
 		Reason  string       `json:"reason"`
+		// SettledAt is a paid step's settle time.
+		SettledAt int64 `json:"settled_at"`
 	} `json:"input"`
 }
 
@@ -96,7 +98,7 @@ func providerStep(p *snp06.Provider, s scriptStep) ([]any, error) {
 	case "order":
 		out, err = p.Receive(in.Rumor, in.Now, func(snp06.Decision) (string, error) { return in.Invoice, nil })
 	case "paid":
-		out, err = p.Paid(in.Order, in.Now)
+		out, err = p.Paid(in.Order, in.SettledAt, in.Now)
 	case "start":
 		out, err = p.Start(in.Order, in.Now)
 	case "mined":
@@ -106,8 +108,14 @@ func providerStep(p *snp06.Provider, s scriptStep) ([]any, error) {
 		}
 	case "stop":
 		out, err = p.Stop(in.Order, snp06.Reason(in.Reason), in.Now)
-	case "tick":
-		out, err = p.Expire(in.Now)
+	case "expired":
+		ids := []any{}
+		for _, id := range p.Expired(in.Now) {
+			ids = append(ids, id)
+		}
+		return ids, nil
+	case "unpaid":
+		out, err = p.Unpaid(in.Order, in.Now)
 	case "forget":
 		err = p.Forget(in.Now)
 	default:
