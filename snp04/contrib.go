@@ -59,22 +59,30 @@ func (c *Contributions) Add(raw []byte, viaEvent *nip01.Event) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return c.add(&n), nil
+	return c.AddNote(&n)
 }
 
-func (c *Contributions) add(n *snp01.Note) bool {
+// AddNote counts a note the caller has already checked answers the offer — the note Answer returned for it — without
+// verifying it again: false with no error when it was already counted. The caller guarantees that verification;
+// AddNote checks only that the note is in the offer's algorithm (else snp01.ErrMixedAlgorithms, nothing counted).
+func (c *Contributions) AddNote(n *snp01.Note) (bool, error) {
+	if n.Algorithm != c.offer.Algorithm {
+		return false, snp01.ErrMixedAlgorithms
+	}
 	k := n.Key()
 	if _, dup := c.seen[k]; dup {
-		return false
+		return false, nil
 	}
-	c.seen[k] = struct{}{}
 	w, ok := c.by[n.Identity]
 	if !ok {
 		w = &Contribution{Identity: n.Identity, tally: snp01.NewTally(n.Algorithm)}
 		c.by[n.Identity] = w
 	}
-	_, _ = w.tally.Add(n) // one algorithm: every answering note is in the offer's g
-	return true
+	if _, err := w.tally.Add(n); err != nil {
+		return false, err
+	}
+	c.seen[k] = struct{}{}
+	return true, nil
 }
 
 // Has reports whether the note with key k is counted.
