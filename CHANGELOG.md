@@ -6,6 +6,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.6.0] - unreleased, pending the nmilat release
+
+Not released, as 3.5.0. Follows snps review round R5, the spec track (snps `r5-spec`: SNP-07 client check 3 bounds
+the outputs' sum to 64 bits and the accepted fee to 1000000; vectors for the SNP-06 replacement rule and the split).
+
+### Added
+
+- `snp04.Contributions.AddNote(*snp01.Note)`: counts a note the caller already checked answers the offer (the note
+  `Answer` returned) without verifying it again; it checks only the note's algorithm (`snp01.ErrMixedAlgorithms`).
+  `Add` now counts through it (R5-D-13).
+- `sharenote-vectors`: `snp06.json` `status_merge` (`Status.Merge`) and `status_split` (`Status.Rumors`, each
+  part's `from`) outcomes, compared across the SDKs by the parity harness (R5-D-11).
+
+### Changed
+
+- Vectors synced from snps `r5-spec`: `snp06.json` `status_merge`, `status_split`; `snp07.json` a template whose
+  outputs sum past 2^64 − 1 and a version whose fee is 1000001, both dropped at check 3. `snp07.Check` already
+  dropped both (`ErrValue`, `ErrFeeTerms`); sharenotejs and sharenotelib now do the same (R5-D-11, R5-D-12).
+
 ## [3.5.0] - unreleased, pending the nmilat release
 
 Not released, as 3.4.0. Follows snps review round R4, the spec track (snps `r4-spec`: SNP-06 statuses may list only
