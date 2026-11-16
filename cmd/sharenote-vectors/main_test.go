@@ -169,6 +169,8 @@ func TestVectorOutcomes(t *testing.T) {
 		same("quotes", func(w map[string]any) any { return w["expect"].(map[string]any)["pay"] }, "pay")
 		same("quotes", func(w map[string]any) any { return w["expect"].(map[string]any)["reason"] }, "reason")
 		same("statuses", func(w map[string]any) any { return w["valid"] }, "valid")
+		same("status_merge", func(w map[string]any) any { return w["expect"] }, "merged") // R5-D-11
+		same("status_split", func(w map[string]any) any { return w["expect"] }, "parts")  // R5-D-11
 		for _, sc := range []struct{ key, field string }{{"provider_script", "messages"}, {"customer_script", "result"}} {
 			steps := list(want[sc.key].(map[string]any), "steps")
 			if len(steps) == 0 || len(list(got, sc.key)) != len(steps) {

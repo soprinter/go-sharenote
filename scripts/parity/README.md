@@ -134,6 +134,12 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   case's announcement, the version that order names (terms of another version are an error, not an outcome);
   `reason` `null` when paid.
 - `statuses`: per case, `{"case", "valid"}`.
+- `status_merge`: per case, `{"case", "merged"}` — `earlier` and `later` parsed and merged (SNP-06 §Statuses, the
+  status replacing an unsent one): `{"state", "reason", "from", "notes"}` (`reason` `null` unless failed), or `null`
+  when they do not merge.
+- `status_split`: per case, `{"case", "parts"}` — the status parsed and sent as rumors under `max_bytes` (`null`: no
+  limit): per rumor `{"from", "part", "notes"}` (`part` `[i, n]`, `null` when unsplit; `notes` the number of notes),
+  or `null` when one note alone does not fit.
 - `customer_script`: per step, `{"case", "result"}` — one customer per order of `orders` (terms of `announcement`),
   sharing one received store: a quote `{"pay", "state"}` plus `"reason"` when not paid, `paid` `{"state"}`, a status
   `null` when dropped else `{"state", "checks"}` plus `"reason"` when failed — `checks` per listed note the failing

@@ -74,6 +74,26 @@ type vecFile struct {
 		Rumor nip01.Event
 		Valid bool
 	}
+	StatusMerge []struct {
+		Case           string
+		Earlier, Later nip01.Event
+		Expect         *struct {
+			State  State
+			Reason *Reason
+			From   uint64
+			Notes  []string
+		}
+	} `json:"status_merge"`
+	StatusSplit []struct {
+		Case     string
+		Rumor    nip01.Event
+		MaxBytes *int `json:"max_bytes"`
+		Expect   []struct {
+			From  uint64
+			Part  []int
+			Notes int
+		}
+	} `json:"status_split"`
 	CustomerScript struct {
 		Orders  map[string]nip01.Event
 		Network string

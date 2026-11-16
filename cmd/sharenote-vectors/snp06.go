@@ -212,6 +212,15 @@ func snp06File(b []byte) (obj, error) {
 			Case  string      `json:"case"`
 			Rumor nip01.Event `json:"rumor"`
 		} `json:"statuses"`
+		StatusMerge []struct {
+			Case           string
+			Earlier, Later nip01.Event
+		} `json:"status_merge"`
+		StatusSplit []struct {
+			Case     string
+			Rumor    nip01.Event
+			MaxBytes *int `json:"max_bytes"`
+		} `json:"status_split"`
 		CustomerScript struct {
 			Orders  map[string]nip01.Event `json:"orders"`
 			Network string                 `json:"network"`
@@ -282,6 +291,14 @@ func snp06File(b []byte) (obj, error) {
 		_, err := snp06.ParseStatus(&c.Rumor)
 		statuses = append(statuses, obj{"case": c.Case, "valid": err == nil})
 	}
+	merges, err := statusMerges(v.StatusMerge)
+	if err != nil {
+		return nil, err
+	}
+	splits, err := statusSplits(v.StatusSplit)
+	if err != nil {
+		return nil, err
+	}
 	recv := &snp06.MemoryReceived{}
 	customers := map[string]*snp06.Customer{}
 	for name, r := range v.CustomerScript.Orders {
@@ -340,5 +357,74 @@ func snp06File(b []byte) (obj, error) {
 		invoices = append(invoices, obj{"case": c.Case, "expiry": expiry, "ok": snp06.InvoiceWithin(c.Invoice, c.Now+c.QuoteTTL)})
 	}
 	return obj{"order": order, "decisions": decisions, "provider_script": pSteps, "provider_invoices": invoices, "quotes": quotes, "statuses": statuses,
-		"customer_script": cSteps, "delivered": delivered, "rejected": rejected}, nil
+		"status_merge": merges, "status_split": splits, "customer_script": cSteps, "delivered": delivered, "rejected": rejected}, nil
+}
+
+// statusMerges is, per case, the status that replaces earlier by later (SNP-06 §Statuses) — state, reason, from and
+// notes — or null when they do not merge.
+func statusMerges(cases []struct {
+	Case           string
+	Earlier, Later nip01.Event
+}) ([]any, error) {
+	out := []any{}
+	for _, c := range cases {
+		a, err := snp06.ParseStatus(&c.Earlier)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		b, err := snp06.ParseStatus(&c.Later)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		var merged any
+		m, err := a.Merge(b)
+		switch {
+		case errors.Is(err, snp06.ErrMerge):
+		case err != nil:
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		default:
+			notes := append([]string{}, m.Notes...)
+			merged = obj{"state": string(m.State), "reason": reasonOut(m.Reason), "from": m.From, "notes": notes}
+		}
+		out = append(out, obj{"case": c.Case, "merged": merged})
+	}
+	return out, nil
+}
+
+// statusSplits is, per case, the rumors the status is sent as under max_bytes (null: no limit): per part its from,
+// part [i, n] (null when unsplit) and number of notes; null when one note alone does not fit.
+func statusSplits(cases []struct {
+	Case     string
+	Rumor    nip01.Event
+	MaxBytes *int `json:"max_bytes"`
+}) ([]any, error) {
+	out := []any{}
+	for _, c := range cases {
+		s, err := snp06.ParseStatus(&c.Rumor)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		limit := 0
+		if c.MaxBytes != nil {
+			limit = *c.MaxBytes
+		}
+		var parts any
+		if rs, err := s.Rumors(limit); err == nil {
+			ps := []any{}
+			for _, r := range rs {
+				p, err := snp06.ParseStatus(&r)
+				if err != nil {
+					return nil, fmt.Errorf("%s: a part: %w", c.Case, err)
+				}
+				var part any
+				if p.Parts > 0 {
+					part = []int{p.Part, p.Parts}
+				}
+				ps = append(ps, obj{"from": p.From, "part": part, "notes": len(p.Notes)})
+			}
+			parts = ps
+		}
+		out = append(out, obj{"case": c.Case, "parts": parts})
+	}
+	return out, nil
 }

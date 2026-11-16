@@ -116,7 +116,7 @@ func TestVectorsChecks(t *testing.T) {
 	if err := Check(v.Template.proto(t), terms); err != nil {
 		t.Fatalf("good template dropped: %v", err)
 	}
-	if len(v.Dropped) != 10 {
+	if len(v.Dropped) != 11 {
 		t.Fatalf("%d dropped templates", len(v.Dropped))
 	}
 	for _, d := range v.Dropped {
@@ -131,7 +131,7 @@ func TestVectorsChecks(t *testing.T) {
 // output (SNP-07 §Client checks).
 func TestR4C10AcceptedVersion(t *testing.T) {
 	v, base := loadVec(t)
-	if len(v.Versions) != 7 {
+	if len(v.Versions) != 9 {
 		t.Fatalf("%d version cases", len(v.Versions))
 	}
 	for _, c := range v.Versions {
@@ -258,5 +258,33 @@ func TestR3A16ShareTargetsAndHeaders(t *testing.T) {
 	}
 	if _, err := ClassifyHeader(&[32]byte{}, snp01.ZBit{}, 0x207fffff); err == nil {
 		t.Fatal("a Z-bit out of range")
+	}
+}
+
+// TestR5D12OutputSumAndFeeBound: client check 3 drops a template whose outputs sum past 2^64 - 1 (ErrValue) and any
+// template checked under a fee above 10^6 ppm (ErrFeeTerms), as in sharenotejs and sharenotelib (SNP-07 check 3).
+func TestR5D12OutputSumAndFeeBound(t *testing.T) {
+	v, base := loadVec(t)
+	n := 0
+	for _, d := range v.Dropped {
+		if d.Case == "outputs summing past 2^64 - 1, all to the client" {
+			n++
+			if err := Check(d.Template.proto(t), base); CheckOf(err) != 3 || !errors.Is(err, ErrValue) {
+				t.Errorf("%s: %v, want check 3 ErrValue", d.Case, err)
+			}
+		}
+	}
+	for _, c := range v.Versions {
+		if c.FeePPM > 1_000_000 {
+			n++
+			terms := base
+			terms.Announcement, terms.FeePPM = c.Accepted, c.FeePPM
+			if err := Check(c.Template.proto(t), terms); CheckOf(err) != 3 || !errors.Is(err, ErrFeeTerms) {
+				t.Errorf("%s: %v, want check 3 ErrFeeTerms", c.Case, err)
+			}
+		}
+	}
+	if n != 3 {
+		t.Fatalf("%d R5-D-12 cases, want 3", n)
 	}
 }
