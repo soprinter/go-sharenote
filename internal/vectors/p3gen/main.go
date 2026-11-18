@@ -686,12 +686,14 @@ func snp03File() *file {
 		{"lightning first", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
 		{"an onchain destination is skipped", pay("lightning", []string{"pay", "onchain", "x"}, []string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
 		{"only onchain: valid, pays nothing", pay("lightning", []string{"pay", "onchain", "x"}), true, nil},
-		{"a chain's announcement with lightning", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
+		// P3F13-3: d is lightning only; a chain's genesis id (once a per-chain Pay) makes the announcement not valid
+		{"a d of a chain's genesis id: invalid (P3F13-3)", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"}), false, nil},
+		{"a d of Lightning: invalid (P3F13-3)", pay("Lightning", []string{"pay", "lightning", "alice@ln.example"}), false, nil},
 		{"a wallet connection: invalid", pay("lightning", []string{"pay", "lightning", "nostr+walletconnect://x?secret=1"}), false, nil},
 		{"a wallet connection in upper case: invalid", pay("lightning", []string{"pay", "lightning", "NOSTR+WALLETCONNECT://x"}), false, nil},
 		{"a secret under another method: invalid (an announcement is public)", pay("lightning", []string{"pay", "lightning", "alice@ln.example"},
 			[]string{"pay", "nwc", "nostr+walletconnect://x"}), false, nil},
-		{"a secret= parameter under onchain: invalid", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"},
+		{"a secret= parameter under onchain: invalid", pay("lightning", []string{"pay", "lightning", "alice@ln.example"},
 			[]string{"pay", "onchain", "x?secret=00"}), false, nil},
 		{"no pay tag: invalid", pay("lightning"), false, nil},
 		// P3F5-10 (P3R5-PAR-01): a lightning destination is a Lightning address (its domain a DNS name, never an IP
@@ -1144,8 +1146,12 @@ func snp05File() *file {
 		{"two amount tags", zapReq([][]string{{"amount", "1"}}, "", "21000"), false, snp05.ErrZapAmount.Reason},
 		{"amount 0", zapReq(nil, "", "0"), false, snp05.ErrZapAmount.Reason},
 		{"amount with a leading zero", zapReq(nil, "", "021000"), false, snp05.ErrZapAmount.Reason},
-		// P3F11-1: an amount is at most 20 digits (SNP-01 §Decimals), refused by its length.
-		{"amount of 20 digits, the most", zapReq(nil, "", nines(20)), true, nil},
+		// P3F13-1: an amount is at most MaxZapMsat, the most a bolt11 a reader reads carries; P3F11-1: past 20 digits
+		// it is refused by its length.
+		{"amount 922337203685477580 (MaxZapMsat), the most (P3F13-1)", zapReq(nil, "", "922337203685477580"), true, nil},
+		{"amount 922337203685477581, one past MaxZapMsat (P3F13-1)", zapReq(nil, "", "922337203685477581"), false, snp05.ErrZapAmount.Reason},
+		{"amount 2^63 (P3F13-1)", zapReq(nil, "", "9223372036854775808"), false, snp05.ErrZapAmount.Reason},
+		{"amount of 20 digits (P3F13-1: past MaxZapMsat)", zapReq(nil, "", nines(20)), false, snp05.ErrZapAmount.Reason},
 		{"amount of 21 digits", zapReq(nil, "", digits(21)), false, snp05.ErrZapAmount.Reason},
 		{"amount of 4400 digits", zapReq(nil, "", digits(longDigits)), false, snp05.ErrZapAmount.Reason},
 		{"two p tags", zapReq([][]string{{"p", pub(carolSK)}}, "", "21000"), false, snp05.ErrZapPayee.Reason},
@@ -1531,7 +1537,7 @@ func snp05File() *file {
 	// is published 5 s after its request, under the id rcptOf(the request's id), signed by the LNURL server (bob, the
 	// zap request's p), its bolt11's payment hash hashOf(the receipt id). P3F8-2: a payment counts only through its one
 	// zap receipt — signed by the zap request's p, with a payment hash, the first of its
-	// hash in (created_at, id); "receipt" is null for a counting receipt, else why not (payment-hash, receipt-signer,
+	// hash in (created_at, id); "receipt" is null for a counting receipt, else why not (receipt-signer,
 	// receipt-duplicate), the payment then not judged. A receipt past 2^53 − 1 never reads (P3F12-1), so no case holds
 	// one.
 	zapID := func(n int) string { return fmt.Sprintf("%064x", 0xa000+n) }
@@ -1847,9 +1853,6 @@ func snp05File() *file {
 	dup58.why = "receipt-duplicate"
 	hist("the server's earlier second receipt of the retry's hash: it counts, so only the payee's LNURL key can reorder",
 		early, late57, dup58)
-	badHash := other(z58, 6, 1700000001, "", "payment-hash")
-	badHash.hash = "C" + h58[1:]
-	hist("a receipt whose payment hash is not 64 lowercase hex: not counted (payment-hash)", badHash, z57, z58)
 	edge := vz{id: zapID(5), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(2), "100"}}, ok: true, spans: []any{[]any{false, 2, 2}},
 		paid: 1<<53 - 1}
 	// P3F12-1: a receipt past 2^53 − 1 is no receipt (zap_receipt: receipt-invalid), so no payment carries one.

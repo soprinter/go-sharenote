@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -368,7 +369,13 @@ func p3Compare(t *testing.T, path string) {
 	t.Helper()
 	var want map[string]any
 	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &want) != nil {
+	if err != nil {
+		t.Fatal(err)
+	}
+	// UseNumber: a case's input may hold a literal no float64 holds (P3R13-ATT-01: a 4400-digit receipt created_at).
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&want); err != nil {
 		t.Fatal(err)
 	}
 	got := outcomes(t, path)

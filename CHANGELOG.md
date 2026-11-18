@@ -8,6 +8,27 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R13 fixes (p3/fix13-all, 2026-11-18)
+
+- **Breaking** (P3F13-1) `ParseZapRequest` refuses an `amount` above `MaxZapMsat` (922337203685477580): such a
+  request is `ErrZapAmount` (reason "… at most 922337203685477580"), so `CheckPayoutInvoice` never pays a payout no
+  reader can read, and `ZapRequest.Sign` never writes one.
+- **Breaking** (P3F13-3, deletion) a Pay announcement's `d` is `lightning` only: `snp03.IsGenesisID`, the `Pay.D`
+  field and the `chain` parameter of `snp03.Filter(identity)` are deleted; `ParsePay` refuses any other `d`
+  (`ErrD`); `PayoutDestination` and `snp06.WhereToPay` no longer compare `d`.
+- **Breaking** (P3R13-AUD-02, deletion) `snp05.ErrReceiptPaymentHash` is deleted: every PaidZap's payment hash is
+  the one `ReadZapReceipt` read; the PaidZap doc says the judges trust its fields.
+- **Breaking** (P3R13-UX-L03, COR-02, LAT-01) `snp08.Report.Check` writes the report and reads it back with
+  `ParseReport` (nothing skipped), keeping only what the rumor cannot show; `Rumors` reads back every part it writes
+  (a queue or count past 2^53 − 1, a created_at past it, an unknown flag are the builder's error); `digitsAtMost` is
+  deleted.
+- Docs: `FlagNoPayAddress`, `CheckPayoutInvoice` (P3F13-2: every hold at the payee's destination), and
+  `PayoutDestination` (P3R13-MON-03: one key per version a reader holds).
+- CLI (P3R13-ATT-01, PAR-L01): a case's `receipt` is kept as its text; `zap_receipt` reads it with
+  `snp01.ReadEvent`, `receipt`/`part`/`pot_audit` decode it; the snp03 output drops `pay_lightning` and a Pay's `d`.
+- Vectors: see the snps CHANGELOG (P3 R13); tests `snp03/p3fix13_test.go`, `snp05/p3fix13_test.go`
+  (`FuzzZapAmountBound`), `snp08/p3fix13_test.go` (`FuzzReportBuilderReadsBack`).
+
 ### Changed — P3 R12 fixes (p3/fix12-all, 2026-11-18)
 
 - **Breaking** (P3F12-1, deletion) a zap receipt whose `created_at` is above 2^53 − 1 is `receipt-invalid`:

@@ -3,6 +3,7 @@ package snp03
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +14,6 @@ import (
 
 type vecFile struct {
 	Provider, NSP, Pay nip01.Event
-	PayLightning       nip01.Event `json:"pay_lightning"`
 	Addresses          map[string]string
 	TagEdges           []struct {
 		Case         string
@@ -97,14 +97,10 @@ func TestVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pay.D != genesis || pay.Min == nil || pay.Min.Amount != "100" || len(pay.Relays) != 1 {
+	if pay.Min == nil || pay.Min.Amount != "100" || len(pay.Relays) != 1 {
 		t.Fatal(pay)
 	}
-	pl, err := ParsePay(&v.PayLightning)
-	if err != nil || pl.D != Lightning {
-		t.Fatal(pl, err)
-	}
-	for key, ev := range map[string]*nip01.Event{"provider": &v.Provider, "nsp": &v.NSP, "pay": &v.Pay, "pay_lightning": &v.PayLightning} {
+	for key, ev := range map[string]*nip01.Event{"provider": &v.Provider, "nsp": &v.NSP, "pay": &v.Pay} {
 		a := AddressOf(ev)
 		if a.String() != v.Addresses[key] {
 			t.Errorf("%s: %s want %s", key, a, v.Addresses[key])
@@ -121,14 +117,12 @@ func TestBuildReproduces(t *testing.T) {
 	v := load(t)
 	p, _ := ParseProvider(&v.Provider)
 	pay, _ := ParsePay(&v.Pay)
-	pl, _ := ParsePay(&v.PayLightning)
 	for name, c := range map[string]struct {
 		build func() (nip01.Event, error)
 		want  nip01.Event
 	}{
-		"provider":      {func() (nip01.Event, error) { return p.Build(sk(provSK)) }, v.Provider},
-		"pay":           {func() (nip01.Event, error) { return pay.Build(sk(aliceSK)) }, v.Pay},
-		"pay_lightning": {func() (nip01.Event, error) { return pl.Build(sk(aliceSK)) }, v.PayLightning},
+		"provider": {func() (nip01.Event, error) { return p.Build(sk(provSK)) }, v.Provider},
+		"pay":      {func() (nip01.Event, error) { return pay.Build(sk(aliceSK)) }, v.Pay},
 	} {
 		ev, err := c.build()
 		if err != nil || ev.ID != c.want.ID {
@@ -148,8 +142,7 @@ func TestSelect(t *testing.T) {
 	if _, ok := p.Select("paypal"); ok {
 		t.Fatal("unsupported")
 	}
-	f := Filter("ab", genesis)
-	if f.Kinds[0] != KindPay || len(f.Tags["d"]) != 2 || len(Filter("ab", "").Tags["d"]) != 1 {
+	if f := Filter("ab"); f.Kinds[0] != KindPay || !slices.Equal(f.Tags["d"], []string{Lightning}) || !slices.Equal(f.Authors, []string{"ab"}) {
 		t.Fatal(f)
 	}
 }

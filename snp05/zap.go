@@ -168,7 +168,7 @@ var (
 	ErrZapRequest     = &ZapError{Reason: "not a validly signed kind:9734"}
 	ErrZapCreatedAt   = &ZapError{Reason: evt.CreatedAtRange}
 	ErrZapPayee       = &ZapError{Reason: "not exactly one p, a 64 lowercase hex key"}
-	ErrZapAmount      = &ZapError{Reason: "not exactly one amount, a positive number of msat"}
+	ErrZapAmount      = &ZapError{Reason: "not exactly one amount, a positive number of msat at most 922337203685477580"}
 	ErrZapRelaysTag   = &ZapError{Reason: "relays tag missing or out of bounds"}
 	ErrZapCanonical   = &ZapError{Reason: "no canonical serialization"}
 	ErrInvoiceAmount  = &ZapError{Reason: "invoice amount is not the zap request's amount"}
@@ -184,7 +184,8 @@ var (
 
 // ParseZapRequest reads a zap request as a Sharenote payee counts it: a kind:9734 with a valid id and signature (any
 // key may sign), exactly one p (64 lowercase hex), exactly one amount (a positive decimal without leading zeros, at
-// most 20 digits: SNP-01 §Decimals), one relays tag of 1 to MaxZapRelays wss:// values, and a canonical serialization.
+// most MaxZapMsat, the most a bolt11 a reader reads carries, P3F13-1: a request past it is one whose receipt no
+// reader reads, so it is never paid nor counted), one relays tag of 1 to MaxZapRelays wss:// values, and a canonical serialization.
 func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
 	if ev.Kind == KindZapRequest && evt.CheckCreatedAt(ev) != nil {
 		return nil, ErrZapCreatedAt
@@ -200,6 +201,10 @@ func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
 	if len(as) != 1 || len(as[0]) < 2 || !evt.IsPositiveDecimal(as[0][1]) {
 		return nil, ErrZapAmount
 	}
+	amount, _ := evt.ParseBig(as[0][1], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
+	if amount.Cmp(maxZapMsat) > 0 {
+		return nil, ErrZapAmount
+	}
 	rs := evt.All(ev, "relays")
 	if len(rs) != 1 || len(rs[0]) < 2 || len(rs[0])-1 > MaxZapRelays {
 		return nil, ErrZapRelaysTag
@@ -212,7 +217,6 @@ func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
 	if _, err := CanonicalZapRequest(ev); err != nil {
 		return nil, ErrZapCanonical
 	}
-	amount, _ := evt.ParseBig(as[0][1], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
 	z := &ZapRequest{Signer: ev.PubKey, ID: ev.ID, Payee: ps[0][1], AmountMsat: amount, Relays: append([]string{}, rs[0][1:]...), Content: ev.Content, CreatedAt: ev.CreatedAt}
 	for _, t := range ev.Tags {
 		if len(t) > 0 && t[0] != "p" && t[0] != "amount" && t[0] != "relays" {
@@ -389,7 +393,9 @@ func payoutRequest(zr *nip01.Event) (*ZapRequest, error) {
 
 // CheckPayoutInvoice is CheckInvoice for a payout (SNP-05 §Zaps, Paying, and §Settling): a request every reader
 // counts (CheckPayoutRequest: ParseZapRequest's error, then payout-unreadable), then every check of CheckInvoice. Any
-// failure: the payer MUST NOT pay, and the payout is held.
+// failure: the payer MUST NOT pay, and the payout is held. A failure of CheckInvoice's checks is a hold at the payee's
+// destination, shown as SNP-08 no-pay-address; only payout-unreadable (and ParseZapRequest's errors), the payer's own
+// refusal, carries no flag (P3F13-2).
 func CheckPayoutInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string, tried func(paymentHash string) bool) error {
 	z, err := payoutRequest(zr)
 	if err != nil {
@@ -471,16 +477,18 @@ func Received(zr *nip01.Event, s *Settled) (*ZapRequest, *big.Int, error) {
 }
 
 // PayoutDestination returns where a payout to a payee is paid (SNP-05 §Zaps, Paying, P3F11-5): the first pay
-// destination of method lightning of its lightning Pay announcement version (d = lightning, signed by the payee's
-// key), and only that one — never a later one when it does not answer, so a reader learns exactly one server key per
-// announcement version, the one the payer used. ok is false when the payee has no such announcement or it has no
-// lightning destination. When that destination's server is not zappable, or fails any other check of Paying, the
-// payout is held as well: still owed, paid once the payee publishes a usable one. pay is the payee's current valid
-// version (SNP-03: the newest version at the address, not expired, not withdrawn — snp03 resolves it), which this
-// function does not check (P3R12-COR-03); an older, expired or withdrawn one is never paid by, so pass nil and the
-// payout is held.
+// destination of method lightning of its Pay announcement version (signed by the payee's key; its d is lightning,
+// the only one ParsePay reads, P3F13-3), and only that one — never a later one when it does not answer, so a reader
+// learns the one server key of each version it holds, the one the payer used; a reader that never saw a version never
+// learns its key, and counts no payout paid by it (P3R13-MON-03). ok is false when the payee has no such announcement
+// or it has no lightning destination. When that destination's server is not zappable, or its callback or the invoice
+// it answers fails any other check of Paying, the payout is held as well (SNP-08 no-pay-address, P3F13-2): still
+// owed, paid once the payee publishes a usable one. pay is the payee's current valid version, parsed by
+// snp03.ParsePay (SNP-03: the newest version at the address, not expired, not withdrawn — snp03 resolves it), which
+// this function does not check (P3R12-COR-03); an older, expired or withdrawn one is never paid by, so pass nil and
+// the payout is held.
 func PayoutDestination(payee string, pay *snp03.Pay) (string, bool) {
-	if pay == nil || pay.PubKey != payee || pay.D != snp03.Lightning {
+	if pay == nil || pay.PubKey != payee {
 		return "", false
 	}
 	for _, d := range pay.Destinations {

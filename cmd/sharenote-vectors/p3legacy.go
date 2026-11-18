@@ -90,7 +90,11 @@ func p3LegacyOutcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = snp05.ParseReceipt(c.Receipt, o)
+		rc, err := c.receiptEvent()
+		if err != nil {
+			return nil, err
+		}
+		_, err = snp05.ParseReceipt(rc, o)
 		var me *snp05.MalformedError
 		if err != nil && !errors.As(err, &me) {
 			return nil, err
@@ -101,7 +105,11 @@ func p3LegacyOutcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		r, err := snp05.ParseReceipt(c.Receipt, o)
+		rc, err := c.receiptEvent()
+		if err != nil {
+			return nil, err
+		}
+		r, err := snp05.ParseReceipt(rc, o)
 		if err != nil {
 			return nil, err
 		}

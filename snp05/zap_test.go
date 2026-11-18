@@ -177,10 +177,21 @@ func TestParseZapRequest(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
-	// P3F11-1 (SNP-01 §Decimals): an amount of 20 digits (past 2^64) is read; 21 and 4400 digits are refused by length.
-	huge := resign(set("amount", []string{"amount", strings.Repeat("9", 20)}))
-	if z, err := ParseZapRequest(&huge); err != nil || z.AmountMsat.BitLen() < 64 {
+	// P3F13-1 (P3R13-MON-01): an amount is at most MaxZapMsat, the most a bolt11 a reader reads carries; one msat
+	// past it, 2^63, 20 digits (P3F11-1), 21 and 4400 digits (refused by length) are not valid.
+	most := resign(set("amount", []string{"amount", "922337203685477580"}))
+	if z, err := ParseZapRequest(&most); err != nil || z.AmountMsat.Int64() != MaxZapMsat {
 		t.Fatal(err)
+	}
+	for _, v := range []string{"922337203685477581", "9223372036854775807", "9223372036854775808", strings.Repeat("9", 20)} {
+		past := resign(set("amount", []string{"amount", v}))
+		if _, err := ParseZapRequest(&past); !errors.Is(err, ErrZapAmount) {
+			t.Errorf("an amount of %s: %v", v, err)
+		}
+	}
+	// A builder never signs one: Sign reads back what it wrote.
+	if _, err := (&ZapRequest{Payee: pubOf(bobK), AmountMsat: big.NewInt(MaxZapMsat + 1), Relays: []string{"wss://relay.example.com"}}).Sign(sk(aliceK)); !errors.Is(err, ErrZapAmount) {
+		t.Fatal("Sign wrote a request past MaxZapMsat", err)
 	}
 	for _, n := range []int{21, 4400} {
 		long := resign(set("amount", []string{"amount", "1" + strings.Repeat("0", n-1)}))
@@ -299,7 +310,7 @@ func TestCheckInvoiceAndReceived(t *testing.T) {
 // one server key the payer used. Attack: a payee (or a server outage) steering a payout to a destination whose key a
 // rig never looks up.
 func TestPayoutDestination(t *testing.T) {
-	pay := &snp03.Pay{PubKey: pubOf(bobK), D: snp03.Lightning, Destinations: []snp03.Destination{
+	pay := &snp03.Pay{PubKey: pubOf(bobK), Destinations: []snp03.Destination{
 		{Method: "onchain", Destination: "x"}, {Method: snp03.Lightning, Destination: "first@b.example"}, {Method: snp03.Lightning, Destination: "bob@b.example"},
 	}}
 	if d, ok := PayoutDestination(pubOf(bobK), pay); !ok || d != "first@b.example" {
@@ -307,11 +318,6 @@ func TestPayoutDestination(t *testing.T) {
 	}
 	if _, ok := PayoutDestination(pubOf(aliceK), pay); ok {
 		t.Fatal("an announcement signed by another key redirects nothing")
-	}
-	chain := *pay
-	chain.D = strings.Repeat("a", 64)
-	if _, ok := PayoutDestination(pubOf(bobK), &chain); ok {
-		t.Fatal("a payout pays the lightning announcement")
 	}
 	onchain := *pay
 	onchain.Destinations = pay.Destinations[:1]

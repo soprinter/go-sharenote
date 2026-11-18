@@ -22,13 +22,12 @@ type Min struct {
 	Unit   string
 }
 
-// Pay is a kind:31726 announcement (SNP-03 §Pay): where to pay its author for one chain (D a chain id) or over
-// Lightning for anything (D = "lightning").
+// Pay is a kind:31726 announcement (SNP-03 §Pay): where to pay its author over Lightning, for anything. Its d is
+// always "lightning" (P3F13-3): an announcement with any other d is not valid in v1.
 type Pay struct {
-	// ID is the event id, set by ParsePay: the version a receipt names.
+	// ID is the event id, set by ParsePay.
 	ID           string
 	PubKey       string
-	D            string
 	Destinations []Destination // in order of preference
 	Min          *Min
 	Relays       []string
@@ -41,7 +40,7 @@ type Pay struct {
 
 // Event returns the unsigned announcement: tags d, pay…, min, relay…, expiration; content the description.
 func (p *Pay) Event() nip01.Event {
-	tags := [][]string{{"d", p.D}}
+	tags := [][]string{{"d", Lightning}}
 	for _, d := range p.Destinations {
 		tags = append(tags, []string{"pay", d.Method, d.Destination})
 	}
@@ -136,17 +135,12 @@ func (p *Pay) Due(amount *big.Int, unit string) Due {
 	return DuePay
 }
 
-// Filter is the query a payer uses to find where to pay identity for work on chain: that chain's announcement and
-// the lightning one (SNP-03 §Pay). With chain empty it asks for the lightning one only.
-func Filter(identity, chain string) nip01.SubscriptionFilter {
-	ds := []string{Lightning}
-	if chain != "" {
-		ds = []string{chain, Lightning}
-	}
-	return nip01.SubscriptionFilter{Kinds: []int{KindPay}, Authors: []string{identity}, Tags: map[string][]string{"d": ds}}
+// Filter is the query a payer uses to find where to pay identity: its lightning announcement (SNP-03 §Pay).
+func Filter(identity string) nip01.SubscriptionFilter {
+	return nip01.SubscriptionFilter{Kinds: []int{KindPay}, Authors: []string{identity}, Tags: map[string][]string{"d": {Lightning}}}
 }
 
-// ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
+// ParsePay validates a kind:31726 event: a valid signature, exactly one d, "lightning" (P3F13-3), one or more
 // pay tags (["pay", <method>, <destination>]; v1 has lightning — a Lightning address or LNURL under
 // IsLightningDestination (P3F5-10, P3F6-2), never a destination carrying a secret such as a wallet connection; the
 // method compared byte for byte, so "LIGHTNING" is another method; a new destination form such as a BOLT12 offer
@@ -158,14 +152,14 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 	if err != nil {
 		return Pay{}, err
 	}
-	if d != Lightning && !IsGenesisID(d) {
-		return Pay{}, fail(ErrD, "d %q is neither a chain id nor lightning", d)
+	if d != Lightning {
+		return Pay{}, fail(ErrD, "d %q is not lightning", d)
 	}
 	exp, hasExp, err := Expiration(ev)
 	if err != nil {
 		return Pay{}, err
 	}
-	p := Pay{ID: ev.ID, PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
+	p := Pay{ID: ev.ID, PubKey: ev.PubKey, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
 	pays := evt.All(ev, "pay")
 	for _, t := range pays {
 		for _, e := range t[min(len(t), 2):] { // whatever the method: bounded, then no secret (an announcement is public)

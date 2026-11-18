@@ -57,10 +57,9 @@ func TestWhereToPay(t *testing.T) {
 	if err != nil || to.Address != "prov@ln.example.com" || to.Relays[0] != "wss://p.example" || to.Announcement != ln.ID {
 		t.Fatal(to, err)
 	}
-	// A Pay announcement signed by another key, or for a chain, or without a lightning destination, is not used.
+	// A Pay announcement signed by another key, or without a lightning destination, is not used.
 	for name, p := range map[string]*snp03.Pay{
 		"another key":  payAnn(t, 0xBAD, snp03.Lightning, []string{"pay", "lightning", "evil@attacker.example"}),
-		"a chain":      payAnn(t, provSK, strings.Repeat("a", 64), []string{"pay", "lightning", "prov@ln.example.com"}),
 		"no lightning": payAnn(t, provSK, snp03.Lightning, []string{"pay", "onchain", "x"}),
 		"none":         nil,
 	} {

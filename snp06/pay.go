@@ -45,12 +45,12 @@ var ErrNoPayTo = errors.New("snp06: the provider names nowhere to pay it")
 // WhereToPay returns where to pay a quote for an order relying on announcement version ann (SNP-06 §Pricing,
 // §Paying): the first payment entry of ann whose case the customer knows (v1: zap), its receipts to that entry's
 // relays; with none, the first lightning destination of pay — the provider key's own kind:31726 with d =
-// lightning, signed by the provider's key (any other is ignored), its receipts to that announcement's relays.
+// lightning (ParsePay refuses any other d), signed by the provider's key (any other is ignored), its receipts to that announcement's relays.
 func WhereToPay(ann *snp03.Provider, pay *snp03.Pay) (PayTo, error) {
 	if z, ok := ann.Zap(); ok {
 		return PayTo{Payee: ann.PubKey, Address: z.Address, Relays: append([]string{}, z.Relays...), Announcement: ann.ID}, nil
 	}
-	if pay != nil && pay.PubKey == ann.PubKey && pay.D == snp03.Lightning {
+	if pay != nil && pay.PubKey == ann.PubKey {
 		if d, ok := pay.Lightning(); ok {
 			return PayTo{Payee: ann.PubKey, Address: d.Destination, Relays: append([]string{}, pay.Relays...), Announcement: pay.ID}, nil
 		}

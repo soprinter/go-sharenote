@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -26,8 +27,8 @@ func zapReceiptCases(f *file) {
 		a, _ := new(big.Int).SetString(amount, 10)
 		z := &snp05.ZapRequest{Payee: pub(aliceSK), AmountMsat: a, Relays: []string{"wss://relay.example.com"}, CreatedAt: 1700000000,
 			Tags: append([][]string{{"payee", pub(aliceSK)}, {"e", offerO}, {"settles", strings.Repeat("0", 63) + "1", amount}}, extra...)}
-		zr, err := z.Sign(sk(issuerSK))
-		must(err)
+		zr := z.Event() // signed as is: a request past MaxZapMsat (P3F13-1) is the bolt11 bound's own case below
+		must(zr.Sign(sk(issuerSK)))
 		return zr, z
 	}
 	zr, z := request("100")
@@ -68,6 +69,23 @@ func zapReceiptCases(f *file) {
 		at   uint64
 	}{{"2^53", 1 << 53}, {"2^53 + 1", 1<<53 + 1}, {"10^16", 1e16}, {"2^63", 1 << 63}, {"2^64 − 1", 1<<64 - 1}} {
 		bad("created_at "+c.name+": not valid (SNP-01's bound)", edited(func(r *snp05test.Receipt) { r.CreatedAt = c.at }))
+	}
+	// P3R13-ATT-01 (PAR-L01): created_at literals no uint64 holds, written into the receipt's text (its id and
+	// signature are over the original value, so a reader that took the literal would refuse it there too): every SDK
+	// reads the case's text with its strict SNP-01 reader, which refuses each one, never a harness abort.
+	baseText, err := json.Marshal(base.Event())
+	must(err)
+	created := []byte(`"created_at":1700000005`)
+	if bytes.Count(baseText, created) != 1 {
+		panic("zap receipt text: created_at")
+	}
+	for _, c := range []struct{ name, lit string }{
+		{"2^64", "18446744073709551616"}, {"-1", "-1"}, {"1e3", "1e3"}, {"1.0", "1700000005.0"}, {"-0", "-0"},
+		{"of 4400 digits", "1" + strings.Repeat("0", longDigits-1)},
+	} {
+		text := bytes.Replace(baseText, created, []byte(`"created_at":`+c.lit), 1)
+		f.add("zap receipt: created_at "+c.name+" in its text: not valid (P3R13-ATT-01)", "zap_receipt", obj{"receipt": json.RawMessage(text)},
+			obj{"paid": nil, "error": snp05.ErrReceiptInvalid.Reason})
 	}
 	// P3R12-ATT-02: the receipt's own P is never read (only the request's): two, upper case, not hex or 1-element.
 	ok("two P on the receipt: read (the receipt's own P is not read)", func() snp05test.Receipt {

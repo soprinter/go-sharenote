@@ -291,7 +291,7 @@ func payOut(ev *nip01.Event) obj {
 	}
 	relays := []string{}
 	relays = append(relays, p.Relays...)
-	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "d": p.D, "pay": pay, "min": least, "relays": relays, "content": p.Content}
+	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "pay": pay, "min": least, "relays": relays, "content": p.Content}
 }
 
 // announcementValid validates an announcement by its kind.
@@ -318,7 +318,6 @@ func withdrawalOut(ev *nip01.Event, deletions []nip01.Event, now uint64) obj {
 func snp03File(b []byte) (obj, error) {
 	var v struct {
 		Provider, NSP, Pay nip01.Event
-		PayLightning       nip01.Event `json:"pay_lightning"`
 		Withdrawal         []struct {
 			Case         string        `json:"case"`
 			Announcement nip01.Event   `json:"announcement"`
@@ -385,7 +384,7 @@ func snp03File(b []byte) (obj, error) {
 	for _, c := range v.TagEdges {
 		tags = append(tags, obj{"case": c.Case, "valid": announcementValid(&c.Announcement)})
 	}
-	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay), "pay_lightning": payOut(&v.PayLightning),
+	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay),
 		"withdrawal": withdrawal, "expiration_edges": edges, "provider_url": urls, "tag_edges": tags,
 		"versions": versions, "min_payments": mins}, nil
 }
