@@ -852,11 +852,27 @@ func snp04File() *file {
 
 // paidMsat: what an accepted payout adds to the guest's SNP-08 <paid> — the zap's amount, its tags each once
 // (P3F4-7); a refused one adds nothing.
-func paidMsat(ok bool, amount string) string {
+// payoutExpect is a check_payout / ln_payout expectation (P3F5-4): ok the zap-level verdict; spans (or periods) what
+// the good tags settle; refused [index, reason] per refused tag, the index counting the zap's name tags from 0;
+// paid_msat the good tags' msat (the zap's amount less the refused tags' msat; "0" for a zap refused whole).
+func payoutExpect(ok bool, spans any, amount string, tags [][]string, name string, msatAt int, refused [][]any) obj {
 	if !ok {
-		return "0"
+		return obj{"ok": false, "spans": nil, "refused": nil, "paid_msat": "0"}
 	}
-	return amount
+	var named [][]string
+	for _, t := range tags {
+		if len(t) > 0 && t[0] == name {
+			named = append(named, t)
+		}
+	}
+	paid, _ := new(big.Int).SetString(amount, 10)
+	out := []any{}
+	for _, r := range refused {
+		m, _ := new(big.Int).SetString(named[r[0].(int)][msatAt], 10)
+		paid.Sub(paid, m)
+		out = append(out, r)
+	}
+	return obj{"ok": true, "spans": spans, "refused": out, "paid_msat": paid.String()}
 }
 
 func zapReq(tags [][]string, content string, amount string) nip01.Event {
@@ -1186,7 +1202,10 @@ func snp05File() *file {
 	payeeTag := []string{"payee", payee}
 	// payoutF: a payout zap to alice (its payee tag first), against her ledger; notFinal are periods whose final part
 	// is not published.
-	payoutS := func(name, signer string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
+	// P3F5-4: ok is the zap-level verdict; refused lists [index, reason] of the tags that settle nothing (the index
+	// counts the zap's settles tags from 0); paid_msat is the good tags' msat. A zap refused whole has spans and
+	// refused null and paid_msat "0".
+	payoutS := func(name, signer string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any, refused ...[]any) {
 		if paid == nil {
 			paid = []uint64{}
 		}
@@ -1195,23 +1214,34 @@ func snp05File() *file {
 		}
 		f.add("payout: "+name, "check_payout", obj{"amount": amount, "tags": tags, "receipts": receipts, "period_owed": periodOwed,
 			"payee": payee, "not_final": notFinal, "pot_owed": "445000", "paid": paid, "signer": signer, "issuer": pub(issuerSK)},
-			obj{"ok": ok, "spans": spans, "paid_msat": paidMsat(ok, amount)})
+			payoutExpect(ok, spans, amount, tags, "settles", 2, refused))
 	}
-	// P3R2-AUD-04: signer is the zap request's key; only the receipts' issuer's pays (paid lists the issuer's zaps).
-	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
-		payoutS(name, pub(issuerSK), amount, tags, paid, notFinal, ok, spans)
+	// P3R2-AUD-04: signer is the zap request's key; only the receipts' issuer's pays (paid lists the periods good tags
+	// of the issuer's zaps settled).
+	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any, refused ...[]any) {
+		payoutS(name, pub(issuerSK), amount, tags, paid, notFinal, ok, spans, refused...)
 	}
-	payout := func(name string, amount string, tags [][]string, paid []uint64, ok bool, spans any) {
-		payoutF(name, amount, append([][]string{payeeTag}, tags...), paid, nil, ok, spans)
+	payout := func(name string, amount string, tags [][]string, paid []uint64, ok bool, spans any, refused ...[]any) {
+		payoutF(name, amount, append([][]string{payeeTag}, tags...), paid, nil, ok, spans, refused...)
 	}
 	payout("one period, its amount", "100", [][]string{{"settles", rid(0), "100"}}, nil, true, []any{[]any{false, 0, 0}})
-	payout("one period, a msat short", "99", [][]string{{"settles", rid(0), "99"}}, nil, false, nil)
+	payout("one period, a msat short: the tag settles nothing", "99", [][]string{{"settles", rid(0), "99"}}, nil, true, []any{}, []any{0, "amount"})
+	// P3F5-4 (P3R5-COR-02, MON-01, AUD-02): tags are judged one by one; a refused tag blocks nothing.
+	payout("one good tag and one short tag: the good one settles, the short one settles nothing", "199",
+		[][]string{{"settles", rid(0), "100"}, {"settles", rid(1), "99"}}, nil, true, []any{[]any{false, 0, 0}}, []any{1, "amount"})
+	payout("the short period repaid by a later correct zap: a refused tag blocked nothing", "100",
+		[][]string{{"settles", rid(1), "100"}}, []uint64{0}, true, []any{[]any{false, 1, 1}})
+	payout("a crash retry naming a period paid before and a new one: the new one settles", "200",
+		[][]string{{"settles", rid(0), "100"}, {"settles", rid(1), "100"}}, []uint64{1}, true, []any{[]any{false, 0, 0}}, []any{1, "paid"})
+	payout("an unknown receipt beside a good tag: the good one settles", "105",
+		[][]string{{"settles", rid(0), "100"}, {"settles", rid(300), "5"}}, nil, true, []any{[]any{false, 0, 0}}, []any{1, "unknown"})
 	payout("a range with a single inside it, cut out", "500", [][]string{{"settles", rid(0), "400", rid(4)}, {"settles", rid(2), "100"}}, nil, true,
 		[]any{[]any{false, 2, 2}, []any{false, 0, 1}, []any{false, 3, 4}})
-	payout("a range counting the single inside it twice", "600", [][]string{{"settles", rid(0), "500", rid(4)}, {"settles", rid(2), "100"}}, nil, false, nil)
-	payout("a period already paid", "100", [][]string{{"settles", rid(1), "100"}}, []uint64{1}, false, nil)
-	payout("a range over a period already paid", "500", [][]string{{"settles", rid(0), "500", rid(4)}}, []uint64{3}, false, nil)
-	payout("a part that is not final", "0", [][]string{{"settles", rid(60), "0"}}, nil, false, nil)
+	payout("a range counting the single inside it twice: the range settles nothing, the single settles", "600",
+		[][]string{{"settles", rid(0), "500", rid(4)}, {"settles", rid(2), "100"}}, nil, true, []any{[]any{false, 2, 2}}, []any{0, "amount"})
+	payout("a period already paid", "100", [][]string{{"settles", rid(1), "100"}}, []uint64{1}, true, []any{}, []any{0, "paid"})
+	payout("a range over a period already paid", "500", [][]string{{"settles", rid(0), "500", rid(4)}}, []uint64{3}, true, []any{}, []any{0, "paid"})
+	payout("a part that is not final", "100", [][]string{{"settles", rid(60), "100"}}, nil, true, []any{}, []any{0, "not-final"})
 	payout("a pot receipt", "445000", [][]string{{"settles", rid(50), "445000"}}, nil, true, []any{[]any{true, 0, 0}})
 	payout("settles not adding up to the amount", "101", [][]string{{"settles", rid(0), "100"}}, nil, false, nil)
 	payout("two range tags", "300", [][]string{{"settles", rid(0), "200", rid(1)}, {"settles", rid(2), "100", rid(3)}}, nil, false, nil)
@@ -1223,13 +1253,13 @@ func snp05File() *file {
 	payoutF("another payee's tag", "100", [][]string{{"payee", pub(bobSK)}, {"settles", rid(0), "100"}}, nil, nil, false, nil)
 	payoutF("two payee tags", "100", [][]string{payeeTag, payeeTag, {"settles", rid(0), "100"}}, nil, nil, false, nil)
 	// COR-03: a range never spans a period without its final part.
-	payoutF("a range over a non-final middle period", "500", [][]string{payeeTag, {"settles", rid(0), "500", rid(4)}}, nil, []uint64{2}, false, nil)
+	payoutF("a range over a non-final middle period", "500", [][]string{payeeTag, {"settles", rid(0), "500", rid(4)}}, nil, []uint64{2}, true, []any{}, []any{0, "not-final"})
 	payoutF("a range whose periods are all final", "500", [][]string{payeeTag, {"settles", rid(0), "500", rid(4)}}, nil, []uint64{7}, true,
 		[]any{[]any{false, 0, 4}})
 	// AUD-08: two ids of one re-signed final part are one period: naming both, or the other id of a paid one, pays twice.
 	receipts[rid(70)] = obj{"offer": "o", "pot": false, "period": 1, "final": true}
 	payout("two ids of one final part in one zap", "200", [][]string{{"settles", rid(1), "100"}, {"settles", rid(70), "100"}}, nil, false, nil)
-	payout("the other id of a period already paid", "100", [][]string{{"settles", rid(70), "100"}}, []uint64{1}, false, nil)
+	payout("the other id of a period already paid", "100", [][]string{{"settles", rid(70), "100"}}, []uint64{1}, true, []any{}, []any{0, "paid"})
 	// P3R2-AUD-04: a zap request a stranger signed is a gift: it settles nothing (and, never counted in paid, blocks
 	// nothing: the issuer's own zap for the period still settles it).
 	payoutS("signed by a stranger: settles nothing", pub(mallorySK), "100", [][]string{payeeTag, {"settles", rid(0), "100"}}, nil, nil, false, nil)
@@ -1237,14 +1267,14 @@ func snp05File() *file {
 	// P3R2-COR-03: a single tag never names a period owing the payee nothing; a range never ends on one, but may hold one.
 	payout("a single tag of 0 msat", "100", [][]string{{"settles", rid(11), "0"}, {"settles", rid(10), "100"}}, nil, false, nil)
 	payout("a range holding a period owing nothing", "200", [][]string{{"settles", rid(10), "200", rid(12)}}, nil, true, []any{[]any{false, 10, 12}})
-	payout("a range ending on a period owing nothing", "100", [][]string{{"settles", rid(10), "100", rid(11)}}, nil, false, nil)
-	payout("a range starting on a period owing nothing", "100", [][]string{{"settles", rid(11), "100", rid(12)}}, nil, false, nil)
+	payout("a range ending on a period owing nothing", "100", [][]string{{"settles", rid(10), "100", rid(11)}}, nil, true, []any{}, []any{0, "range-end"})
+	payout("a range starting on a period owing nothing", "100", [][]string{{"settles", rid(11), "100", rid(12)}}, nil, true, []any{}, []any{0, "range-end"})
 	// P3R2-COR-06: a range's last period is later than its first.
 	// P3F4-7 (P3R4-COR-03, AUD-04): a range adds its msat to <paid> once — 300 for three periods of 100, never 900.
 	payout("a 3-period range: <paid> adds its msat once", "300", [][]string{{"settles", rid(0), "300", rid(2)}}, nil, true,
 		[]any{[]any{false, 0, 2}})
 	payout("a range whose sum is a period's amount short: settles none of its periods", "200",
-		[][]string{{"settles", rid(0), "200", rid(2)}}, nil, false, nil)
+		[][]string{{"settles", rid(0), "200", rid(2)}}, nil, true, []any{}, []any{0, "amount"})
 	payout("a range with equal ends", "100", [][]string{{"settles", rid(3), "100", rid(3)}}, nil, false, nil)
 	payout("a range with reversed ends", "500", [][]string{{"settles", rid(4), "500", rid(0)}}, nil, false, nil)
 	// MON-04: an ln: guest's payout names each period; a period paid before is never paid again.
@@ -1252,23 +1282,29 @@ func snp05File() *file {
 	// P3R2-MON-06, AUD-04: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is owed; a period
 	// tag pays one of them exactly; signer is the zap request's key (the issuer's pays).
 	lnOwed := []any{[]any{off, "1731000000", "1731003600", "1200"}, []any{off, "1731003600", "1731007200", "800"}}
-	lnpS := func(name, signer string, amount string, tags [][]string, paid []any, ok bool, periods any) {
+	lnpS := func(name, signer string, amount string, tags [][]string, paid []any, ok bool, periods any, refused ...[]any) {
 		if paid == nil {
 			paid = []any{}
 		}
+		e := payoutExpect(ok, nil, amount, tags, "period", 4, refused)
+		delete(e, "spans")
+		e["periods"] = periods
 		f.add("ln payout: "+name, "ln_payout", obj{"guest": "alice@ln.example", "amount": amount, "tags": tags, "ln_paid": paid,
-			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, obj{"ok": ok, "periods": periods, "paid_msat": paidMsat(ok, amount)})
+			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, e)
 	}
-	lnp := func(name string, amount string, tags [][]string, paid []any, ok bool, periods any) {
+	lnp := func(name string, amount string, tags [][]string, paid []any, ok bool, periods any, refused ...[]any) {
 		if paid == nil {
 			paid = []any{}
 		}
-		lnpS(name, pub(issuerSK), amount, tags, paid, ok, periods)
+		lnpS(name, pub(issuerSK), amount, tags, paid, ok, periods, refused...)
 	}
 	lnTag := []string{"payee", "ln:alice@ln.example"}
 	two := [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1200"}, {"period", off, "1731003600", "1731007200", "800"}}
 	lnp("two periods", "2000", two, nil, true, []any{[]any{off, 1731000000, 1731003600, "1200"}, []any{off, 1731003600, 1731007200, "800"}})
-	lnp("a period paid before (a retry after a crash)", "2000", two, []any{[]any{off, "1731003600"}}, false, nil)
+	// P3F5-4: a crash retry pays the new period; the one paid before settles nothing (and is not paid twice).
+	lnp("a period paid before (a retry after a crash): the other period settles", "2000", two, []any{[]any{off, "1731003600"}}, true,
+		[]any{[]any{off, 1731000000, 1731003600, "1200"}}, []any{1, "paid"})
+	lnp("the period paid before, repaid alone: settles nothing", "800", [][]string{lnTag, two[2]}, []any{[]any{off, "1731003600"}}, true, []any{}, []any{0, "paid"})
 	lnp("periods not adding up to the amount", "2001", two, nil, false, nil)
 	lnp("another guest's payee tag", "2000", append([][]string{{"payee", "ln:bob@ln.example"}}, two[1:]...), nil, false, nil)
 	lnp("no payee tag", "2000", two[1:], nil, false, nil)
@@ -1276,11 +1312,18 @@ func snp05File() *file {
 	lnp("a settles tag beside the periods", "1201", [][]string{lnTag, two[1], {"settles", rid(0), "1"}}, nil, false, nil)
 	lnp("a period ending at its start", "5", [][]string{lnTag, {"period", off, "1731000000", "1731000000", "5"}}, nil, false, nil)
 	lnpS("signed by a stranger: pays nothing", pub(mallorySK), "2000", two, nil, false, nil)
-	lnp("a period paid 1 msat short", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1199"}, two[2]}, nil, false, nil)
-	lnp("a period paid 1 msat over", "2001", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1201"}, two[2]}, nil, false, nil)
-	lnp("a period with a wrong end", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, nil, false, nil)
-	lnp("not one of the offer's periods", "1200", [][]string{lnTag, {"period", off, "1731000001", "1731003601", "1200"}}, nil, false, nil)
-	lnp("another offer's period", "1200", [][]string{lnTag, {"period", rid(401), "1731000000", "1731003600", "1200"}}, nil, false, nil)
+	lnp("a period paid 1 msat short: the other period settles", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1199"}, two[2]}, nil, true,
+		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "amount"})
+	lnp("the short period repaid by a later correct zap: a refused tag blocked nothing", "1200", [][]string{lnTag, two[1]},
+		[]any{[]any{off, "1731003600"}}, true, []any{[]any{off, 1731000000, 1731003600, "1200"}})
+	lnp("a period paid 1 msat over: the other period settles", "2001", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1201"}, two[2]}, nil, true,
+		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "amount"})
+	lnp("a period with a wrong end: the other period settles", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, nil, true,
+		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "unknown"})
+	lnp("not one of the offer's periods", "1200", [][]string{lnTag, {"period", off, "1731000001", "1731003601", "1200"}}, nil, true, []any{}, []any{0, "unknown"})
+	lnp("another offer's period", "1200", [][]string{lnTag, {"period", rid(401), "1731000000", "1731003600", "1200"}}, nil, true, []any{}, []any{0, "unknown"})
+	// P3F5-5 (P3R5-AUD-03): an ln: zap's period tags name one offer, so <paid> is per offer.
+	lnp("periods of two offers: not in form", "2000", [][]string{lnTag, two[1], {"period", rid(401), "1731003600", "1731007200", "800"}}, nil, false, nil)
 	lnp("a period of 0 msat", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "0"}, two[2]}, nil, false, nil)
 	lnp("one of the two periods", "800", [][]string{lnTag, two[2]}, nil, true, []any{[]any{off, 1731003600, 1731007200, "800"}})
 	legacySNP05(f)
