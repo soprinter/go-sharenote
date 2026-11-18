@@ -31,7 +31,7 @@ func TestParseUsername(t *testing.T) {
 		{"ln:alice@example.com", IdentityLightning, "alice@example.com", ""},
 		{"ln:Alice@Example.com", IdentityLightning, "alice@example.com", ""}, // UX-10: ASCII-lowercased like row 2
 		{"rig-7", IdentityRig, "rig-7", ""},
-		{"Rig_7a/a.B_c-9", IdentityRig, "Rig_7a", "a.B_c-9"}, // a "." stays allowed in <worker>
+		{"Rig_7a/a.B_c-9", IdentityRig, "Rig_7a", "a.B_c-9"},  // a "." stays allowed in <worker>
 		{"K@Example.com", IdentityNIP05, "k@example.com", ""}, // ASCII lowering only
 		{"x/" + strings.Repeat("w", 64), IdentityRig, "x", strings.Repeat("w", 64)},
 		{strings.Repeat("r", 64), IdentityRig, strings.Repeat("r", 64), ""},
