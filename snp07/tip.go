@@ -13,9 +13,15 @@ import (
 // events).
 const UnconfirmedReopen = 10 * time.Second
 
+// KnownBlocks is how many blocks a client remembers per chain for the tip rule (SNP-07 §Chain events): the last
+// ones it learned from events, oldest forgotten first. A forgotten block counts as one it does not know.
+const KnownBlocks = 1024
+
 // TipTracker keeps a client's viewed tip per chain from a ChainEvents stream and answers the tip rule (TipView): a
 // template is mined at once when its prev_block for a chain is the viewed tip or a block the tracker does not know,
-// and never on a known block that is not the viewed tip.
+// and never on a known block that is not the viewed tip. Its memory is bounded (KnownBlocks per chain, chains the
+// registry holds), and a tip's header is checked lazily — once, when NeedsReopen first asks — so a flood of events
+// costs no proof-of-work hash each.
 type TipTracker struct {
 	reg       *types.Registry
 	parent    types.ChainID
@@ -25,9 +31,32 @@ type TipTracker struct {
 
 type tip struct {
 	block     [32]byte
+	height    uint64
+	hasHeight bool
+	prev      [32]byte
+	header    []byte // the tip's header, checked when first asked (checked set)
+	checked   bool
 	confirmed bool
 	since     time.Time
-	known     map[[32]byte]bool
+	known     map[[32]byte]uint64 // block → height
+	ring      [KnownBlocks][32]byte
+	next      int
+	filled    int
+}
+
+func (t *tip) learn(block [32]byte, height uint64) {
+	if _, ok := t.known[block]; ok {
+		t.known[block] = height
+		return
+	}
+	if t.filled == KnownBlocks {
+		delete(t.known, t.ring[t.next])
+	} else {
+		t.filled++
+	}
+	t.ring[t.next] = block
+	t.next = (t.next + 1) % KnownBlocks
+	t.known[block] = height
 }
 
 // NewTipTracker returns a tracker for a group with parent mined under the SNP-02 algorithm alg.
@@ -55,22 +84,32 @@ func (k *TipTracker) Apply(ev *snp07v1.ChainEvent, now time.Time) error {
 	copy(prev[:], ev.GetPrevBlock())
 	t := k.chains[c.ID]
 	if t == nil {
-		t = &tip{known: map[[32]byte]bool{}}
+		t = &tip{known: make(map[[32]byte]uint64)}
 		k.chains[c.ID] = t
 	}
-	t.known[block], t.known[prev] = true, true
+	h := ev.GetHeight()
+	if h > 0 {
+		t.learn(prev, h-1)
+	}
+	t.learn(block, h)
 	if ev.GetKind() == snp07v1.ChainEvent_KIND_DISCONNECTED {
-		t.block, t.confirmed, t.since = prev, true, now
+		t.block, t.prev, t.header, t.checked, t.confirmed, t.since = prev, [32]byte{}, nil, true, true, now
+		t.height, t.hasHeight = h-1, h > 0
 		return nil
 	}
-	t.block, t.since = block, now
-	t.confirmed = k.confirms(&c, ev.GetHeader(), block, prev)
+	t.block, t.prev, t.since = block, prev, now
+	t.height, t.hasHeight = h, true
+	t.header, t.checked, t.confirmed = append(t.header[:0], ev.GetHeader()...), false, false
 	return nil
 }
 
 // confirms reports whether header hashes to block and links to prev — and, for the parent, meets its own bits.
-func (k *TipTracker) confirms(c *types.Chain, header []byte, block, prev [32]byte) bool {
+func (k *TipTracker) confirms(id types.ChainID, header []byte, block, prev [32]byte) bool {
 	if len(header) != snp02.HeaderSize {
+		return false
+	}
+	c, ok := k.reg.Lookup(id)
+	if !ok {
 		return false
 	}
 	h, err := c.BlockHash(header)
@@ -95,14 +134,32 @@ func (k *TipTracker) Mineable(chain types.ChainID, prev [32]byte) bool {
 	if t == nil || prev == t.block {
 		return true
 	}
-	return !t.known[prev]
+	_, known := t.known[prev]
+	return !known
+}
+
+// NextHeight is the height a template on prev must carry for chain (TipHeights): the viewed tip's height + 1 when
+// prev is the viewed tip; false when the tracker cannot tell.
+func (k *TipTracker) NextHeight(chain types.ChainID, prev [32]byte) (uint64, bool) {
+	t := k.chains[chain]
+	if t == nil || prev != t.block || !t.hasHeight {
+		return 0, false
+	}
+	return t.height + 1, true
 }
 
 // NeedsReopen reports whether some tip has stayed unconfirmed for UnconfirmedReopen: the client reopens ChainEvents
-// once, after a 0–2 s jitter, and the resync replaces the view (Reset). A quiet stream is never reopened.
+// once, after a 0–2 s jitter, and the resync replaces the view (Reset). A quiet stream is never reopened. A tip's
+// header is checked here, once per tip, and only when the tip is old enough to matter.
 func (k *TipTracker) NeedsReopen(now time.Time) bool {
-	for _, t := range k.chains {
-		if !t.confirmed && now.Sub(t.since) >= UnconfirmedReopen {
+	for id, t := range k.chains {
+		if now.Sub(t.since) < UnconfirmedReopen {
+			continue
+		}
+		if !t.checked {
+			t.confirmed, t.checked, t.header = k.confirms(id, t.header, t.block, t.prev), true, nil
+		}
+		if !t.confirmed {
 			return true
 		}
 	}

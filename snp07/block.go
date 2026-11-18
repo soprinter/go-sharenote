@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 
 	"github.com/soprinter/go-sharenote/v3/internal/pow"
 	"github.com/soprinter/go-sharenote/v3/snp02"
@@ -15,8 +16,21 @@ import (
 // MaxSubmission is the largest SubmitBlock request, in bytes (SNP-07 §Blocks step 1).
 const MaxSubmission = 64 << 10
 
-// ReasonAuxRootMismatch is the ChainResult reason of an aux chain whose part of a submission failed its check.
-const ReasonAuxRootMismatch = "aux-root-mismatch"
+// The reason codes of ChainResult.reason and BlockState.reason (SNP-07 §Verdicts): a closed, append-only list —
+// never node text, which BlockState.node_text carries. A reason outside it is shown as unknown.
+const (
+	ReasonAuxRootMismatch = "aux-root-mismatch" // an aux chain whose part of a submission failed its check
+	ReasonNotDelivered    = "not-delivered"     // the NSP never delivered the block: shown as "not sent by the NSP", never as a lost race
+	ReasonUntracked       = "untracked"         // the NSP stopped following the block; the state is its last known
+	ReasonNodeRejected    = "node-rejected"     // the nodes marked it invalid, or one replied with a rejection (node_text)
+)
+
+// ReasonCodes is the v1 reason list: the four reasons and the two signed refusal codes.
+var ReasonCodes = []string{ReasonAuxRootMismatch, ReasonNotDelivered, ReasonUntracked, ReasonNodeRejected,
+	CodeBlockMalformed, CodeCoinbaseMismatch}
+
+// ReasonKnown reports whether r is "" or a v1 reason code.
+func ReasonKnown(r string) bool { return r == "" || slices.Contains(ReasonCodes, r) }
 
 // ChainBlock is one chain whose target a header cleared: its block hash, its height and, for an aux chain whose
 // check failed, the reason it is rejected.
@@ -225,8 +239,13 @@ func submittedAux(m *snp07v1.BlockSubmission, want *AuxCommit) bool {
 	return n == 1 && ok
 }
 
-// SubmissionDigest is SHA-256 of a submission's deterministic encoding: with the block id, the key an NSP dedupes
-// submissions by (byte-identical submissions join; a different one of the same header is processed on its own).
+// SubmissionDigestOf is SHA-256 of a submission's bytes as received: with the block id, the key an NSP dedupes
+// submissions by (byte-identical submissions join; a different one of the same header is processed on its own). It
+// costs no re-encoding on the submit path (P3R1-LAT-10).
+func SubmissionDigestOf(received []byte) [32]byte { return sha256.Sum256(received) }
+
+// SubmissionDigest is SHA-256 of a submission's deterministic encoding — the bytes Client sends — for a client that
+// holds the message, not the bytes.
 func SubmissionDigest(m *snp07v1.BlockSubmission) ([32]byte, error) {
 	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 	if err != nil {

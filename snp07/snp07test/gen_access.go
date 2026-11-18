@@ -88,6 +88,21 @@ func genOrderFit(b *builder) {
 	edgeCap := base
 	edgeCap.CapSeconds = 400 * day
 	add("credit_cap_seconds 400 d: known", edgeCap, map[string]any{"kind": "pay"})
+
+	// A pending next (P3R1-UX-07): paying at any other version would be held next-pending.
+	pend := at(day)
+	pend.Version, pend.Next, pend.NextFrom = Version2, v3, t0+3600
+	add("a next at another version pending until next.from: next-pending, renewal from next.from", pend,
+		map[string]any{"kind": "next-pending", "renew_from": t0 + 3600})
+	same := pend
+	same.Version = v3
+	add("paying at the pending next's own version: pay", same, map[string]any{"kind": "pay"})
+	passed := pend
+	passed.NextFrom = t0
+	add("the next's from reached (it folds): the order is judged as any other", passed, map[string]any{"kind": "pay"})
+	pendUnknown := pend
+	pendUnknown.CapSeconds = 0
+	add("a pending next and an unknown cap: cap-unknown first", pendUnknown, map[string]any{"kind": "cap-unknown"})
 }
 
 func ver(id string, created, eff, price U64) VersionJSON {
@@ -133,6 +148,21 @@ func genCredits(b *builder) {
 		Steps:   []CreditStep{pay(48*p1, t0, Version1, t0)}},
 		map[string]any{"credited": true, "seconds": day, "uncredited_msat": 24 * p1,
 			"held": held("over-cap", map[string]any{"msat": 24 * p1, "cap_seconds": cap1, "listed": true, "whole": false})})
+	add("the cap reached at 2^64 − 1 msat with a carry of 2^64 − 2: held whole at its own msat, no overflow", CreditsInput{
+		Versions: []VersionJSON{ver(Version1, 1, 1, top)},
+		Account:  AccountJSON{Ent: ent(Version1, t0+cap1, nil), CreditSeq: 1, Carry: top - 1},
+		Steps:    []CreditStep{pay(top, t0, Version1, t0)}},
+		map[string]any{"credited": false, "error": nil, "held": held("over-cap", map[string]any{"msat": top, "whole": true}),
+			"account": map[string]any{"carry": top - 1}})
+	add("the cap reached: the payment held whole at its own msat, the carry unchanged (P3R1-MON-05)", CreditsInput{Versions: raise[:1],
+		Account: AccountJSON{Ent: ent(Version1, t0+cap1, nil), CreditSeq: 1, Carry: 3599 * p1},
+		Steps:   []CreditStep{pay(p1, t0, Version1, t0)}},
+		map[string]any{"credited": false, "seconds": 0, "uncredited_msat": 0,
+			"held":    held("over-cap", map[string]any{"msat": p1, "cap_seconds": cap1, "listed": true, "whole": true}),
+			"account": map[string]any{"carry": 3599 * p1, "credit_seq": 1}})
+	add("below price / 3600 msat: credited 0 s into carry, not held", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{pay(13, t0, Version1, t0)}},
+		map[string]any{"credited": true, "seconds": 0, "held": nil, "account": map[string]any{"carry": 13 * 3600}})
 	add("the version at e: effective + 19 min 59 s ⇒ credited at e (in the grace)", CreditsInput{Versions: raise, Account: running,
 		Steps: []CreditStep{pay(p1, t0+1199, Version1, t0+1199)}}, map[string]any{"credited": true, "seconds": 3600, "held": nil})
 	add("the version at e: effective + 20 min 00 s ⇒ still credited at e", CreditsInput{Versions: raise, Account: running,
@@ -225,9 +255,9 @@ func genCredits(b *builder) {
 		Account: AccountJSON{Ent: ent(Version1, top-cap1, nil), CreditSeq: 1},
 		Steps:   []CreditStep{pay(p1, top, Version1, top-cap1)}},
 		map[string]any{"credited": true, "error": nil})
-	add("held msat past 2^64 − 1 (2^64 − 1 msat plus a carry of 2^64 − 2 at price 2^64 − 1): refused overflow", CreditsInput{
-		Versions: []VersionJSON{ver(Version1, 1, 1, top)},
-		Account:  AccountJSON{Ent: ent(Version1, t0+cap1, nil), CreditSeq: 1, Carry: top - 1},
+	add("held msat past 2^64 − 1 (2^64 − 1 msat plus a carry of 2^64 − 2 from a dearer version, at price 1, 1 s under the cap): refused overflow", CreditsInput{
+		Versions: []VersionJSON{ver(Version1, 1, 1, 1)},
+		Account:  AccountJSON{Ent: ent(Version1, t0+cap1-1, nil), CreditSeq: 1, Carry: top - 1},
 		Steps:    []CreditStep{pay(top, t0, Version1, t0)}},
 		map[string]any{"credited": false, "error": "overflow", "account": map[string]any{"carry": top - 1}})
 	add("credit_seq at 2^64 − 1: refused overflow", CreditsInput{Versions: raise[:1],
@@ -247,7 +277,8 @@ func prepaid(ann string, pu, seq uint64, next *NextJSON) PrepaidJSON {
 func adjustBody(pu uint64, seq uint64) AdjustmentBodyJSON {
 	k := XOnly(Client)
 	return AdjustmentBodyJSON{AdjustID: "adj-1", Key: hx(k[:]), Group: Group,
-		Prepaid: prepaid(Version1, pu, 0, nil), CreditSeq: seq, Reason: "decrease", CreatedAt: t0}
+		Prepaid: prepaid(Version1, pu, 0, nil), CreditSeq: seq, Reason: "decrease", CreatedAt: t0,
+		Previous: pu + 3600, Seconds: -3600}
 }
 
 func adjustEvent(body []byte, announcer string, signer string, f func(*nip01.Event)) json.RawMessage {
@@ -296,6 +327,23 @@ func genAdjust(b *builder) {
 	reord := reorder(body)
 	add("fields out of number order (signed over): not canonical", adjustEvent(reord, ann, Hex(Operator), nil), reord, ann, "adjust-body")
 	add("kind 1, not 27235", adjustEvent(body, ann, Hex(Operator), func(e *nip01.Event) { e.Kind = 1 }), body, ann, "adjust-event")
+	// The signed change (P3R1-AUD-10): seconds = paid_until − previous_paid_until, negative for a decrease.
+	delta := func(name string, f func(*AdjustmentBodyJSON), err string) {
+		j := adjustBody(t0+1000, 5+snp07.AdjustmentHeadroom)
+		f(&j)
+		raw, _ := proto.MarshalOptions{Deterministic: true}.Marshal(BodyFromJSON(j))
+		if c, cerr := snp07.AdjustmentBytes(BodyFromJSON(j)); cerr == nil {
+			raw = c
+		}
+		add(name, adjustEvent(raw, ann, Hex(Operator), nil), raw, ann, err)
+	}
+	delta("seconds one off paid_until − previous_paid_until", func(j *AdjustmentBodyJSON) { j.Seconds = -3599 }, "adjust-body")
+	delta("a decrease that raises the time", func(j *AdjustmentBodyJSON) { j.Previous, j.Seconds = t0+999, 1 }, "adjust-body")
+	delta("a decrease without its previous_paid_until", func(j *AdjustmentBodyJSON) { j.Previous, j.Seconds = 0, 0 }, "adjust-body")
+	delta("a transfer's raise on the new key: positive seconds", func(j *AdjustmentBodyJSON) {
+		j.Reason, j.Previous, j.Seconds = "transfer", t0, 1000
+	}, "")
+	delta("a transfer of nothing", func(j *AdjustmentBodyJSON) { j.Reason, j.Previous, j.Seconds = "transfer", t0+1000, 0 }, "adjust-body")
 	add("method GET", adjustEvent(body, ann, Hex(Operator), func(e *nip01.Event) {
 		for _, t := range e.Tags {
 			if t[0] == "method" {
@@ -383,9 +431,9 @@ func genZap(b *builder) {
 func genRefusals(b *builder) {
 	// The classes of SNP-07 §Refusals for the codes a client meets on SubmitBlock and BlockStatus.
 	classes := map[string]string{
-		snp07.CodeTemplateUnknown: "fault", snp07.CodeRateLimited: "fault", snp07.CodeBlockMalformed: "config",
-		snp07.CodeCoinbaseMismatch: "config", snp07.CodeTargetNotMet: "config", snp07.CodeBlockUnknown: "config",
-		snp07.CodeBlockExpired: "config", snp07.CodeAuthInvalid: "config", snp07.CodeAuthReplayed: "fault",
+		snp07.CodeTemplateUnknown: "fault", snp07.CodeRateLimited: "fault", snp07.CodeBlockMalformed: "request",
+		snp07.CodeCoinbaseMismatch: "request", snp07.CodeTargetNotMet: "request", snp07.CodeBlockUnknown: "request",
+		snp07.CodeBlockExpired: "request", snp07.CodeRefusedRequest: "request", snp07.CodeAuthInvalid: "config", snp07.CodeAuthReplayed: "fault",
 		snp07.CodeSubscriptionEnded: "ineligible", snp07.CodeCapacityFull: "ineligible", snp07.CodeStreamReplaced: "fault",
 	}
 	for _, c := range snp07.V1Codes() {
@@ -401,6 +449,34 @@ func genRefusals(b *builder) {
 		Metadata: map[string]string{}}, map[string]any{"class": "fault", "downgrade": "refused-fault", "grpc": 14})
 	b.add("refusals", "metadata.class never decides: a client's own table does", RefusalInput{Code: snp07.CodeKeyBlocked,
 		Metadata: map[string]string{"class": "fault"}}, map[string]any{"class": "ineligible"})
+	// The reaction per method (P3R1-UX-03): a submission or a lookup refused for itself is final for that request
+	// alone; rate-limited follows the method's rule.
+	react := func(method, code string, md map[string]string, class string, resubmit bool, retry int) {
+		if md == nil {
+			md = map[string]string{}
+		}
+		b.add("refusals", method+" "+code+func() string {
+			if v, ok := md["retry_after"]; ok {
+				return " retry_after " + v
+			}
+			return ""
+		}(), RefusalInput{Code: code, Metadata: md, Method: method},
+			map[string]any{"reaction": map[string]any{"class": class, "resubmit": resubmit, "retry_after": retry}})
+	}
+	react("SubmitBlock", snp07.CodeBlockMalformed, nil, "request", false, 0)
+	react("SubmitBlock", snp07.CodeCoinbaseMismatch, nil, "request", false, 0)
+	react("SubmitBlock", snp07.CodeTargetNotMet, nil, "request", false, 0)
+	react("SubmitBlock", snp07.CodeTemplateUnknown, nil, "fault", true, 0)
+	react("SubmitBlock", snp07.CodeRateLimited, map[string]string{"retry_after": "30"}, "fault", true, 0)
+	react("SubmitBlock", snp07.CodeUnavailableStorage, nil, "fault", true, 0)
+	react("BlockStatus", snp07.CodeBlockUnknown, nil, "request", false, 0)
+	react("BlockStatus", snp07.CodeBlockExpired, nil, "request", false, 0)
+	react("WorkStream", snp07.CodeRateLimited, map[string]string{"retry_after": "300"}, "fault", false, 60)
+	react("ChainInfo", snp07.CodeRateLimited, map[string]string{"retry_after": "300"}, "fault", false, 300)
+	react("WorkStream", snp07.CodeDraining, map[string]string{"retry_after": "90"}, "fault", false, 60)
+	react("WorkStream", snp07.CodeSubscriptionEnded, nil, "ineligible", false, 0)
+	react("WorkStream", snp07.CodeAddressInvalid, map[string]string{"chain": "flokicoin-regtest", "why": "address_type"}, "config", false, 0)
+	react("SubmitBlock", "quota-moved", nil, "fault", true, 0)
 }
 
 // strs writes every integer of a want as its decimal string: the credits and order_fit sections carry integers as

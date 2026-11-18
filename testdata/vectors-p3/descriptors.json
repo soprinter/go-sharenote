@@ -1405,6 +1405,13 @@
        "number": 6,
        "oneof": null,
        "type": "bool"
+      },
+      {
+       "label": "singular",
+       "name": "tip_height",
+       "number": 7,
+       "oneof": null,
+       "type": "uint64"
       }
      ],
      "name": "sharenote.snp07.v1.ChainResult"
@@ -1648,6 +1655,13 @@
        "label": "singular",
        "name": "header",
        "number": 2,
+       "oneof": null,
+       "type": "bytes"
+      },
+      {
+       "label": "singular",
+       "name": "auxpow",
+       "number": 3,
        "oneof": null,
        "type": "bytes"
       }
@@ -2182,6 +2196,20 @@
        "number": 7,
        "oneof": null,
        "type": "uint64"
+      },
+      {
+       "label": "singular",
+       "name": "previous_paid_until",
+       "number": 8,
+       "oneof": null,
+       "type": "uint64"
+      },
+      {
+       "label": "singular",
+       "name": "seconds",
+       "number": 9,
+       "oneof": null,
+       "type": "sint64"
       }
      ],
      "name": "sharenote.snp07.v1.AdjustmentBody"

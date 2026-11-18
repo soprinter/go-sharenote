@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/ohstr/nmilat/nip98"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"github.com/soprinter/go-sharenote/v3/types"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -38,8 +38,11 @@ var errNames = []struct {
 	{"value", snp07.ErrValue}, {"no-outputs", snp07.ErrNoOutputs}, {"payee", snp07.ErrPayee}, {"fee", snp07.ErrFee},
 	{"fee-script", snp07.ErrFeeScript}, {"extra-output", snp07.ErrExtraOutput}, {"aux-scheme", snp07.ErrAuxScheme},
 	{"aux-merkle", snp07.ErrAuxMerkle}, {"mask", snp07.ErrMask}, {"stale", snp07.ErrStale},
+	{"height", snp07.ErrHeight}, {"under-claimed", snp07.ErrUnderClaimed}, {"zero-output", snp07.ErrZeroOutput},
+	{"script-sig", snp07.ErrScriptSig}, {"too-many", snp07.ErrTooMany}, {"stream-chains", snp07.ErrStreamChains},
 	{"receipt-shape", snp07.ErrReceiptShape}, {"receipt-sig", snp07.ErrReceiptSig},
 	{"receipt-key", snp07.ErrReceiptKey}, {"receipt-other", snp07.ErrReceiptOther},
+	{"receipt-time", snp07.ErrReceiptTime},
 	{"adjust-body", snp07.ErrAdjustBody}, {"adjust-event", snp07.ErrAdjustEvent},
 	{"adjust-signer", snp07.ErrAdjustSigner}, {"access-zap", snp07.ErrAccessZap},
 	{"unmappable", snp07.ErrUnmappable}, {"overflow", snp07.ErrOverflow}, {"report", snp07.ErrReport},
@@ -214,6 +217,8 @@ type OutputsInput struct {
 	Payout  string    `json:"payout"`
 	Fee     FeeJSON   `json:"fee"`
 	Parent  bool      `json:"parent"`
+	Segwit  bool      `json:"segwit"`
+	Floor   string    `json:"floor"` // decimal; "0" = no floor
 }
 
 func evalOutputs(raw json.RawMessage) (any, error) {
@@ -229,7 +234,12 @@ func evalOutputs(raw json.RawMessage) (any, error) {
 		}
 		outs = append(outs, snp02.TxOut{Value: v, Script: MustHex(o.Script)})
 	}
-	err = snp07.CheckOutputs(outs, MustHex(in.Payout), snp07.ChainFee{PPM: in.Fee.PPM, Script: MustHex(in.Fee.Script)}, in.Parent)
+	floor, err := strconv.ParseUint(in.Floor, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	err = snp07.CheckOutputs(outs, snp07.OutputRule{Payout: MustHex(in.Payout), Fee: snp07.ChainFee{PPM: in.Fee.PPM, Script: MustHex(in.Fee.Script)},
+		Parent: in.Parent, Segwit: in.Segwit, Floor: floor})
 	return obj{"error": nullable(ErrName(err))}, nil
 }
 
@@ -401,6 +411,50 @@ func evalNegotiation(raw json.RawMessage) (any, error) {
 		if ok {
 			r = snp07.ReactAccepted
 		}
+	case "entitlement": // value: the AccountInfo field number set (0: none; 4 prepaid; 5 fee_only; another: unknown)
+		info := &snp07v1.AccountInfo{}
+		switch in.Value {
+		case 4:
+			info.Entitlement = &snp07v1.AccountInfo_Prepaid{Prepaid: &snp07v1.Prepaid{}}
+		case 5:
+			info.Entitlement = &snp07v1.AccountInfo_FeeOnly{FeeOnly: &snp07v1.FeeOnlyAccess{}}
+		case 0:
+		default:
+			if err := proto.Unmarshal(unknownBytes(in.Value), info); err != nil {
+				return nil, err
+			}
+		}
+		r = snp07.EntitlementReaction(info)
+	case "credit-source": // value: the CreditEntry field number set (2 zap, 3 manual, 4 adjustment; 0 none; another unknown)
+		c := &snp07v1.CreditEntry{}
+		switch in.Value {
+		case 2:
+			c.Source = &snp07v1.CreditEntry_Zap{Zap: &snp07v1.ZapCredit{}}
+		case 3:
+			c.Source = &snp07v1.CreditEntry_Manual{Manual: &snp07v1.ManualCredit{}}
+		case 4:
+			c.Source = &snp07v1.CreditEntry_Adjustment{Adjustment: &snp07v1.AdjustmentCredit{}}
+		case 0:
+		default:
+			if err := proto.Unmarshal(unknownBytes(in.Value), c); err != nil {
+				return nil, err
+			}
+		}
+		r = snp07.CreditSourceReaction(c)
+	case "held-reason":
+		r = snp07.HeldReasonReaction(snp07v1.HeldReason(in.Value))
+	case "manual-reason":
+		r = snp07.CreditReasonReaction(in.Reason, false)
+	case "adjustment-reason":
+		r = snp07.CreditReasonReaction(in.Reason, true)
+	case "block-reason":
+		r = snp07.BlockReasonReaction(in.Reason)
+	case "features": // code: the snp-features header
+		f := snp07.ParseFeatures(in.Code)
+		if f == nil {
+			f = []string{}
+		}
+		r = f
 	default:
 		return nil, fmt.Errorf("row %q", in.Row)
 	}
@@ -430,11 +484,11 @@ func evalAuth(raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	now := time.Unix(in.Now, 0)
-	seen := nip98.NewSeenIDs(0)
+	guard := snp07.NewReplayGuard(0, nil)
 	for _, id := range in.Seen {
-		_ = seen.Use(id, now.Add(snp07.ReplayMemory), now)
+		_ = guard.Seen.Use(id, now.Add(snp07.ReplayMemory), now)
 	}
-	a := snp07.AuthCheck{EndpointURL: in.Endpoint, Started: time.Unix(in.Started, 0), Seen: seen, Now: func() time.Time { return now }}
+	a := snp07.AuthCheck{EndpointURL: in.Endpoint, Started: time.Unix(in.Started, 0), Replay: guard, Now: func() time.Time { return now }}
 	key, r := a.Verify(&ev, in.Method, MustHex(in.Request))
 	o := obj{"key": nullable(key), "code": nil, "why": nil, "payload": snp07.PayloadHash(MustHex(in.Request))}
 	if r != nil {
@@ -478,22 +532,26 @@ func evalBlockCheck(raw json.RawMessage) (any, error) {
 
 // ---------------------------------------------------------------------------------------------------- receipts
 
-// SubmittedJSON is what a client sent.
+// SubmittedJSON is what a client sent: times in unix ms on the NSP's clock.
 type SubmittedJSON struct {
 	Submitter  string `json:"submitter"`
+	Announcer  string `json:"announcer"`
+	Group      string `json:"group"`
 	TemplateID string `json:"template_id"`
 	Token      string `json:"token"`
 	Blocks     []struct {
 		Chain string `json:"chain"`
 		Block string `json:"block"`
 	} `json:"blocks"`
+	SentAt     uint64 `json:"sent_at"`
+	AnsweredAt uint64 `json:"answered_at"`
 }
 
 // ReceiptInput is a "receipts" input.
 type ReceiptInput struct {
-	Receipt   ReceiptJSON   `json:"receipt"`
-	Keys      []KeyJSON     `json:"keys"`
-	Submitted SubmittedJSON `json:"submitted"`
+	Receipt   ReceiptJSON     `json:"receipt"`
+	Versions  []AnnouncedJSON `json:"versions"`
+	Submitted SubmittedJSON   `json:"submitted"`
 }
 
 func evalReceipt(raw json.RawMessage) (any, error) {
@@ -503,14 +561,16 @@ func evalReceipt(raw json.RawMessage) (any, error) {
 	}
 	r := ReceiptFromJSON(in.Receipt)
 	enc, encErr := snp07.ReceiptBytes(r.GetBody())
-	s := snp07.Submitted{TemplateID: MustHex(in.Submitted.TemplateID), Token: MustHex(in.Submitted.Token)}
+	s := snp07.Submitted{Group: in.Submitted.Group, TemplateID: MustHex(in.Submitted.TemplateID), Token: MustHex(in.Submitted.Token),
+		SentAt: in.Submitted.SentAt, AnsweredAt: in.Submitted.AnsweredAt}
 	copy(s.Submitter[:], MustHex(in.Submitted.Submitter))
+	copy(s.Announcer[:], MustHex(in.Submitted.Announcer))
 	for _, b := range in.Submitted.Blocks {
 		c := snp07.ChainBlock{Chain: types.ChainID(b.Chain)}
 		copy(c.Block[:], MustHex(b.Block))
 		s.Blocks = append(s.Blocks, c)
 	}
-	o := obj{"canonical": nil, "digest": nil, "valid": nullable(ErrName(snp07.VerifyReceipt(r, KeysFromJSON(in.Keys)))),
+	o := obj{"canonical": nil, "digest": nil, "valid": nullable(ErrName(snp07.VerifyReceipt(r, AnnouncedFromJSON(in.Versions)))),
 		"names": nullable(ErrName(snp07.ReceiptNames(r, &s)))}
 	if encErr == nil {
 		d := sha256.Sum256(enc)
@@ -519,10 +579,31 @@ func evalReceipt(raw json.RawMessage) (any, error) {
 	return o, nil
 }
 
-// ReportInput is a "reports" input.
+// ReportInput is a "reports" input: one report event, or several (counted by ReportCounter).
 type ReportInput struct {
-	Event json.RawMessage `json:"event"`
-	Keys  []KeyJSON       `json:"keys"`
+	Event    json.RawMessage   `json:"event"`
+	Events   []json.RawMessage `json:"events"`
+	Versions []AnnouncedJSON   `json:"versions"`
+	Against  string            `json:"against"` // with events: the announcer whose count is asked
+}
+
+func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion) (obj, *snp07.VerifiedReport, error) {
+	var ev nip01.Event
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		return nil, nil, err
+	}
+	r, err := snp07.VerifyBlockReport(&ev, versions, types.Default())
+	o := obj{"valid": err == nil, "claim_backed": !errors.Is(err, snp07.ErrReportClaim), "claims": nil,
+		"receipt_digest": nil, "author_is_submitter": nil}
+	if err != nil {
+		return o, nil, nil
+	}
+	cl := []any{}
+	for _, c := range r.Claims {
+		cl = append(cl, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim})
+	}
+	o["claims"], o["receipt_digest"], o["author_is_submitter"] = cl, hx(r.ReceiptDigest[:]), r.AuthorIsSubmitter
+	return o, &r, nil
 }
 
 func evalReport(raw json.RawMessage) (any, error) {
@@ -530,10 +611,31 @@ func evalReport(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ev nip01.Event
-	if err := json.Unmarshal(in.Event, &ev); err != nil {
-		return nil, err
+	versions := AnnouncedFromJSON(in.Versions)
+	if in.Events == nil {
+		o, _, err := reportOutcome(in.Event, versions)
+		return o, err
 	}
-	claim, err := snp07.VerifyBlockReport(&ev, KeysFromJSON(in.Keys), types.Default())
-	return obj{"claim": nullable(claim), "valid": err == nil}, nil
+	var c snp07.ReportCounter
+	counted := []any{}
+	for _, e := range in.Events {
+		_, r, err := reportOutcome(e, versions)
+		if err != nil {
+			return nil, err
+		}
+		n := 0
+		if r != nil {
+			n = c.Add(*r)
+		}
+		counted = append(counted, n)
+	}
+	var an [32]byte
+	copy(an[:], MustHex(in.Against))
+	return obj{"counted": counted, "against": c.Against(an)}, nil
+}
+
+// unknownBytes is a message holding only field n, an empty length-delimited value: a case or field this reader does
+// not know.
+func unknownBytes(n int32) []byte {
+	return protowire.AppendBytes(protowire.AppendTag(nil, protowire.Number(n), protowire.BytesType), nil)
 }

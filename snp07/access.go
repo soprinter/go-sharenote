@@ -37,6 +37,12 @@ type Order struct {
 	PriceMsat  uint64 // the version's price per hour
 	MinHours   uint32
 	Msat       uint64 // what the client would pay
+	// Version is the version the client would pay at (its accepted version, the zap's e); Next and NextFrom the
+	// entitlement's pending next ("" = none). While a next is pending (NextFrom > Now) a payment at any other
+	// version would be held next-pending (SNP-07 §Crediting step 4), so it does not fit.
+	Version  string
+	Next     string
+	NextFrom uint64
 }
 
 // FitKind is the verdict of OrderFit.
@@ -49,6 +55,7 @@ const (
 	FitRenewFrom      FitKind = "renew-from"       // less than min_hours fits now; from RenewFrom on it does
 	FitCannotBeBought FitKind = "cannot-be-bought" // not even min_hours fits an empty entitlement: never
 	FitCapUnknown     FitKind = "cap-unknown"      // credit_cap_seconds is 0 or outside 31…400 days: do not pay
+	FitNextPending    FitKind = "next-pending"     // a next at another version is pending: renewal at this one from RenewFrom (next.from)
 )
 
 // Fit is OrderFit's answer.
@@ -63,9 +70,13 @@ type Fit struct {
 // asked = Msat × 3600 / PriceMsat, a client pays only when paid + asked ≤ cap − 60 s (compared exactly, on integers);
 // else it offers ⌊(cap − paid − 60 s) / 3600 s⌋ hours when that is at least MinHours, else renewal from
 // max(PaidUntil, Expected) − cap + MinHours × 3600 s + 60 s. When ⌊(cap − 60 s) / 3600 s⌋ < MinHours nothing ever fits.
+// A pending next at another version than Version comes first: next-pending, renewal from next.from.
 func OrderFit(o Order) Fit {
 	if o.CapSeconds < MinCapSeconds || o.CapSeconds > MaxCapSeconds {
 		return Fit{Kind: FitCapUnknown} // 0, or a cap outside 31…400 days: unknown, do not pay
+	}
+	if o.Next != "" && o.NextFrom > o.Now && o.Version != o.Next {
+		return Fit{Kind: FitNextPending, RenewFrom: o.NextFrom}
 	}
 	base := max(o.PaidUntil, o.Expected)
 	paid := uint64(0)
@@ -273,7 +284,8 @@ var ErrUnmappable = errors.New("snp07: the payment names no hourly version of th
 //  2. Seconds: s = ⌊(msat × 3600 + carry) / price⌋, carry ← the remainder.
 //  3. Cap: paid_until never passes now + cap. A limit that binds credits the smaller limit: rest = msat × 3600 +
 //     carry − s × price, ⌊rest / 3600⌋ msat held (over-cap, or version-superseded when the grace budget is the smaller),
-//     carry ← rest mod 3600. A payment left 0 s is held whole.
+//     carry ← rest mod 3600. A limit of 0 s holds the payment whole at its own msat, carry unchanged; a payment worth
+//     0 s by its price alone (below price / 3600) is credited 0 s into carry.
 //  4. Entitlement: e = last ⇒ paid_until grows from max(paid_until, now); e older ⇒ held version-superseded; e newer
 //     and paid_until passed ⇒ announcement = e; e newer, running, no next ⇒ next = {e, paid_until}; e newer than a
 //     pending next ⇒ held next-pending.
@@ -383,6 +395,17 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 			limit, reason = left, snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED
 		}
 	}
+	if limit == 0 && s.Sign() > 0 {
+		// Nothing fits: held whole at the payment's own msat, the carry untouched (as the other whole holds).
+		h := &Held{Reason: reason, Msat: p.Msat, Listed: p.Msat >= e.PriceMsat, WholePayment: true}
+		if reason == snp07v1.HeldReason_HELD_REASON_OVER_CAP {
+			h.CapSeconds = capSeconds
+		} else {
+			h.SupersededBy = grace
+		}
+		out.Held = h
+		return out, nil
+	}
 	seconds := uint64(0)
 	if s.IsUint64() && s.Uint64() <= limit {
 		seconds = s.Uint64()
@@ -395,17 +418,13 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 			return overflow()
 		}
 		acc.Carry = carry.Uint64()
-		h := &Held{Reason: reason, Msat: heldMsat.Uint64(), Listed: heldMsat.Cmp(price) >= 0, WholePayment: limit == 0}
+		h := &Held{Reason: reason, Msat: heldMsat.Uint64(), Listed: heldMsat.Cmp(price) >= 0}
 		if reason == snp07v1.HeldReason_HELD_REASON_OVER_CAP {
 			h.CapSeconds = capSeconds
 		} else {
 			h.SupersededBy = grace
 		}
 		out.Held = h
-		if limit == 0 {
-			out.Account = acc
-			return out, nil
-		}
 		out.UncreditedMsat = h.Msat
 	}
 	if grace != nil {

@@ -21,6 +21,15 @@ const (
 	MaxTimeRoll = 600
 	// MaxAuxTreeHeight is the highest aux tree a template may carry: tree_size ≤ 2^8.
 	MaxAuxTreeHeight = snp02.MaxAuxHeight
+	// MaxAuxEntries bounds a Full's aux entries, a delta's upsert + removed and a stream's chains: the 2^8 slots of
+	// the largest tree less the z-chain's.
+	MaxAuxEntries = 1<<MaxAuxTreeHeight - 1
+	// MaxOmitted bounds a template's omitted list, MaxFeatures its features.
+	MaxOmitted  = MaxAuxEntries
+	MaxFeatures = 32
+	// MaxTemplateMessage is the largest Template message a client takes, in bytes: its gRPC receive limit
+	// (ClientCallOptions), so no message past it is ever decoded.
+	MaxTemplateMessage = 1 << 20
 )
 
 // AuxTree is a template's aux tree: its size, merkle nonce, the z-chain's slot and the z-chain leaf's siblings.
@@ -114,6 +123,7 @@ var (
 	ErrChainName    = errors.New("snp07: a chain is not a ChainId")
 	ErrAuxDuplicate = errors.New("snp07: a chain is listed twice in the template's aux entries")
 	ErrVersionField = errors.New("snp07: version does not fit a 32-bit header field")
+	ErrTooMany      = errors.New("snp07: a template carries more aux entries, omitted chains or features than SNP-07 allows")
 )
 
 // Delivery errors (SNP-07 §Negotiation): the client discards the template and reopens the stream; more than 3 such
@@ -124,12 +134,13 @@ var (
 	ErrUnknownRef   = errors.New("snp07: AuxRef names a chain with no AuxCommit written on the stream")
 	ErrFirstNotFull = errors.New("snp07: a stream's first template is not a Full with every AuxCommit in full")
 	ErrDeltaChain   = errors.New("snp07: AuxDelta removes a chain the base template lacks, or upserts and removes one chain")
+	ErrStreamChains = errors.New("snp07: a stream wrote AuxCommits for more than 255 chains")
 )
 
 // Reopens reports whether a delivery error asks the client to discard the template and reopen the stream.
 func Reopens(err error) bool {
 	return errors.Is(err, ErrUnknownCase) || errors.Is(err, ErrUnknownBase) || errors.Is(err, ErrUnknownRef) ||
-		errors.Is(err, ErrFirstNotFull) || errors.Is(err, ErrDeltaChain)
+		errors.Is(err, ErrFirstNotFull) || errors.Is(err, ErrDeltaChain) || errors.Is(err, ErrStreamChains)
 }
 
 func branch(hs [][]byte) (snp02.Branch, error) {
@@ -295,11 +306,39 @@ func (s *Stream) apply(m *snp07v1.Template) (*Template, error) {
 	}
 	switch b := m.GetBody().(type) {
 	case *snp07v1.Template_Full:
-		return s.full(m, b.Full)
+		f := b.Full
+		if len(f.GetAux()) > MaxAuxEntries || len(f.GetOmitted()) > MaxOmitted || len(f.GetFeatures()) > MaxFeatures {
+			return nil, ErrTooMany
+		}
+		return s.full(m, f)
 	case *snp07v1.Template_AuxDelta:
-		return s.delta(m, b.AuxDelta)
+		d := b.AuxDelta
+		if len(d.GetUpsert())+len(d.GetRemoved()) > MaxAuxEntries || len(d.GetOmitted()) > MaxOmitted {
+			return nil, ErrTooMany
+		}
+		return s.delta(m, d)
 	}
 	return nil, ErrUnknownCase
+}
+
+// remember records the AuxCommits a message wrote, the stream holding at most MaxAuxEntries chains.
+func (s *Stream) remember(written []AuxCommit) error {
+	if s.aux == nil {
+		s.aux = make(map[types.ChainID]AuxCommit, len(written))
+	}
+	n := len(s.aux)
+	for i := range written {
+		if _, ok := s.aux[written[i].Chain]; !ok {
+			n++
+		}
+	}
+	if n > MaxAuxEntries {
+		return ErrStreamChains
+	}
+	for i := range written {
+		s.aux[written[i].Chain] = written[i]
+	}
+	return nil
 }
 
 func (s *Stream) full(m *snp07v1.Template, f *snp07v1.Full) (*Template, error) {
@@ -308,7 +347,8 @@ func (s *Stream) full(m *snp07v1.Template, f *snp07v1.Full) (*Template, error) {
 	if err := decodeParent(t, f); err != nil {
 		return nil, err
 	}
-	written := make(map[types.ChainID]AuxCommit, len(f.GetAux()))
+	var written []AuxCommit
+	seen := make(map[types.ChainID]struct{}, len(f.GetAux()))
 	t.Aux = make([]AuxCommit, 0, len(f.GetAux()))
 	for _, e := range f.GetAux() {
 		var a AuxCommit
@@ -318,7 +358,7 @@ func (s *Stream) full(m *snp07v1.Template, f *snp07v1.Full) (*Template, error) {
 			if a, err = DecodeAuxCommit(x.Commit); err != nil {
 				return nil, err
 			}
-			written[a.Chain] = a
+			written = append(written, a)
 		case *snp07v1.AuxEntry_Ref:
 			if first {
 				return nil, ErrFirstNotFull
@@ -330,16 +370,14 @@ func (s *Stream) full(m *snp07v1.Template, f *snp07v1.Full) (*Template, error) {
 		default:
 			return nil, ErrUnknownCase
 		}
-		if _, dup := t.AuxOf(a.Chain); dup {
+		if _, dup := seen[a.Chain]; dup {
 			return nil, fmt.Errorf("%w: %s", ErrAuxDuplicate, a.Chain)
 		}
+		seen[a.Chain] = struct{}{}
 		t.Aux = append(t.Aux, a)
 	}
-	if s.aux == nil {
-		s.aux = make(map[types.ChainID]AuxCommit)
-	}
-	for c, a := range written {
-		s.aux[c] = a
+	if err := s.remember(written); err != nil {
+		return nil, err
 	}
 	return t, nil
 }
@@ -360,18 +398,21 @@ func (s *Stream) delta(m *snp07v1.Template, d *snp07v1.AuxDelta) (*Template, err
 	if t.Omitted, err = decodeOmitted(d.GetOmitted()); err != nil {
 		return nil, err
 	}
-	aux := slices.Clone(s.last.Aux)
+	base := s.last.Aux
+	at := make(map[types.ChainID]int, len(base))
+	for i := range base {
+		at[base[i].Chain] = i
+	}
 	removed := make(map[types.ChainID]bool, len(d.GetRemoved()))
 	for _, r := range d.GetRemoved() {
 		c := types.ChainID(r)
-		i := slices.IndexFunc(aux, func(a AuxCommit) bool { return a.Chain == c })
-		if i < 0 || removed[c] {
+		if _, ok := at[c]; !ok || removed[c] {
 			return nil, fmt.Errorf("%w: %q", ErrDeltaChain, r)
 		}
 		removed[c] = true
-		aux = slices.Delete(aux, i, i+1)
 	}
 	upserted := make([]AuxCommit, 0, len(d.GetUpsert()))
+	byChain := make(map[types.ChainID]int, len(d.GetUpsert()))
 	for _, u := range d.GetUpsert() {
 		a, err := DecodeAuxCommit(u)
 		if err != nil {
@@ -380,19 +421,33 @@ func (s *Stream) delta(m *snp07v1.Template, d *snp07v1.AuxDelta) (*Template, err
 		if removed[a.Chain] {
 			return nil, fmt.Errorf("%w: %s", ErrDeltaChain, a.Chain)
 		}
-		if slices.ContainsFunc(upserted, func(x AuxCommit) bool { return x.Chain == a.Chain }) {
+		if _, dup := byChain[a.Chain]; dup {
 			return nil, fmt.Errorf("%w: %s", ErrAuxDuplicate, a.Chain)
 		}
+		byChain[a.Chain] = len(upserted)
 		upserted = append(upserted, a)
-		if i := slices.IndexFunc(aux, func(x AuxCommit) bool { return x.Chain == a.Chain }); i >= 0 {
-			aux[i] = a
-		} else {
-			aux = append(aux, a)
+	}
+	// The base's chains in order, each replaced by its upsert or dropped when removed, then the new chains in the
+	// delta's order: O(n) over maps, whatever the counts.
+	aux := make([]AuxCommit, 0, len(base)-len(removed)+len(upserted))
+	for i := range base {
+		c := base[i].Chain
+		switch j, up := byChain[c]; {
+		case removed[c]:
+		case up:
+			aux = append(aux, upserted[j])
+		default:
+			aux = append(aux, base[i])
+		}
+	}
+	for i := range upserted {
+		if _, inBase := at[upserted[i].Chain]; !inBase {
+			aux = append(aux, upserted[i])
 		}
 	}
 	t.Aux = aux
-	for _, a := range upserted {
-		s.aux[a.Chain] = a
+	if err := s.remember(upserted); err != nil {
+		return nil, err
 	}
 	return &t, nil
 }

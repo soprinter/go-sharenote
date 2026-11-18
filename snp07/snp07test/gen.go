@@ -298,7 +298,21 @@ func genTemplates(b *builder) {
 	check("4: the fee paid to another script", mutated(parentOuts(txOut(V-f, PayoutParent), txOut(f, p2pkh(0x99)))), terms, want(4, "fee-script"))
 	check("4: the client's output pays another script", mutated(parentOuts(txOut(V-f, p2pkh(0x98)), txOut(f, FeeParent))), terms, want(4, "payee"))
 	check("4: a third non-zero output", mutated(parentOuts(txOut(V-f, PayoutParent), txOut(f, FeeParent), txOut(1, p2pkh(0x97)))), terms, want(4, "payee"))
-	check("4: a zero-value output after the fee (a witness commitment): allowed", mutated(parentOuts(txOut(V-f, PayoutParent), txOut(f, FeeParent), txOut(0, []byte{0x6a, 0x24}))), terms, want(nil, ""))
+	wc := append(append([]byte{}, snp07.WitnessCommitmentPrefix...), bytes.Repeat([]byte{0x5c}, 32)...)
+	check("4: a witness commitment after the fee (the parent has segwit): allowed", mutated(parentOuts(txOut(V-f, PayoutParent), txOut(f, FeeParent), txOut(0, wc))), terms, want(nil, ""))
+	check("4: a zero-value output other than a witness commitment: zero-output", mutated(parentOuts(txOut(V-f, PayoutParent), txOut(f, FeeParent), txOut(0, []byte{0x6a, 0x24}))), terms, want(4, "zero-output"))
+	check("4: a witness commitment on the aux chain (no segwit): zero-output", mutated(func(t *snp07.Template) {
+		body := Outputs(Default.AuxValue, 0, PayoutAux, FeeAux, false)
+		body[0]++
+		body = append(body, txOut(0, wc)...)
+		setAuxCoinbase(reg, t, AuxCoinbase(300, body))
+	}), terms, want(4, "zero-output"))
+	check("4: the parent coinbase worth its subsidy − 1: under-claimed", mutated(parentOuts(txOut(V-f-1, PayoutParent), txOut(snp07.FeeOf(V-1, Default.PPMParent), FeeParent))), terms, want(4, "under-claimed"))
+	check("4: the aux coinbase worth its subsidy − 1: under-claimed", mutated(func(t *snp07.Template) {
+		setAuxCoinbase(reg, t, AuxCoinbase(300, Outputs(Default.AuxValue-1, 0, PayoutAux, FeeAux, false)))
+	}), terms, want(4, "under-claimed"))
+	check("4: the parent coinbase above its subsidy (fees): allowed", mutated(parentOuts(txOut(V+1000-snp07.FeeOf(V+1000, Default.PPMParent), PayoutParent), txOut(snp07.FeeOf(V+1000, Default.PPMParent), FeeParent))), terms, want(nil, ""))
+
 	check("4: a fee on the aux chain whose version says no_fee", mutated(func(t *snp07.Template) {
 		cb := AuxCoinbase(300, Outputs(Default.AuxValue, 10_000, PayoutAux, FeeAux, false))
 		setAuxCoinbase(reg, t, cb)
@@ -315,10 +329,9 @@ func genTemplates(b *builder) {
 	// 5. Aux blocks.
 	check("5: an unknown merge scheme", mutated(func(t *snp07.Template) { t.Aux[0].Scheme = types.MergeScheme(0) }), terms, want(5, "aux-scheme"))
 	check("5: the aux coinbase does not reach the aux header's merkle root", mutated(func(t *snp07.Template) {
-		body := Outputs(Default.AuxValue, 0, PayoutAux, FeeAux, false)
-		body[0]++
-		body = append(body, txOut(0, []byte{0x6a})...)
-		t.Aux[0].Coinbase = AuxCoinbase(300, body)
+		cb := AuxCoinbase(300, Outputs(Default.AuxValue, 0, PayoutAux, FeeAux, false))
+		cb[len(cb)-1] = 1 // another lock time: another coinbase, the header's merkle root unchanged
+		t.Aux[0].Coinbase = cb
 	}), terms, want(5, "aux-merkle"))
 
 	// 6. Mask.
@@ -341,6 +354,27 @@ func genTemplates(b *builder) {
 	check("7: prev_block the viewed tip", fx.Template, withTerms(func(c *TermsJSON) {
 		c.Tips = map[string]TipJSON{string(Parent): {Tip: old, Known: []string{old}}}
 	}), want(nil, ""))
+	// The height on the viewed tip (the subsidy floor reads it).
+	h119, h120, h299 := uint64(119), uint64(120), uint64(299)
+	auxTip := hx(auxPrev[:])
+	check("7: prev_block the viewed tip at height 119, the template at 120", fx.Template, withTerms(func(c *TermsJSON) {
+		c.Tips = map[string]TipJSON{string(Parent): {Tip: old, Known: []string{old}, Height: &h119},
+			string(Aux): {Tip: auxTip, Known: []string{auxTip}, Height: &h299}}
+	}), want(nil, ""))
+	check("7: the template's height not the viewed tip's + 1 (a later era's lower subsidy claimed)", fx.Template, withTerms(func(c *TermsJSON) {
+		c.Tips = map[string]TipJSON{string(Parent): {Tip: old, Known: []string{old}, Height: &h120}}
+	}), want(7, "height"))
+	check("7: the aux height not its viewed tip's + 1", fx.Template, withTerms(func(c *TermsJSON) {
+		c.Tips = map[string]TipJSON{string(Aux): {Tip: auxTip, Known: []string{auxTip}, Height: &h119}}
+	}), want(7, "height"))
+	check("1: 17 bytes of the NSP's own in the first input's script: script-sig", mutated(func(t *snp07.Template) {
+		t.CoinbaseMiddle = append([]byte{0x0e}, append(bytes.Repeat([]byte{0x51}, 14), 0x08)...)
+		t.CoinbaseHead[41] += 15
+	}), terms, want(1, "script-sig"))
+	check("1: 16 bytes of the NSP's own in the first input's script: allowed", mutated(func(t *snp07.Template) {
+		t.CoinbaseMiddle = append([]byte{0x0d}, append(bytes.Repeat([]byte{0x51}, 13), 0x08)...)
+		t.CoinbaseHead[41] += 14
+	}), terms, want(nil, ""))
 
 	genOutputs(b)
 }
@@ -398,12 +432,15 @@ func extranonceInOutput() *snp07.Template {
 func genOutputs(b *builder) {
 	o := func(v uint64, s []byte) OutJSON { return OutJSON{Value: fmt.Sprint(v), Script: hx(s)} }
 	pay, fee := hx(PayoutParent), FeeJSON{PPM: 10_000, Script: hx(FeeParent)}
-	add := func(name string, outs []OutJSON, fj FeeJSON, parent bool, err string) {
+	addRule := func(name string, outs []OutJSON, fj FeeJSON, parent, segwit bool, floor uint64, err string) {
 		w := map[string]any{"error": nil}
 		if err != "" {
 			w["error"] = err
 		}
-		b.add("outputs", name, OutputsInput{Outputs: outs, Payout: pay, Fee: fj, Parent: parent}, w)
+		b.add("outputs", name, OutputsInput{Outputs: outs, Payout: pay, Fee: fj, Parent: parent, Segwit: segwit, Floor: fmt.Sprint(floor)}, w)
+	}
+	add := func(name string, outs []OutJSON, fj FeeJSON, parent bool, err string) {
+		addRule(name, outs, fj, parent, false, 0, err)
 	}
 	const max64 = ^uint64(0)
 	add("ppm 0: one output, the whole value", []OutJSON{o(1000, PayoutParent)}, FeeJSON{PPM: 0}, true, "")
@@ -419,6 +456,18 @@ func genOutputs(b *builder) {
 	add("V = 100 at 10000 ppm, aux: the shift is not allowed", []OutJSON{o(100, PayoutParent)}, fee, false, "fee")
 	add("no output", []OutJSON{}, fee, true, "no-outputs")
 	add("fee first, client second (reordered)", []OutJSON{o(1, FeeParent), o(99, PayoutParent)}, fee, false, "fee")
+	// The subsidy floor (client check 4): V at least the chain's subsidy at the height, when the registry computes it.
+	addRule("V = the subsidy: allowed", []OutJSON{o(990, PayoutParent), o(10, FeeParent)}, fee, false, false, 1000, "")
+	addRule("V = the subsidy − 1: under-claimed", []OutJSON{o(990, PayoutParent), o(9, FeeParent)}, fee, false, false, 1000, "under-claimed")
+	// Zero-value outputs: only one witness commitment, only on a segwit chain.
+	wc := append(append([]byte{}, snp07.WitnessCommitmentPrefix...), bytes.Repeat([]byte{0x5c}, 32)...)
+	honest := []OutJSON{o(990, PayoutParent), o(10, FeeParent)}
+	addRule("a witness commitment on a segwit chain: allowed", append(honest, o(0, wc)), fee, false, true, 0, "")
+	addRule("a witness commitment on a chain without segwit: zero-output", append(honest, o(0, wc)), fee, false, false, 0, "zero-output")
+	addRule("two witness commitments: zero-output", append(honest, o(0, wc), o(0, wc)), fee, false, true, 0, "zero-output")
+	addRule("a zero-value OP_RETURN with a foreign merged-mining tag: zero-output",
+		append(honest, o(0, append([]byte{0x6a, 0x29}, append([]byte("RSKBLOCK:"), bytes.Repeat([]byte{0x7e}, 32)...)...))), fee, false, true, 0, "zero-output")
+	addRule("a witness commitment cut to 37 bytes: zero-output", append(honest, o(0, wc[:37])), fee, false, true, 0, "zero-output")
 	for _, c := range []struct {
 		v   uint64
 		ppm uint32

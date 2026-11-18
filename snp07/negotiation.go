@@ -71,3 +71,73 @@ func CodeReaction(code string) Reaction {
 	}
 	return ReactFault
 }
+
+// More reactions of the negotiation table (P3R1-EXT-08): the money-bearing unknowns of Account.
+const (
+	// ReactNeedsNewer: an entitlement case the client does not know (or none set) — show "needs a newer client";
+	// no order, no auto-renew, no Renew for that group; mine only while WorkStream admits the key.
+	ReactNeedsNewer Reaction = "needs-newer-client"
+	// ReactNotPaid: an unknown credit source or held reason — shown as unknown, the rest kept, never counted as
+	// paid time.
+	ReactNotPaid Reaction = "show-unknown-not-paid"
+	// ReactDisplay: an unknown credit reason — display only.
+	ReactDisplay Reaction = "display-only"
+)
+
+// EntitlementReaction is the reaction to AccountInfo.entitlement: Prepaid and FeeOnlyAccess are known; unset or
+// another case is ReactNeedsNewer.
+func EntitlementReaction(info *snp07v1.AccountInfo) Reaction {
+	switch info.GetEntitlement().(type) {
+	case *snp07v1.AccountInfo_Prepaid, *snp07v1.AccountInfo_FeeOnly:
+		return ReactAccepted
+	}
+	return ReactNeedsNewer
+}
+
+// CreditSourceReaction is the reaction to a CreditEntry's source: zap, manual and adjustment are known.
+func CreditSourceReaction(c *snp07v1.CreditEntry) Reaction {
+	switch c.GetSource().(type) {
+	case *snp07v1.CreditEntry_Zap, *snp07v1.CreditEntry_Manual, *snp07v1.CreditEntry_Adjustment:
+		return ReactAccepted
+	}
+	return ReactNotPaid
+}
+
+// HeldReasonReaction is the reaction to a HeldPayment's reason: the v1 values but UNSPECIFIED and the reserved
+// UNMAPPABLE (never sent) are known.
+func HeldReasonReaction(r snp07v1.HeldReason) Reaction {
+	switch r {
+	case snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED, snp07v1.HeldReason_HELD_REASON_OVER_CAP,
+		snp07v1.HeldReason_HELD_REASON_NEXT_PENDING:
+		return ReactAccepted
+	case snp07v1.HeldReason_HELD_REASON_UNSPECIFIED, snp07v1.HeldReason_HELD_REASON_UNMAPPABLE:
+	}
+	return ReactNotPaid
+}
+
+// The credit reasons of ManualCredit and AdjustmentCredit a v1 reader knows.
+var (
+	ManualReasons     = []string{"outage", "unassigned", "own", "correction"}
+	AdjustmentReasons = []string{"decrease", "transfer"}
+)
+
+// CreditReasonReaction is the reaction to a manual or adjustment credit's reason: an unknown one is display only.
+func CreditReasonReaction(reason string, adjustment bool) Reaction {
+	known := ManualReasons
+	if adjustment {
+		known = AdjustmentReasons
+	}
+	if slices.Contains(known, reason) {
+		return ReactAccepted
+	}
+	return ReactDisplay
+}
+
+// BlockReasonReaction is the reaction to a ChainResult or BlockState reason: a code outside ReasonCodes is shown as
+// unknown, never as node text.
+func BlockReasonReaction(reason string) Reaction {
+	if ReasonKnown(reason) {
+		return ReactAccepted
+	}
+	return ReactUnknown
+}

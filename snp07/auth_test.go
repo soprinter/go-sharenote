@@ -52,7 +52,7 @@ func serve(t *testing.T, now time.Time) (*grpc.ClientConn, *server) {
 	l := bufconn.Listen(1 << 20)
 	srv := &server{auth: make(chan *snp07.CallAuth, 8)}
 	v := &snp07.Verifier{
-		Check:    snp07.AuthCheck{EndpointURL: endpoint, Seen: nip98.NewSeenIDs(0), Now: func() time.Time { return now }, Started: now.Add(-time.Hour)},
+		Check:    snp07.AuthCheck{EndpointURL: endpoint, Replay: snp07.NewReplayGuard(0, nil), Now: func() time.Time { return now }, Started: now.Add(-time.Hour)},
 		Deferred: map[string]bool{snp07v1.Templates_SubmitBlock_FullMethodName: true},
 	}
 	g := grpc.NewServer(v.ServerOptions()...)

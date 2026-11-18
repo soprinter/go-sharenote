@@ -23,10 +23,10 @@ func honest(t testing.TB) *snp07test.Fixture {
 func TestCheckHonest(t *testing.T) {
 	for _, o := range []snp07test.Options{
 		snp07test.Default,
-		{PPMParent: 0, PPMAux: 0, ParentValue: 1, AuxValue: 1, MerkleNonce: 1},
-		{PPMParent: 1_000_000, PPMAux: 1_000_000, ParentValue: 5e9, AuxValue: 5e9, MerkleNonce: 99},
-		{PPMParent: 10_000, ParentValue: 5e9, NoAux: true, MerkleNonce: 3},
-		{PPMParent: 10_000, PPMAux: 1, ParentValue: 5e9, AuxValue: 1e6, ParentShift: true, MerkleNonce: 12},
+		{PPMParent: 0, PPMAux: 0, ParentValue: 1e11, AuxValue: 125e11, MerkleNonce: 1},
+		{PPMParent: 1_000_000, PPMAux: 1_000_000, ParentValue: 5e11, AuxValue: 5e13, MerkleNonce: 99},
+		{PPMParent: 10_000, ParentValue: 1e11 + 7, NoAux: true, MerkleNonce: 3},
+		{PPMParent: 10_000, PPMAux: 1, ParentValue: 2e11, AuxValue: 2e13, ParentShift: true, MerkleNonce: 12},
 	} {
 		f := snp07test.New(o)
 		if v, err := snp07.Check(f.Template, f.Terms); err != nil || v.ID != snp07test.Version1 {
@@ -117,22 +117,22 @@ func TestOutputsProperty(t *testing.T) {
 		}
 		cf := snp07.ChainFee{PPM: ppm, Script: fee}
 		for _, parent := range []bool{true, false} {
-			if err := snp07.CheckOutputs(outs(f), pay, cf, parent); err != nil {
+			if err := snp07.CheckOutputs(outs(f), snp07.OutputRule{Payout: pay, Fee: cf, Parent: parent}); err != nil {
 				t.Fatalf("honest V %d ppm %d: %v", v, ppm, err)
 			}
 			if f < v {
-				if err := snp07.CheckOutputs(outs(f+1), pay, cf, parent); err == nil {
+				if err := snp07.CheckOutputs(outs(f+1), snp07.OutputRule{Payout: pay, Fee: cf, Parent: parent}); err == nil {
 					t.Fatalf("fee + 1 accepted: V %d ppm %d", v, ppm)
 				}
 			}
 			if f > 0 {
-				err := snp07.CheckOutputs(outs(f-1), pay, cf, parent)
+				err := snp07.CheckOutputs(outs(f-1), snp07.OutputRule{Payout: pay, Fee: cf, Parent: parent})
 				if parent != (err == nil) {
 					t.Fatalf("fee − 1, parent %v: %v", parent, err)
 				}
 			}
 			if f > 1 {
-				if err := snp07.CheckOutputs(outs(f-2), pay, cf, parent); err == nil {
+				if err := snp07.CheckOutputs(outs(f-2), snp07.OutputRule{Payout: pay, Fee: cf, Parent: parent}); err == nil {
 					t.Fatal("fee − 2 accepted")
 				}
 			}

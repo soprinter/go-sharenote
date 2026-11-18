@@ -157,8 +157,9 @@ type VersionTermsJSON struct {
 
 // TipJSON is a chain's tip view: the viewed tip and the blocks the client knows.
 type TipJSON struct {
-	Tip   string   `json:"tip"`
-	Known []string `json:"known"`
+	Tip    string   `json:"tip"`
+	Known  []string `json:"known"`
+	Height *uint64  `json:"height,omitempty"` // the viewed tip's height, when the view knows it
 }
 
 // TermsJSON is a client's Terms: the accepted version, the newer versions auto-acceptable from it, the payouts and
@@ -228,6 +229,16 @@ func (s StaticTips) Mineable(chain types.ChainID, prev [32]byte) bool {
 	return true
 }
 
+// NextHeight is the height a template on prev must carry: the tip's height + 1 when prev is the tip and the view
+// knows its height (snp07.TipHeights).
+func (s StaticTips) NextHeight(chain types.ChainID, prev [32]byte) (uint64, bool) {
+	t, ok := s[string(chain)]
+	if !ok || t.Height == nil || hx(prev[:]) != t.Tip {
+		return 0, false
+	}
+	return *t.Height + 1, true
+}
+
 // TermsFromJSON converts back.
 func TermsFromJSON(j TermsJSON, reg *types.Registry) *snp07.Terms {
 	t := &snp07.Terms{Accepted: vtFromJSON(j.Accepted), Payouts: map[types.ChainID][]byte{}, Registry: reg,
@@ -251,6 +262,8 @@ type ChainResultJSON struct {
 	State     int32  `json:"state"`
 	Reason    string `json:"reason"`
 	Delivered bool   `json:"delivered"`
+	TipHeight uint64 `json:"tip_height"`
+	Unknown   string `json:"unknown,omitempty"` // unknown fields' wire bytes, appended to the message
 }
 
 // ReceiptJSON is a SubmitReceipt.
@@ -266,6 +279,7 @@ type ReceiptJSON struct {
 	Chains        []ChainResultJSON `json:"chains"`
 	JournalSeq    uint64            `json:"journal_seq"`
 	Sig           string            `json:"sig"`
+	Unknown       string            `json:"unknown,omitempty"` // unknown fields' wire bytes, appended to the body
 }
 
 // ReceiptToJSON converts a receipt.
@@ -274,10 +288,11 @@ func ReceiptToJSON(r *snp07v1.SubmitReceipt) ReceiptJSON {
 	j := ReceiptJSON{InstanceID: b.GetInstanceId(), ReceiptPubkey: hx(b.GetReceiptPubkey()), Announcer: hx(b.GetAnnouncer()),
 		Group: b.GetGroup(), Submitter: hx(b.GetSubmitter()), TemplateID: hx(b.GetTemplateId()),
 		TokenDigest: hx(b.GetTokenDigest()), ReceivedAt: b.GetReceivedAt(), JournalSeq: b.GetJournalSeq(),
-		Sig: hx(r.GetSig()), Chains: []ChainResultJSON{}}
+		Sig: hx(r.GetSig()), Chains: []ChainResultJSON{}, Unknown: hx(b.ProtoReflect().GetUnknown())}
 	for _, c := range b.GetChains() {
 		j.Chains = append(j.Chains, ChainResultJSON{Chain: c.GetChain(), Block: hx(c.GetBlock()), Height: c.GetHeight(),
-			State: int32(c.GetState()), Reason: c.GetReason(), Delivered: c.GetDelivered()})
+			State: int32(c.GetState()), Reason: c.GetReason(), Delivered: c.GetDelivered(), TipHeight: c.GetTipHeight(),
+			Unknown: hx(c.ProtoReflect().GetUnknown())})
 	}
 	return j
 }
@@ -288,28 +303,40 @@ func ReceiptFromJSON(j ReceiptJSON) *snp07v1.SubmitReceipt {
 		Group: j.Group, Submitter: MustHex(j.Submitter), TemplateId: MustHex(j.TemplateID), TokenDigest: MustHex(j.TokenDigest),
 		ReceivedAt: j.ReceivedAt, JournalSeq: j.JournalSeq}
 	for _, c := range j.Chains {
-		b.Chains = append(b.Chains, &snp07v1.ChainResult{Chain: c.Chain, Block: MustHex(c.Block), Height: c.Height,
-			State: snp07v1.State(c.State), Reason: c.Reason, Delivered: c.Delivered})
+		cr := &snp07v1.ChainResult{Chain: c.Chain, Block: MustHex(c.Block), Height: c.Height,
+			State: snp07v1.State(c.State), Reason: c.Reason, Delivered: c.Delivered, TipHeight: c.TipHeight}
+		if c.Unknown != "" {
+			cr.ProtoReflect().SetUnknown(MustHex(c.Unknown))
+		}
+		b.Chains = append(b.Chains, cr)
+	}
+	if j.Unknown != "" {
+		b.ProtoReflect().SetUnknown(MustHex(j.Unknown))
 	}
 	return &snp07v1.SubmitReceipt{Body: b, Sig: MustHex(j.Sig)}
 }
 
-// KeyJSON is an AnnouncedKey.
-type KeyJSON struct {
-	Announcer     string `json:"announcer"`
-	CreatedAt     uint64 `json:"created_at"`
-	ReceiptPubkey string `json:"receipt_pubkey"`
+// AnnouncedJSON is an AnnouncedVersion.
+type AnnouncedJSON struct {
+	Announcer   string   `json:"announcer"`
+	Service     string   `json:"service"`
+	ID          string   `json:"id"`
+	CreatedAt   uint64   `json:"created_at"`
+	ReceiptKeys []string `json:"receipt_keys"`
 }
 
-// KeysFromJSON converts announced keys.
-func KeysFromJSON(js []KeyJSON) []snp07.AnnouncedKey {
-	out := []snp07.AnnouncedKey{}
+// AnnouncedFromJSON converts announced versions.
+func AnnouncedFromJSON(js []AnnouncedJSON) []snp07.AnnouncedVersion {
+	out := []snp07.AnnouncedVersion{}
 	for _, j := range js {
-		var k snp07.AnnouncedKey
-		copy(k.Announcer[:], MustHex(j.Announcer))
-		copy(k.ReceiptPubkey[:], MustHex(j.ReceiptPubkey))
-		k.CreatedAt = j.CreatedAt
-		out = append(out, k)
+		v := snp07.AnnouncedVersion{Service: j.Service, ID: j.ID, CreatedAt: j.CreatedAt}
+		copy(v.Announcer[:], MustHex(j.Announcer))
+		for _, k := range j.ReceiptKeys {
+			var rk [32]byte
+			copy(rk[:], MustHex(k))
+			v.ReceiptKeys = append(v.ReceiptKeys, rk)
+		}
+		out = append(out, v)
 	}
 	return out
 }
