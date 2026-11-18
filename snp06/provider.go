@@ -246,6 +246,7 @@ type Provider struct {
 	store    ProviderStore
 	orders   map[string]*Entry
 	payments map[[32]byte]*PaymentRecord
+	byOrder  map[string]map[[32]byte]struct{} // payment hashes by the order their zap request named
 	arrivals int64
 }
 
@@ -254,7 +255,8 @@ func NewProvider(cfg Config) (*Provider, error) {
 	if len(cfg.PubKey) != 64 || cfg.QuoteTTL < 1 || cfg.MaxOpen < 0 {
 		return nil, fmt.Errorf("snp06: provider config: pubkey, quote TTL (at least 1) and max open")
 	}
-	p := &Provider{cfg: cfg, store: cfg.Store, orders: map[string]*Entry{}, payments: map[[32]byte]*PaymentRecord{}}
+	p := &Provider{cfg: cfg, store: cfg.Store, orders: map[string]*Entry{}, payments: map[[32]byte]*PaymentRecord{},
+		byOrder: map[string]map[[32]byte]struct{}{}}
 	if p.store == nil {
 		p.store = &MemoryProviderStore{}
 	}
@@ -273,7 +275,7 @@ func NewProvider(cfg Config) (*Provider, error) {
 	}
 	for i := range records {
 		r := cloneRecord(records[i])
-		p.payments[r.PaymentHash] = &r
+		p.index(&r)
 	}
 	return p, nil
 }
@@ -395,16 +397,10 @@ func (p *Provider) add(e *Entry) error {
 	return p.save(e)
 }
 
-// Paid records, at now, a payment matched to the order's quote (a received zap naming it, Payment) that settled at
-// settledAt:
-// one settled at or before the quote's expiration queues the order, even when now is past it (a restart, a lookup
-// in flight). A payment settled later, or for an order not quoted, already paid or ended, changes nothing
-// (SNP-06 §Paying, step 3).
-func (p *Provider) Paid(id string, settledAt, now int64) ([]Message, error) {
-	e, ok := p.orders[id]
-	if !ok || !e.quoted() || settledAt > e.Quote.Expiration {
-		return nil, nil
-	}
+// paid queues, at now, the order a payment just took (Payment, after its record is saved). It is not exported: an
+// order queued without its payment's record would hold that payment, matched later, as a second one (P3R3-MON-03).
+func (p *Provider) paid(id string, now int64) ([]Message, error) {
+	e := p.orders[id]
 	e.Paid, e.State = true, Queued
 	return []Message{p.status(e, now)}, p.save(e)
 }
@@ -456,30 +452,25 @@ func (p *Provider) Stop(id string, reason Reason, now int64) ([]Message, error) 
 // new order. The payment records of a forgotten order are kept HashKeep longer (SNP-06 §Paying, step 6); a record
 // whose order is gone, with nothing held unrefunded, is dropped once its Until has come.
 func (p *Provider) Forget(now int64) error {
-	held := map[string]bool{}
-	for _, r := range p.payments {
-		if r.Held() {
-			held[r.Order] = true
-		}
-	}
 	for _, e := range p.byArrival() {
 		refused := !e.Taken && min(e.Expiration, e.Ended+RefusedKeep) <= now
 		ended := e.Taken && e.Expiration <= now && e.State.Final() && e.Ended+keepSeconds <= now
-		if (refused || ended) && !held[e.ID] {
-			for _, r := range p.payments {
-				if r.Order == e.ID && r.Until < now+hashKeepSeconds {
-					c := cloneRecord(*r)
-					c.Until = now + hashKeepSeconds
-					if err := p.savePayment(&c); err != nil {
-						return err
-					}
+		if !refused && !ended || p.heldFor(e.ID) {
+			continue
+		}
+		for h := range p.byOrder[e.ID] {
+			if r := p.payments[h]; r.Until < now+hashKeepSeconds {
+				c := cloneRecord(*r)
+				c.Until = now + hashKeepSeconds
+				if err := p.savePayment(&c); err != nil {
+					return err
 				}
 			}
-			if err := p.store.Delete(e.ID); err != nil {
-				return fmt.Errorf("snp06: forget order %s: %w", e.ID, err)
-			}
-			delete(p.orders, e.ID)
 		}
+		if err := p.store.Delete(e.ID); err != nil {
+			return fmt.Errorf("snp06: forget order %s: %w", e.ID, err)
+		}
+		delete(p.orders, e.ID)
 	}
 	for h, r := range p.payments {
 		if _, ok := p.orders[r.Order]; ok || r.Held() || r.Until > now {
@@ -488,10 +479,13 @@ func (p *Provider) Forget(now int64) error {
 		if err := p.store.DeletePayment(h); err != nil {
 			return fmt.Errorf("snp06: forget payment %x: %w", h, err)
 		}
-		delete(p.payments, h)
+		p.unindex(r)
 	}
 	return nil
 }
+
+// PubKey returns the provider key: the payee its quotes' zap requests name.
+func (p *Provider) PubKey() string { return p.cfg.PubKey }
 
 // Get returns the provider's record of an order.
 func (p *Provider) Get(id string) (Entry, bool) {

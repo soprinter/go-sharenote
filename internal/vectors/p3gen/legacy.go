@@ -569,6 +569,7 @@ func legacySNP06(f *file) {
 	}
 	// The provider script: each order step's invoice becomes its amount; each expected quote states the amount.
 	var steps, expects []any
+	doneAt := -1
 	for _, s := range v.ProviderScript.Steps {
 		if inv, ok := s.Input["invoice"].(string); ok {
 			a, _ := legacyMsat(inv)
@@ -586,6 +587,17 @@ func legacySNP06(f *file) {
 					}
 				}
 			}
+		}
+		// P3R3-MON-03: a "paid" step is a payment through Provider.Payment; one that takes no order is held for
+		// refund, and an order with a payment held is never forgotten.
+		if r, ok := heldRenames[s.Case]; ok {
+			s.Case = r
+		}
+		if s.Case == heldReplay {
+			exp = expects[doneAt]
+		}
+		if s.Input["kind"] == "mined" && strings.Contains(s.Case, "third note") {
+			doneAt = len(expects)
 		}
 		steps = append(steps, obj{"case": s.Case, "input": s.Input})
 		expects = append(expects, exp)
@@ -629,6 +641,19 @@ func legacySNP06(f *file) {
 			obj{"checks": want})
 	}
 }
+
+// The provider script's cases whose payment is now held (P3R3-MON-03, P3R3-MON-04): a "paid" step goes through
+// Provider.Payment, so a payment that takes no order is held whole for refund, and an order with a payment held is
+// not forgotten. heldReplay is the replay that now finds O held: answered with its done status.
+var heldRenames = map[string]string{
+	"a second payment matched to O: nothing":                                                      "a second payment matched to O: held for refund, nothing sent",
+	"a payment to P settled after its quote expired: nothing (it does not count)":                 "a payment to P settled after its quote expired: held for refund, nothing sent (it does not count)",
+	"a payment to P settled in time but matched after P ended: nothing (failed is final)":         "a payment to P settled in time but matched after P ended: held for refund, nothing sent (failed is final)",
+	"O replayed: not held, expired, dropped":                                                      heldReplay,
+	"30 days after O ended the provider forgets O and P, keeps F (ended later) and T (not ended)": "30 days after O ended the provider forgets neither O nor P (each has a payment held for refund), keeps F (ended later) and T (not ended)",
+}
+
+const heldReplay = "O replayed: still held (a payment held for it is not refunded), its done status"
 
 // unpricedFor reports a provider announcement whose terms do not price the order's algorithm.
 func unpricedFor(order, ann *nip01.Event) bool {

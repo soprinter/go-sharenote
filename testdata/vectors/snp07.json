@@ -27458,7 +27458,7 @@
    ]
   },
   {
-   "case": "a hash past the horizon is dropped from the account at the next credit",
+   "case": "a hash is kept 400 d (the largest cap) after its settled_at, past the cap of the call, then dropped",
    "input": {
     "versions": [
      {
@@ -27500,6 +27500,17 @@
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
       "now": "1802678400",
+      "cap_seconds": "2678400"
+     },
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006d5b63f0",
+       "msat": "150000",
+       "received_msat": "150000",
+       "settled_at": "1834560000",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1834560000",
       "cap_seconds": "2678400"
      }
     ]
@@ -27557,6 +27568,10 @@
       "grace_used": {},
       "payments": [
        {
+        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+        "settled_at": "1800000000"
+       },
+       {
         "hash": "000000000000000000000000000000000000000000000000000000006b733620",
         "settled_at": "1802678400"
        }
@@ -27567,6 +27582,215 @@
      "excess": null,
      "held": null,
      "seconds": "7200",
+     "uncredited_msat": "0"
+    },
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "1834570800",
+       "next": null
+      },
+      "credit_seq": "3",
+      "carry": "0",
+      "zaps": [
+       {
+        "settled_at": "1800000000",
+        "seconds": "3600"
+       },
+       {
+        "settled_at": "1802678400",
+        "seconds": "7200"
+       },
+       {
+        "settled_at": "1834560000",
+        "seconds": "10800"
+       }
+      ],
+      "grace_used": {},
+      "payments": [
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b733620",
+        "settled_at": "1802678400"
+       },
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006d5b63f0",
+        "settled_at": "1834560000"
+       }
+      ]
+     },
+     "credited": true,
+     "error": null,
+     "excess": null,
+     "held": null,
+     "seconds": "10800",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "a payment credited under a 31-d cap, re-delivered 36 d later under a 60-d cap: refused duplicate (the hash outlives the cap)",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": null,
+     "credit_seq": "0",
+     "carry": "0",
+     "zaps": null,
+     "grace_used": null,
+     "payments": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+       "msat": "50000",
+       "received_msat": "50000",
+       "settled_at": "1800000000",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1800000000",
+      "cap_seconds": "2678400"
+     },
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b767020",
+       "msat": "100000",
+       "received_msat": "100000",
+       "settled_at": "1803024000",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1803024000",
+      "cap_seconds": "2678400"
+     },
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+       "msat": "50000",
+       "received_msat": "50000",
+       "settled_at": "1800000000",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1803110400",
+      "cap_seconds": "5184000"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "1800003600",
+       "next": null
+      },
+      "credit_seq": "1",
+      "carry": "0",
+      "zaps": [
+       {
+        "settled_at": "1800000000",
+        "seconds": "3600"
+       }
+      ],
+      "grace_used": {},
+      "payments": [
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+        "settled_at": "1800000000"
+       }
+      ]
+     },
+     "credited": true,
+     "error": null,
+     "excess": null,
+     "held": null,
+     "seconds": "3600",
+     "uncredited_msat": "0"
+    },
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "1803031200",
+       "next": null
+      },
+      "credit_seq": "2",
+      "carry": "0",
+      "zaps": [
+       {
+        "settled_at": "1800000000",
+        "seconds": "3600"
+       },
+       {
+        "settled_at": "1803024000",
+        "seconds": "7200"
+       }
+      ],
+      "grace_used": {},
+      "payments": [
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+        "settled_at": "1800000000"
+       },
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b767020",
+        "settled_at": "1803024000"
+       }
+      ]
+     },
+     "credited": true,
+     "error": null,
+     "excess": null,
+     "held": null,
+     "seconds": "7200",
+     "uncredited_msat": "0"
+    },
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "1803031200",
+       "next": null
+      },
+      "credit_seq": "2",
+      "carry": "0",
+      "zaps": [
+       {
+        "settled_at": "1800000000",
+        "seconds": "3600"
+       },
+       {
+        "settled_at": "1803024000",
+        "seconds": "7200"
+       }
+      ],
+      "grace_used": {},
+      "payments": [
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+        "settled_at": "1800000000"
+       },
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b767020",
+        "settled_at": "1803024000"
+       }
+      ]
+     },
+     "credited": false,
+     "error": "duplicate",
+     "excess": null,
+     "held": null,
+     "seconds": "0",
      "uncredited_msat": "0"
     }
    ]
@@ -27713,6 +27937,206 @@
      },
      "held": null,
      "seconds": "3600",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "unmappable, received 3 × the invoice: held whole, the excess held overpaid (not listed), the hash taken",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": null,
+     "credit_seq": "0",
+     "carry": "0",
+     "zaps": null,
+     "grace_used": null,
+     "payments": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+       "msat": "50000",
+       "received_msat": "150000",
+       "settled_at": "1800000000",
+       "version": "3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "now": "1800000000",
+      "cap_seconds": "2678400"
+     },
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+       "msat": "50000",
+       "received_msat": "150000",
+       "settled_at": "1800000000",
+       "version": "3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "now": "1800000000",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": null,
+      "credit_seq": "0",
+      "carry": "0",
+      "zaps": [],
+      "grace_used": {},
+      "payments": [
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+        "settled_at": "1800000000"
+       }
+      ]
+     },
+     "credited": false,
+     "error": "unmappable",
+     "excess": {
+      "listed": false,
+      "msat": "100000",
+      "reason": "overpaid"
+     },
+     "held": {
+      "cap_seconds": "0",
+      "listed": false,
+      "msat": "50000",
+      "reason": "unmappable",
+      "superseded_by": null,
+      "whole": true
+     },
+     "seconds": "0",
+     "uncredited_msat": "0"
+    },
+    {
+     "account": {
+      "entitlement": null,
+      "credit_seq": "0",
+      "carry": "0",
+      "zaps": [],
+      "grace_used": {},
+      "payments": [
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+        "settled_at": "1800000000"
+       }
+      ]
+     },
+     "credited": false,
+     "error": "duplicate",
+     "excess": null,
+     "held": null,
+     "seconds": "0",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "version-superseded whole hold, received 2 × the invoice: the whole held and the excess held overpaid",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     },
+     {
+      "id": "2222222222222222222222222222222222222222222222222222222222222222",
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
+      "hourly": true,
+      "price_msat": "60000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": {
+      "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+      "paid_until": "1800003600",
+      "next": null
+     },
+     "credit_seq": "3",
+     "carry": "0",
+     "zaps": [
+      {
+       "settled_at": "1799995000",
+       "seconds": "86400"
+      }
+     ],
+     "grace_used": null,
+     "payments": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b4915e1",
+       "msat": "50000",
+       "received_msat": "100000",
+       "settled_at": "1800001201",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1800001201",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "1800003600",
+       "next": null
+      },
+      "credit_seq": "3",
+      "carry": "0",
+      "zaps": [
+       {
+        "settled_at": "1799995000",
+        "seconds": "86400"
+       }
+      ],
+      "grace_used": {},
+      "payments": [
+       {
+        "hash": "000000000000000000000000000000000000000000000000000000006b4915e1",
+        "settled_at": "1800001201"
+       }
+      ]
+     },
+     "credited": false,
+     "error": null,
+     "excess": {
+      "listed": true,
+      "msat": "50000",
+      "reason": "overpaid"
+     },
+     "held": {
+      "cap_seconds": "0",
+      "listed": true,
+      "msat": "50000",
+      "reason": "version-superseded",
+      "superseded_by": "2222222222222222222222222222222222222222222222222222222222222222",
+      "whole": true
+     },
+     "seconds": "0",
      "uncredited_msat": "0"
     }
    ]

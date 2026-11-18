@@ -71,7 +71,7 @@ var (
 	ErrQuoteUnit     = &QuoteError{Reason: "unit"}           // priced in a unit other than sat or msat
 	ErrOverCap       = &QuoteError{Reason: "over-cap"}       // more than the announced cap
 	ErrUnpriced      = &QuoteError{Reason: "unpriced"}       // the terms price nothing and the customer set no limit: ask the user
-	ErrOverOwnLimit  = &QuoteError{Reason: "over-own-limit"} // more than the customer's own limit (0: any amount): ask the user
+	ErrOverOwnLimit  = &QuoteError{Reason: "over-own-limit"} // more than the customer's own limit (0: every quote is): ask the user
 )
 
 // CapMsat returns the order's cap in millisatoshi under terms (the version the order names), and false when the

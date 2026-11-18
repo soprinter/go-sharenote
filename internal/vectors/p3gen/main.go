@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/flokiorg/go-flokicoin/chainutil/base58"
+	"github.com/flokiorg/go-flokicoin/chainutil/bech32"
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
 	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
@@ -758,7 +760,24 @@ func snp04File() *file {
 	user("\u00c9mile@example.com", badW(snp04.WhyNIP05Local))
 	user("\u212Aelvin", badW(snp04.WhyRigName))                                                                // row 4 is ASCII only
 	user("ln:Alice@Example.com", obj{"identity": "ln", "key": nil, "name": "alice@example.com", "worker": ""}) // UX-10: ASCII-lowercased
-	user("Rig_7.b/a1", obj{"identity": "rig", "key": nil, "name": "Rig_7.b", "worker": "a1"})
+	user("Rig_7b/a.1", obj{"identity": "rig", "key": nil, "name": "Rig_7b", "worker": "a.1"})                  // "." stays allowed in <worker>
+	// P3R3-UX-04 (P3F3-8): a pool's username — <user>.<worker> (a "." in row 4), or a coin address of any chain
+	// (base58check of 25 bytes; bech32 or bech32m with a valid checksum) — is pool-username, never a rig name.
+	h20 := bytes.Repeat([]byte{0x5a}, 20)
+	prog, err := bech32.ConvertBits(append(append([]byte{}, h20...), h20[:12]...), 8, 5, true)
+	must(err)
+	b32m, err := bech32.EncodeM("bc", append([]byte{1}, prog...))
+	must(err)
+	b32fc, err := bech32.Encode("fc", append([]byte{0}, prog[:32]...))
+	must(err)
+	for _, in := range []string{"bob.rig1", "bob.rig1/asic1", "Rig_7.b/a1", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+		"BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ", b32m, b32fc, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+		base58.CheckEncode(h20, 30), base58.CheckEncode(h20, 35) + "/s19", "bob.rig 1"} {
+		user(in, badW(snp04.WhyPoolUsername))
+	}
+	// One character off: no checksum, so an ordinary rig name.
+	user("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", obj{"identity": "rig", "key": nil, "name": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", "worker": ""})
+	user("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdz", obj{"identity": "rig", "key": nil, "name": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdz", "worker": ""})
 	user(strings.Repeat("r", 64), obj{"identity": "rig", "key": nil, "name": strings.Repeat("r", 64), "worker": ""})
 	for _, c := range []struct{ in, why string }{
 		{"", snp04.WhyLength}, {"alice@example.com/a/b", snp04.WhyWorker}, {"alice@example.com/", snp04.WhyWorker},
@@ -1312,6 +1331,7 @@ func snp06File() *file {
 		nextHash++
 		return stepH(zr, amount, settled, now, hashOf(nextHash))
 	}
+	withReceivedP := func(st obj, received string) obj { st["received"] = received; return st }
 	good := zapFor(1000, aliceSK, e)
 	// MON-01: the same payment hash again is the same payment: the outcome it had, nothing new; another hash for the
 	// same zap request is a second payment, held once however often it is replayed.
@@ -1335,16 +1355,25 @@ func snp06File() *file {
 		}}, obj{"outcomes": []any{[]any{"late", nil}}, "held": 1, "held_msat": []any{[]any{hashOf(nextHash), "1000"}}, "paid": false})
 	forged := good
 	forged.Sig = strings.Repeat("0", 128)
-	f.add("payments: not counted — a forged request, no e, a wallet amount other than the request's; then any key's zap", "payment_script",
+	f.add("payments: not counted — a forged request, a wallet amount other than the request's; then any key's zap", "payment_script",
 		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
 			step(forged, "1000", created+5, created+5),
-			step(zapFor(1000, aliceSK, nil), "1000", created+5, created+5),
 			step(good, "999", created+5, created+5),
 			step(zapFor(1000, 0x1234, e), "1000", created+6, created+6),
-		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "held_msat": []any{}, "paid": true})
+		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "held_msat": []any{}, "paid": true})
+	// P3R3-MON-04 (P3F3-6): received, but naming no single order — no e, an empty e, two e: held whole for refund
+	// (no-order), never kept silently; the order is not taken, and the same hash again changes nothing.
+	f.add("payments: naming no single order (no e, an empty e, two e): held whole, no-order", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			withReceivedP(stepH(zapFor(1000, aliceSK, nil), "1000", created+5, created+5, hashOf(0xf1)), "1300"),
+			stepH(zapFor(1000, aliceSK, [][]string{{"e", ""}}), "1000", created+5, created+5, hashOf(0xf2)),
+			stepH(zapFor(1000, aliceSK, [][]string{{"e", orderRumor.ID}, {"e", strings.Repeat("cd", 32)}}), "1000", created+5, created+5, hashOf(0xf3)),
+			stepH(zapFor(1000, aliceSK, nil), "1000", created+5, created+6, hashOf(0xf1)),
+		}}, obj{"outcomes": []any{[]any{"no-order", nil}, []any{"no-order", nil}, []any{"no-order", nil}, []any{"no-order", nil}}, "held": 0,
+			"held_msat": []any{[]any{hashOf(0xf1), "1300"}, []any{hashOf(0xf2), "1000"}, []any{hashOf(0xf3), "1000"}}, "paid": false})
 	// P3R2-MON-05 (P3F2-5): what the wallet received above the invoice is held, under the payment's own hash; the
 	// order is taken at the quote's amount. Received below the invoice never counts.
-	withReceived := func(st obj, received string) obj { st["received"] = received; return st }
+	withReceived := withReceivedP
 	f.add("payments: an overpaid invoice takes the order, the excess held under its hash; one received short never counts", "payment_script",
 		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
 			withReceived(stepH(good, "1000", created+5, created+5, hashOf(0xb0)), "999"),
