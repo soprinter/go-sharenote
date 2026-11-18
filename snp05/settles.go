@@ -40,7 +40,8 @@ func settlesErr(format string, a ...any) error {
 }
 
 // ParseSettles reads the settles tags of a zap request's tags: each ["settles", <receipt id>, <msat>] or
-// ["settles", <first receipt id>, <msat>, <last receipt id>] with 64-hex ids and a decimal msat; 1 to MaxSettles of
+// ["settles", <first receipt id>, <msat>, <last receipt id>] with 64-hex ids and a decimal msat (a 4th element always
+// makes a range; elements after it are ignored, SNP-05 §Settling); 1 to MaxSettles of
 // them, at most one a range, no receipt named twice, their msat adding up to amount.
 func ParseSettles(tags [][]string, amount *big.Int) ([]Settles, error) {
 	var out []Settles

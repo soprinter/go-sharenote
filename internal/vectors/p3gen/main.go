@@ -887,6 +887,9 @@ func snp05File() *file {
 	payout("a pot receipt", "445000", [][]string{{"settles", rid(50), "445000"}}, nil, true, []any{[]any{true, 0, 0}})
 	payout("settles not adding up to the amount", "101", [][]string{{"settles", rid(0), "100"}}, nil, false, nil)
 	payout("two range tags", "300", [][]string{{"settles", rid(0), "200", rid(1)}, {"settles", rid(2), "100", rid(3)}}, nil, false, nil)
+	// P3 R1 EXT-12: a 4th element always makes a range; elements after it are ignored (room to grow)
+	payout("a range with a 5th element: ignored", "200", [][]string{{"settles", rid(0), "200", rid(1), "later"}}, nil, true, []any{[]any{false, 0, 1}})
+	payout("a 4th element that is not a receipt id: not in form", "100", [][]string{{"settles", rid(0), "100", "later"}}, nil, false, nil)
 	legacySNP05(f)
 	return f
 }
