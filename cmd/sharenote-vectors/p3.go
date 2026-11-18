@@ -100,6 +100,9 @@ type p3Case struct {
 	NotFinal     []uint64        `json:"not_final"`
 	Guest        string          `json:"guest"`
 	LnPaid       [][]any         `json:"ln_paid"`
+	LnOwed       [][]any         `json:"ln_owed"`
+	Signer       string          `json:"signer"`
+	Issuer       string          `json:"issuer"`
 	Price        string          `json:"price"`
 	Steps        json.RawMessage `json:"steps"`
 
@@ -534,7 +537,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		l := &p3Ledger{c: c}
-		spans, err := snp05.CheckPayout(&snp05.ZapRequest{AmountMsat: amount, Tags: c.Tags}, l)
+		spans, err := snp05.CheckPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, l)
 		if err != nil {
 			return obj{"ok": false, "spans": nil}, nil
 		}
@@ -548,15 +551,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		paid := func(offer string, start uint64) bool {
-			for _, p := range c.LnPaid {
-				if len(p) == 2 && p[0] == offer && fmt.Sprint(p[1]) == strconv.FormatUint(start, 10) {
-					return true
-				}
-			}
-			return false
-		}
-		ps, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{AmountMsat: amount, Tags: c.Tags}, c.Guest, paid)
+		ps, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, c.Guest, &p3LnLedger{c: c})
 		if err != nil {
 			return obj{"ok": false, "periods": nil}, nil
 		}
@@ -722,6 +717,34 @@ func zapReason(err error) any {
 type p3Ledger struct{ c *p3Case }
 
 func (l *p3Ledger) Payee() string { return l.c.Payee }
+
+func (l *p3Ledger) Issuer() string { return l.c.Issuer }
+
+// p3LnLedger is an ln_payout case's ledger: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is
+// owed; ln_paid the (offer, start) already paid by the issuer's zaps.
+type p3LnLedger struct{ c *p3Case }
+
+func (l *p3LnLedger) Issuer() string { return l.c.Issuer }
+
+func (l *p3LnLedger) Owed(offer string, start uint64) (uint64, *big.Int, bool) {
+	for _, o := range l.c.LnOwed {
+		if len(o) == 4 && o[0] == offer && fmt.Sprint(o[1]) == strconv.FormatUint(start, 10) {
+			end, _ := strconv.ParseUint(fmt.Sprint(o[2]), 10, 64)
+			m, _ := new(big.Int).SetString(fmt.Sprint(o[3]), 10)
+			return end, m, true
+		}
+	}
+	return 0, nil, false
+}
+
+func (l *p3LnLedger) Paid(offer string, start uint64) bool {
+	for _, p := range l.c.LnPaid {
+		if len(p) == 2 && p[0] == offer && fmt.Sprint(p[1]) == strconv.FormatUint(start, 10) {
+			return true
+		}
+	}
+	return false
+}
 
 // AllFinal: every period of the span has its final part, but those not_final lists.
 func (l *p3Ledger) AllFinal(s snp05.Span) bool {

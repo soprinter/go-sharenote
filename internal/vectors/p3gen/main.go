@@ -937,45 +937,80 @@ func snp05File() *file {
 	for k := uint64(0); k < 72; k++ {
 		owed72 = append(owed72, obj{"receipt": rid(k), "period": k, "msat": "100"})
 	}
-	tags72 := []any{[]any{"settles", rid(0), "4900", rid(48)}}
-	for k := uint64(49); k < 72; k++ {
-		tags72 = append(tags72, []any{"settles", rid(k), "100"})
-	}
-	f.add("72 hourly periods: 23 newest one each, the 49 before them in one range", "plan_settles", obj{"owed": owed72},
-		obj{"tags": tags72, "rest": []any{}})
-	// COR-03: a range folds only a contiguous run. Owed {3, 31…60} (4…30 paid): no run, so the 24 oldest one each and
-	// the 7 after them left for a later zap — never a range over the paid periods.
+	// P3R2-COR-01: past 24 periods owed, one range folds the run with the most periods (the oldest on a tie), the
+	// other periods follow one tag each, oldest first. 72 contiguous hourly periods: one range tag over all of them.
+	f.add("72 hourly periods: one range tag over all of them", "plan_settles", obj{"owed": owed72},
+		obj{"tags": []any{[]any{"settles", rid(0), "7200", rid(71)}}, "rest": []any{}})
+	// The range folds only a contiguous run. Owed {3, 31…60} (4…30 paid): the run 31…60 folds, 3 one tag: never a
+	// range over the paid periods, and nothing left.
 	owedGap := []any{obj{"receipt": rid(3), "period": 3, "msat": "100"}}
-	tagsGap := []any{[]any{"settles", rid(3), "100"}}
-	var restGap []any
 	for k := uint64(31); k <= 60; k++ {
 		owedGap = append(owedGap, obj{"receipt": rid(k), "period": k, "msat": "100"})
-		if k < 54 {
-			tagsGap = append(tagsGap, []any{"settles", rid(k), "100"})
-		} else {
-			restGap = append(restGap, k)
-		}
 	}
-	f.add("a gap after the oldest period: no range over it, 24 one each, the rest left", "plan_settles", obj{"owed": owedGap},
-		obj{"tags": tagsGap, "rest": restGap})
-	// A run of 30 (0…29), a gap (30…39 not owed: paid, or the final part not published), then 32 (40…71): the run
-	// folds, 23 one each from 40, the 9 newest left.
+	f.add("a gap after the oldest period: the run behind it folds, the oldest one tag", "plan_settles", obj{"owed": owedGap},
+		obj{"tags": []any{[]any{"settles", rid(31), "3000", rid(60)}, []any{"settles", rid(3), "100"}}, "rest": []any{}})
+	// COR-01's stall: owed {3, 31…102}, 1 msat each — 24 singles would carry 24 msat for ever; one zap carries all 73.
+	owedStall := []any{obj{"receipt": rid(3), "period": 3, "msat": "1"}}
+	for k := uint64(31); k <= 102; k++ {
+		owedStall = append(owedStall, obj{"receipt": rid(k), "period": k, "msat": "1"})
+	}
+	f.add("an isolated oldest period before a run of 72 at 1 msat: one zap carries all 73", "plan_settles", obj{"owed": owedStall},
+		obj{"tags": []any{[]any{"settles", rid(31), "72", rid(102)}, []any{"settles", rid(3), "1"}}, "rest": []any{}})
+	// A run of 30 (0…29), a gap (30…39 not owed: paid, or the final part not published), then a run of 32
+	// (40…71): the longer run folds, the 23 oldest of the other run one each, the 7 newest of it left.
 	var owedMix, tagsMix, restMix []any
-	tagsMix = append(tagsMix, []any{"settles", rid(0), "3000", rid(29)})
+	tagsMix = append(tagsMix, []any{"settles", rid(40), "3200", rid(71)})
 	for k := uint64(0); k < 72; k++ {
 		if k >= 30 && k < 40 {
 			continue
 		}
 		owedMix = append(owedMix, obj{"receipt": rid(k), "period": k, "msat": "100"})
 		switch {
-		case k >= 40 && k < 63:
+		case k < 23:
 			tagsMix = append(tagsMix, []any{"settles", rid(k), "100"})
-		case k >= 63:
+		case k < 30:
 			restMix = append(restMix, k)
 		}
 	}
-	f.add("a contiguous run, a gap, then more: the run folds, the gap is never spanned", "plan_settles", obj{"owed": owedMix},
+	f.add("two runs and a gap: the longer run folds, the gap is never spanned", "plan_settles", obj{"owed": owedMix},
 		obj{"tags": tagsMix, "rest": restMix})
+	// Two runs of 30: the oldest folds.
+	var owedTie, tagsTie, restTie []any
+	tagsTie = append(tagsTie, []any{"settles", rid(0), "3000", rid(29)})
+	for k := uint64(0); k < 70; k++ {
+		if k >= 30 && k < 40 {
+			continue
+		}
+		owedTie = append(owedTie, obj{"receipt": rid(k), "period": k, "msat": "100"})
+		switch {
+		case k >= 40 && k < 63:
+			tagsTie = append(tagsTie, []any{"settles", rid(k), "100"})
+		case k >= 63:
+			restTie = append(restTie, k)
+		}
+	}
+	f.add("two runs of equal length: the oldest folds", "plan_settles", obj{"owed": owedTie}, obj{"tags": tagsTie, "rest": restTie})
+	// P3R2-COR-03: periods owing the payee nothing join a run only inside the range: never a single tag, never a
+	// range end, never left over.
+	var owedZ []any
+	for k := uint64(0); k < 40; k++ {
+		m := "10"
+		if k%5 == 0 || k == 39 {
+			m = "0"
+		}
+		owedZ = append(owedZ, obj{"receipt": rid(k), "period": k, "msat": m})
+	}
+	f.add("periods owing nothing inside a run: inside the range only, never its ends", "plan_settles", obj{"owed": owedZ},
+		obj{"tags": []any{[]any{"settles", rid(1), "310", rid(38)}}, "rest": []any{}})
+	var tagsZ []any
+	for k := uint64(1); k < 10; k++ {
+		if k != 5 {
+			tagsZ = append(tagsZ, []any{"settles", rid(k), "10"})
+		}
+	}
+	f.add("24 or fewer owed something: one tag each, periods owing nothing dropped", "plan_settles", obj{"owed": owedZ[:10]},
+		obj{"tags": tagsZ, "rest": []any{}})
+	f.add("only periods owing nothing: nothing to pay", "plan_settles", obj{"owed": owedZ[:1]}, obj{"tags": nil, "rest": nil})
 	var owed3 []any
 	var tags3 []any
 	for k := uint64(0); k < 3; k++ {
@@ -990,13 +1025,18 @@ func snp05File() *file {
 		receipts[rid(k)] = obj{"offer": "o", "pot": false, "period": k, "final": true}
 		periodOwed[fmt.Sprint(k)] = "100"
 	}
+	// P3R2-COR-03: periods 10 and 12 owe the payee 100, 11 nothing.
+	for k, m := range map[uint64]string{10: "100", 11: "0", 12: "100"} {
+		receipts[rid(k)] = obj{"offer": "o", "pot": false, "period": k, "final": true}
+		periodOwed[fmt.Sprint(k)] = m
+	}
 	receipts[rid(50)] = obj{"offer": "o", "pot": true, "period": 0, "final": false}
 	receipts[rid(60)] = obj{"offer": "o", "pot": false, "period": 9, "final": false}
 	payee := pub(aliceSK)
 	payeeTag := []string{"payee", payee}
 	// payoutF: a payout zap to alice (its payee tag first), against her ledger; notFinal are periods whose final part
 	// is not published.
-	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
+	payoutS := func(name, signer string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
 		if paid == nil {
 			paid = []uint64{}
 		}
@@ -1004,7 +1044,12 @@ func snp05File() *file {
 			notFinal = []uint64{}
 		}
 		f.add("payout: "+name, "check_payout", obj{"amount": amount, "tags": tags, "receipts": receipts, "period_owed": periodOwed,
-			"payee": payee, "not_final": notFinal, "pot_owed": "445000", "paid": paid}, obj{"ok": ok, "spans": spans})
+			"payee": payee, "not_final": notFinal, "pot_owed": "445000", "paid": paid, "signer": signer, "issuer": pub(issuerSK)},
+			obj{"ok": ok, "spans": spans})
+	}
+	// P3R2-AUD-04: signer is the zap request's key; only the receipts' issuer's pays (paid lists the issuer's zaps).
+	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
+		payoutS(name, pub(issuerSK), amount, tags, paid, notFinal, ok, spans)
 	}
 	payout := func(name string, amount string, tags [][]string, paid []uint64, ok bool, spans any) {
 		payoutF(name, amount, append([][]string{payeeTag}, tags...), paid, nil, ok, spans)
@@ -1035,14 +1080,35 @@ func snp05File() *file {
 	receipts[rid(70)] = obj{"offer": "o", "pot": false, "period": 1, "final": true}
 	payout("two ids of one final part in one zap", "200", [][]string{{"settles", rid(1), "100"}, {"settles", rid(70), "100"}}, nil, false, nil)
 	payout("the other id of a period already paid", "100", [][]string{{"settles", rid(70), "100"}}, []uint64{1}, false, nil)
+	// P3R2-AUD-04: a zap request a stranger signed is a gift: it settles nothing (and, never counted in paid, blocks
+	// nothing: the issuer's own zap for the period still settles it).
+	payoutS("signed by a stranger: settles nothing", pub(mallorySK), "100", [][]string{payeeTag, {"settles", rid(0), "100"}}, nil, nil, false, nil)
+	payout("the issuer's zap after a stranger's for the same period", "100", [][]string{{"settles", rid(0), "100"}}, nil, true, []any{[]any{false, 0, 0}})
+	// P3R2-COR-03: a single tag never names a period owing the payee nothing; a range never ends on one, but may hold one.
+	payout("a single tag of 0 msat", "100", [][]string{{"settles", rid(11), "0"}, {"settles", rid(10), "100"}}, nil, false, nil)
+	payout("a range holding a period owing nothing", "200", [][]string{{"settles", rid(10), "200", rid(12)}}, nil, true, []any{[]any{false, 10, 12}})
+	payout("a range ending on a period owing nothing", "100", [][]string{{"settles", rid(10), "100", rid(11)}}, nil, false, nil)
+	payout("a range starting on a period owing nothing", "100", [][]string{{"settles", rid(11), "100", rid(12)}}, nil, false, nil)
+	// P3R2-COR-06: a range's last period is later than its first.
+	payout("a range with equal ends", "100", [][]string{{"settles", rid(3), "100", rid(3)}}, nil, false, nil)
+	payout("a range with reversed ends", "500", [][]string{{"settles", rid(4), "500", rid(0)}}, nil, false, nil)
 	// MON-04: an ln: guest's payout names each period; a period paid before is never paid again.
 	off := rid(400)
+	// P3R2-MON-06, AUD-04: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is owed; a period
+	// tag pays one of them exactly; signer is the zap request's key (the issuer's pays).
+	lnOwed := []any{[]any{off, "1731000000", "1731003600", "1200"}, []any{off, "1731003600", "1731007200", "800"}}
+	lnpS := func(name, signer string, amount string, tags [][]string, paid []any, ok bool, periods any) {
+		if paid == nil {
+			paid = []any{}
+		}
+		f.add("ln payout: "+name, "ln_payout", obj{"guest": "alice@ln.example", "amount": amount, "tags": tags, "ln_paid": paid,
+			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, obj{"ok": ok, "periods": periods})
+	}
 	lnp := func(name string, amount string, tags [][]string, paid []any, ok bool, periods any) {
 		if paid == nil {
 			paid = []any{}
 		}
-		f.add("ln payout: "+name, "ln_payout", obj{"guest": "alice@ln.example", "amount": amount, "tags": tags, "ln_paid": paid},
-			obj{"ok": ok, "periods": periods})
+		lnpS(name, pub(issuerSK), amount, tags, paid, ok, periods)
 	}
 	lnTag := []string{"payee", "ln:alice@ln.example"}
 	two := [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1200"}, {"period", off, "1731003600", "1731007200", "800"}}
@@ -1054,6 +1120,14 @@ func snp05File() *file {
 	lnp("a period named twice", "2400", [][]string{lnTag, two[1], two[1]}, nil, false, nil)
 	lnp("a settles tag beside the periods", "1201", [][]string{lnTag, two[1], {"settles", rid(0), "1"}}, nil, false, nil)
 	lnp("a period ending at its start", "5", [][]string{lnTag, {"period", off, "1731000000", "1731000000", "5"}}, nil, false, nil)
+	lnpS("signed by a stranger: pays nothing", pub(mallorySK), "2000", two, nil, false, nil)
+	lnp("a period paid 1 msat short", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1199"}, two[2]}, nil, false, nil)
+	lnp("a period paid 1 msat over", "2001", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1201"}, two[2]}, nil, false, nil)
+	lnp("a period with a wrong end", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, nil, false, nil)
+	lnp("not one of the offer's periods", "1200", [][]string{lnTag, {"period", off, "1731000001", "1731003601", "1200"}}, nil, false, nil)
+	lnp("another offer's period", "1200", [][]string{lnTag, {"period", rid(401), "1731000000", "1731003600", "1200"}}, nil, false, nil)
+	lnp("a period of 0 msat", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "0"}, two[2]}, nil, false, nil)
+	lnp("one of the two periods", "800", [][]string{lnTag, two[2]}, nil, true, []any{[]any{off, 1731003600, 1731007200, "800"}})
 	legacySNP05(f)
 	return f
 }

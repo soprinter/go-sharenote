@@ -26,6 +26,19 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - Vectors `snp06.json` `payment_script`: `held_msat` (every payment held, `[hash, msat]`), step `received`, steps
   `{"op": "refund" | "unpaid" | "forget"}`; new cases for an overpaid invoice, refunds per hash, replay after
   refund and after forgetting, an unknown order held; `quote` cases with a limit of 0.
+- **Breaking** `snp05`: a payout zap request is signed by the receipts' issuer — `ZapRequest.Signer` (set by
+  `ParseZapRequest`), `Ledger.Issuer()`, `ErrPayoutSigner`; `Ledger.Paid` counts only issuer-signed zaps (a
+  stranger's zap is a gift: settles nothing, blocks nothing) (P3R2-AUD-04, P3F2-8).
+- **Breaking** `snp05.CheckLnGuestPayout(z, guest, LnLedger)`: issuer-signed, each period one of the issuer's by its
+  exact bounds with exactly the guest's pay (`LnLedger.Owed`), never paid before; `ParseLnPeriods` and
+  `LnGuestZap` refuse a 0-msat period (P3R2-MON-06).
+- `snp05.PlanSettles`: past 24 periods owed, the range folds the run with the most periods owed something (the
+  oldest on a tie) — an isolated old period no longer stalls a payout —; 0-msat periods are named only inside the
+  range, never as a single tag, a range end or left over. `CheckPayout` refuses a 0-msat single tag and a range
+  ending on a period owing nothing (P3R2-COR-01, COR-03).
+- Vectors `snp05.json`: `check_payout` and `ln_payout` gain `signer` and `issuer`; `ln_payout` gains `ln_owed`
+  (`[offer, start, end, msat]`, strings); new plan, payout and ln cases (stalls, ties, zeros, strangers, short/long
+  msat, wrong end, equal/reversed range ends).
 
 ### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
 

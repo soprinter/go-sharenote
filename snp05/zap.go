@@ -85,6 +85,9 @@ func DescriptionHash(ev *nip01.Event) ([32]byte, error) {
 // Lightning address, its server's nostrPubkey), the amount in msat, the relays (the payee's announced ones, then at
 // most 8 of the payer's), and the tags of what it pays for (settles, an order's e, access).
 type ZapRequest struct {
+	// Signer is the key that signed the zap request (set by ParseZapRequest; ignored by Event and Sign). Any key may
+	// sign a zap request that pays an order or access; a payout's is the issuer's (SNP-05 §Settling).
+	Signer     string
 	Payee      string
 	AmountMsat *big.Int
 	Relays     []string
@@ -200,7 +203,7 @@ func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
 		return nil, ErrZapCanonical
 	}
 	amount, _ := new(big.Int).SetString(as[0][1], 10)
-	z := &ZapRequest{Payee: ps[0][1], AmountMsat: amount, Relays: append([]string{}, rs[0][1:]...), Content: ev.Content, CreatedAt: ev.CreatedAt}
+	z := &ZapRequest{Signer: ev.PubKey, Payee: ps[0][1], AmountMsat: amount, Relays: append([]string{}, rs[0][1:]...), Content: ev.Content, CreatedAt: ev.CreatedAt}
 	for _, t := range ev.Tags {
 		if len(t) > 0 && t[0] != "p" && t[0] != "amount" && t[0] != "relays" {
 			z.Tags = append(z.Tags, append([]string{}, t...))
