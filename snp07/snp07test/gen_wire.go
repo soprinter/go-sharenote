@@ -2,6 +2,7 @@ package snp07test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/nip98"
 	"github.com/soprinter/go-sharenote/v3/internal/pow"
 	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp07"
@@ -476,4 +478,46 @@ func genAuth(b *builder) {
 	ev.Sig = ev.Sig[:len(ev.Sig)-2] + "00"
 	forged, _ := json.Marshal(&ev)
 	add("a forged signature: bad-sig", in(forged, body), map[string]any{"code": "auth-invalid", "why": "bad-sig"})
+
+	// The authorization header as sent (P3R4-COR-01, P3F4-5): base64 then the strict event reader of SNP-01, never a
+	// lenient decoder that folds key case, keeps the last of two keys or reads a bad byte as U+FFFD.
+	header := func(text []byte) AuthInput {
+		a := in(nil, body)
+		a.Header = nip98.AuthScheme + base64.StdEncoding.EncodeToString(text)
+		return a
+	}
+	withContent := func(c string) []byte {
+		raw := signedAuth(m, body, now, func(e *nip01.Event) { e.Content = c })
+		var e nip01.Event
+		_ = json.Unmarshal(raw, &e)
+		t, _ := json.Marshal(&e)
+		return t
+	}
+	swap := func(t []byte, from, to string) []byte {
+		if bytes.Count(t, []byte(from)) != 1 {
+			panic("snp07test: auth header text " + from)
+		}
+		return bytes.Replace(t, []byte(from), []byte(to), 1)
+	}
+	badSig := map[string]any{"code": "auth-invalid", "why": "bad-sig", "key": nil}
+	add("header: the event as base64 of its text: accepted", header(withContent("")), map[string]any{"key": key, "code": nil})
+	add("header: a case-variant key (content empty, Content the signed x): bad-sig",
+		header(swap(withContent("x"), `"content":"x"`, `"content":"","Content":"x"`)), badSig)
+	add("header: content twice (the signed value last): bad-sig",
+		header(swap(withContent("x"), `"content":"x"`, `"content":"","content":"x"`)), badSig)
+	add("header: a content byte FF (signed over U+FFFD): bad-sig",
+		header(swap(withContent("\uFFFD"), "\uFFFD", "\xff")), badSig)
+	add("header: an overlong C0 AF in content (signed over U+FFFD U+FFFD): bad-sig",
+		header(swap(withContent("\uFFFD\uFFFD"), "\uFFFD\uFFFD", "\xc0\xaf")), badSig)
+	unpadded := header(withContent(""))
+	unpadded.Header = nip98.AuthScheme + base64.RawStdEncoding.EncodeToString(withContent(""))
+	if strings.HasSuffix(header(withContent("")).Header, "=") {
+		add("header: base64 without its padding: bad-sig", unpadded, badSig)
+	}
+	broken := header(withContent(""))
+	broken.Header = broken.Header[:40] + "\n" + broken.Header[40:]
+	add("header: base64 with a line break inside: bad-sig", broken, badSig)
+	lower := header(withContent(""))
+	lower.Header = "nostr " + strings.TrimPrefix(lower.Header, nip98.AuthScheme)
+	add("header: the scheme written nostr: bad-sig", lower, badSig)
 }

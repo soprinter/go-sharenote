@@ -201,8 +201,8 @@ type ZapRecord struct {
 }
 
 // PaymentRecord is a payment an account took — credited, or held whole — by its hash (SNP-07 §Crediting: a payment is
-// credited once, by payment hash). It is kept while settled_at + the largest cap (MaxCapSeconds, or the call's cap
-// when larger) lies ahead of the time of crediting — never by the current cap, which the NSP may raise (P3F3-6).
+// credited once, by payment hash). It is kept while settled_at + the largest cap (MaxCapSeconds; Credit refuses a
+// larger one) lies ahead of the time of crediting — never by the current cap, which the NSP may raise (P3F3-6).
 type PaymentRecord struct {
 	Hash      [32]byte `json:"hash"`
 	SettledAt uint64   `json:"settled_at"`
@@ -294,6 +294,9 @@ var (
 	// ErrPaymentHorizon: the payment settled a cap or more before the time of crediting, past the hashes the
 	// account keeps; it cannot be told apart from a replay, and is left for the operator.
 	ErrPaymentHorizon = errors.New("snp07: the payment settled before the account's payment-hash horizon")
+	// ErrCapRange: the cap is outside MinCapSeconds…MaxCapSeconds (31 to 400 days): an unknown cap credits nothing
+	// (P3R4-MON-02), and a larger one would outlive the hashes the account keeps.
+	ErrCapRange = errors.New("snp07: the credit cap is outside 31 to 400 days")
 	// ErrReceived: the wallet received less than the zap request's amount; the payment is not settled for it.
 	ErrReceived = errors.New("snp07: the wallet received less than the zap request's amount")
 )
@@ -301,9 +304,10 @@ var (
 // Credit applies the crediting rule of SNP-07 §Crediting to one payment for (key, group) at the time of crediting
 // now, under the cap capSeconds. It is a pure function of its inputs; acc is not modified.
 //
-// A payment is taken once, by payment hash (P3F2-5): a hash the account holds is ErrDuplicate, a payment settled a
-// cap or more before now is ErrPaymentHorizon, each with the account unchanged. The account keeps each hash until
-// MaxCapSeconds (400 d, or capSeconds when larger) after its settled_at — a fixed horizon, so a cap raised later
+// A cap outside MinCapSeconds…MaxCapSeconds is ErrCapRange. A payment is taken once, by payment hash (P3F2-5): a hash
+// the account holds is ErrDuplicate, whatever its age (P3F4-4), then a payment settled a cap or more before now is
+// ErrPaymentHorizon, each with the account unchanged. The account keeps each hash until MaxCapSeconds (400 d) after
+// its settled_at — a fixed horizon, so a cap raised later
 // never reopens a replay (P3F3-6). Received msat above the zap request's amount is the Excess, held for refund
 // (overpaid) whatever the payment's fate — unmappable and whole holds included; below it, ErrReceived. On
 // ErrUnmappable the returned account holds the new hash and MUST be stored.
@@ -331,19 +335,24 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 	if p.ReceivedMsat == 0 {
 		p.ReceivedMsat = p.Msat
 	}
+	if capSeconds < MinCapSeconds || capSeconds > MaxCapSeconds {
+		return refuse(ErrCapRange)
+	}
 	if p.ReceivedMsat < p.Msat {
 		return refuse(ErrReceived)
 	}
-	if horizon, ok := add64(p.SettledAt, capSeconds); ok && horizon <= now {
-		return refuse(ErrPaymentHorizon)
-	}
+	// A hash the account holds first, whatever its age (P3F4-4): a re-delivery past the horizon is a duplicate, never
+	// a payment left for a manual credit, which would pay it twice.
 	for _, r := range acc.Payments {
 		if r.Hash == p.Hash {
 			return refuse(ErrDuplicate)
 		}
 	}
+	if horizon, ok := add64(p.SettledAt, capSeconds); ok && horizon <= now {
+		return refuse(ErrPaymentHorizon)
+	}
 	acc = acc.clone()
-	keep := max(uint64(MaxCapSeconds), capSeconds)
+	keep := uint64(MaxCapSeconds) // capSeconds ≤ MaxCapSeconds
 	acc.Payments = slices.DeleteFunc(acc.Payments, func(r PaymentRecord) bool {
 		h, ok := add64(r.SettledAt, keep)
 		return ok && h <= now

@@ -13,7 +13,6 @@ import (
 	"strconv"
 
 	"github.com/soprinter/go-sharenote/v3/internal/strictjson"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -99,117 +98,211 @@ func CheckScalar(fd protoreflect.FieldDescriptor, v any, path string) error {
 // error refuses the whole content.
 type Unknown func(path string) error
 
+// Limits bounds list fields, by the field's full name: a list with more entries is refused before any entry is read
+// (P3F4-8), so a content inside the value budget never builds entries no valid message holds.
+type Limits map[protoreflect.FullName]int
+
 // Decode reads raw into m: Parse, then every key, enum value and scalar checked against m's descriptor (CheckScalar),
-// what the descriptor lacks handed to unknown, then protojson over what is left.
-func Decode(raw []byte, m proto.Message, unknown Unknown) error {
+// what the descriptor lacks handed to unknown, every list held to limits, and the message filled from the parsed
+// tree directly — the text is scanned once and never re-encoded (P3R4-LAT-02). A JSON null is the field unset; a
+// message field of a well-known type, a map, a group, a float field or two cases of one oneof are refused.
+func Decode(raw []byte, m proto.Message, unknown Unknown, limits Limits) error {
 	v, err := Parse(raw)
 	if err != nil {
 		return err
 	}
-	pruned, err := prune(v, m.ProtoReflect().Descriptor(), "", unknown)
-	if err != nil {
-		return err
+	d := decoder{unknown: unknown, limits: limits}
+	return d.message(v, m.ProtoReflect(), nil)
+}
+
+// path is where a value sits, built only when a refusal or the unknown policy needs its text.
+type path struct {
+	up  *path
+	key string // a key; "" for a list entry
+	idx int
+}
+
+func (p *path) String() string {
+	if p == nil {
+		return ""
 	}
-	b, err := strictjson.Append(nil, pruned)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrContent, err)
+	up := p.up.String()
+	if p.key == "" {
+		return up + "[" + strconv.Itoa(p.idx) + "]"
 	}
-	if err := (protojson.UnmarshalOptions{}).Unmarshal(b, m); err != nil {
-		return fmt.Errorf("%w: %v", ErrContent, err)
+	if up == "" {
+		return p.key
+	}
+	return up + "." + p.key
+}
+
+func (p *path) orRoot() string {
+	if p == nil {
+		return "the content"
+	}
+	return p.String()
+}
+
+type decoder struct {
+	unknown Unknown
+	limits  Limits
+}
+
+func (d *decoder) message(v any, m protoreflect.Message, at *path) error {
+	o, ok := v.(*strictjson.Object)
+	if !ok {
+		return fmt.Errorf("%w: %s is not an object", ErrContent, at.orRoot())
+	}
+	md := m.Descriptor()
+	if md.FullName().Parent() == "google.protobuf" {
+		return fmt.Errorf("%w: %s, a well-known type, is not read here", ErrContent, at.orRoot())
+	}
+	for _, k := range o.Keys {
+		p := &path{up: at, key: k}
+		fd := md.Fields().ByName(protoreflect.Name(k))
+		if fd == nil || string(fd.Name()) != k {
+			if err := d.unknown(p.String()); err != nil {
+				return err
+			}
+			continue
+		}
+		val := o.Vals[k]
+		if val == nil {
+			continue
+		}
+		if od := fd.ContainingOneof(); od != nil && !od.IsSynthetic() {
+			if set := m.WhichOneof(od); set != nil && set != fd {
+				return fmt.Errorf("%w: %s: a second case of oneof %s", ErrContent, p, od.Name())
+			}
+		}
+		if err := d.field(val, m, fd, p); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func prune(v any, md protoreflect.MessageDescriptor, path string, unknown Unknown) (any, error) {
-	o, ok := v.(*strictjson.Object)
-	if !ok {
-		if v == nil {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("%w: %s is not an object", ErrContent, orRoot(path))
-	}
-	out := &strictjson.Object{Vals: map[string]any{}}
-	for _, k := range o.Keys {
-		p := join(path, k)
-		fd := md.Fields().ByName(protoreflect.Name(k))
-		if fd == nil || string(fd.Name()) != k {
-			if err := unknown(p); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		kept, keep, err := field(o.Vals[k], fd, p, unknown)
-		if err != nil {
-			return nil, err
-		}
-		if keep {
-			out.Keys = append(out.Keys, k)
-			out.Vals[k] = kept
-		}
-	}
-	return out, nil
-}
-
-func field(v any, fd protoreflect.FieldDescriptor, path string, unknown Unknown) (any, bool, error) {
-	if v == nil {
-		return nil, false, nil
-	}
+func (d *decoder) field(v any, m protoreflect.Message, fd protoreflect.FieldDescriptor, at *path) error {
 	if fd.IsMap() {
-		return nil, false, fmt.Errorf("%w: map field %s", ErrContent, path)
+		return fmt.Errorf("%w: map field %s", ErrContent, at)
 	}
 	if !fd.IsList() {
-		return one(v, fd, path, unknown)
+		if fd.Kind() == protoreflect.MessageKind {
+			return d.message(v, m.Mutable(fd).Message(), at)
+		}
+		val, keep, err := d.scalar(v, fd, at)
+		if err == nil && keep {
+			m.Set(fd, val)
+		}
+		return err
 	}
 	a, ok := v.([]any)
 	if !ok {
-		return nil, false, fmt.Errorf("%w: %s is not a list", ErrContent, path)
+		return fmt.Errorf("%w: %s is not a list", ErrContent, at)
 	}
-	out := []any{}
+	if limit, ok := d.limits[fd.FullName()]; ok && len(a) > limit {
+		return fmt.Errorf("%w: %s holds %d entries, at most %d", ErrContent, at, len(a), limit)
+	}
+	if len(a) == 0 {
+		return nil
+	}
+	l := m.Mutable(fd).List()
+	el := &path{up: at}
 	for i, e := range a {
-		kept, keep, err := one(e, fd, path+"["+strconv.Itoa(i)+"]", unknown)
+		el.idx = i
+		if e == nil {
+			return fmt.Errorf("%w: %s is null", ErrContent, el)
+		}
+		if fd.Kind() == protoreflect.MessageKind {
+			x := l.NewElement()
+			if err := d.message(e, x.Message(), el); err != nil {
+				return err
+			}
+			l.Append(x)
+			continue
+		}
+		val, keep, err := d.scalar(e, fd, el)
 		if err != nil {
-			return nil, false, err
+			return err
 		}
 		if keep {
-			out = append(out, kept)
+			l.Append(val)
 		}
 	}
-	return out, true, nil
+	return nil
 }
 
-func one(v any, fd protoreflect.FieldDescriptor, path string, unknown Unknown) (any, bool, error) {
+// scalar reads one value of a non-message field: keep false for an enum value name the descriptor lacks that the
+// unknown policy dropped.
+func (d *decoder) scalar(v any, fd protoreflect.FieldDescriptor, at *path) (protoreflect.Value, bool, error) {
+	bad := func(what string) (protoreflect.Value, bool, error) {
+		return protoreflect.Value{}, false, fmt.Errorf("%w: %s %s", ErrContent, at, what)
+	}
 	switch fd.Kind() {
-	case protoreflect.MessageKind, protoreflect.GroupKind:
-		p, err := prune(v, fd.Message(), path, unknown)
-		return p, true, err
 	case protoreflect.EnumKind:
-		values := fd.Enum().Values()
 		e, ok := v.(string)
 		if !ok {
-			return nil, false, fmt.Errorf("%w: %s is not an enum value name", ErrContent, path)
+			return bad("is not an enum value name")
 		}
-		if values.ByName(protoreflect.Name(e)) != nil {
-			return v, true, nil
+		if ev := fd.Enum().Values().ByName(protoreflect.Name(e)); ev != nil {
+			return protoreflect.ValueOfEnum(ev.Number()), true, nil
 		}
-		return nil, false, unknown(path)
+		return protoreflect.Value{}, false, d.unknown(at.String())
+	case protoreflect.BoolKind:
+		b, ok := v.(bool)
+		if !ok {
+			return bad("is not a boolean")
+		}
+		return protoreflect.ValueOfBool(b), true, nil
+	case protoreflect.StringKind:
+		s, ok := v.(string)
+		if !ok {
+			return bad("is not a string")
+		}
+		return protoreflect.ValueOfString(s), true, nil
+	case protoreflect.FloatKind, protoreflect.DoubleKind, protoreflect.GroupKind, protoreflect.MessageKind:
+		return bad("is of a kind no SNP content holds")
+	default: // integers and bytes: their one form below
+	}
+	if err := CheckScalar(fd, v, at.String()); err != nil {
+		return protoreflect.Value{}, false, err
+	}
+	var lit string
+	switch x := v.(type) {
+	case json.Number:
+		lit = string(x)
+	case string:
+		lit = x
+	}
+	switch fd.Kind() {
+	case protoreflect.BytesKind:
+		b, _ := base64.StdEncoding.DecodeString(lit) // CheckScalar: canonical standard base64
+		return protoreflect.ValueOfBytes(b), true, nil
+	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
+		n, err := strconv.ParseInt(lit, 10, 32)
+		if err != nil {
+			return bad("is out of range")
+		}
+		return protoreflect.ValueOfInt32(int32(n)), true, nil
+	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
+		n, err := strconv.ParseInt(lit, 10, 64)
+		if err != nil {
+			return bad("is out of range")
+		}
+		return protoreflect.ValueOfInt64(n), true, nil
+	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
+		n, err := strconv.ParseUint(lit, 10, 32)
+		if err != nil {
+			return bad("is out of range")
+		}
+		return protoreflect.ValueOfUint32(uint32(n)), true, nil
+	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
+		n, err := strconv.ParseUint(lit, 10, 64)
+		if err != nil {
+			return bad("is out of range")
+		}
+		return protoreflect.ValueOfUint64(n), true, nil
 	default:
-		if err := CheckScalar(fd, v, path); err != nil {
-			return nil, false, err
-		}
-		return v, true, nil
+		return bad("is of an unknown kind")
 	}
-}
-
-func join(path, k string) string {
-	if path == "" {
-		return k
-	}
-	return path + "." + k
-}
-
-func orRoot(p string) string {
-	if p == "" {
-		return "the content"
-	}
-	return p
 }

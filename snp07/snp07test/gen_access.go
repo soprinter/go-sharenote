@@ -307,6 +307,20 @@ func genCredits(b *builder) {
 		map[string]any{"credited": true, "seconds": 3600},
 		map[string]any{"credited": true},
 		map[string]any{"credited": false, "error": "duplicate", "held": nil, "excess": nil, "account": map[string]any{"credit_seq": 2}})
+	// P3R4-MON-01 (P3F4-4): a hash the account holds is a duplicate whatever its age — looked up before the horizon,
+	// so a re-delivery past the cap is never left for a manual credit that would pay it twice.
+	c1, c2 := pay(p1, t0, Version1, t0), pay(p1, t0, Version1, t0+36*day)
+	add("credited at T0, re-delivered at T0 + 36 d under a 31-d cap: refused duplicate (the hash first), not payment-horizon", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{c1, c2}},
+		map[string]any{"credited": true, "seconds": 3600},
+		map[string]any{"credited": false, "error": "duplicate", "held": nil, "excess": nil, "account": map[string]any{"credit_seq": 1}})
+	// P3R4-MON-02: a cap outside 31 to 400 days credits nothing, the account unchanged.
+	for _, cs := range []uint64{0, 31*day - 1, 400*day + 1} {
+		bad := pay(p1, t0, Version1, t0)
+		bad.Cap = U64(cs)
+		add(fmt.Sprintf("a credit cap of %d s (outside 31 to 400 days): refused cap-range, the account unchanged", cs), CreditsInput{Versions: raise[:1],
+			Steps: []CreditStep{bad}}, map[string]any{"credited": false, "error": "cap-range", "held": nil, "excess": nil, "account": map[string]any{"credit_seq": 0}})
+	}
 	// Received above the zap request's amount (P3F2-5, P3R2-MON-05).
 	over := pay(p1, t0, Version1, t0)
 	over.Payment.ReceivedMsat = 3 * p1

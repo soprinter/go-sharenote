@@ -22,11 +22,10 @@ const AdjustURLPrefix = "snp07-adjust:"
 
 // Adjustment errors.
 var (
-	ErrAdjustBody     = errors.New("snp07: adjustment body not canonical (unknown fields, or a Prepaid with more than announcement, paid_until and next)")
-	ErrAdjustEvent    = errors.New("snp07: adjustment event not a valid kind:27235 over the body")
-	ErrAdjustSigner   = errors.New("snp07: adjustment signed by a key that is neither an operator key nor the announcer")
-	ErrAdjustMismatch = errors.New("snp07: adjustment-mismatch: the entry it rides on is below the body's entitlement")
-	ErrAdjustDelta    = errors.New("snp07: adjustment body's seconds is not paid_until − previous_paid_until, or its sign does not fit its reason")
+	ErrAdjustBody   = errors.New("snp07: adjustment body not canonical (unknown fields, or a Prepaid with more than announcement, paid_until and next)")
+	ErrAdjustEvent  = errors.New("snp07: adjustment event not a valid kind:27235 over the body")
+	ErrAdjustSigner = errors.New("snp07: adjustment signed by a key that is neither an operator key nor the announcer")
+	ErrAdjustDelta  = errors.New("snp07: adjustment body's seconds is not paid_until − previous_paid_until, or its sign does not fit its reason")
 )
 
 // Canonical returns m's canonical protobuf: every field in number order at every depth (a oneof case at its own

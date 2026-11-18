@@ -8,7 +8,6 @@ import (
 
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"github.com/soprinter/go-sharenote/v3/types"
-	"google.golang.org/protobuf/proto"
 )
 
 // A false refusal (P3F2-4, SNP-07 §Blocks): every check of steps 3–4 is a function of the template and the
@@ -98,44 +97,60 @@ func templateOfChecked(ct *snp07v1.CheckedTemplate) (*Template, error) {
 
 // RefusalDisproved reports whether a block report disproves the refusal its receipt signed for chain c (SNP-07
 // §Block report, P3F3-1): the report carries the template and the submission bytes; SHA-256 of the submission is the
-// receipt's submission_digest and the template's digest its template_digest; the submission parses, names the
+// receipt's submission_digest and the template's digest its template_digest; the submission is the canonical
+// protobuf of the BlockSubmission it decodes to (ReadSubmission, P3F4-1: one parse for every reader), names the
 // receipt's template_id and group, its token hashes to the receipt's token_digest and its header is the report's
 // parent header; and the NSP's check (CheckBlock, steps 3–4) re-run on them, under the group's algorithm alg, gives
 // no refusal and clears c at the receipt's block hash and height with no reason. The digests are hashes: a reader
 // calls this after the signatures (P3R3-LAT-03); the submission is at most MaxSubmission bytes (a cheap check of
-// VerifyBlockReport).
+// VerifyBlockReport). A reader judging several claims of one report re-runs once (Rerun).
 func RefusalDisproved(rep *snp07v1.BlockReport, c *snp07v1.ChainResult, reg *types.Registry, alg string) bool {
+	chains, ok := Rerun(rep, reg, alg)
+	return ok && Disproves(chains, c)
+}
+
+// Rerun is the NSP's block check re-run on a report's evidence, once per report (P3R4-LAT-03): every chain the
+// submission's header clears, each with its block hash, height and reason, when the template and the submission are
+// the ones the receipt binds and the check gives no refusal; ok false otherwise (no evidence, other bytes, a
+// non-canonical submission, a template without a digest, or a refusal the re-run reproduces).
+func Rerun(rep *snp07v1.BlockReport, reg *types.Registry, alg string) ([]ChainBlock, bool) {
 	raw := rep.GetSubmission()
 	b := rep.GetReceipt().GetBody()
 	if len(raw) == 0 || len(raw) > MaxSubmission || rep.GetTemplate() == nil {
-		return false
+		return nil, false
 	}
 	if d := SubmissionDigestOf(raw); !bytes.Equal(d[:], b.GetSubmissionDigest()) {
-		return false
+		return nil, false
 	}
 	td, err := TemplateDigest(rep.GetTemplate())
 	if err != nil || !bytes.Equal(td[:], b.GetTemplateDigest()) {
-		return false
+		return nil, false
 	}
-	var m snp07v1.BlockSubmission
-	if proto.Unmarshal(raw, &m) != nil {
-		return false
+	m, err := readSubmission(raw)
+	if err != nil {
+		return nil, false
 	}
 	tokenDigest := sha256.Sum256(m.GetToken())
 	if !bytes.Equal(m.GetTemplateId(), b.GetTemplateId()) || m.GetGroup() != b.GetGroup() ||
 		!bytes.Equal(tokenDigest[:], b.GetTokenDigest()) || !bytes.Equal(m.GetHeader(), rep.GetParent().GetHeader()) {
-		return false
+		return nil, false
 	}
 	t, err := templateOfChecked(rep.GetTemplate())
 	if err != nil {
-		return false
+		return nil, false
 	}
 	t.ID, t.Token, t.Announcement = m.GetTemplateId(), m.GetToken(), m.GetAnnouncement()
-	bc, r := CheckBlock(t, reg, alg, &m)
+	bc, r := CheckBlock(t, reg, alg, m)
 	if r != nil {
-		return false
+		return nil, false
 	}
-	for _, x := range bc.Chains {
+	return bc.Chains, true
+}
+
+// Disproves reports whether a re-run's chains (Rerun) disprove the refusal signed for c: c cleared at the receipt's
+// block hash and height, with no reason.
+func Disproves(chains []ChainBlock, c *snp07v1.ChainResult) bool {
+	for _, x := range chains {
 		if string(x.Chain) == c.GetChain() {
 			return x.Reason == "" && bytes.Equal(x.Block[:], c.GetBlock()) && x.Height == c.GetHeight()
 		}
@@ -144,11 +159,16 @@ func RefusalDisproved(rep *snp07v1.BlockReport, c *snp07v1.ChainResult, reg *typ
 }
 
 // OwnCheck is the client's own run of the NSP's check (SNP-07 §Blocks steps 1, 3 and 4) on the submission m it
-// sends for template t: every chain the header clears, each with its block hash, height and aux reason, and the
+// sends — as its canonical protobuf, SubmissionBytes; a message with an unknown field has none and is
+// block-malformed — for template t: every chain the header clears, each with its block hash, height and aux reason, and the
 // refusal code an honest NSP answers ("" none). With TemplateDigestOf(t) and the digest of the bytes sent
 // (SubmissionDigest) it fills a Submitted.
 func OwnCheck(t *Template, reg *types.Registry, alg string, m *snp07v1.BlockSubmission) ([]ChainBlock, string) {
-	if r := CheckSubmissionSize(proto.Size(m)); r != nil {
+	raw, err := SubmissionBytes(m)
+	if err != nil {
+		return nil, CodeBlockMalformed // an unknown field: no canonical bytes, refused at step 1 (P3F4-1)
+	}
+	if r := CheckSubmissionSize(len(raw)); r != nil {
 		return nil, r.Code
 	}
 	bc, r := CheckBlock(t, reg, alg, m)

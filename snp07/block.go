@@ -3,6 +3,7 @@ package snp07
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -255,12 +256,60 @@ func submittedAux(m *snp07v1.BlockSubmission, want *AuxCommit) bool {
 // costs no re-encoding on the submit path (P3R1-LAT-10).
 func SubmissionDigestOf(received []byte) [32]byte { return sha256.Sum256(received) }
 
-// SubmissionDigest is SHA-256 of a submission's deterministic encoding — the bytes Client sends — for a client that
-// holds the message, not the bytes.
+// SubmissionDigest is SHA-256 of a submission's canonical protobuf (SubmissionBytes) — the bytes Client sends — for
+// a client that holds the message, not the bytes.
 func SubmissionDigest(m *snp07v1.BlockSubmission) ([32]byte, error) {
-	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	b, err := SubmissionBytes(m)
 	if err != nil {
 		return [32]byte{}, err
 	}
 	return sha256.Sum256(b), nil
+}
+
+// SubmissionBytes is the one encoding of a submission an NSP takes (SNP-07 §Blocks step 1, P3F4-1): its canonical
+// protobuf (Canonical). A message carrying an unknown field has none (ErrSubmissionForm).
+func SubmissionBytes(m *snp07v1.BlockSubmission) ([]byte, error) {
+	b, err := Canonical(m)
+	if err != nil {
+		return nil, ErrSubmissionForm
+	}
+	return b, nil
+}
+
+// ErrSubmissionForm is a submission whose bytes are not the canonical protobuf of the BlockSubmission they decode to.
+var ErrSubmissionForm = errors.New("snp07: submission bytes are not a canonical BlockSubmission")
+
+// ReadSubmission is step 1 of the NSP's block check on the bytes as received — the protobuf message inside the gRPC
+// frame, uncompressed, binary codec (SNP-07 §Blocks, P3F4-1): at most MaxSubmission bytes, a BlockSubmission, and
+// byte for byte that message's canonical protobuf — every field once and in number order, minimal varints, no
+// default value written, no unknown field or group at any depth. Anything else is block-malformed, before the proof
+// of work, so never signed: each submission has exactly one parse, the one every reader of a report re-runs.
+func ReadSubmission(raw []byte) (*snp07v1.BlockSubmission, *Refusal) {
+	if r := CheckSubmissionSize(len(raw)); r != nil {
+		return nil, r
+	}
+	m, err := readSubmission(raw)
+	if err != nil {
+		return nil, errNotCanonical()
+	}
+	return m, nil
+}
+
+func errNotCanonical() *Refusal {
+	return NewRefusal(CodeBlockMalformed, "submission is not a canonical BlockSubmission")
+}
+
+// IsCanonicalSubmission reports whether raw, the bytes m was decoded from, are m's canonical protobuf (step 1): what
+// a server that already decoded the request checks, without parsing it again.
+func IsCanonicalSubmission(m *snp07v1.BlockSubmission, raw []byte) bool {
+	c, err := Canonical(m)
+	return err == nil && bytes.Equal(c, raw)
+}
+
+func readSubmission(raw []byte) (*snp07v1.BlockSubmission, error) {
+	var m snp07v1.BlockSubmission
+	if err := proto.Unmarshal(raw, &m); err != nil || !IsCanonicalSubmission(&m, raw) {
+		return nil, ErrSubmissionForm
+	}
+	return &m, nil
 }

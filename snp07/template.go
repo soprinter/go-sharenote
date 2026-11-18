@@ -122,7 +122,6 @@ var (
 	ErrNoTree       = errors.New("snp07: the template has no aux tree")
 	ErrChainName    = errors.New("snp07: a chain is not a ChainId")
 	ErrAuxDuplicate = errors.New("snp07: a chain is listed twice in the template's aux entries")
-	ErrVersionField = errors.New("snp07: version does not fit a 32-bit header field")
 	ErrTooMany      = errors.New("snp07: a template carries more aux entries, omitted chains or features than SNP-07 allows")
 )
 
