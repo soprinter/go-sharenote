@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ohstr/nmilat/nip01"
 )
@@ -47,10 +49,37 @@ func CheckCreatedAt(ev *nip01.Event) error {
 	return nil
 }
 
-// CheckSigned verifies that ev's created_at is at most MaxCreatedAt, its id is its NIP-01 hash and sig is a valid
-// BIP-340 signature of it by pubkey, written as 64 lowercase hex digits. A nonce tag is not taken for NIP-13 proof of
-// work.
+// CheckShape returns ErrMalformed for an event object no text read under SNP-01 §Reading an event could give (P3F3-4):
+// a kind outside 0…65535, or a content or tag element that is not valid UTF-8 (no SNP reader replaces bytes with
+// U+FFFD, so such an event has no id every SDK computes alike). A struct has no other keys, so the key rules of Read
+// hold by construction; an event decoded by another reader (a relay client's encoding/json, which folds key case and
+// keeps the last of two keys) has lost them, which is why relay text goes through Read first.
+func CheckShape(ev *nip01.Event) error {
+	if ev.Kind < 0 || ev.Kind > MaxKind {
+		return fmt.Errorf("%w: kind outside 0…%d", ErrMalformed, MaxKind)
+	}
+	if !utf8.ValidString(ev.Content) {
+		return fmt.Errorf("%w: content not UTF-8", ErrMalformed)
+	}
+	for _, t := range ev.Tags {
+		for _, e := range t {
+			if !utf8.ValidString(e) {
+				return fmt.Errorf("%w: tag not UTF-8", ErrMalformed)
+			}
+		}
+	}
+	return nil
+}
+
+// CheckSigned verifies that ev is an event SNP-01 reads (CheckShape), its created_at is at most MaxCreatedAt, its id
+// is its NIP-01 hash and sig is a valid BIP-340 signature of it by pubkey, written as 64 lowercase hex digits. A
+// nonce tag is not taken for NIP-13 proof of work. The object is checked as it stands: an event from a relay or any
+// other wire is first read from its text with Read (snp01.ReadEvent), so a text another SDK reads differently never
+// reaches it.
 func CheckSigned(ev *nip01.Event) error {
+	if err := CheckShape(ev); err != nil {
+		return err
+	}
 	if err := CheckCreatedAt(ev); err != nil {
 		return err
 	}

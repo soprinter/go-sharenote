@@ -26,20 +26,22 @@ type p3Case struct {
 	Case string `json:"case"`
 	Kind string `json:"kind"`
 
-	EventJSON  string        `json:"event_json"`
-	Event      *nip01.Event  `json:"event"`
-	Old        *nip01.Event  `json:"old"`
-	New        *nip01.Event  `json:"new"`
-	Group      string        `json:"group"`
-	Versions   []nip01.Event `json:"versions"`
-	Index      int           `json:"index"`
-	Offer      *nip01.Event  `json:"offer"`
-	At         uint64        `json:"at"`
-	Rate       string        `json:"rate"`
-	Cap        string        `json:"cap"`
-	Z          string        `json:"z"`
-	CapApplied string        `json:"cap_applied"`
-	Carry      string        `json:"carry"`
+	EventJSON  string          `json:"event_json"`
+	EventHex   string          `json:"event_hex"`
+	EventObj   json.RawMessage `json:"event_object"`
+	Event      *nip01.Event    `json:"event"`
+	Old        *nip01.Event    `json:"old"`
+	New        *nip01.Event    `json:"new"`
+	Group      string          `json:"group"`
+	Versions   []nip01.Event   `json:"versions"`
+	Index      int             `json:"index"`
+	Offer      *nip01.Event    `json:"offer"`
+	At         uint64          `json:"at"`
+	Rate       string          `json:"rate"`
+	Cap        string          `json:"cap"`
+	Z          string          `json:"z"`
+	CapApplied string          `json:"cap_applied"`
+	Carry      string          `json:"carry"`
 	Notes      []struct {
 		Identity string `json:"identity"`
 		ZBit     string `json:"zbit"`
@@ -230,11 +232,24 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "event_read":
 		// SNP-01 §Reading an event: malformed, created-at-range (no id computed), or the event read: its id, its
 		// content and whether it verifies.
-		ev, err := snp01.ReadEvent([]byte(c.EventJSON))
+		// The text is event_json, or the bytes of event_hex (a text that may not be UTF-8, P3R3-PAR-01).
+		text := []byte(c.EventJSON)
+		if c.EventHex != "" {
+			var err error
+			if text, err = hex.DecodeString(c.EventHex); err != nil {
+				return nil, err
+			}
+		}
+		ev, err := snp01.ReadEvent(text)
 		if code := evt.ReadCode(err); code != "" {
 			return obj{"read": code}, nil
 		}
 		return obj{"read": "ok", "id": evt.ID(&ev), "content": ev.Content, "valid": evt.CheckSigned(&ev) == nil}, nil
+	case "event_verify":
+		// An event given as an object (P3R3-ATT-03, PAR-05): Go holds no object with other keys, so it reads the
+		// object's JSON text strictly, then verifies it.
+		ev, err := snp01.ReadEvent(c.EventObj)
+		return obj{"valid": err == nil && evt.CheckSigned(&ev) == nil}, nil
 	// ---------------------------------------------------------------- SNP-03
 	case "nsp":
 		n, err := snp03.ParseNSP(c.Event)

@@ -108,7 +108,11 @@ var ErrCreatedAtRange = evt.ErrCreatedAt
 // ReadEvent reads an event or rumor from its JSON text under SNP-01 §Reading an event — the one reading every SNP
 // reader uses, so one text is never two events: keys exact and each once (id and sig optional, "" read as absent),
 // integer literals only, kind 0…65535, tags an array of arrays of strings (an empty tag allowed), pubkey/id/sig
-// lowercase hex of their length, nesting at most 64. A text breaking any rule returns ErrMalformedEvent; a well-formed
+// lowercase hex of their length, nesting at most 64, at most 65 536 values, the whole text valid UTF-8 (no replacement
+// characters). A text breaking any rule returns ErrMalformedEvent; a well-formed
 // one with created_at above 2^53 − 1 returns the event with ErrCreatedAtRange (CreatedAt saturated at 2^64 − 1), and
 // no id may be computed from it.
+//
+// Every typed reader of the SDK takes a *nip01.Event: an event from a relay or any other wire is read here first,
+// from its text, never taken from a lenient decoder (one that folds key case or keeps the last of two keys).
 func ReadEvent(text []byte) (nip01.Event, error) { return evt.Read(text) }

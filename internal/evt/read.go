@@ -25,7 +25,8 @@ const MaxKind = 65535
 var required, optional = []string{"pubkey", "created_at", "kind", "tags", "content"}, []string{"id", "sig"}
 
 // Read reads one event (or rumor) from JSON text the way every SNP reader does (SNP-01 §Reading an event):
-//   - exactly one JSON object (strictjson: one value, each key once, compared exactly, nesting ≤ 64);
+//   - exactly one JSON object (strictjson: valid UTF-8, one value, each key once, compared exactly, nesting ≤ 64, at
+//     most 65 536 values);
 //   - its keys only pubkey, created_at, kind, tags, content (each required) and id, sig (optional; "" is read as
 //     absent);
 //   - created_at and kind integer literals (no sign, fraction, exponent or leading zero), kind at most 65535;

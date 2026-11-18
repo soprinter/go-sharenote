@@ -79,6 +79,17 @@ func p3SNP08Outcome(c *p3Case) (obj, error) {
 	case "ask":
 		_, err := snp08.ParseAsk(c.Rumor)
 		return obj{"valid": err == nil}, nil
+	case "ask_status":
+		// The SNP-08 status as an owner's client reads it (P3R3-PAR-04): its fields, or not valid.
+		p, err := snp08.ParseStatus(c.Rumor)
+		if err != nil {
+			return obj{"valid": false}, nil
+		}
+		st := statusOut(p.Status)
+		if p.ProgressNotes > 0 {
+			st["progress"] = []any{p.ProgressNotes, p.ProgressZ}
+		}
+		return obj{"valid": true, "status": st}, nil
 	case "rig":
 		var v rigFile
 		if err := json.Unmarshal(c.Rig, &v.Rig); err != nil {

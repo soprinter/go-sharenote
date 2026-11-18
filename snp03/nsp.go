@@ -380,7 +380,9 @@ func IsGroupID(s string) bool {
 
 // IsEndpointURL reports whether s is an endpoint url (SNP-03 §NSP, P3R2-ATT-08): exactly "https://" ‖ host ‖ an
 // optional ":" port. The host is a lowercase LDH DNS name — labels of 1 to 63 of a-z 0-9 -, not starting or ending
-// with -, joined by single dots, at most 253 in all (A-labels only: no other character, no trailing dot) — or a
+// with -, joined by single dots, at most 253 in all (A-labels only: no other character, no trailing dot; an xn-- label
+// is checked as LDH only, its punycode not decoded); a host whose last label is all digits, or 0x and hex digits, is an
+// IPv4 address and must be a dotted quad (four decimal octets 0–255, no leading zero) — or a
 // bracketed IPv6 address in its RFC 5952 canonical text (lowercase hex, the longest zero run compressed, no zone, no
 // embedded IPv4). The port is 1 to 65535 in decimal without sign or leading zero. Nothing else: no user info, path,
 // query, fragment, percent-escape, backslash, whitespace, control or non-ASCII character. Every SDK checks this
@@ -410,11 +412,37 @@ func IsEndpointURL(s string) bool {
 		if i := strings.IndexByte(rest, ':'); i >= 0 {
 			host, port, hasPort = rest[:i], rest[i+1:], true
 		}
-		if !isLDHName(host) {
+		if !isLDHName(host) || endsInNumber(host) && !isDottedQuad(host) {
 			return false
 		}
 	}
 	return !hasPort || isPort(port)
+}
+
+// endsInNumber: the host's last label is all digits, or 0x and hex digits — a host a WHATWG URL parser (browsers,
+// Node) and inet_aton (Python) read as an IPv4 address in one of its shorthand forms (P3R3-PAR-03).
+func endsInNumber(h string) bool {
+	l := h[strings.LastIndexByte(h, '.')+1:]
+	if rest, ok := strings.CutPrefix(l, "0x"); ok {
+		return strings.Trim(rest, "0123456789abcdef") == ""
+	}
+	return strings.Trim(l, "0123456789") == ""
+}
+
+// isDottedQuad: four decimal octets 0–255 joined by dots, none with a leading zero — the one IPv4 spelling every
+// stack reads as the same address.
+func isDottedQuad(h string) bool {
+	parts := strings.Split(h, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, p := range parts {
+		n, ok := evt.ParseDecimal(p)
+		if !ok || n > 255 {
+			return false
+		}
+	}
+	return true
 }
 
 // isLDHName: a lowercase LDH DNS name of A-labels, at most 253 bytes.

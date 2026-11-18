@@ -60,5 +60,32 @@ func Endpoint() map[string]bool {
 		"https://":                           false,
 		"https://:443":                       false,
 		"":                                   false,
+		// P3R3-PAR-03: a host ending in a number is IPv4 and must be a dotted quad; WHATWG URL and inet_aton read
+		// the shorthand forms as other addresses (0x7f.0.0.1 and 2130706433 as 127.0.0.1, 1.2.3 as 1.2.0.3, 01.2.3.4
+		// as octal), Go as DNS names.
+		"https://0.0.0.0":          true,
+		"https://255.255.255.255":  true,
+		"https://10.0.0.1:8443":    true,
+		"https://0x7f.0.0.1":       false,
+		"https://2130706433":       false,
+		"https://1.2.3":            false,
+		"https://01.2.3.4":         false,
+		"https://1.2.3.04":         false,
+		"https://123":              false,
+		"https://example.123":      false,
+		"https://999.1.1.1":        false,
+		"https://1.2.3.256":        false,
+		"https://1.2.3.4.5":        false,
+		"https://0x7f000001":       false,
+		"https://a.0x":             false,
+		"https://a.0xab":           false,
+		"https://0xab.example.com": true, // the last label is not a number: a DNS name everywhere
+		"https://123.example.com":  true,
+		"https://example.com1":     true,
+		"https://example.0xg":      true,
+		// P3R3-ATT-04: an xn-- label is checked as LDH only; its punycode is not decoded.
+		"https://xn--a.com":    true,
+		"https://xn--h-zz.com": true,
+		"https://xn--.com":     false,
 	}
 }
