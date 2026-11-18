@@ -60,6 +60,10 @@ func genBlocks(b *builder) {
 	}), map[string]any{"code": "block-malformed", "signable": false})
 	add("a token the template was not issued with: template-unknown", sub(func(m *snp07v1.BlockSubmission) { m.Token = []byte("forged") }),
 		map[string]any{"code": "template-unknown", "signable": false})
+	add("another announcement: template-unknown", sub(func(m *snp07v1.BlockSubmission) { m.Announcement = Version2 }),
+		map[string]any{"code": "template-unknown", "signable": false})
+	add("a zchain_leaf of 31 bytes: block-malformed before the proof of work, never signed", sub(func(m *snp07v1.BlockSubmission) { m.ZchainLeaf = m.ZchainLeaf[:31] }),
+		map[string]any{"code": "block-malformed", "signable": false})
 	add("another template id: template-unknown", sub(func(m *snp07v1.BlockSubmission) { m.TemplateId = []byte("tpl-9999") }),
 		map[string]any{"code": "template-unknown"})
 	add("a header of 79 bytes: block-malformed before the proof of work, never signed", sub(func(m *snp07v1.BlockSubmission) { m.Header = m.Header[:79] }),

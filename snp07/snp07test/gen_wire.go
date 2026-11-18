@@ -118,6 +118,10 @@ func genDecode(b *builder) {
 		f.Aux[0].GetCommit().Header = f.Aux[0].GetCommit().Header[:79]
 	}, nil), fail("aux-header", false))
 	first("one aux chain twice", full(func(f *snp07v1.Full) { f.Aux = append(f.Aux, f.Aux[0]) }, nil), fail("aux-duplicate", false))
+	first("an aux chain name that is not a ChainId", full(func(f *snp07v1.Full) {
+		f.Aux[0].GetCommit().Chain = "Dogecoin_Regtest"
+	}, nil), fail("chain-name", false))
+	first("a parent chain name that is not a ChainId", full(func(f *snp07v1.Full) { f.Chain = "" }, nil), fail("chain-name", false))
 	first("no aux tree", full(func(f *snp07v1.Full) { f.Tree = nil }, nil), fail("no-tree", false))
 
 	// Negotiation: unknown oneof cases reopen; an unknown field is ignored.
@@ -154,6 +158,16 @@ func genDecode(b *builder) {
 	rm := proto.Clone(m4).(*snp07v1.Template)
 	rm.GetAuxDelta().BaseId = []byte("tpl-0001")
 	rm.GetAuxDelta().Removed = []string{string(Aux), string(Aux)}
+	absent := proto.Clone(m4).(*snp07v1.Template)
+	absent.GetAuxDelta().BaseId = []byte("tpl-0001")
+	absent.GetAuxDelta().Removed = []string{string(types.PepecoinRegtest)}
+	b.addSeq("decode", "AuxDelta removing a chain its base lacks: discard and reopen",
+		DecodeInput{Messages: []string{wire(m1), wire(absent)}}, []map[string]any{{"error": nil}, fail("delta-chain", true)})
+	both := proto.Clone(m3).(*snp07v1.Template)
+	both.GetAuxDelta().BaseId = []byte("tpl-0001")
+	both.GetAuxDelta().Removed = []string{string(Aux)}
+	b.addSeq("decode", "AuxDelta upserting and removing the same chain: discard and reopen",
+		DecodeInput{Messages: []string{wire(m1), wire(both)}}, []map[string]any{{"error": nil}, fail("delta-chain", true)})
 	b.addSeq("decode", "AuxDelta removing a chain twice",
 		DecodeInput{Messages: []string{wire(m1), wire(rm)}}, []map[string]any{{"error": nil}, fail("delta-chain", true)})
 }

@@ -326,8 +326,19 @@ func genZap(b *builder) {
 }
 
 func genRefusals(b *builder) {
+	// The classes of SNP-07 §Refusals for the codes a client meets on SubmitBlock and BlockStatus.
+	classes := map[string]string{
+		snp07.CodeTemplateUnknown: "fault", snp07.CodeRateLimited: "fault", snp07.CodeBlockMalformed: "config",
+		snp07.CodeCoinbaseMismatch: "config", snp07.CodeTargetNotMet: "config", snp07.CodeBlockUnknown: "config",
+		snp07.CodeBlockExpired: "config", snp07.CodeAuthInvalid: "config", snp07.CodeAuthReplayed: "fault",
+		snp07.CodeSubscriptionEnded: "ineligible", snp07.CodeCapacityFull: "ineligible", snp07.CodeStreamReplaced: "fault",
+	}
 	for _, c := range snp07.V1Codes() {
-		b.add("refusals", c, RefusalInput{Code: c, Metadata: map[string]string{}}, map[string]any{"downgrade": c, "round_trip": true})
+		w := map[string]any{"downgrade": c, "round_trip": true}
+		if cl, ok := classes[c]; ok {
+			w["class"] = cl
+		}
+		b.add("refusals", c, RefusalInput{Code: c, Metadata: map[string]string{}}, w)
 	}
 	b.add("refusals", "group-unknown with why = served-elsewhere: fault", RefusalInput{Code: snp07.CodeGroupUnknown,
 		Metadata: map[string]string{"why": "served-elsewhere"}}, map[string]any{"class": "fault"})
