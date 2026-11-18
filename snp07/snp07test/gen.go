@@ -273,6 +273,10 @@ func genTemplates(b *builder) {
 	check("1: no height push (the commitment first): height-push", mutated(func(t *snp07.Template) {
 		t.CoinbaseHead = append(append(append([]byte{}, t.CoinbaseHead[:41]...), t.CoinbaseHead[41]-2), t.CoinbaseHead[44:]...)
 	}), terms, want(1, "height-push"))
+	check("1: the commitment inside the height push (04 then FA BE 6D 6D read as height 0x6d6dbefa): commit-place (P3R3-COR-04)", mutated(func(t *snp07.Template) {
+		t.CoinbaseHead = append(append(append([]byte{}, t.CoinbaseHead[:41]...), t.CoinbaseHead[41]-2, 0x04), t.CoinbaseHead[45:]...)
+		t.Height = 0x6d6dbefa
+	}), terms, want(1, "commit-place"))
 	check("1: the aux AuxCommit claims height 301, its coinbase pushes 300: height-push", mutated(func(t *snp07.Template) { t.Aux[0].Height = 301 }), terms, want(1, "height-push"))
 	check("1: the template height 2^63 (no BIP34 push exists): height-push", mutated(func(t *snp07.Template) { t.Height = 1 << 63 }), terms, want(1, "height-push"))
 	lied := func(t *snp07.Template) {

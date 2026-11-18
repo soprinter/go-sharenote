@@ -8,6 +8,26 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R3 fixes: SNP-07 receipts, reports, refusals (p3/fix3-reports, 2026-11-18)
+
+- **Breaking** `ReceiptBody.submission_digest` (field 12, signed after `template_digest`): SHA-256 of the submission
+  bytes as received; `Submitted.SubmissionDigest`, checked by `ReceiptNames` (`receipt-other`) (P3F3-1).
+- **Breaking** `TemplateParent` → `CheckedTemplate` (adds `slot`, `aux_branch`, `aux`: the whole template the block
+  check reads); `TemplateParentOf` → `CheckedTemplateOf`; `ErrTemplateParent` → `ErrCheckedTemplate`;
+  `ParentPasses` → `RefusalDisproved` (re-runs `CheckBlock` on the template and the submission the receipt binds).
+- **Breaking** `BlockReport.coinbase` → `submission` (the `BlockSubmission` bytes, at most `MaxSubmission`): a
+  false-refusal claim is backed only when both digests match and the re-run passes; an aux refusal is no longer
+  disproved by its AuxPoW alone (P3R3-ATT-01, AUD-01). The disproof runs after the signatures (P3R3-LAT-03).
+- `withheld` is backed only by a `pending` or `accepted` answer with no reason at `tip_height + 1` (P3F3-2).
+- A claim value this reader does not know is of a newer version: listed in `VerifiedReport.Unknown`, not counted;
+  all-unknown ⇒ `ErrClaimVersion` (P3F3-9). `ParseFeatures` reads the first 32 raw elements (P3R3-EXT-02).
+- `snp07.ErrorCode(err)`: the stable code of every snp07 error (SNP-07 §Error codes, P3F3-8); `snp07test.ErrName`
+  uses it.
+- Client check 1: the commitment and the extra-nonce must lie after the BIP34 height push (`commit-place` /
+  `extranonce-place`, P3R3-COR-04).
+- Vectors `snp07.json`: receipts gain `submission_digest` (receipt and `submitted`); reports gain `why` and
+  `unknown_claims`; new negotiation, check-1, receipt and report cases.
+
 ### Changed — P3 R2 money fixes: SNP-03…06/08 (p3/fix2-money, 2026-11-18)
 
 - **Breaking** `snp05.Settled` gains `ReceivedMsat` (what the wallet received, at least the invoice's amount);

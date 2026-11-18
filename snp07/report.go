@@ -36,10 +36,15 @@ func knownClaim(c string) bool { return c == ClaimWithheld || c == ClaimLate || 
 // ErrReport is wrapped by every reason a block report is not valid.
 var ErrReport = errors.New("snp07: block report not valid")
 
-// ErrReportClaim is wrapped (with ErrReport) when the receipt does not back a claim: withheld or late on a refused
-// chain, a late claim on a block that was not on the NSP's tip when the request arrived, a false-refusal claim on a
-// chain not refused or whose refusal the report's evidence reproduces.
+// ErrReportClaim is wrapped (with ErrReport) when the receipt does not back a claim: withheld on an answer other than
+// pending or accepted with no reason at the NSP's tip + 1, late on a refused chain or on a block that was not on the
+// NSP's tip when the request arrived, a false-refusal claim on a chain not refused or whose refusal the report's
+// evidence — the template and submission bytes the receipt binds — does not disprove.
 var ErrReportClaim = fmt.Errorf("%w: the receipt does not back the claim", ErrReport)
+
+// ErrClaimVersion is wrapped (with ErrReport) when every claim of a report is of a newer version — a claim value
+// this reader does not know (P3F3-9): the report is unknown-version, neither valid nor counted.
+var ErrClaimVersion = fmt.Errorf("%w: every claim is of a newer version (unknown-version)", ErrReport)
 
 // ReportClaim is one chain a block report accuses: its block and the claim.
 type ReportClaim struct {
@@ -66,14 +71,14 @@ func protoContent(m *snp07v1.BlockReport) (string, error) {
 // per chain of the receipt (its block hash in display order) and one claim per accused chain ({"claim", chain,
 // withheld|late|false-refusal}); content the BlockReport with the submitted parent header and each aux chain's header
 // and AuxPoW proof (Job.AuxPoW). The miner signs it (ev.Sign) — with the submitter key for the report to name the
-// miner. A false-refusal claim on a parent refusal also needs the template's parent part and the submitted coinbase:
-// NewBlockReportOf.
+// miner. A false-refusal claim also needs the template the submission was checked against and the submission bytes
+// as sent: NewBlockReportOf.
 func NewBlockReport(receipt *snp07v1.SubmitReceipt, parent *snp07v1.ChainHeader, aux []*snp07v1.ChainHeader, claims map[types.ChainID]string, createdAt time.Time) (*nip01.Event, error) {
 	return NewBlockReportOf(&snp07v1.BlockReport{Receipt: receipt, Parent: parent, Aux: aux}, claims, createdAt)
 }
 
-// NewBlockReportOf is NewBlockReport over a whole BlockReport content: with template (TemplateParentOf) and the
-// submitted parent coinbase set for a false-refusal claim on a block-malformed or coinbase-mismatch refusal.
+// NewBlockReportOf is NewBlockReport over a whole BlockReport content: with template (CheckedTemplateOf) and the
+// submission bytes the client sent (the bytes the receipt's submission_digest hashes) set for a false-refusal claim.
 func NewBlockReportOf(rep *snp07v1.BlockReport, claims map[types.ChainID]string, createdAt time.Time) (*nip01.Event, error) {
 	if len(claims) == 0 {
 		return nil, fmt.Errorf("%w: no claim", ErrReport)
@@ -109,62 +114,50 @@ func NewBlockReportOf(rep *snp07v1.BlockReport, claims map[types.ChainID]string,
 	return &nip01.Event{Kind: KindBlockReport, CreatedAt: uint64(createdAt.Unix()), Tags: tags, Content: content}, nil
 }
 
-// VerifiedReport is a valid block report: its claims, the digest of its receipt (ReceiptDigest, which evidence a
+// VerifiedReport is a valid block report: its claims, the claims of a newer version it carries beside them (shown
+// as unknown, never counted, their backing not judged), the digest of its receipt (ReceiptDigest, which evidence a
 // reader shows), the receipt's announcer, and the event's author — the miner only when AuthorIsSubmitter (pubkey =
 // the receipt's submitter).
 type VerifiedReport struct {
 	Claims            []ReportClaim // sorted by chain
+	Unknown           []ReportClaim // sorted by chain; Claim is the value as written
 	ReceiptDigest     [32]byte
 	Announcer         [32]byte
 	Author            string
 	AuthorIsSubmitter bool
 }
 
-// backs reports whether the receipt's answer for one chain backs a claim (P3F2-4): withheld on any chain not answered
-// with a refusal (pending, delivered or accepted alike: the reader shows the receipt's own answer); late only on a
-// chain not refused whose block was at the NSP's tip + 1 when the request arrived; false-refusal only on a refused
-// chain, whose disproof the caller checks apart (falseRefusalBacked).
+// backs reports whether the receipt's answer for one chain backs a claim: withheld only on a chain answered pending
+// (delivered or not) or accepted, with no reason, at the NSP's tip + 1 (P3F3-2) — a stale, rejected, orphaned or
+// matured answer, or a block already behind the NSP's tip, shows the block lost or too late; late only on a chain not
+// refused whose block was at the NSP's tip + 1 when the request arrived; false-refusal only on a refused chain, whose
+// disproof the caller checks after the signatures (RefusalDisproved).
 func backs(c *snp07v1.ChainResult, claim string) bool {
-	refused := RefusalReason(c.GetReason())
+	onTip := c.GetTipHeight() < c.GetHeight() && c.GetHeight() == c.GetTipHeight()+1
 	switch claim {
 	case ClaimWithheld:
-		return !refused
+		st := c.GetState()
+		return (st == snp07v1.State_STATE_PENDING || st == snp07v1.State_STATE_ACCEPTED) && c.GetReason() == "" && onTip
 	case ClaimLate:
-		return !refused && c.GetHeight() == c.GetTipHeight()+1 && c.GetTipHeight() < c.GetHeight()
+		return !RefusalReason(c.GetReason()) && onTip
 	case ClaimFalseRefusal:
-		return refused
+		return RefusalReason(c.GetReason())
 	}
 	return false
-}
-
-// falseRefusalBacked reports whether a report disproves the refusal its receipt signed for chain c: for
-// aux-root-mismatch, the chain's AuxPoW (checked with the headers) links the aux block to the report's parent header,
-// so the aux root was committed — true here, the link is checked later; for a parent refusal (block-malformed,
-// coinbase-mismatch), the report's template hashes to the receipt's template_digest and step 4's parent part re-run
-// on it, the parent header and the submitted coinbase passes.
-func falseRefusalBacked(rep *snp07v1.BlockReport, c *snp07v1.ChainResult, parent *snp07v1.ChainHeader) bool {
-	if c.GetReason() == ReasonAuxRootMismatch {
-		return c.GetChain() != parent.GetChain()
-	}
-	d, err := TemplateDigest(rep.GetTemplate())
-	if err != nil || !bytes.Equal(d[:], rep.GetReceipt().GetBody().GetTemplateDigest()) || len(parent.GetHeader()) != snp02.HeaderSize {
-		return false
-	}
-	var hdr snp02.Header
-	copy(hdr[:], parent.GetHeader())
-	passes, err := ParentPasses(rep.GetTemplate(), hdr, rep.GetCoinbase())
-	return err == nil && passes
 }
 
 // VerifyBlockReport checks a block report (SNP-07 §Block report), cheapest first — tags, content, the announcer and
 // the receipt key before any signature, the signatures before any proof-of-work hash (P3R1-LAT-09):
 //
-//   - a kind:1736 with content of at most 1 MiB, exactly one p (the receipt's announcer), x tags listing exactly the
-//     receipt's chains, and one or more claims, at most one per chain, each on a chain of the receipt;
-//   - the receipt valid (VerifyReceipt) and backing each claim (backs: withheld and late never on a refused chain,
-//     late needs the block at tip_height + 1; false-refusal only on a refused chain the report disproves —
-//     falseRefusalBacked);
+//   - a kind:1736 with content of at most 1 MiB and a submission of at most MaxSubmission bytes, exactly one p (the
+//     receipt's announcer), x tags listing exactly the receipt's chains, and one or more claims of three elements,
+//     at most one per chain, each on a chain of the receipt; a claim value this reader does not know is of a newer
+//     version (P3F3-9): not counted, its backing not judged, listed in VerifiedReport.Unknown — and a report with no
+//     known claim is ErrClaimVersion (unknown-version);
+//   - the receipt valid (VerifyReceipt) and its answer backing each known claim (backs);
 //   - the event signed;
+//   - each false-refusal disproved (RefusalDisproved: the submission and template the receipt binds, the NSP's check
+//     re-run on them — hashes, so after the signatures);
 //   - each header hashing to its chain's block: the parent header when the parent is a chain of the receipt, its own
 //     work meeting its bits; and each aux chain of the receipt carrying its header and an AuxPoW proof whose parent
 //     header is the report's parent, linking the aux block to it (snp08.AuxPoW.Link), the parent's work meeting the
@@ -182,6 +175,7 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	}
 	var p []string
 	claims := map[string]string{}
+	unknown := map[string]string{}
 	xs := map[string]string{}
 	for _, t := range ev.Tags {
 		if len(t) == 0 {
@@ -194,13 +188,18 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 			}
 			p = append(p, t[1])
 		case "claim":
-			if len(t) < 3 || !knownClaim(t[2]) {
+			if len(t) < 3 {
 				return out, fmt.Errorf("%w: claim tag", ErrReport)
 			}
-			if _, dup := claims[t[1]]; dup {
+			_, dup := claims[t[1]]
+			if _, dupUnknown := unknown[t[1]]; dup || dupUnknown {
 				return out, fmt.Errorf("%w: two claims on %s", ErrReport, t[1])
 			}
-			claims[t[1]] = t[2]
+			if knownClaim(t[2]) {
+				claims[t[1]] = t[2]
+			} else {
+				unknown[t[1]] = t[2]
+			}
 		case "x":
 			if len(t) < 3 {
 				return out, fmt.Errorf("%w: x tag", ErrReport)
@@ -211,12 +210,18 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 			xs[t[1]] = t[2]
 		}
 	}
-	if len(p) != 1 || len(claims) == 0 {
+	if len(p) != 1 || len(claims)+len(unknown) == 0 {
 		return out, fmt.Errorf("%w: exactly one p and at least one claim", ErrReport)
+	}
+	if len(claims) == 0 {
+		return out, ErrClaimVersion
 	}
 	rep, err := DecodeReportContent(ev.Content)
 	if err != nil {
 		return out, err
+	}
+	if len(rep.GetSubmission()) > MaxSubmission {
+		return out, fmt.Errorf("%w: submission past %d bytes", ErrReport, MaxSubmission)
 	}
 	r := rep.GetReceipt()
 	b := r.GetBody()
@@ -243,8 +248,13 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 		if !ok {
 			return out, fmt.Errorf("%w: a claim on %s, not a chain of the receipt", ErrReport, chain)
 		}
-		if !backs(c, claim) || (claim == ClaimFalseRefusal && !falseRefusalBacked(rep, c, rep.GetParent())) {
+		if !backs(c, claim) {
 			return out, fmt.Errorf("%w: %s %s", ErrReportClaim, claim, chain)
+		}
+	}
+	for chain := range unknown {
+		if _, ok := results[chain]; !ok {
+			return out, fmt.Errorf("%w: a claim on %s, not a chain of the receipt", ErrReport, chain)
 		}
 	}
 	// The receipt: its key listed, then its signature; then the event's.
@@ -259,6 +269,12 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	pc, ok := reg.Lookup(parentChain)
 	if !ok || len(rep.GetParent().GetHeader()) != snp02.HeaderSize {
 		return out, fmt.Errorf("%w: parent header", ErrReport)
+	}
+	// The false refusals: the NSP's check re-run on the bytes the receipt binds (hashes, after the signatures).
+	for chain, claim := range claims {
+		if claim == ClaimFalseRefusal && !RefusalDisproved(rep, results[chain], reg, pc.Algorithm+"-aux") {
+			return out, fmt.Errorf("%w: %s %s", ErrReportClaim, claim, chain)
+		}
 	}
 	var parent snp02.Header
 	copy(parent[:], rep.GetParent().GetHeader())
@@ -334,7 +350,14 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 		copy(raw[:], results[chain].GetBlock())
 		out.Claims = append(out.Claims, ReportClaim{Chain: types.ChainID(chain), Block: raw, Claim: claim})
 	}
-	slices.SortFunc(out.Claims, func(x, y ReportClaim) int { return bytes.Compare([]byte(x.Chain), []byte(y.Chain)) })
+	for chain, claim := range unknown {
+		var raw [32]byte
+		copy(raw[:], results[chain].GetBlock())
+		out.Unknown = append(out.Unknown, ReportClaim{Chain: types.ChainID(chain), Block: raw, Claim: claim})
+	}
+	byChain := func(x, y ReportClaim) int { return bytes.Compare([]byte(x.Chain), []byte(y.Chain)) }
+	slices.SortFunc(out.Claims, byChain)
+	slices.SortFunc(out.Unknown, byChain)
 	return out, nil
 }
 

@@ -397,6 +397,13 @@ func genNegotiation(b *builder) {
 	}
 	feat("features: 40 names, the first 32 kept", strings.Join(many, ","), many[:32])
 	feat("features: empty header, the v1 set", "", []string{})
+	// The header reads the first 32 comma-separated elements, a skipped or repeated one counted (P3R3-EXT-02, P3F3-9).
+	feat("features: 32 malformed elements, then a name: the name is past the first 32, not granted",
+		strings.Repeat("x,", 32)+"snp07.a", []string{})
+	feat("features: 31 repeats of a name, then another: both read (32 elements)",
+		strings.Repeat("snp07.a,", 31)+"snp07.b", []string{"snp07.a", "snp07.b"})
+	feat("features: 31 empty elements, then a name: read, the 33rd not",
+		strings.Repeat(",", 31)+"snp07.a,snp07.b", []string{"snp07.a"})
 	// The signed list (P3 R2 EXT-02): each element one name, never split or trimmed; the first 32 elements read.
 	list := func(name string, l []string, want []string) {
 		b.add("negotiation", name, NegotiationInput{Row: "feature-list", List: l}, map[string]any{"reaction": want})

@@ -91,8 +91,8 @@ func CheckOf(err error) int {
 var (
 	ErrNoTarget      = errors.New("snp07: bits encode no target above zero")
 	ErrCoinbase      = errors.New("snp07: the assembled coinbase does not parse")
-	ErrCommitPlace   = errors.New("snp07: the commitment is not inside the first input's script")
-	ErrExtranonceIn  = errors.New("snp07: the extra-nonce is not inside the first input's script")
+	ErrCommitPlace   = errors.New("snp07: the commitment is not inside the first input's script, after its height push")
+	ErrExtranonceIn  = errors.New("snp07: the extra-nonce is not inside the first input's script, after its height push")
 	ErrMarker        = errors.New("snp07: FA BE 6D 6D occurs in the parent coinbase outside the commitment")
 	ErrMarkerEdge    = errors.New("snp07: the bytes beside the extra-nonce begin or end FA BE 6D 6D, so some extra-nonces form a second marker")
 	ErrTreeSize      = errors.New("snp07: tree_size is not 2^len(aux_branch), or above 2^8")
@@ -220,6 +220,13 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 	pushLen, err := checkHeightPush(parsed.FirstScript, t.Height)
 	if err != nil {
 		return VersionTerms{}, &CheckError{1, err}
+	}
+	// The commitment and the extra-nonce sit after the push, so rolling neither changes the height (P3R3-COR-04).
+	if commitAt < start+pushLen {
+		return VersionTerms{}, &CheckError{1, ErrCommitPlace}
+	}
+	if extraAt < start+pushLen {
+		return VersionTerms{}, &CheckError{1, ErrExtranonceIn}
 	}
 	if len(parsed.FirstScript)-pushLen-snp02.CommitmentSize-t.ExtranonceSize > MaxCoinbaseFree {
 		return VersionTerms{}, &CheckError{1, ErrScriptSig}

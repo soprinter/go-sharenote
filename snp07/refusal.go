@@ -310,13 +310,13 @@ func ParseFeatureList(list []string) []string {
 }
 
 // ParseFeatures reads the snp-features metadata header (SNP-07 §Negotiation): names separated by ",", each with
-// ASCII spaces and tabs around it dropped (no other character is trimmed); absent ⇒ the v1 set (empty). A name
-// outside the grammar (FeatureName) is skipped, a repeat counts once, and names past the first MaxFeatures distinct
-// ones are ignored.
+// ASCII spaces and tabs around it dropped (no other character is trimmed); absent ⇒ the v1 set (empty). Only the
+// first MaxFeatures comma-separated elements are read — a skipped or repeated one counts among them, as in the signed
+// list (ParseFeatureList, P3F3-9); a name outside the grammar (FeatureName) is skipped and a repeat counts once.
 func ParseFeatures(header string) []string {
 	var out []string
-	for _, f := range strings.Split(header, ",") {
-		if len(out) == MaxFeatures {
+	for i, f := range strings.SplitN(header, ",", MaxFeatures+1) {
+		if i == MaxFeatures {
 			break
 		}
 		if f = strings.Trim(f, " \t"); FeatureName(f) && !slices.Contains(out, f) {
