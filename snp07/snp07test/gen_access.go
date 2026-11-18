@@ -290,10 +290,23 @@ func genCredits(b *builder) {
 	late := pay(p1, t0, Version1, t0+cap1-1)
 	add("settled a cap less 1 s before: credited", CreditsInput{Versions: raise[:1], Steps: []CreditStep{late}},
 		map[string]any{"credited": true, "error": nil})
-	first, second := pay(p1, t0, Version1, t0), pay(2*p1, t0+cap1, Version1, t0+cap1)
-	add("a hash past the horizon is dropped from the account at the next credit", CreditsInput{Versions: raise[:1], Steps: []CreditStep{first, second}},
+	// P3R3-MON-02 (P3F3-6): a hash is kept the largest cap (400 d) after its settled_at, whatever the cap of the
+	// call: a cap raised later never reopens a replay.
+	maxCap := U64(400 * day)
+	first, second, third := pay(p1, t0, Version1, t0), pay(2*p1, t0+cap1, Version1, t0+cap1), pay(3*p1, t0+maxCap, Version1, t0+maxCap)
+	add("a hash is kept 400 d (the largest cap) after its settled_at, past the cap of the call, then dropped", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{first, second, third}},
 		map[string]any{"credited": true, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0}}}},
-		map[string]any{"credited": true, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0 + cap1}}}})
+		map[string]any{"credited": true, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0}, map[string]any{"settled_at": t0 + cap1}}}},
+		map[string]any{"credited": true, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0 + cap1}, map[string]any{"settled_at": t0 + maxCap}}}})
+	a1, b1 := pay(p1, t0, Version1, t0), pay(2*p1, t0+35*day, Version1, t0+35*day)
+	a2 := a1
+	a2.Now, a2.Cap = t0+36*day, 60*day
+	add("a payment credited under a 31-d cap, re-delivered 36 d later under a 60-d cap: refused duplicate (the hash outlives the cap)", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{a1, b1, a2}},
+		map[string]any{"credited": true, "seconds": 3600},
+		map[string]any{"credited": true},
+		map[string]any{"credited": false, "error": "duplicate", "held": nil, "excess": nil, "account": map[string]any{"credit_seq": 2}})
 	// Received above the zap request's amount (P3F2-5, P3R2-MON-05).
 	over := pay(p1, t0, Version1, t0)
 	over.Payment.ReceivedMsat = 3 * p1
@@ -304,6 +317,21 @@ func genCredits(b *builder) {
 	tip.Payment.ReceivedMsat = p1 + 1
 	add("received 1 msat above the invoice: the 1 msat held overpaid, not listed", CreditsInput{Versions: raise[:1],
 		Steps: []CreditStep{tip}}, map[string]any{"credited": true, "excess": map[string]any{"msat": 1, "listed": false}})
+	// P3R3-MON-01 (P3F3-6): the excess is held overpaid whatever the payment's fate: an unmappable payment (not
+	// listed: no price to weigh it by) and a whole hold too.
+	unm := pay(p1, t0, v3, t0)
+	unm.Payment.ReceivedMsat = 3 * p1
+	add("unmappable, received 3 × the invoice: held whole, the excess held overpaid (not listed), the hash taken", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{unm, unm}},
+		map[string]any{"credited": false, "error": "unmappable", "held": held("unmappable", map[string]any{"msat": p1, "whole": true, "listed": false}),
+			"excess": map[string]any{"reason": "overpaid", "msat": 2 * p1, "listed": false}, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0}}}},
+		map[string]any{"credited": false, "error": "duplicate", "held": nil, "excess": nil})
+	sup := pay(p1, t0+1201, Version1, t0+1201)
+	sup.Payment.ReceivedMsat = 2 * p1
+	add("version-superseded whole hold, received 2 × the invoice: the whole held and the excess held overpaid", CreditsInput{Versions: raise, Account: running,
+		Steps: []CreditStep{sup}},
+		map[string]any{"credited": false, "error": nil, "held": held("version-superseded", map[string]any{"msat": p1, "whole": true, "superseded_by": Version2}),
+			"excess": map[string]any{"reason": "overpaid", "msat": p1, "listed": true}})
 	short := pay(p1, t0, Version1, t0)
 	short.Payment.ReceivedMsat = p1 - 1
 	add("received below the invoice: refused received, nothing taken", CreditsInput{Versions: raise[:1],

@@ -201,7 +201,8 @@ type ZapRecord struct {
 }
 
 // PaymentRecord is a payment an account took — credited, or held whole — by its hash (SNP-07 §Crediting: a payment is
-// credited once, by payment hash). It is kept while settled_at + the cap lies ahead of the time of crediting.
+// credited once, by payment hash). It is kept while settled_at + the largest cap (MaxCapSeconds, or the call's cap
+// when larger) lies ahead of the time of crediting — never by the current cap, which the NSP may raise (P3F3-6).
 type PaymentRecord struct {
 	Hash      [32]byte `json:"hash"`
 	SettledAt uint64   `json:"settled_at"`
@@ -281,7 +282,9 @@ type CreditOutcome struct {
 // account is returned unchanged and the payment is left for the operator.
 var ErrOverflow = errors.New("snp07: a time or amount of the credit passes 2^64 - 1")
 
-// ErrUnmappable marks a payment that names no hourly version of the group (HELD_REASON_UNMAPPABLE, never sent).
+// ErrUnmappable marks a payment that names no hourly version of the group (HELD_REASON_UNMAPPABLE, never sent): held
+// whole, with its excess held overpaid like any other payment's. Unlike every other error, it comes with a changed
+// account — the payment's hash is taken — which the caller MUST store, or the payment re-delivered is held again.
 var ErrUnmappable = errors.New("snp07: the payment names no hourly version of the group")
 
 // Payment-identity refusals (P3F2-5): the account is returned unchanged and nothing is credited or held again.
@@ -299,9 +302,11 @@ var (
 // now, under the cap capSeconds. It is a pure function of its inputs; acc is not modified.
 //
 // A payment is taken once, by payment hash (P3F2-5): a hash the account holds is ErrDuplicate, a payment settled a
-// cap or more before now is ErrPaymentHorizon (the account keeps hashes only that long), each with the account
-// unchanged. Received msat above the zap request's amount is the Excess, held for refund (overpaid); below it,
-// ErrReceived.
+// cap or more before now is ErrPaymentHorizon, each with the account unchanged. The account keeps each hash until
+// MaxCapSeconds (400 d, or capSeconds when larger) after its settled_at — a fixed horizon, so a cap raised later
+// never reopens a replay (P3F3-6). Received msat above the zap request's amount is the Excess, held for refund
+// (overpaid) whatever the payment's fate — unmappable and whole holds included; below it, ErrReceived. On
+// ErrUnmappable the returned account holds the new hash and MUST be stored.
 //
 //  0. A passed next is folded first.
 //  1. Version: among the group's versions newer than e and not auto-acceptable from it, one effective earlier than
@@ -338,20 +343,24 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 		}
 	}
 	acc = acc.clone()
+	keep := max(uint64(MaxCapSeconds), capSeconds)
 	acc.Payments = slices.DeleteFunc(acc.Payments, func(r PaymentRecord) bool {
-		h, ok := add64(r.SettledAt, capSeconds)
+		h, ok := add64(r.SettledAt, keep)
 		return ok && h <= now
 	})
 	acc.Payments = append(acc.Payments, PaymentRecord{Hash: p.Hash, SettledAt: p.SettledAt})
 	acc.Ent.Fold(now)
 	out := CreditOutcome{Account: acc}
+	if x := p.ReceivedMsat - p.Msat; x > 0 {
+		out.Excess = &Held{Reason: snp07v1.HeldReason_HELD_REASON_OVERPAID, Msat: x}
+	}
 	e, ok := book.find(p.Version)
 	if !ok || !e.Hourly || e.PriceMsat == 0 {
 		out.Held = &Held{Reason: snp07v1.HeldReason_HELD_REASON_UNMAPPABLE, Msat: p.Msat, WholePayment: true}
-		return out, ErrUnmappable
+		return out, ErrUnmappable // the excess, if any, is not listed: there is no price to weigh it by
 	}
-	if x := p.ReceivedMsat - p.Msat; x > 0 {
-		out.Excess = &Held{Reason: snp07v1.HeldReason_HELD_REASON_OVERPAID, Msat: x, Listed: x >= e.PriceMsat}
+	if out.Excess != nil {
+		out.Excess.Listed = out.Excess.Msat >= e.PriceMsat
 	}
 	whole := func(reason snp07v1.HeldReason, by *Version) (CreditOutcome, error) {
 		out.Held = &Held{Reason: reason, Msat: p.Msat, SupersededBy: by, WholePayment: true, Listed: p.Msat >= e.PriceMsat}
