@@ -65,6 +65,70 @@ func Decode(s string, maxLen int) (hrp string, data []byte, ok bool) {
 	return s[:pos], data, true
 }
 
+// Words reads s as lowercase bech32 (BIP-173, not bech32m) of at most maxLen characters: a human-readable part of 1
+// or more characters 33–126 other than A–Z before the last "1", at least 6 data characters of the bech32 charset after
+// it, a bech32 checksum (constant 1) over both. It returns the hrp and the 5-bit data words without the checksum (no
+// regrouping, so any word count reads: a BOLT 11 invoice's data part).
+func Words(s string, maxLen int) (hrp string, words []byte, ok bool) {
+	if len(s) > maxLen {
+		return "", nil, false
+	}
+	pos := strings.LastIndexByte(s, '1')
+	if pos < 1 || len(s)-pos-1 < 6 {
+		return "", nil, false
+	}
+	values := make([]byte, 0, 2*pos+len(s))
+	for i := 0; i < pos; i++ {
+		if s[i] < 33 || s[i] > 126 || s[i] >= 'A' && s[i] <= 'Z' {
+			return "", nil, false
+		}
+		values = append(values, s[i]>>5)
+	}
+	values = append(values, 0)
+	for i := 0; i < pos; i++ {
+		values = append(values, s[i]&31)
+	}
+	n := len(values)
+	for i := pos + 1; i < len(s); i++ {
+		v := strings.IndexByte(charset, s[i])
+		if v < 0 {
+			return "", nil, false
+		}
+		values = append(values, byte(v))
+	}
+	if polymod(values) != 1 {
+		return "", nil, false
+	}
+	return s[:pos], values[n : len(values)-6], true
+}
+
+// Checksum is the 6 checksum words of data under hrp: bech32 (constant 1), or bech32m (constant 0x2bc830a3) when m.
+func Checksum(hrp string, data []byte, m bool) []byte {
+	values := make([]byte, 0, 2*len(hrp)+1+len(data)+6)
+	for i := 0; i < len(hrp); i++ {
+		values = append(values, hrp[i]>>5)
+	}
+	values = append(values, 0)
+	for i := 0; i < len(hrp); i++ {
+		values = append(values, hrp[i]&31)
+	}
+	values = append(values, data...)
+	values = append(values, 0, 0, 0, 0, 0, 0)
+	c := uint32(1)
+	if m {
+		c = 0x2bc830a3
+	}
+	chk := polymod(values) ^ c
+	out := make([]byte, 6)
+	for i := range out {
+		out[i] = byte(chk >> uint(5*(5-i)) & 31)
+	}
+	return out
+}
+
+// Charset is the bech32 data alphabet: word v is Charset[v].
+const Charset = charset
+
 func polymod(values []byte) uint32 {
 	gen := [5]uint32{0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3}
 	chk := uint32(1)

@@ -42,7 +42,7 @@ func owing(msat map[uint64]int64) (*ledger, []Due) {
 	l := &ledger{refs: map[string]ReceiptRef{}, owed: map[uint64]int64{}, notFinal: map[uint64]bool{}}
 	var ks []uint64
 	for k, m := range msat {
-		l.refs[rid(k)] = ReceiptRef{Offer: "o", Period: k, Final: true}
+		l.refs[rid(k)] = ReceiptRef{Offer: testOffer, Period: k, Final: true}
 		l.owed[k] = m
 		ks = append(ks, k)
 	}
@@ -79,20 +79,23 @@ func (l *ledger) Owed(s Span) *big.Int {
 func hourly(n uint64) *ledger {
 	l := &ledger{refs: map[string]ReceiptRef{}, owed: map[uint64]int64{}, notFinal: map[uint64]bool{}}
 	for k := uint64(0); k < n; k++ {
-		l.refs[rid(k)] = ReceiptRef{Offer: "o", Period: k, Final: true}
+		l.refs[rid(k)] = ReceiptRef{Offer: testOffer, Period: k, Final: true}
 		l.owed[k] = 100
 	}
 	return l
 }
 
-// serverKey is the payee's LNURL server's nostrPubkey: every test zap request's p, and the signer of its receipts.
+// serverKey is the payee's LNURL server's nostrPubkey: the signer of every test receipt.
 var serverKey = fmt.Sprintf("%064x", 0xb0b)
+
+// testOffer and otherOffer are the test ledger's offers (64 lowercase hex: a payout zap's e tag names one, P3F10-5).
+var testOffer, otherOffer = fmt.Sprintf("%064x", 0xf00), fmt.Sprintf("%064x", 0xf01)
 
 // hashOf is the test payment hash of the payment a receipt id records (one payment per receipt).
 func hashOf(receiptID string) string { return "c" + receiptID[1:] }
 
 func zapWith(amount int64, ss []Settles) *ZapRequest {
-	z := &ZapRequest{Signer: issuerKey, Payee: serverKey, AmountMsat: big.NewInt(amount), Tags: [][]string{{"payee", payeeKey}}, CreatedAt: 1000,
+	z := &ZapRequest{Signer: issuerKey, Payee: payeeKey, AmountMsat: big.NewInt(amount), Tags: [][]string{{"payee", payeeKey}, {"e", testOffer}}, CreatedAt: 1000,
 		ID: fmt.Sprintf("%064x", 0xfeed)}
 	for _, s := range ss {
 		z.Tags = append(z.Tags, s.Tag())
@@ -121,7 +124,7 @@ func paidBefore(l *ledger, periods ...uint64) []*ZapRequest {
 func paidOf(zs ...*ZapRequest) []PaidZap {
 	out := make([]PaidZap, 0, len(zs))
 	for _, z := range zs {
-		out = append(out, PaidZap{Zap: z, PaymentHash: hashOf(z.ID), ReceiptID: z.ID, ReceiptPubkey: z.Payee, ReceiptCreatedAt: z.CreatedAt})
+		out = append(out, PaidZap{Zap: z, PaymentHash: hashOf(z.ID), ReceiptID: z.ID, ReceiptPubkey: serverKey, ReceiptCreatedAt: z.CreatedAt})
 	}
 	return out
 }
@@ -248,7 +251,7 @@ func FuzzPlanSettles(f *testing.F) {
 			p += uint64(g%3) + 1 // 1: next, 2–3: a gap
 			m := int64(g>>2) % 4
 			owed = append(owed, Due{Receipt: rid(p), Period: p})
-			l.refs[rid(p)] = ReceiptRef{Offer: "o", Period: p, Final: true}
+			l.refs[rid(p)] = ReceiptRef{Offer: testOffer, Period: p, Final: true}
 			l.owed[p] = m
 			_ = i
 		}
@@ -366,21 +369,21 @@ func TestJudgePayouts(t *testing.T) {
 		{"a range over a period already paid", ss(rng(0, 4, 500)), nil, []uint64{2}, "0:already-paid"},
 		{"a range whose cut-out single was paid before: the range settles, the single is paid", ss(rng(0, 4, 400), one(2, 100)), nil, []uint64{2}, "1:already-paid"},
 		{"a period named twice", ss(one(1, 100), one(1, 100)), nil, nil, "zap"},
-		{"a part that is not final", ss(one(9, 100)), func(l *ledger) { l.refs[rid(9)] = ReceiptRef{Offer: "o", Period: 9} }, nil, "0:not-final"},
-		{"receipts of two offers", ss(one(0, 100), one(8, 100)), func(l *ledger) { l.refs[rid(8)] = ReceiptRef{Offer: "x", Period: 8, Final: true} }, nil, "zap"},
+		{"a part that is not final", ss(one(9, 100)), func(l *ledger) { l.refs[rid(9)] = ReceiptRef{Offer: testOffer, Period: 9} }, nil, "0:not-final"},
+		{"receipts of two offers", ss(one(0, 100), one(8, 100)), func(l *ledger) { l.refs[rid(8)] = ReceiptRef{Offer: otherOffer, Period: 8, Final: true} }, nil, "zap"},
 		{"an unknown receipt", ss(one(99, 1)), func(l *ledger) { delete(l.refs, rid(99)) }, nil, "0:unknown"},
 		{"an unknown receipt beside a good tag", ss(one(0, 100), one(99, 1)), func(l *ledger) { delete(l.refs, rid(99)) }, nil, "1:unknown"},
 		{"a range with an unknown end", ss(rng(0, 99, 1)), func(l *ledger) { delete(l.refs, rid(99)) }, nil, "0:unknown"},
-		{"a range with a non-final end", ss(rng(0, 9, 900)), func(l *ledger) { l.refs[rid(9)] = ReceiptRef{Offer: "o", Period: 9} }, nil, "0:not-final"},
+		{"a range with a non-final end", ss(rng(0, 9, 900)), func(l *ledger) { l.refs[rid(9)] = ReceiptRef{Offer: testOffer, Period: 9} }, nil, "0:not-final"},
 		{"a pot receipt", ss(Settles{First: rid(50), Msat: big.NewInt(445000)}), func(l *ledger) {
-			l.refs[rid(50)] = ReceiptRef{Offer: "o", Pot: true}
+			l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 			l.pot = 445000
 		}, nil, "ok"},
 		{"a pot receipt as a range end", ss(Settles{First: rid(50), Last: rid(1), Msat: big.NewInt(0)}), func(l *ledger) {
-			l.refs[rid(50)] = ReceiptRef{Offer: "o", Pot: true}
+			l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 		}, nil, "zap"},
 		{"a pot paid twice", ss(Settles{First: rid(50), Msat: big.NewInt(1)}), func(l *ledger) {
-			l.refs[rid(50)] = ReceiptRef{Offer: "o", Pot: true}
+			l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 			l.pot = 1
 		}, []uint64{1 << 63}, "0:already-paid"},
 		// COR-03: a range over a period without its final part is refused.
@@ -389,35 +392,35 @@ func TestJudgePayouts(t *testing.T) {
 		{"a range ending on a period owing nothing over a non-final period", ss(rng(0, 4, 400)), func(l *ledger) { l.notFinal[2] = true; l.owed[4] = 0 }, nil, "0:not-final"},
 		// AUD-08: two ids of one re-signed final part resolve to one period: naming both pays it twice.
 		{"two ids of one final part", ss(one(1, 100), Settles{First: rid(77), Msat: big.NewInt(100)}), func(l *ledger) {
-			l.refs[rid(77)] = ReceiptRef{Offer: "o", Period: 1, Final: true}
+			l.refs[rid(77)] = ReceiptRef{Offer: testOffer, Period: 1, Final: true}
 		}, nil, "zap"},
 		{"the other id of a period already paid", ss(Settles{First: rid(77), Msat: big.NewInt(100)}), func(l *ledger) {
-			l.refs[rid(77)] = ReceiptRef{Offer: "o", Period: 1, Final: true}
+			l.refs[rid(77)] = ReceiptRef{Offer: testOffer, Period: 1, Final: true}
 		}, []uint64{1}, "0:already-paid"},
 		// P3F6-4 (P3R6-COR-03, MON-03): a single names a period only through its final part; a non-final part names
 		// nothing — never "named twice", never cut out of a range.
 		{"a non-final part and the final part of one period", ss(one(78, 100), one(1, 100)), func(l *ledger) {
-			l.refs[rid(78)] = ReceiptRef{Offer: "o", Period: 1}
+			l.refs[rid(78)] = ReceiptRef{Offer: testOffer, Period: 1}
 		}, nil, "0:not-final"},
 		{"two non-final parts of one period beside a good tag", ss(one(0, 100), one(78, 100), one(79, 100)), func(l *ledger) {
-			l.refs[rid(78)] = ReceiptRef{Offer: "o", Period: 1}
-			l.refs[rid(79)] = ReceiptRef{Offer: "o", Period: 1}
+			l.refs[rid(78)] = ReceiptRef{Offer: testOffer, Period: 1}
+			l.refs[rid(79)] = ReceiptRef{Offer: testOffer, Period: 1}
 		}, nil, "1:not-final 2:not-final"},
 		{"a non-final single inside a range: not cut out", ss(rng(0, 4, 500), one(78, 100)), func(l *ledger) {
-			l.refs[rid(78)] = ReceiptRef{Offer: "o", Period: 2}
+			l.refs[rid(78)] = ReceiptRef{Offer: testOffer, Period: 2}
 		}, nil, "1:not-final"},
 		{"a non-final single inside a range whose msat leaves it out", ss(rng(0, 4, 400), one(78, 100)), func(l *ledger) {
-			l.refs[rid(78)] = ReceiptRef{Offer: "o", Period: 2}
+			l.refs[rid(78)] = ReceiptRef{Offer: testOffer, Period: 2}
 		}, nil, "1:not-final 0:amount"},
 		// P3F6-4 (P3R6-AUD-03): a range end named by a single tag of the zap: the zap is not in form.
 		{"a single on the range's first end", ss(rng(1, 4, 300), Settles{First: rid(77), Msat: big.NewInt(100)}), func(l *ledger) {
-			l.refs[rid(77)] = ReceiptRef{Offer: "o", Period: 1, Final: true}
+			l.refs[rid(77)] = ReceiptRef{Offer: testOffer, Period: 1, Final: true}
 		}, nil, "zap"},
 		{"a single on the range's last end", ss(rng(0, 4, 400), Settles{First: rid(77), Msat: big.NewInt(100)}), func(l *ledger) {
-			l.refs[rid(77)] = ReceiptRef{Offer: "o", Period: 4, Final: true}
+			l.refs[rid(77)] = ReceiptRef{Offer: testOffer, Period: 4, Final: true}
 		}, nil, "zap"},
 		{"a non-final single on a range end: not naming it", ss(rng(0, 4, 500), one(78, 100)), func(l *ledger) {
-			l.refs[rid(78)] = ReceiptRef{Offer: "o", Period: 4}
+			l.refs[rid(78)] = ReceiptRef{Offer: testOffer, Period: 4}
 		}, nil, "1:not-final"},
 		// COR-03: a 0-msat single tag names nothing owed; a range never ends on a period owing nothing.
 		{"a single tag of 0 msat", ss(one(0, 0)), func(l *ledger) { l.owed[0] = 0 }, nil, "zap"},
@@ -425,7 +428,7 @@ func TestJudgePayouts(t *testing.T) {
 		{"a range starting on a period owing nothing", ss(rng(0, 4, 400)), func(l *ledger) { l.owed[0] = 0 }, nil, "0:range-end"},
 		{"a range with a period owing nothing inside", ss(rng(0, 4, 400)), func(l *ledger) { l.owed[2] = 0 }, nil, "ok"},
 		{"a huge range checked by spans, not by walking", ss(rng(0, 1<<40, 1<<40+1)), func(l *ledger) {
-			l.refs[rid(1<<40)] = ReceiptRef{Offer: "o", Period: 1 << 40, Final: true}
+			l.refs[rid(1<<40)] = ReceiptRef{Offer: testOffer, Period: 1 << 40, Final: true}
 			l.owed = map[uint64]int64{}
 		}, nil, "ok"},
 	}
@@ -699,7 +702,7 @@ func FuzzJudgePayouts(f *testing.F) {
 			return
 		}
 		l := hourly(10)
-		l.refs[rid(9)] = ReceiptRef{Offer: "o", Period: 9}
+		l.refs[rid(9)] = ReceiptRef{Offer: testOffer, Period: 9}
 		first := Settles{First: rid(uint64(a % 12)), Msat: big.NewInt(ma)}
 		if b%2 == 1 {
 			first.Last = rid(uint64(b % 12))
@@ -770,7 +773,7 @@ func TestSettledSpansBisect(t *testing.T) {
 		}
 		for range 64 {
 			a := rng.Uint64N(200)
-			sp := Span{Offer: "o", From: a, To: a + rng.Uint64N(6)}
+			sp := Span{Offer: testOffer, From: a, To: a + rng.Uint64N(6)}
 			if got, want := s.has(sp), linHas(sp); got != want {
 				t.Fatalf("has(%v) = %v, linear %v (spans %v)", sp, got, want, s.spans["o"])
 			}
@@ -823,9 +826,9 @@ func BenchmarkJudgePayouts10k(b *testing.B) {
 // ends swapped. P3R7-COR-03: a range with one end a pot and the other not held is judged at tag level (unknown).
 func TestRangeEndThroughANonFinalPart(t *testing.T) {
 	l := hourly(6)
-	l.refs[rid(60)] = ReceiptRef{Offer: "o", Period: 2}
-	l.refs[rid(61)] = ReceiptRef{Offer: "o", Period: 5}
-	l.refs[rid(50)] = ReceiptRef{Offer: "o", Pot: true}
+	l.refs[rid(60)] = ReceiptRef{Offer: testOffer, Period: 2}
+	l.refs[rid(61)] = ReceiptRef{Offer: testOffer, Period: 5}
+	l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 	l.pot = 445000
 	for name, c := range map[string]struct {
 		ss   []Settles

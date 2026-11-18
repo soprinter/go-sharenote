@@ -15,6 +15,23 @@ an earlier one gave: a CLI that exits non-zero on a file (no outcomes defined fo
 as `FAILED: <file> (<sdk>)` and counts as a mismatch of that file; the last line names every mismatched file. A CLI
 never skips a vector file: each one defines outcomes for every file of `testdata/vectors` and `testdata/vectors-p3`.
 
+## Differential fuzz of receipt reading
+
+[`fuzz-receipts.sh`](./fuzz-receipts.sh) (P3F10-8, E-CROSS-31) runs the same three CLIs over random vector files that
+[`genreceipts`](./genreceipts) writes: bolt11 strings (`bolt11` cases) — half good invoices at random amounts and
+field layouts, half built from currencies, digits and multipliers at the grammar's edges, any field types and sizes,
+bech32m checksums, upper case, cut or one-character-mutated strings, lengths at the 7089 cap — and signed zap
+receipts carrying them (`zap_receipt` cases) with `lnurl`, `e`, `P`, `nonce` and signature-case edits. Each case's
+`expect` is go-sharenote's reading, so a round's file is also a vector file. Any difference fails the round and keeps
+its file; each round prints its seed:
+
+```
+scripts/parity/fuzz-receipts.sh                       # 5 rounds of 2000 cases, seeds from the time
+SEED=1731000000 ROUNDS=1 N=2000 scripts/parity/fuzz-receipts.sh   # one round again
+```
+
+The P3 gate runs it with `run.sh`, with the same `JS_DIR`, `PY_DIR` and `PYTHON`.
+
 ## Running
 
 The three repositories must be checked out side by side, with their dependencies installed:
@@ -333,13 +350,14 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 | `canonical` | `event` | `serialization` (the canonical zap-request JSON), `description_hash`; both `null` when it has none |
 | `zap_request` | `event` | `valid`, `error` — as a payee counts it |
 | `check_invoice` | `zap_request`, `server` (`min_sendable`, `max_sendable`, `allows_nostr`, `nostr_pubkey`), `invoice` (`amount` or `null`, `description_hash`, `network`, `payment_hash`), `network`, `tried` (the payment hashes the payer already paid or tried, P3F9-2) | `pay`, `error` — `server` and `invoice` are harness inputs (what the LNURL server and the decoded invoice said): their numbers are canonical decimals and `description_hash` 64 lowercase hex, else every CLI fails the file (P3 R1 PAR-06) |
-| `zap_receipt` | `receipt` (a `kind:9735` event) | `paid` — the payment as a `judge_payouts` `zaps` entry, or `null` — and `error` — `null`, or `receipt-invalid` (P3F9-1: the full NIP-57 read, `snp05.ReadZapReceipt`) |
+| `zap_receipt` | `receipt` (a `kind:9735` event) | `paid` — the payment as a `judge_payouts` `zaps` entry, or `null` — and `error` — `null`, or `receipt-invalid` (P3F9-1, P3F10: `snp05.ReadZapReceipt`; no `lnurl` tag, the bolt11 by the grammar) |
+| `bolt11` | `bolt11` (a string) | `amount_msat` — the decimal msat, `null` without an amount — and `payment_hash` — 64 lowercase hex; both `null` when it does not read (P3F10-2: `snp05.ReadBolt11`, SNP-05 §Settling, Reading the `bolt11`) |
 | `part` | `offer`, `receipt` | `malformed` |
 | `audit_period` | `offer`, `parts`, `found` (`record`, `created_at`, `minted`) | `findings` — per part, in part order, the finding kinds sorted (`["consistent"]` when none) |
 | `equivocation` | `offer`, `pair` | `equivocates` |
 | `plan_settles` | `owed` (`receipt`, `period`, oldest first; the msat is the ledger's, P3F9-4), `sent` (the issuer's own wallet payments, P3F8-1: `id`, `created_at`, `signer`, `p`, `amount`, `tags` of the zap request, `payment_hash`, `state` — `settled`, `pending`, `failed` —, `settled_at`), and the ledger as `judge_payouts` | `tags` — the settles tags (`[]` when nothing is open: no error, P3F9-5), `rest` — the periods left; or only `error`: `sent` when the books are not a wallet's (a hash twice or not hex, an unknown state, a settle time past 2^53 − 1), `settles` when the due list is not the ledger's (a due receipt not a held final part of one offer, not ascending, a pot owing no msat) |
 | `plan_ln_periods` | `ln_due` (`[offer, start, end, msat]` as strings, ascending), `sent` (as above), `issuer`, `guest`, `ln_owed` | `periods` — the 24 oldest open periods (`[offer, start, end, msat]`, start and end numbers), `rest` — the others; both `[]` when nothing is open; or only `error` (`sent`, `settles`) when the input is refused |
-| `judge_payouts` | `zaps` (`id`, `created_at`, `signer`, `p`, `amount`, `tags`, `payment_hash`, `receipt_id`, `receipt_pubkey`, `receipt_created_at`, in any order), `issuer`, `payee`, `receipts` (id → `offer`, `pot`, `period`, `final`), `period_owed`, `pot_owed`, `not_final`, `server_keys` (the payee's LNURL-pay server keys, P3F9-1) | `verdicts` — one per payment: those whose receipt `created_at` is at most 2^53 − 1 in the payment order (`receipt_created_at`, then `receipt_id`; P3F7-4), then the others by `receipt_id` (P3F8-2): `id`, `receipt_id`, `receipt` (`null`, or why the receipt does not count: `created-at-range`, `payment-hash`, `receipt-signer` — not one of `server_keys`, or not the zap request's `p` —, `receipt-duplicate` — not the first of its `payment_hash`), `ok`, `spans` (`[pot, from, to]`, single tags first), `refused` (`[index, reason]`), `paid_msat`; `paid_msat` — their sum |
+| `judge_payouts` | `zaps` (`id`, `created_at`, `signer`, `p`, `amount`, `tags`, `payment_hash`, `receipt_id`, `receipt_pubkey`, `receipt_created_at`, in any order), `issuer`, `payee`, `receipts` (id → `offer`, `pot`, `period`, `final`), `period_owed`, `pot_owed`, `not_final`, `server_keys` (the payee's LNURL-pay server keys, P3F9-1) | `verdicts` — one per payment: those whose receipt `created_at` is at most 2^53 − 1 in the payment order (`receipt_created_at`, then `receipt_id`; P3F7-4), then the others by `receipt_id` (P3F8-2): `id`, `receipt_id`, `receipt` (`null`, or why the receipt does not count: `created-at-range`, `payment-hash`, `receipt-signer` — not one of `server_keys` (P3F10-4: `p` is never judged) —, `receipt-duplicate` — not the first of its `payment_hash`), `ok`, `spans` (`[pot, from, to]`, single tags first), `refused` (`[index, reason]`), `paid_msat`; `paid_msat` — their sum |
 | `judge_ln_payouts` | `zaps` (as above), `issuer`, `guest`, `ln_owed` (`[offer, start, end, msat]`), `server_keys` | `verdicts` — as above with `periods` (`[offer, start, end, msat]`) for `spans`; `paid_msat` |
 | `quote` | `order`, `quote`, `announcement`, `now`, `margin`, `paid_before` | `pay`, `reason` |
 | `where_to_pay` | `announcement`, `pay` (or `null`) | `address`, `relays` — `null` each when nowhere |

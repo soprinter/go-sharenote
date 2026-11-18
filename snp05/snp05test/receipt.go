@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip57"
 	"github.com/ohstr/nmilat/nip57/bolt11"
+	"github.com/soprinter/go-sharenote/v3/internal/bech32"
 	"github.com/soprinter/go-sharenote/v3/snp05"
 )
 
@@ -104,4 +106,74 @@ func (r Receipt) Event() nip01.Event {
 		panic(err)
 	}
 	return ev
+}
+
+// Field is one tagged field of a raw bolt11 (Raw): its type word (p = 1, h = 23, x = 6, …) and its data words.
+type Field struct {
+	Type byte
+	Data []byte
+}
+
+// Words regroups bytes into 5-bit words, the last one zero-padded.
+func Words(b []byte) []byte {
+	var out []byte
+	acc, bits := 0, 0
+	for _, x := range b {
+		acc = acc<<8 | int(x)
+		bits += 8
+		for bits >= 5 {
+			bits -= 5
+			out = append(out, byte(acc>>bits&31))
+		}
+		acc &= 1<<bits - 1
+	}
+	if bits > 0 {
+		out = append(out, byte(acc<<(5-bits)&31))
+	}
+	return out
+}
+
+// HashField is a 52-word field of type typ holding h (p: a payment hash, h: a description hash).
+func HashField(typ byte, h [32]byte) Field { return Field{Type: typ, Data: Words(h[:])} }
+
+// Timestamp is the 7 words of the timestamp InvoiceTime.
+func Timestamp() []byte {
+	var w []byte
+	for i := 6; i >= 0; i-- {
+		w = append(w, byte(uint64(InvoiceTime)>>(5*i)&31))
+	}
+	return w
+}
+
+// FieldWords is the words of fields: each its type, 2 length words and its data.
+func FieldWords(fields ...Field) []byte {
+	var w []byte
+	for _, f := range fields {
+		w = append(w, f.Type, byte(len(f.Data)>>5&31), byte(len(f.Data)&31))
+		w = append(w, f.Data...)
+	}
+	return w
+}
+
+// Raw writes a bolt11 from its parts for the reader's grammar (SNP-05 §Settling, P3F10-2): hrp, the timestamp, the
+// fields, 104 signature words (sig, or zeros when nil — a reader never checks it) and a bech32 checksum, bech32m when
+// m. Nothing is validated: a test writes any invoice with it.
+func Raw(hrp string, fields []Field, sig []byte, m bool) string {
+	if sig == nil {
+		sig = make([]byte, 104)
+	}
+	w := append(append(Timestamp(), FieldWords(fields...)...), sig...)
+	return Encode(hrp, w, m)
+}
+
+// Encode writes data words under hrp with a bech32 checksum (bech32m when m): any data part, a broken one included.
+func Encode(hrp string, words []byte, m bool) string {
+	w := append(append([]byte{}, words...), bech32.Checksum(hrp, words, m)...)
+	var sb strings.Builder
+	sb.WriteString(hrp)
+	sb.WriteByte('1')
+	for _, v := range w {
+		sb.WriteByte(bech32.Charset[v])
+	}
+	return sb.String()
 }

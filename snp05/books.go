@@ -76,7 +76,8 @@ func walletOrder(sent []Sent) ([]int, error) {
 
 // named is every span a pending payout zap names, for the issuer's books: a single tag's receipt (its pot or its
 // period), a range's periods from end to end. A zap that settles nothing whatever its outcome — not the issuer's,
-// not the payee's, or its settles tags not in form — names nothing.
+// not the payee's, its settles tags not in form, or without its one e tag naming the offer of the receipts it names
+// (P3F10-5) — names nothing.
 func named(z *ZapRequest, l Ledger) []Span {
 	if z.Signer == "" || z.Signer != l.Issuer() {
 		return nil
@@ -87,6 +88,17 @@ func named(z *ZapRequest, l Ledger) []Span {
 	ss, err := ParseSettles(z.Tags, z.AmountMsat)
 	if err != nil {
 		return nil
+	}
+	offer, err := payoutOffer(z.Tags)
+	if err != nil {
+		return nil
+	}
+	for _, s := range ss {
+		for _, id := range []string{s.First, s.Last} {
+			if r, ok := l.Receipt(id); id != "" && ok && r.Offer != offer {
+				return nil // refused whole whatever its outcome (P3F10-5)
+			}
+		}
 	}
 	var out []Span
 	for _, s := range ss {

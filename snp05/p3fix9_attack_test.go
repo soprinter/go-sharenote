@@ -22,6 +22,9 @@ const issuerSK, payeeSK, serverSK, server2SK, strangerSK = 0x155e, 0xa11ce, 0xb0
 
 var pubs = map[uint64]string{}
 
+// testOffer is the test books' offer (P3F10-5: a payout zap's e tag names it).
+var testOffer = fmt.Sprintf("%064x", 0xf00)
+
 // pub is the x-only public key of n (memoized: a ledger asks for its issuer on every zap it judges).
 func pub(n uint64) string {
 	if p, ok := pubs[n]; ok {
@@ -66,7 +69,7 @@ func (b *books) Owed(s snp05.Span) *big.Int {
 func (b *books) Receipt(id string) (snp05.ReceiptRef, bool) {
 	for k := range b.n {
 		if rid(k) == id {
-			return snp05.ReceiptRef{Offer: "o", Period: k, Final: true}, true
+			return snp05.ReceiptRef{Offer: testOffer, Period: k, Final: true}, true
 		}
 	}
 	return snp05.ReceiptRef{}, false
@@ -76,7 +79,7 @@ func (b *books) Receipt(id string) (snp05.ReceiptRef, bool) {
 func request(t testing.TB, signer uint64, p string, at uint64, ss ...snp05.Settles) nip01.Event {
 	t.Helper()
 	z := &snp05.ZapRequest{Payee: p, AmountMsat: new(big.Int), Relays: []string{"wss://relay.example.com"}, CreatedAt: at,
-		Tags: [][]string{{"payee", pub(payeeSK)}}}
+		Tags: [][]string{{"payee", pub(payeeSK)}, {"e", testOffer}}}
 	for _, s := range ss {
 		z.AmountMsat.Add(z.AmountMsat, s.Msat)
 		z.Tags = append(z.Tags, s.Tag())
@@ -108,13 +111,13 @@ func read(t testing.TB, r snp05test.Receipt) snp05.PaidZap {
 // P3F9-1 (P3R9-AUD-02, EXT-03): a zap receipt counts only after the full NIP-57 read. The server's own receipt reads,
 // with every field of its PaidZap from the event; every forgery or ambiguity is receipt-invalid.
 func TestReadZapReceipt(t *testing.T) {
-	zr := request(t, issuerSK, pub(serverSK), 1700000000, single(0, 100))
+	zr := request(t, issuerSK, pub(payeeSK), 1700000000, single(0, 100))
 	good := snp05test.Receipt{Request: zr, ServerKey: serverSK, PaymentHash: hash(1), CreatedAt: 1700000005}
 	pz := read(t, good)
 	ev := good.Event()
 	h := hash(1)
 	if pz.ReceiptID != ev.ID || pz.ReceiptPubkey != pub(serverSK) || pz.ReceiptCreatedAt != 1700000005 ||
-		pz.PaymentHash != fmt.Sprintf("%x", h[:]) || pz.Zap.ID != zr.ID || pz.Zap.Signer != pub(issuerSK) || pz.Zap.Payee != pub(serverSK) {
+		pz.PaymentHash != fmt.Sprintf("%x", h[:]) || pz.Zap.ID != zr.ID || pz.Zap.Signer != pub(issuerSK) || pz.Zap.Payee != pub(payeeSK) {
 		t.Fatalf("%+v", pz)
 	}
 	// Any feature bit is read: two readers knowing different features must agree.
@@ -125,7 +128,7 @@ func TestReadZapReceipt(t *testing.T) {
 	pretty, _ := json.MarshalIndent(zr, "", " ")
 	canonB, _ := snp05.CanonicalZapRequest(&zr)
 	canon := string(canonB)
-	other := request(t, issuerSK, pub(serverSK), 1700000001, single(1, 100))
+	other := request(t, issuerSK, pub(payeeSK), 1700000001, single(1, 100))
 	otherCanon, _ := snp05.CanonicalZapRequest(&other)
 	unsigned := zr
 	unsigned.Sig = strings.Repeat("0", 128)
@@ -147,8 +150,6 @@ func TestReadZapReceipt(t *testing.T) {
 		})},
 		"a nonce tag on the receipt":                               {Tags: edit(func(ts [][]string) [][]string { return append(ts, []string{"nonce", "1", "0"}) })},
 		"the description pretty-printed (not the canonical bytes)": {Description: string(pretty), HashOf: string(pretty)},
-		"the description another zap request than the invoice's":   {Description: string(otherCanon), HashOf: canon},
-		"the invoice's h over other bytes":                         {HashOf: "x"},
 		"the description a request with a bad signature":           {Description: string(unsignedJSON)},
 		"the invoice 1 msat short":                                 {AmountMsat: 99},
 		"a bolt11 that does not decode":                            {Bolt11: "lnbc1notaninvoice"},
@@ -158,6 +159,16 @@ func TestReadZapReceipt(t *testing.T) {
 		if _, err := snp05.ReadZapReceipt(&ev); !errors.Is(err, snp05.ErrReceiptInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// P3F10-2: the invoice's description hash is not read: a receipt whose h hashes other bytes, or another request,
+	// reads (its description's request is the payment's).
+	for name, r := range map[string]snp05test.Receipt{
+		"the description another zap request than the invoice's": {Description: string(otherCanon), HashOf: canon},
+		"the invoice's h over other bytes":                       {HashOf: "x"},
+	} {
+		r.Request, r.ServerKey, r.PaymentHash, r.CreatedAt = zr, serverSK, hash(1), 1700000005
+		read(t, r)
+		_ = name
 	}
 	// A request carrying a nonce tag: never read (NIP-13 is never taken on either event).
 	n := snp05test.Receipt{Request: withNonce, ServerKey: serverSK, PaymentHash: hash(1), CreatedAt: 5}
@@ -390,7 +401,7 @@ func TestPlanSettlesScale(t *testing.T) {
 	sent := make([]snp05.Sent, 0, n)
 	for k := range uint64(n) {
 		z := &snp05.ZapRequest{Signer: pub(issuerSK), Payee: pub(serverSK), ID: fmt.Sprintf("%064x", k+1), AmountMsat: big.NewInt(100),
-			Tags: [][]string{{"payee", pub(payeeSK)}, single(k, 100).Tag()}}
+			Tags: [][]string{{"payee", pub(payeeSK)}, {"e", testOffer}, single(k, 100).Tag()}}
 		sent = append(sent, snp05.Sent{Zap: z, PaymentHash: fmt.Sprintf("%064x", 0x10000000+k), State: snp05.SentSettled, SettledAt: 1000 + k})
 	}
 	l.servers = nil
@@ -418,7 +429,7 @@ type indexed struct {
 
 func (x *indexed) Receipt(id string) (snp05.ReceiptRef, bool) {
 	k, ok := x.ids[id]
-	return snp05.ReceiptRef{Offer: "o", Period: k, Final: true}, ok
+	return snp05.ReceiptRef{Offer: testOffer, Period: k, Final: true}, ok
 }
 
 func (x *indexed) Owed(s snp05.Span) *big.Int { return big.NewInt(int64(s.To-s.From+1) * 100) }

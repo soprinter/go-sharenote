@@ -45,3 +45,45 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// Words reads lowercase bech32 only (P3F10-2): a bech32m checksum, upper case, a string past maxLen and a data part
+// under 6 characters are refused; what Checksum writes reads back.
+func TestWords(t *testing.T) {
+	data := []byte{0, 1, 2, 31, 30}
+	enc := func(m bool) string {
+		var sb strings.Builder
+		sb.WriteString("lnbc1n1")
+		for _, v := range append(append([]byte{}, data...), Checksum("lnbc1n", data, m)...) {
+			sb.WriteByte(Charset[v])
+		}
+		return sb.String()
+	}
+	hrp, w, ok := Words(enc(false), 100)
+	if !ok || hrp != "lnbc1n" || string(w) != string(data) {
+		t.Fatal(hrp, w, ok)
+	}
+	for name, s := range map[string]string{"bech32m": enc(true), "upper case": strings.ToUpper(enc(false)), "past maxLen": enc(false) + strings.Repeat("q", 100),
+		"no separator": "lnbc", "short data": "a1qqqqq"} {
+		if _, _, ok := Words(s, 100); ok {
+			t.Errorf("%s read", name)
+		}
+	}
+}
+
+// FuzzWords: Words never panics, and what it reads is the hrp and words Checksum would close.
+func FuzzWords(f *testing.F) {
+	f.Add("lnbc1n1qqqqqq")
+	f.Add("a12uel5l")
+	f.Fuzz(func(t *testing.T, s string) {
+		hrp, w, ok := Words(s, 4096)
+		if !ok {
+			return
+		}
+		c := Checksum(hrp, w, false)
+		for i, v := range c {
+			if Charset[v] != s[len(s)-6+i] {
+				t.Fatalf("%q", s)
+			}
+		}
+	})
+}
