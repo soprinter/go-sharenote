@@ -390,14 +390,42 @@ func readerOrder(paid []PaidZap, l readers) ([]int, []error) {
 
 // settled is what the good tags judged so far settled: per offer, its pot and its spans of periods. The spans of one
 // offer are disjoint — a span is added only once has found it free, and one zap's spans never overlap (its singles
-// name distinct periods, its range is cut around them) — so they are kept sorted by From and searched in O(log n)
-// (P3F7-8): judging n payments costs O(n log n), never O(n²).
+// name distinct periods, its range is cut around them) — so they are kept sorted by From, in a chunked list
+// (spanSet, P3F10-6): a lookup is two binary searches and an insert moves at most one block, whatever order the
+// payments settle the periods in (newest first included), so judging n payments never costs O(n²).
 type settled struct {
 	pot   map[string]bool
-	spans map[string][]Span
+	spans map[string]*spanSet
 }
 
-func newSettled() *settled { return &settled{pot: map[string]bool{}, spans: map[string][]Span{}} }
+func newSettled() *settled { return &settled{pot: map[string]bool{}, spans: map[string]*spanSet{}} }
+
+func (s *settled) has(sp Span) bool {
+	if sp.Pot {
+		return s.pot[sp.Offer]
+	}
+	return s.spans[sp.Offer].overlaps(sp)
+}
+
+func (s *settled) add(sp Span) {
+	if sp.Pot {
+		s.pot[sp.Offer] = true
+		return
+	}
+	set := s.spans[sp.Offer]
+	if set == nil {
+		set = &spanSet{}
+		s.spans[sp.Offer] = set
+	}
+	set.insert(sp)
+}
+
+// spanBlock is the most spans a spanSet block holds; a full block splits in two.
+const spanBlock = 512
+
+// spanSet is one offer's disjoint spans, sorted by From (and so by To), in blocks of at most spanBlock spans, every
+// block non-empty. insert costs O(spanBlock + n/spanBlock), a lookup O(log n).
+type spanSet struct{ blocks [][]Span }
 
 // at is the index of the first span of xs whose To is at least from.
 func at(xs []Span, from uint64) int {
@@ -410,22 +438,62 @@ func at(xs []Span, from uint64) int {
 	return i
 }
 
-func (s *settled) has(sp Span) bool {
-	if sp.Pot {
-		return s.pot[sp.Offer]
+// find returns the block holding the first span whose To is at least from, and its index in that block; b is
+// len(blocks) when there is none.
+func (s *spanSet) find(from uint64) (b, i int) {
+	b, _ = slices.BinarySearchFunc(s.blocks, from, func(x []Span, from uint64) int {
+		if x[len(x)-1].To < from {
+			return -1
+		}
+		return 1
+	})
+	if b == len(s.blocks) {
+		return b, 0
 	}
-	xs := s.spans[sp.Offer]
-	i := at(xs, sp.From)
-	return i < len(xs) && xs[i].From <= sp.To
+	return b, at(s.blocks[b], from)
 }
 
-func (s *settled) add(sp Span) {
-	if sp.Pot {
-		s.pot[sp.Offer] = true
+// overlaps reports whether a span of s shares a period with sp (a nil set holds none).
+func (s *spanSet) overlaps(sp Span) bool {
+	if s == nil {
+		return false
+	}
+	b, i := s.find(sp.From)
+	return b < len(s.blocks) && s.blocks[b][i].From <= sp.To
+}
+
+// insert adds sp, which overlaps no span of s, at its sorted place.
+func (s *spanSet) insert(sp Span) {
+	b, i := s.find(sp.From)
+	if b == len(s.blocks) {
+		if b == 0 || len(s.blocks[b-1]) == spanBlock {
+			s.blocks = append(s.blocks, make([]Span, 0, spanBlock))
+		}
+		b = len(s.blocks) - 1
+		i = len(s.blocks[b])
+	}
+	blk := slices.Insert(s.blocks[b], i, sp)
+	if len(blk) <= spanBlock {
+		s.blocks[b] = blk
 		return
 	}
-	xs := s.spans[sp.Offer]
-	s.spans[sp.Offer] = slices.Insert(xs, at(xs, sp.From), sp)
+	half := len(blk) / 2
+	lo := append(make([]Span, 0, spanBlock), blk[:half]...)
+	hi := append(make([]Span, 0, spanBlock), blk[half:]...)
+	s.blocks[b] = lo
+	s.blocks = slices.Insert(s.blocks, b+1, hi)
+}
+
+// all returns the spans of s in order.
+func (s *spanSet) all() []Span {
+	if s == nil {
+		return nil
+	}
+	var out []Span
+	for _, blk := range s.blocks {
+		out = append(out, blk...)
+	}
+	return out
 }
 
 // judgeInOrder judges zaps in the order given against what the good tags of the zaps before each settled, adding

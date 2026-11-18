@@ -753,12 +753,17 @@ func FuzzJudgePayouts(f *testing.F) {
 	})
 }
 
-// P3F7-8 (P3R7-LAT-01): the settled spans are kept sorted and searched by bisection; has agrees with a linear scan on
-// random disjoint histories, and judging 10 000 one-period payouts is O(n log n).
+// P3F7-8 (P3R7-LAT-01), P3F10-6 (P3R10-LAT-02): the settled spans are kept sorted in a chunked list and searched by
+// bisection; has agrees with a linear scan on random disjoint histories, small ones and ones that split blocks many
+// times, and every block stays non-empty, at most spanBlock long and in order.
 func TestSettledSpansBisect(t *testing.T) {
 	rng := rand.New(rand.NewPCG(7, 8))
-	for range 200 {
-		s := &settled{pot: map[string]bool{}, spans: map[string][]Span{}}
+	for round := range 220 {
+		s := newSettled()
+		inserts, width := 64, uint64(200)
+		if round >= 200 { // past spanBlock: blocks split, inserts land in the first, middle and last blocks
+			inserts, width = 6000, 40000
+		}
 		var lin []Span
 		linHas := func(sp Span) bool {
 			for _, x := range lin {
@@ -768,20 +773,68 @@ func TestSettledSpansBisect(t *testing.T) {
 			}
 			return false
 		}
-		for range 64 {
-			a := rng.Uint64N(200)
+		for k := range inserts {
+			a := rng.Uint64N(width)
 			sp := Span{Offer: "o", From: a, To: a + rng.Uint64N(6)}
-			if got, want := s.has(sp), linHas(sp); got != want {
-				t.Fatalf("has(%v) = %v, linear %v (spans %v)", sp, got, want, s.spans["o"])
+			if k%7 == 0 || inserts == 64 {
+				if got, want := s.has(sp), linHas(sp); got != want {
+					t.Fatalf("has(%v) = %v, linear %v (spans %v)", sp, got, want, s.spans["o"].all())
+				}
 			}
 			if !linHas(sp) {
 				s.add(sp)
 				lin = append(lin, sp)
 			}
 		}
-		if !slices.IsSortedFunc(s.spans["o"], func(a, b Span) int { return cmp.Compare(a.From, b.From) }) {
-			t.Fatal("spans not sorted")
+		set := s.spans["o"]
+		for _, blk := range set.blocks {
+			if len(blk) == 0 || len(blk) > spanBlock {
+				t.Fatalf("block of %d spans", len(blk))
+			}
 		}
+		all := set.all()
+		if len(all) != len(lin) || !slices.IsSortedFunc(all, func(a, b Span) int { return cmp.Compare(a.From, b.From) }) {
+			t.Fatal("spans not sorted, or lost")
+		}
+		if round >= 200 && len(set.blocks) < 2 {
+			t.Fatalf("no split at %d spans", len(all))
+		}
+	}
+	if newSettled().has(Span{Offer: "none", From: 1, To: 1}) {
+		t.Fatal("an unknown offer has a span")
+	}
+}
+
+// P3F10-6 (P3R10-LAT-02): the issuer picks the order its payments settle periods in, so judging stays near-linear
+// when every payment settles a period older than all before it (each insert at the front): doubling n from 40 000 to
+// 80 000 must not quadruple the time (the single sorted slice took 42× from 10k to 80k). The best of three runs of
+// each size is compared, so a busy host slows both alike.
+func TestJudgePayoutsNewestFirstDoubling(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scale test")
+	}
+	best := func(n uint64) time.Duration {
+		ps, l := onePeriodPayouts(n)
+		for k := range ps {
+			ps[k].ReceiptCreatedAt = 1000 + n - 1 - uint64(k) // the newest period settled first
+		}
+		b := time.Duration(1 << 62)
+		for range 3 {
+			start := time.Now()
+			vs := JudgePayouts(ps, l)
+			b = min(b, time.Since(start))
+			for i, v := range vs {
+				if v.Err != nil || len(v.Refused) != 0 || len(v.Spans) != 1 || v.Spans[0].From != n-1-uint64(i) {
+					t.Fatalf("n %d payout %d: %+v", n, i, v)
+				}
+			}
+		}
+		return b
+	}
+	small, large := best(40000), best(80000)
+	t.Logf("newest first: 40k %v, 80k %v", small, large)
+	if ratio := float64(large) / float64(small); ratio > 3.2 {
+		t.Fatalf("newest first: 40k in %v, 80k in %v (×%.1f, quadratic is ×4)", small, large, ratio)
 	}
 }
 
