@@ -116,3 +116,10 @@ var ErrCreatedAtRange = evt.ErrCreatedAt
 // Every typed reader of the SDK takes a *nip01.Event: an event from a relay or any other wire is read here first,
 // from its text, never taken from a lenient decoder (one that folds key case or keeps the last of two keys).
 func ReadEvent(text []byte) (nip01.Event, error) { return evt.Read(text) }
+
+// ReadPlaintext reads a seal or rumor from a NIP-44 plaintext (SNP-01 §Reading JSON, P3F4-10): ReadEvent, and then a
+// content or tag element holding U+FFFD — as bytes, as the escape \ufffd or as an unpaired surrogate escape — makes it
+// ErrMalformedEvent, before the created_at bound. A remote signer (NIP-46) returns a plaintext it already decoded with
+// its own replacement policy, so a U+FFFD may stand for invalid bytes: dropping every such text makes every reader,
+// local key or remote signer, drop the same wraps. snp08.UnwrapWith reads both layers with it.
+func ReadPlaintext(text []byte) (nip01.Event, error) { return evt.ReadPlaintext(text) }

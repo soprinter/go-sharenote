@@ -25,7 +25,10 @@ func snp01EventsFile() *file {
 		"event_read (SNP-01 §Reading an event): event texts every reader classifies alike — malformed (keys in another case, " +
 		"twice or unknown; numbers with a fraction, exponent, sign or leading zero; kind past 65535; tags null or missing; " +
 		"upper-case hex), created-at-range (created_at at or past 2^53, up to and past 2^64: no id computed), or ok with " +
-		"the id, the content read and whether it verifies (empty tags included)."}
+		"the id, the content read and whether it verifies (empty tags included). " +
+		"plaintext_read (SNP-01 §Reading JSON, P3F4-10): a gift wrap's seal or rumor plaintext as bytes (event_hex), " +
+		"read like event_read, and malformed when any string holds U+FFFD — raw, as an escape in either case, or as an " +
+		"unpaired surrogate escape — before the created_at bound."}
 	pk := pub(aliceSK)
 	// ser writes the NIP-01 serialization by the rule, from the decoded strings.
 	esc := func(s string) string {

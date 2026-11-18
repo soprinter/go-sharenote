@@ -194,10 +194,13 @@ func IsLightningAddress(s string) bool {
 }
 
 // IsDomain reports whether s is a lowercase DNS name of at least two dot-joined labels, each 1 to 63 bytes of
-// letters, digits and inner hyphens, the whole at most 253 bytes. Internationalized names are given in their A-label
-// (xn--) form.
+// letters, digits and inner hyphens, the whole at most 253 bytes, whose last label is neither all digits nor 0x and
+// hex digits (SNP-04 §Username, P3F4-6): a NIP-05 or Lightning-address domain is a name, never an IP address — not a
+// dotted quad, and not one of the shorthand forms a WHATWG URL parser or inet_aton reads as one (0x7f.1, example.123),
+// which other readers would dial as an internal address. Internationalized names are given in their A-label (xn--)
+// form.
 func IsDomain(s string) bool {
-	if len(s) == 0 || len(s) > 253 {
+	if len(s) == 0 || len(s) > 253 || endsInNumber(s) {
 		return false
 	}
 	labels := strings.Split(s, ".")

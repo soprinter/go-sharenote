@@ -245,6 +245,17 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return obj{"read": code}, nil
 		}
 		return obj{"read": "ok", "id": evt.ID(&ev), "content": ev.Content, "valid": evt.CheckSigned(&ev) == nil}, nil
+	case "plaintext_read":
+		// A seal or rumor plaintext as its bytes (P3F4-10): event_read's outcome, U+FFFD in any string malformed.
+		text, err := hex.DecodeString(c.EventHex)
+		if err != nil {
+			return nil, err
+		}
+		ev, err := snp01.ReadPlaintext(text)
+		if code := evt.ReadCode(err); code != "" {
+			return obj{"read": code}, nil
+		}
+		return obj{"read": "ok", "id": evt.ID(&ev), "content": ev.Content, "valid": evt.CheckSigned(&ev) == nil}, nil
 	case "event_verify":
 		// An event given as an object (P3R3-ATT-03, PAR-05): Go holds no object with other keys, so it reads the
 		// object's JSON text strictly, then verifies it.
@@ -574,13 +585,13 @@ func p3Outcome(c *p3Case) (obj, error) {
 		l := &p3Ledger{c: c}
 		spans, err := snp05.CheckPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, l)
 		if err != nil {
-			return obj{"ok": false, "spans": nil}, nil
+			return obj{"ok": false, "spans": nil, "paid_msat": "0"}, nil
 		}
 		ss := []any{}
 		for _, s := range spans {
 			ss = append(ss, []any{s.Pot, s.From, s.To})
 		}
-		return obj{"ok": true, "spans": ss}, nil
+		return obj{"ok": true, "spans": ss, "paid_msat": snp05.PaidMsat(l, spans).String()}, nil
 	case "ln_payout":
 		amount, err := bigOf(c.Amount)
 		if err != nil {
@@ -588,13 +599,13 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		ps, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, c.Guest, &p3LnLedger{c: c})
 		if err != nil {
-			return obj{"ok": false, "periods": nil}, nil
+			return obj{"ok": false, "periods": nil, "paid_msat": "0"}, nil
 		}
 		out := []any{}
 		for _, p := range ps {
 			out = append(out, []any{p.Offer, p.Start, p.End, p.Msat.String()})
 		}
-		return obj{"ok": true, "periods": out}, nil
+		return obj{"ok": true, "periods": out, "paid_msat": snp05.LnPaidMsat(ps).String()}, nil
 
 	// ---------------------------------------------------------------- SNP-06
 	case "quote":

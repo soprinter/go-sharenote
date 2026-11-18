@@ -36,6 +36,21 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   claim, unknown claim alone off the receipt, parent ≠ template chain, unknown scheme in the template, list caps);
   `credits` gain the re-delivery past the horizon and `cap-range`.
 
+### Changed — P3 R4 fixes: SNP-01/04/05/08 (p3/fix4-other, 2026-11-18)
+
+- **Breaking** a gift wrap's seal or rumor holding U+FFFD in any string (raw, `\ufffd`, or an unpaired surrogate
+  escape) is malformed: `snp01.ReadPlaintext`, used by `snp08.UnwrapWith` for both layers, so a remote (NIP-46)
+  signer's plaintext and the local-key bytes path drop the same wraps (P3F4-10, P3R4-PAR-01). New vector kind
+  `plaintext_read` in `snp01-events.json`.
+- **Breaking** `snp03.IsDomain` (NIP-05 and Lightning-address domains) refuses a last label all digits or `0x` + hex:
+  no dotted quad, no IPv4 shorthand (P3F4-6, P3R4-COR-02); usernames refuse them `nip05-domain` / `ln-address`.
+- `snp04.WhyNIP05Root`: a bare domain (a NIP-05 root name as clients show it) is `bad-username: nip05-root`, before
+  `pool-username`, unless its `<user>` is a coin address (P3F4-6, P3R4-UX-01). A bech32 look-alike holding a
+  non-ASCII character is never case-mapped into an address (P3R4-UX-L02).
+- `snp05.PaidMsat`, `snp05.LnPaidMsat`: what an accepted payout adds to SNP-08 `<paid>`, each tag once (P3F4-7);
+  `check_payout` / `ln_payout` vectors carry `paid_msat`. New `plan_settles` case: the run with the most periods
+  owed folds, not the longest (P3R4-COR-10).
+
 ### Changed — P3 R3 fixes: SNP-07 receipts, reports, refusals (p3/fix3-reports, 2026-11-18)
 
 - **Breaking** `ReceiptBody.submission_digest` (field 12, signed after `template_digest`): SHA-256 of the submission
