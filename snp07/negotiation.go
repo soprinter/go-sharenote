@@ -108,7 +108,7 @@ func CreditSourceReaction(c *snp07v1.CreditEntry) Reaction {
 func HeldReasonReaction(r snp07v1.HeldReason) Reaction {
 	switch r {
 	case snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED, snp07v1.HeldReason_HELD_REASON_OVER_CAP,
-		snp07v1.HeldReason_HELD_REASON_NEXT_PENDING:
+		snp07v1.HeldReason_HELD_REASON_NEXT_PENDING, snp07v1.HeldReason_HELD_REASON_OVERPAID:
 		return ReactAccepted
 	case snp07v1.HeldReason_HELD_REASON_UNSPECIFIED, snp07v1.HeldReason_HELD_REASON_UNMAPPABLE:
 	}

@@ -200,6 +200,13 @@ type ZapRecord struct {
 	Seconds   uint64 `json:"seconds"`
 }
 
+// PaymentRecord is a payment an account took — credited, or held whole — by its hash (SNP-07 §Crediting: a payment is
+// credited once, by payment hash). It is kept while settled_at + the cap lies ahead of the time of crediting.
+type PaymentRecord struct {
+	Hash      [32]byte `json:"hash"`
+	SettledAt uint64   `json:"settled_at"`
+}
+
 // Account is the crediting state of one (key, group).
 type Account struct {
 	Ent       *Entitlement // nil: no entitlement yet
@@ -207,6 +214,7 @@ type Account struct {
 	Carry     uint64 // units of 1/3600 msat, applied at the next credit whatever its price
 	Zaps      []ZapRecord
 	GraceUsed map[string]uint64 // seconds credited in the grace of each superseding version
+	Payments  []PaymentRecord   // the hashes taken, over the cap horizon (P3F2-5)
 }
 
 func (a Account) clone() Account {
@@ -219,6 +227,7 @@ func (a Account) clone() Account {
 		a.Ent = &e
 	}
 	a.Zaps = slices.Clone(a.Zaps)
+	a.Payments = slices.Clone(a.Payments)
 	g := make(map[string]uint64, len(a.GraceUsed))
 	for k, v := range a.GraceUsed {
 		g[k] = v
@@ -237,13 +246,15 @@ func (e *Entitlement) Fold(now uint64) bool {
 	return true
 }
 
-// Payment is a settled zap for access: its hash, amount, the payee wallet's settlement time and the version its
-// zap request's e names.
+// Payment is a settled zap for access: its hash, its amount — the zap request's amount, which the invoice is for —
+// what the payee wallet received (at least Msat, 0 meaning exactly Msat; any more is held for refund,
+// HELD_REASON_OVERPAID), the wallet's settlement time and the version its zap request's e names.
 type Payment struct {
-	Hash      [32]byte
-	Msat      uint64
-	SettledAt uint64
-	Version   string
+	Hash         [32]byte
+	Msat         uint64
+	ReceivedMsat uint64
+	SettledAt    uint64
+	Version      string
 }
 
 // Held is the part of a payment not credited.
@@ -262,6 +273,7 @@ type CreditOutcome struct {
 	Seconds        uint64 // the seconds credited
 	UncreditedMsat uint64 // the held part of a credited payment
 	Held           *Held  // nil when all of it is credited
+	Excess         *Held  // the part received above the zap request's amount, HELD_REASON_OVERPAID; nil when none
 	Account        Account
 }
 
@@ -272,8 +284,24 @@ var ErrOverflow = errors.New("snp07: a time or amount of the credit passes 2^64 
 // ErrUnmappable marks a payment that names no hourly version of the group (HELD_REASON_UNMAPPABLE, never sent).
 var ErrUnmappable = errors.New("snp07: the payment names no hourly version of the group")
 
+// Payment-identity refusals (P3F2-5): the account is returned unchanged and nothing is credited or held again.
+var (
+	// ErrDuplicate: the account already took a payment of this hash — credited or held whole.
+	ErrDuplicate = errors.New("snp07: a payment of this hash was already credited or held")
+	// ErrPaymentHorizon: the payment settled a cap or more before the time of crediting, past the hashes the
+	// account keeps; it cannot be told apart from a replay, and is left for the operator.
+	ErrPaymentHorizon = errors.New("snp07: the payment settled before the account's payment-hash horizon")
+	// ErrReceived: the wallet received less than the zap request's amount; the payment is not settled for it.
+	ErrReceived = errors.New("snp07: the wallet received less than the zap request's amount")
+)
+
 // Credit applies the crediting rule of SNP-07 §Crediting to one payment for (key, group) at the time of crediting
 // now, under the cap capSeconds. It is a pure function of its inputs; acc is not modified.
+//
+// A payment is taken once, by payment hash (P3F2-5): a hash the account holds is ErrDuplicate, a payment settled a
+// cap or more before now is ErrPaymentHorizon (the account keeps hashes only that long), each with the account
+// unchanged. Received msat above the zap request's amount is the Excess, held for refund (overpaid); below it,
+// ErrReceived.
 //
 //  0. A passed next is folded first.
 //  1. Version: among the group's versions newer than e and not auto-acceptable from it, one effective earlier than
@@ -284,22 +312,46 @@ var ErrUnmappable = errors.New("snp07: the payment names no hourly version of th
 //  2. Seconds: s = ⌊(msat × 3600 + carry) / price⌋, carry ← the remainder.
 //  3. Cap: paid_until never passes now + cap. A limit that binds credits the smaller limit: rest = msat × 3600 +
 //     carry − s × price, ⌊rest / 3600⌋ msat held (over-cap, or version-superseded when the grace budget is the smaller),
-//     carry ← rest mod 3600. A limit of 0 s holds the payment whole at its own msat, carry unchanged; a payment worth
-//     0 s by its price alone (below price / 3600) is credited 0 s into carry.
+//     carry ← rest mod 3600. A limit of 0 s holds the payment whole at its own msat, carry unchanged — whatever its
+//     worth, a payment below price / 3600 msat included (P3F2-6); under a limit above 0 s, such a payment is credited
+//     0 s into carry.
 //  4. Entitlement: e = last ⇒ paid_until grows from max(paid_until, now); e older ⇒ held version-superseded; e newer
 //     and paid_until passed ⇒ announcement = e; e newer, running, no next ⇒ next = {e, paid_until}; e newer than a
 //     pending next ⇒ held next-pending.
 //  5. A held part is listed when worth at least one hour at e's price.
 func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOutcome, error) {
 	orig := acc
-	overflow := func() (CreditOutcome, error) { return CreditOutcome{Account: orig.clone()}, ErrOverflow }
+	refuse := func(err error) (CreditOutcome, error) { return CreditOutcome{Account: orig.clone()}, err }
+	overflow := func() (CreditOutcome, error) { return refuse(ErrOverflow) }
+	if p.ReceivedMsat == 0 {
+		p.ReceivedMsat = p.Msat
+	}
+	if p.ReceivedMsat < p.Msat {
+		return refuse(ErrReceived)
+	}
+	if horizon, ok := add64(p.SettledAt, capSeconds); ok && horizon <= now {
+		return refuse(ErrPaymentHorizon)
+	}
+	for _, r := range acc.Payments {
+		if r.Hash == p.Hash {
+			return refuse(ErrDuplicate)
+		}
+	}
 	acc = acc.clone()
+	acc.Payments = slices.DeleteFunc(acc.Payments, func(r PaymentRecord) bool {
+		h, ok := add64(r.SettledAt, capSeconds)
+		return ok && h <= now
+	})
+	acc.Payments = append(acc.Payments, PaymentRecord{Hash: p.Hash, SettledAt: p.SettledAt})
 	acc.Ent.Fold(now)
 	out := CreditOutcome{Account: acc}
 	e, ok := book.find(p.Version)
 	if !ok || !e.Hourly || e.PriceMsat == 0 {
 		out.Held = &Held{Reason: snp07v1.HeldReason_HELD_REASON_UNMAPPABLE, Msat: p.Msat, WholePayment: true}
 		return out, ErrUnmappable
+	}
+	if x := p.ReceivedMsat - p.Msat; x > 0 {
+		out.Excess = &Held{Reason: snp07v1.HeldReason_HELD_REASON_OVERPAID, Msat: x, Listed: x >= e.PriceMsat}
 	}
 	whole := func(reason snp07v1.HeldReason, by *Version) (CreditOutcome, error) {
 		out.Held = &Held{Reason: reason, Msat: p.Msat, SupersededBy: by, WholePayment: true, Listed: p.Msat >= e.PriceMsat}
@@ -395,7 +447,7 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 			limit, reason = left, snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED
 		}
 	}
-	if limit == 0 && s.Sign() > 0 {
+	if limit == 0 {
 		// Nothing fits: held whole at the payment's own msat, the carry untouched (as the other whole holds).
 		h := &Held{Reason: reason, Msat: p.Msat, Listed: p.Msat >= e.PriceMsat, WholePayment: true}
 		if reason == snp07v1.HeldReason_HELD_REASON_OVER_CAP {

@@ -94,8 +94,7 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 		Body: received, RequirePayload: true, Window: AuthWindow, Now: func() time.Time { return now },
 	})
 	if err == nil && a.Replay != nil {
-		// Recorded only once every other check passed: a forged event never takes a place, and the per-key quota
-		// runs before the global cache (ReplayGuard).
+		// Recorded only once every other check passed: a forged event never takes a place (ReplayGuard).
 		err = a.Replay.Use(pk, ev.ID, now.Add(ReplayMemory), now)
 	}
 	switch {
@@ -107,6 +106,8 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 		return "", NewRefusal(CodeRateLimited, "auth replay cache full", "retry_after", "1")
 	case errors.Is(err, ErrKeyQuota):
 		return "", NewRefusal(CodeRateLimited, "this key's auth quota is used up", "retry_after", "1")
+	case errors.Is(err, ErrMemoryNearlyFull):
+		return "", NewRefusal(CodeRateLimited, "auth replay memory nearly full: only keys this NSP serves get in until ids expire", "retry_after", "1")
 	case errors.Is(err, nip98.ErrEventExpired):
 		return "", a.refusal(CodeAuthInvalid, WhyClockSkew, now)
 	case errors.Is(err, nip98.ErrPayloadMismatch), errors.Is(err, nip98.ErrMissingPayloadTag):

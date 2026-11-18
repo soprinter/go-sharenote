@@ -213,6 +213,7 @@ message ReceiptBody {
   uint64 received_at = 8;             // unix ms, the NSP's clock, when the request arrived
   repeated ChainResult chains = 9;    // as answered
   uint64 journal_seq = 10;            // the NSP's durable record the receipt stands on
+  bytes template_digest = 11;         // 32 bytes: SHA-256 of the template's TemplateParent (§Receipts)
 }
 
 // The content of a kind:1736 block report, in protojson.
@@ -220,6 +221,26 @@ message BlockReport {
   SubmitReceipt receipt = 1;
   ChainHeader parent = 2;             // the submitted parent header
   repeated ChainHeader aux = 3;       // each aux chain of the receipt: its header
+  TemplateParent template = 4;        // a false-refusal claim on a parent refusal: the template's parent part
+  bytes coinbase = 5;                 // with template: the parent coinbase submitted
+}
+
+// The parent part of a template, as the NSP's step-4 check reads it (§Blocks); its digest is signed in receipts.
+message TemplateParent {
+  string chain = 1;
+  uint64 height = 2;
+  uint32 version = 3;
+  bytes prev_block = 4;
+  uint32 time = 5;
+  uint32 bits = 6;
+  uint32 version_mask = 7;
+  bytes coinbase_head = 8;
+  bytes coinbase_middle = 9;
+  bytes coinbase_tail = 10;
+  uint32 extranonce_size = 11;
+  repeated bytes coinbase_branch = 12;
+  uint32 tree_size = 13;
+  uint32 merkle_nonce = 14;
 }
 
 message ChainHeader {
@@ -371,4 +392,5 @@ enum HeldReason {
   HELD_REASON_OVER_CAP = 2;
   HELD_REASON_NEXT_PENDING = 3;
   HELD_REASON_UNMAPPABLE = 4;         // reserved, never sent
+  HELD_REASON_OVERPAID = 5;           // received above the zap request's amount: the excess, held for refund
 }

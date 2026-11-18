@@ -23,10 +23,14 @@ func receiptSetup(_ testing.TB) (*snp07v1.SubmitReceipt, []snp07.AnnouncedVersio
 	b := f.Mine()
 	r := snp07test.HonestReceipt(b, f)
 	keys := snp07test.AnnouncedFromJSON(snp07test.AnnouncedVersions())
-	bc, _ := snp07.CheckBlock(f.Template, f.Registry, snp07test.Algorithm, b.Submission)
+	blocks, refusal := snp07.OwnCheck(f.Template, f.Registry, snp07test.Algorithm, b.Submission)
+	td, err := snp07.TemplateDigestOf(f.Template)
+	if err != nil {
+		panic(err)
+	}
 	s := &snp07.Submitted{Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
-		Group: snp07test.Group, TemplateID: f.Template.ID, Token: f.Template.Token, Blocks: bc.Chains,
-		SentAt: snp07test.SentAt, AnsweredAt: snp07test.AnsweredAt}
+		Group: snp07test.Group, TemplateID: f.Template.ID, TemplateDigest: td, Token: f.Template.Token, Blocks: blocks,
+		Refusal: refusal, SentAt: snp07test.SentAt, AnsweredAt: snp07test.AnsweredAt}
 	return r, keys, s, f, b
 }
 
@@ -46,7 +50,6 @@ func TestReceiptEveryBit(t *testing.T) {
 	}
 	fields := []func(b *snp07v1.ReceiptBody){
 		func(b *snp07v1.ReceiptBody) { b.InstanceId += "x" },
-		func(b *snp07v1.ReceiptBody) { b.Group += "x" },
 		func(b *snp07v1.ReceiptBody) { b.Submitter[3] ^= 1 },
 		func(b *snp07v1.ReceiptBody) { b.TemplateId = append(b.TemplateId, 0) },
 		func(b *snp07v1.ReceiptBody) { b.TokenDigest[0] ^= 1 },
@@ -58,6 +61,8 @@ func TestReceiptEveryBit(t *testing.T) {
 		func(b *snp07v1.ReceiptBody) { b.Chains[1].Delivered = !b.Chains[1].Delivered },
 		func(b *snp07v1.ReceiptBody) { b.Chains[1].TipHeight++ },
 		func(b *snp07v1.ReceiptBody) { b.Chains = b.Chains[:1] },
+		func(b *snp07v1.ReceiptBody) { b.TemplateDigest[5] ^= 1 },
+		func(b *snp07v1.ReceiptBody) { b.Chains[0].Height++ },
 	}
 	for i, f := range fields {
 		c := proto.Clone(r).(*snp07v1.SubmitReceipt)

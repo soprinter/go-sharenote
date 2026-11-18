@@ -39,14 +39,15 @@ var errNames = []struct {
 	{"fee-script", snp07.ErrFeeScript}, {"extra-output", snp07.ErrExtraOutput}, {"aux-scheme", snp07.ErrAuxScheme},
 	{"aux-merkle", snp07.ErrAuxMerkle}, {"mask", snp07.ErrMask}, {"stale", snp07.ErrStale},
 	{"height", snp07.ErrHeight}, {"under-claimed", snp07.ErrUnderClaimed}, {"zero-output", snp07.ErrZeroOutput},
-	{"script-sig", snp07.ErrScriptSig}, {"too-many", snp07.ErrTooMany}, {"stream-chains", snp07.ErrStreamChains},
+	{"script-sig", snp07.ErrScriptSig}, {"coinbase-shape", snp07.ErrCoinbaseShape}, {"height-push", snp07.ErrHeightPush}, {"too-many", snp07.ErrTooMany}, {"stream-chains", snp07.ErrStreamChains},
 	{"receipt-shape", snp07.ErrReceiptShape}, {"receipt-sig", snp07.ErrReceiptSig},
 	{"receipt-key", snp07.ErrReceiptKey}, {"receipt-other", snp07.ErrReceiptOther},
 	{"receipt-time", snp07.ErrReceiptTime}, {"receipt-version", snp07.ErrReceiptVersion},
-	{"features", snp07.ErrFeatures},
+	{"false-refusal", snp07.ErrFalseRefusal}, {"features", snp07.ErrFeatures},
 	{"adjust-body", snp07.ErrAdjustBody}, {"adjust-event", snp07.ErrAdjustEvent},
 	{"adjust-signer", snp07.ErrAdjustSigner}, {"access-zap", snp07.ErrAccessZap},
-	{"unmappable", snp07.ErrUnmappable}, {"overflow", snp07.ErrOverflow}, {"report", snp07.ErrReport},
+	{"unmappable", snp07.ErrUnmappable}, {"overflow", snp07.ErrOverflow}, {"duplicate", snp07.ErrDuplicate},
+	{"payment-horizon", snp07.ErrPaymentHorizon}, {"received", snp07.ErrReceived}, {"report", snp07.ErrReport},
 	{"group", types.ErrGroupAlgorithm},
 }
 
@@ -491,7 +492,7 @@ func evalAuth(raw json.RawMessage) (any, error) {
 	now := time.Unix(in.Now, 0)
 	guard := snp07.NewReplayGuard(0, nil)
 	for _, id := range in.Seen {
-		_ = guard.Seen.Use(id, now.Add(snp07.ReplayMemory), now)
+		_ = guard.Use(ev.PubKey, id, now.Add(snp07.ReplayMemory), now)
 	}
 	a := snp07.AuthCheck{EndpointURL: in.Endpoint, Started: time.Unix(in.Started, 0), Replay: guard, Now: func() time.Time { return now }}
 	key, r := a.Verify(&ev, in.Method, MustHex(in.Request))
@@ -537,19 +538,27 @@ func evalBlockCheck(raw json.RawMessage) (any, error) {
 
 // ---------------------------------------------------------------------------------------------------- receipts
 
-// SubmittedJSON is what a client sent: times in unix ms on the NSP's clock.
+// SubmittedJSON is what a client sent and its own check of it (OwnCheck): times in unix ms on the NSP's clock;
+// refusal "" when its own check refuses nothing.
 type SubmittedJSON struct {
-	Submitter  string `json:"submitter"`
-	Announcer  string `json:"announcer"`
-	Group      string `json:"group"`
-	TemplateID string `json:"template_id"`
-	Token      string `json:"token"`
-	Blocks     []struct {
-		Chain string `json:"chain"`
-		Block string `json:"block"`
-	} `json:"blocks"`
-	SentAt     uint64 `json:"sent_at"`
-	AnsweredAt uint64 `json:"answered_at"`
+	Submitter      string           `json:"submitter"`
+	Announcer      string           `json:"announcer"`
+	Group          string           `json:"group"`
+	TemplateID     string           `json:"template_id"`
+	TemplateDigest string           `json:"template_digest"`
+	Token          string           `json:"token"`
+	Blocks         []SubmittedBlock `json:"blocks"`
+	Refusal        string           `json:"refusal"`
+	SentAt         uint64           `json:"sent_at"`
+	AnsweredAt     uint64           `json:"answered_at"`
+}
+
+// SubmittedBlock is one chain the header clears, with its height and its reason under the client's own check.
+type SubmittedBlock struct {
+	Chain  string `json:"chain"`
+	Block  string `json:"block"`
+	Height uint64 `json:"height"`
+	Reason string `json:"reason"`
 }
 
 // ReceiptInput is a "receipts" input.
@@ -567,11 +576,12 @@ func evalReceipt(raw json.RawMessage) (any, error) {
 	r := ReceiptFromJSON(in.Receipt)
 	enc, encErr := snp07.ReceiptBytes(r.GetBody())
 	s := snp07.Submitted{Group: in.Submitted.Group, TemplateID: MustHex(in.Submitted.TemplateID), Token: MustHex(in.Submitted.Token),
-		SentAt: in.Submitted.SentAt, AnsweredAt: in.Submitted.AnsweredAt}
+		Refusal: in.Submitted.Refusal, SentAt: in.Submitted.SentAt, AnsweredAt: in.Submitted.AnsweredAt}
 	copy(s.Submitter[:], MustHex(in.Submitted.Submitter))
 	copy(s.Announcer[:], MustHex(in.Submitted.Announcer))
+	copy(s.TemplateDigest[:], MustHex(in.Submitted.TemplateDigest))
 	for _, b := range in.Submitted.Blocks {
-		c := snp07.ChainBlock{Chain: types.ChainID(b.Chain)}
+		c := snp07.ChainBlock{Chain: types.ChainID(b.Chain), Height: b.Height, Reason: b.Reason}
 		copy(c.Block[:], MustHex(b.Block))
 		s.Blocks = append(s.Blocks, c)
 	}

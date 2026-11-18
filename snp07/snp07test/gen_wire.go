@@ -60,8 +60,9 @@ func genDecode(b *builder) {
 	t3 := clone(t2)
 	t3.ID, t3.Token = []byte("tpl-0003"), []byte("token-0003")
 	h := t3.Aux[0].Header
-	t3.Aux[0].Header = snp02.NewHeader(h.Version(), [32]byte{0xaa, 0xbb}, h.MerkleRoot(), h.Time()+30, h.Bits(), 0)
 	t3.Aux[0].Height++
+	t3.Aux[0].Coinbase = AuxCoinbase(uint32(t3.Aux[0].Height), Outputs(Default.AuxValue, 0, PayoutAux, FeeAux, false))
+	t3.Aux[0].Header = snp02.NewHeader(h.Version(), [32]byte{0xaa, 0xbb}, merkleOf(t3.Aux[0].Coinbase), h.Time()+30, h.Bits(), 0)
 	Rebranch(reg, t3)
 	m3, err := enc.Delta(t3)
 	if err != nil {
@@ -320,6 +321,17 @@ func genTips(b *builder) {
 	b.add("tips", "unconfirmed for 9 s: no reopen yet",
 		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, bad, bb, a, 100)}, Ask: asks[:1], At: 109},
 		map[string]any{"reopen": false})
+	fab := func(i byte, at int64) EventJSON {
+		var blk [32]byte
+		blk[0], blk[1] = 0xfa, i
+		return ev(1, bad, blk, a, at)
+	}
+	b.add("tips", "fabricated tips every 4 s: the view unconfirmed since the first, reopen 10 s after it (P3R2-LAT-06)",
+		TipsInput{Parent: string(Parent), Events: []EventJSON{fab(1, 100), fab(2, 104), fab(3, 108)}, Ask: asks[:1], At: 110},
+		map[string]any{"reopen": true})
+	b.add("tips", "fabricated tips every 4 s, asked 9 s after the first: no reopen yet",
+		TipsInput{Parent: string(Parent), Events: []EventJSON{fab(1, 100), fab(2, 104), fab(3, 108)}, Ask: asks[:1], At: 109},
+		map[string]any{"reopen": false})
 	weak := mineHeader(0x20000000, a, [32]byte{3}, 1_800_000_060, Bits, false)
 	var wb [32]byte
 	pow.Sha256d(&wb, weak[:])
@@ -359,7 +371,8 @@ func genNegotiation(b *builder) {
 	add("CreditEntry.source case 8 (post-v1): shown unknown, never paid time", NegotiationInput{Row: "credit-source", Value: 8}, snp07.ReactNotPaid)
 	add("CreditEntry.source unset: shown unknown, never paid time", NegotiationInput{Row: "credit-source", Value: 0}, snp07.ReactNotPaid)
 	add("CreditEntry.source zap", NegotiationInput{Row: "credit-source", Value: 2}, snp07.ReactAccepted)
-	add("HeldReason 5 (post-v1): shown unknown, never paid time", NegotiationInput{Row: "held-reason", Value: 5}, snp07.ReactNotPaid)
+	add("HeldReason 6 (post-v1): shown unknown, never paid time", NegotiationInput{Row: "held-reason", Value: 6}, snp07.ReactNotPaid)
+	add("HeldReason 5 (overpaid: the excess above the zap's amount)", NegotiationInput{Row: "held-reason", Value: 5}, snp07.ReactAccepted)
 	add("HeldReason 4 (unmappable, never sent): shown unknown", NegotiationInput{Row: "held-reason", Value: 4}, snp07.ReactNotPaid)
 	add("HeldReason 2 (over-cap)", NegotiationInput{Row: "held-reason", Value: 2}, snp07.ReactAccepted)
 	add("ManualCredit.reason unknown: display only", NegotiationInput{Row: "manual-reason", Reason: "goodwill"}, snp07.ReactDisplay)
