@@ -2,7 +2,6 @@ package snp07
 
 import (
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -27,6 +26,7 @@ var (
 	ErrAdjustEvent    = errors.New("snp07: adjustment event not a valid kind:27235 over the body")
 	ErrAdjustSigner   = errors.New("snp07: adjustment signed by a key that is neither an operator key nor the announcer")
 	ErrAdjustMismatch = errors.New("snp07: adjustment-mismatch: the entry it rides on is below the body's entitlement")
+	ErrAdjustDelta    = errors.New("snp07: adjustment body's seconds is not paid_until − previous_paid_until, or its sign does not fit its reason")
 )
 
 // Canonical returns m's canonical protobuf: every field in number order at every depth (a oneof case at its own
@@ -81,14 +81,42 @@ func sortFields(b []byte, md protoreflect.MessageDescriptor) ([]byte, error) {
 }
 
 // AdjustmentBytes returns the canonical AdjustmentBody an adjustment event signs. Its Prepaid carries only
-// announcement, paid_until and next.
+// announcement, paid_until and next; previous_paid_until is the paid_until the adjustment was computed on and
+// seconds the signed change, paid_until − previous_paid_until — negative for a decrease, non-zero for a transfer
+// (each side of it) — so the body proves by how much the time moved, not only where it ended (P3R1-AUD-10).
 func AdjustmentBytes(b *snp07v1.AdjustmentBody) ([]byte, error) {
 	p := b.GetPrepaid()
 	if p == nil || p.GetGraceUntil() != 0 || p.GetCreditSeq() != 0 || len(p.GetCredits()) != 0 ||
 		len(p.GetHeld()) != 0 || p.GetCarry() != 0 {
 		return nil, ErrAdjustBody
 	}
+	if !deltaFits(p.GetPaidUntil(), b.GetPreviousPaidUntil(), b.GetSeconds(), b.GetReason()) {
+		return nil, fmt.Errorf("%w: %w", ErrAdjustBody, ErrAdjustDelta)
+	}
 	return Canonical(b)
+}
+
+// deltaFits reports whether seconds = until − prev exactly (on integers, no wrap) and its sign fits reason.
+func deltaFits(until, prev uint64, seconds int64, reason string) bool {
+	var d int64
+	switch {
+	case until >= prev && until-prev <= math.MaxInt64:
+		d = int64(until - prev)
+	case until < prev && prev-until <= 1<<63:
+		d = -int64(prev-until-1) - 1
+	default:
+		return false
+	}
+	if d != seconds {
+		return false
+	}
+	switch reason {
+	case "decrease":
+		return seconds < 0
+	case "transfer":
+		return seconds != 0
+	}
+	return true
 }
 
 // NewAdjustmentEvent returns the unsigned kind:27235 event of an adjustment: u = snp07-adjust:<announcer>, method
@@ -202,24 +230,11 @@ func IsFold(held, entry *snp07v1.Prepaid, now uint64) bool {
 const EntryTag = "snp07-entry-v1"
 
 // EntryHash is SHA-256 of a live billing entry's canonical encoding: EntryTag, the 32-byte client key, the group as
-// u16 length + bytes, then the entitlement's canonical (deterministic) protobuf.
+// u16 length + bytes, then the entitlement's canonical protobuf (AppendPrepaidCanonical). For many entries use an
+// EntryHasher, which reuses its buffer.
 func EntryHash(key [32]byte, group string, p *snp07v1.Prepaid) ([32]byte, error) {
-	if len(group) > math.MaxUint16 {
-		return [32]byte{}, ErrAdjustBody
-	}
-	body, err := Canonical(p)
-	if err != nil {
-		return [32]byte{}, err
-	}
-	h := sha256.New()
-	h.Write([]byte(EntryTag))
-	h.Write(key[:])
-	h.Write(binary.BigEndian.AppendUint16(nil, uint16(len(group))))
-	h.Write([]byte(group))
-	h.Write(body)
-	var out [32]byte
-	h.Sum(out[:0])
-	return out, nil
+	var h EntryHasher
+	return h.Hash(key, group, p)
 }
 
 // StateDigest is the billing state digest: the sum mod 2^256 of EntryHash over every live entry, big-endian. It is

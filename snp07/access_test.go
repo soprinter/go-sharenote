@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"math"
 	"math/big"
 	"math/rand/v2"
 	"testing"
+
+	"github.com/soprinter/go-sharenote/v3/types"
 
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
@@ -184,7 +187,7 @@ func TestStateDigestProperty(t *testing.T) {
 func TestCanonicalOneofOrder(t *testing.T) {
 	b := &snp07v1.AdjustmentBody{AdjustId: "a", Key: make([]byte, 32), Group: "g",
 		Entitlement: &snp07v1.AdjustmentBody_Prepaid{Prepaid: &snp07v1.Prepaid{Announcement: "x", PaidUntil: 5}},
-		CreditSeq:   9, Reason: "decrease", CreatedAt: 3}
+		CreditSeq:   9, Reason: "decrease", CreatedAt: 3, PreviousPaidUntil: 10, Seconds: -5}
 	c, err := snp07.AdjustmentBytes(b)
 	if err != nil {
 		t.Fatal(err)
@@ -263,6 +266,95 @@ func TestCreditNearMax(t *testing.T) {
 			if lhs.Cmp(rhs) != 0 {
 				t.Fatal("not conserved near 2^64")
 			}
+		}
+	}
+}
+
+// TestAdjustmentDelta: the signed change must equal paid_until − previous_paid_until, exactly, near 2^63 too, with a
+// sign that fits the reason (P3R1-AUD-10).
+func TestAdjustmentDelta(t *testing.T) {
+	mk := func(until, prev uint64, s int64, reason string) error {
+		_, err := snp07.AdjustmentBytes(&snp07v1.AdjustmentBody{AdjustId: "a", Key: make([]byte, 32), Group: "g",
+			Entitlement: &snp07v1.AdjustmentBody_Prepaid{Prepaid: &snp07v1.Prepaid{Announcement: "x", PaidUntil: until}},
+			CreditSeq:   9, Reason: reason, PreviousPaidUntil: prev, Seconds: s})
+		return err
+	}
+	const top = ^uint64(0)
+	for _, c := range []struct {
+		until, prev uint64
+		s           int64
+		reason      string
+		ok          bool
+	}{
+		{5, 10, -5, "decrease", true}, {5, 10, -4, "decrease", false}, {10, 5, 5, "decrease", false},
+		{5, 5, 0, "decrease", false}, {10, 5, 5, "transfer", true}, {5, 10, -5, "transfer", true},
+		{5, 5, 0, "transfer", false}, {0, 1 << 63, math.MinInt64, "decrease", true},
+		{0, 1<<63 + 1, math.MinInt64, "decrease", false}, {top, 0, 0, "transfer", false},
+		{1<<63 - 1, 0, math.MaxInt64, "transfer", true},
+	} {
+		if err := mk(c.until, c.prev, c.s, c.reason); (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
+
+// TestOrderFitNextPending: with a next pending at another version, no order fits until next.from (P3R1-UX-07).
+func TestOrderFitNextPending(t *testing.T) {
+	o := snp07.Order{Now: 1000, CapSeconds: snp07.MinCapSeconds, PaidUntil: 5000, PriceMsat: 3600, MinHours: 1, Msat: 3600,
+		Version: "b", Next: "c", NextFrom: 5000}
+	if f := snp07.OrderFit(o); f.Kind != snp07.FitNextPending || f.RenewFrom != 5000 {
+		t.Fatal(f)
+	}
+	o.Version = "c"
+	if f := snp07.OrderFit(o); f.Kind != snp07.FitPay {
+		t.Fatal(f)
+	}
+	o.Version, o.NextFrom = "b", 1000
+	if f := snp07.OrderFit(o); f.Kind != snp07.FitPay {
+		t.Fatal("a next whose from passed still blocks", f)
+	}
+}
+
+// FuzzEntryHashFast: the schema-specific canonical writer equals Canonical on every Prepaid, and refuses exactly
+// the ones carrying unknown fields (P3R1-LAT-05).
+func FuzzEntryHashFast(f *testing.F) {
+	p := &snp07v1.Prepaid{Announcement: "x", PaidUntil: 5, Next: &snp07v1.NextVersion{Announcement: "y", From: 4},
+		GraceUntil: 7, CreditSeq: 3, Carry: 9,
+		Credits: []*snp07v1.CreditEntry{
+			{CreditSeq: 1, Source: &snp07v1.CreditEntry_Zap{Zap: &snp07v1.ZapCredit{PaymentHash: make([]byte, 32)}}, Seconds: -4, SettledAt: 2},
+			{CreditSeq: 2, Source: &snp07v1.CreditEntry_Manual{Manual: &snp07v1.ManualCredit{Reason: "own"}}, UncreditedMsat: 6},
+			{CreditSeq: 3, Source: &snp07v1.CreditEntry_Adjustment{Adjustment: &snp07v1.AdjustmentCredit{AdjustId: "a", Body: []byte{1}}}},
+		},
+		Held: []*snp07v1.HeldPayment{{PaymentHash: []byte{1}, Amount: types.LightningMsat(7).Proto(), Reason: 2, CapSeconds: 3, SupersededBy: "z"}},
+	}
+	seed, _ := proto.Marshal(p)
+	f.Add(seed)
+	f.Add([]byte{})
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var m snp07v1.Prepaid
+		if proto.Unmarshal(raw, &m) != nil {
+			return
+		}
+		want, werr := snp07.Canonical(&m)
+		got, ok := snp07.AppendPrepaidCanonical(nil, &m)
+		if (werr == nil) != ok || (ok && !bytes.Equal(got, want)) {
+			t.Fatalf("fast %x (%v) vs canonical %x (%v)", got, ok, want, werr)
+		}
+	})
+}
+
+func BenchmarkEntryHash(b *testing.B) {
+	p := &snp07v1.Prepaid{Announcement: v1, PaidUntil: 1 << 40, CreditSeq: 99, Carry: 12345}
+	for i := range 8 {
+		p.Credits = append(p.Credits, &snp07v1.CreditEntry{CreditSeq: uint64(i), Source: &snp07v1.CreditEntry_Zap{Zap: &snp07v1.ZapCredit{PaymentHash: make([]byte, 32)}}, Seconds: 3600, SettledAt: 1 << 30})
+		p.Held = append(p.Held, &snp07v1.HeldPayment{PaymentHash: make([]byte, 32), Amount: types.LightningMsat(70_000).Proto(), Reason: 2, HeldAt: 1 << 30})
+	}
+	var h snp07.EntryHasher
+	var k [32]byte
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := h.Hash(k, "scrypt-regtest", p); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

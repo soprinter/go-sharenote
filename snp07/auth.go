@@ -57,7 +57,7 @@ const (
 type AuthCheck struct {
 	EndpointURL string           // the endpoint's url, exactly as announced
 	Started     time.Time        // the NSP's last start: an event created before it is auth-replayed
-	Seen        *nip98.SeenIDs   // accepted event ids; nil checks no replay (tests only)
+	Replay      *ReplayGuard     // accepted event ids, quota per key; nil checks no replay (tests only)
 	Now         func() time.Time // nil: time.Now
 }
 
@@ -91,16 +91,22 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 		return "", a.refusal(CodeAuthReplayed, "", now)
 	}
 	pk, err := nip98.VerifyEventAnyPubkey(ev, CallURL(a.EndpointURL, fullMethod), "POST", nip98.Options{
-		Body: received, RequirePayload: true, Window: AuthWindow, Seen: a.Seen, Now: func() time.Time { return now },
+		Body: received, RequirePayload: true, Window: AuthWindow, Now: func() time.Time { return now },
 	})
+	if err == nil && a.Replay != nil {
+		// Recorded only once every other check passed: a forged event never takes a place, and the per-key quota
+		// runs before the global cache (ReplayGuard).
+		err = a.Replay.Use(pk, ev.ID, now.Add(ReplayMemory), now)
+	}
 	switch {
 	case err == nil:
 		return pk, nil
 	case errors.Is(err, nip98.ErrReplayed):
 		return "", a.refusal(CodeAuthReplayed, "", now)
 	case errors.Is(err, nip98.ErrReplayCacheFull):
-		r := NewRefusal(CodeRateLimited, "auth replay cache full", "retry_after", "1")
-		return "", r
+		return "", NewRefusal(CodeRateLimited, "auth replay cache full", "retry_after", "1")
+	case errors.Is(err, ErrKeyQuota):
+		return "", NewRefusal(CodeRateLimited, "this key's auth quota is used up", "retry_after", "1")
 	case errors.Is(err, nip98.ErrEventExpired):
 		return "", a.refusal(CodeAuthInvalid, WhyClockSkew, now)
 	case errors.Is(err, nip98.ErrPayloadMismatch), errors.Is(err, nip98.ErrMissingPayloadTag):
@@ -187,13 +193,19 @@ func (c *Client) prepare(ctx context.Context, method string, req proto.Message) 
 	return metadata.AppendToOutgoingContext(ctx, kv...), encoded(b), nil
 }
 
+// ClientCallOptions are the call options every Client call carries first: a receive limit of MaxTemplateMessage, so
+// no answer past it is decoded (SNP-07 §Templates, client check 1). A caller's own options come after and win.
+func ClientCallOptions() []grpc.CallOption {
+	return []grpc.CallOption{grpc.MaxCallRecvMsgSize(MaxTemplateMessage)}
+}
+
 func unary[Res any](ctx context.Context, c *Client, method string, req proto.Message, opts []grpc.CallOption) (*Res, error) {
 	ctx, b, err := c.prepare(ctx, method, req)
 	if err != nil {
 		return nil, err
 	}
 	out := new(Res)
-	if err := c.Conn.Invoke(ctx, method, b, out, append(opts, grpc.ForceCodec(clientCodec{}))...); err != nil {
+	if err := c.Conn.Invoke(ctx, method, b, out, append(ClientCallOptions(), append(opts, grpc.ForceCodec(clientCodec{}))...)...); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -204,7 +216,7 @@ func stream[Res any](ctx context.Context, c *Client, desc *grpc.StreamDesc, meth
 	if err != nil {
 		return nil, err
 	}
-	s, err := c.Conn.NewStream(ctx, desc, method, append(opts, grpc.ForceCodec(clientCodec{}))...)
+	s, err := c.Conn.NewStream(ctx, desc, method, append(ClientCallOptions(), append(opts, grpc.ForceCodec(clientCodec{}))...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +298,7 @@ func (s serverCodec) Unmarshal(data []byte, v any) error {
 type CallAuth struct {
 	Claimed  string
 	Features []string
+	size     int // the request's bytes as received
 	once     sync.Once
 	verify   func() (string, *Refusal)
 	key      string
@@ -310,7 +323,7 @@ func (v *Verifier) callAuth(ctx context.Context, method string, msg any) *CallAu
 	raw, _ := v.digests.LoadAndDelete(msg)
 	body, _ := raw.([]byte)
 	md, _ := metadata.FromIncomingContext(ctx)
-	a := &CallAuth{}
+	a := &CallAuth{size: len(body)}
 	if f := md.Get(MetadataFeatures); len(f) == 1 {
 		a.Features = ParseFeatures(f[0])
 	}
@@ -333,12 +346,19 @@ func (v *Verifier) callAuth(ctx context.Context, method string, msg any) *CallAu
 	return a
 }
 
-// ServerOptions returns the codec and interceptors that authenticate every call; pass them to grpc.NewServer.
+// ServerOptions returns the codec, the receive limit and the interceptors that authenticate every call; pass them
+// to grpc.NewServer. Every Templates request is small, so the transport's receive limit is MaxSubmission: a larger
+// request is refused by gRPC (RESOURCE_EXHAUSTED) before any byte of it is parsed or copied (SNP-07 §Blocks step 1).
 func (v *Verifier) ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
+		grpc.MaxRecvMsgSize(MaxSubmission),
 		grpc.ForceServerCodec(serverCodec{v}),
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 			a := v.callAuth(ctx, info.FullMethod, req)
+			if info.FullMethod == snp07v1.Templates_SubmitBlock_FullMethodName && a.size > MaxSubmission {
+				// A server run with a larger limit still refuses the submission by its size.
+				return nil, CheckSubmissionSize(a.size).GRPCStatus().Err()
+			}
 			if !v.Deferred[info.FullMethod] {
 				if _, r := a.Verify(); r != nil {
 					return nil, r.GRPCStatus().Err()

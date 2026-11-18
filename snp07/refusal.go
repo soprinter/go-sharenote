@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
@@ -24,6 +25,9 @@ const (
 	ClassFault      Class = "fault"
 	ClassIneligible Class = "ineligible"
 	ClassConfig     Class = "config"
+	// ClassRequest: final for this request alone — no source change, no hold; the client shows it (a submission
+	// refused for itself, a BlockStatus lookup of a block not the caller's or past retention).
+	ClassRequest Class = "request"
 )
 
 // The v1 refusal codes.
@@ -54,6 +58,7 @@ const (
 	CodeRefusedFault       = "refused-fault"
 	CodeRefusedIneligible  = "refused-ineligible"
 	CodeRefusedConfig      = "refused-config"
+	CodeRefusedRequest     = "refused-request"
 )
 
 type codeInfo struct {
@@ -81,14 +86,15 @@ var v1Codes = map[string]codeInfo{
 	CodeAuthInvalid:        {codes.Unauthenticated, ClassConfig},
 	CodeAuthReplayed:       {codes.Unauthenticated, ClassFault},
 	CodeTemplateUnknown:    {codes.NotFound, ClassFault},
-	CodeBlockMalformed:     {codes.InvalidArgument, ClassConfig},
-	CodeCoinbaseMismatch:   {codes.InvalidArgument, ClassConfig},
-	CodeTargetNotMet:       {codes.InvalidArgument, ClassConfig},
-	CodeBlockUnknown:       {codes.NotFound, ClassConfig},
-	CodeBlockExpired:       {codes.NotFound, ClassConfig},
+	CodeBlockMalformed:     {codes.InvalidArgument, ClassRequest},
+	CodeCoinbaseMismatch:   {codes.InvalidArgument, ClassRequest},
+	CodeTargetNotMet:       {codes.InvalidArgument, ClassRequest},
+	CodeBlockUnknown:       {codes.NotFound, ClassRequest},
+	CodeBlockExpired:       {codes.NotFound, ClassRequest},
 	CodeRefusedFault:       {codes.Unavailable, ClassFault},
 	CodeRefusedIneligible:  {codes.FailedPrecondition, ClassIneligible},
 	CodeRefusedConfig:      {codes.FailedPrecondition, ClassConfig},
+	CodeRefusedRequest:     {codes.FailedPrecondition, ClassRequest},
 }
 
 // V1Codes returns the v1 refusal codes, sorted.
@@ -116,6 +122,45 @@ func ClassOf(code string, md map[string]string) Class {
 		return ClassFault
 	}
 	return info.class
+}
+
+// RefusalReaction is a client's whole reaction to one refusal of one method (SNP-07 §Refusals): the class, and for
+// rate-limited and the SubmitBlock codes the method's own rule.
+type RefusalReaction struct {
+	Class Class
+	// Resubmit: the SubmitBlock resubmit rule applies (template-unknown, rate-limited, a fault on SubmitBlock);
+	// retry_after is ignored.
+	Resubmit bool
+	// RetryAfter: seconds to wait before retrying this endpoint (rate-limited, draining), capped at 60 s on
+	// WorkStream; 0 when the class decides alone.
+	RetryAfter uint64
+}
+
+// MaxStreamRetryAfter caps rate-limited's retry_after on WorkStream, in seconds.
+const MaxStreamRetryAfter = 60
+
+// ReactionOf is the reaction to code with metadata md on method — the full gRPC method name, or the bare method
+// ("SubmitBlock") — by the class table and its per-method rules. An unknown code is a fault.
+func ReactionOf(method, code string, md map[string]string) RefusalReaction {
+	if i := strings.LastIndexByte(method, '/'); i >= 0 {
+		method = method[i+1:]
+	}
+	r := RefusalReaction{Class: ClassOf(code, md)}
+	if method == "SubmitBlock" && (r.Class == ClassFault || code == CodeTemplateUnknown) {
+		r.Resubmit = true
+		return r
+	}
+	if code == CodeRateLimited || code == CodeDraining {
+		n, err := strconv.ParseUint(md["retry_after"], 10, 64)
+		if err != nil {
+			n = 1
+		}
+		if method == "WorkStream" || code == CodeDraining {
+			n = min(n, MaxStreamRetryAfter)
+		}
+		r.RetryAfter = n
+	}
+	return r
 }
 
 // Downgrade returns the code an NSP sends to a client with features: the code itself when it is v1 or the client
@@ -228,18 +273,37 @@ func (r *Refusal) errorInfo() *errdetails.ErrorInfo {
 // AuthErrorInfo is the BlockResult.auth_error for an auth failure found after the block was submitted.
 func AuthErrorInfo(r *Refusal) *errdetails.ErrorInfo { return r.errorInfo() }
 
-// featureName checks a feature name "<snp>.<feature>".
-func featureName(s string) bool {
-	snp, f, ok := strings.Cut(s, ".")
-	return ok && snp != "" && f != "" && !strings.ContainsAny(s, ", ")
+// MaxFeatureName bounds a feature's part after "snpNN.".
+const MaxFeatureName = 32
+
+// FeatureName reports whether s is a feature name (SNP-07 §Negotiation): "snp", two digits, ".", then a lowercase
+// ASCII letter and at most 31 more of [a-z0-9-] — case-sensitive, ASCII only.
+func FeatureName(s string) bool {
+	if len(s) < 7 || len(s) > 6+MaxFeatureName || s[:3] != "snp" || !isDigit(s[3]) || !isDigit(s[4]) || s[5] != '.' ||
+		s[6] < 'a' || s[6] > 'z' {
+		return false
+	}
+	for i := 7; i < len(s); i++ {
+		if c := s[i]; (c < 'a' || c > 'z') && !isDigit(c) && c != '-' {
+			return false
+		}
+	}
+	return true
 }
 
-// ParseFeatures reads the snp-features metadata header: comma-separated names; absent ⇒ the v1 set (empty). A
-// malformed name is skipped.
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// ParseFeatures reads the snp-features metadata header (SNP-07 §Negotiation): names separated by ",", each with
+// ASCII spaces and tabs around it dropped (no other character is trimmed); absent ⇒ the v1 set (empty). A name
+// outside the grammar (FeatureName) is skipped, a repeat counts once, and names past the first MaxFeatures distinct
+// ones are ignored.
 func ParseFeatures(header string) []string {
 	var out []string
 	for _, f := range strings.Split(header, ",") {
-		if f = strings.TrimSpace(f); featureName(f) && !slices.Contains(out, f) {
+		if len(out) == MaxFeatures {
+			break
+		}
+		if f = strings.Trim(f, " \t"); FeatureName(f) && !slices.Contains(out, f) {
 			out = append(out, f)
 		}
 	}

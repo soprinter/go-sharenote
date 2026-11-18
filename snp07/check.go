@@ -43,6 +43,13 @@ type TipView interface {
 	Mineable(chain types.ChainID, prev [32]byte) bool
 }
 
+// TipHeights is the part of a TipView that knows heights (TipTracker): the height a template whose prev_block for
+// chain is prev must carry — the viewed tip's height + 1 — or false when the view cannot tell. A TipView that
+// implements it makes check 7 compare the template's heights, which the subsidy floor of check 4 reads.
+type TipHeights interface {
+	NextHeight(chain types.ChainID, prev [32]byte) (uint64, bool)
+}
+
 // Terms is what a client checks every template of a stream against.
 type Terms struct {
 	// Accepted is the version the client accepted for the group.
@@ -107,7 +114,30 @@ var (
 	ErrAuxMerkle    = errors.New("snp07: an aux coinbase and its branch do not reach the aux header's merkle root")
 	ErrMask         = errors.New("snp07: version_mask sets a bit the registry does not allow for every chain of the group")
 	ErrStale        = errors.New("snp07: a prev_block is a block the client knows to be older than, or a sibling of, its viewed tip")
+	ErrHeight       = errors.New("snp07: a height is not the viewed tip's height + 1")
+	ErrUnderClaimed = errors.New("snp07: a coinbase's value is below the chain's block subsidy at its height")
+	ErrZeroOutput   = errors.New("snp07: a zero-value output other than one witness commitment on a segwit chain")
+	ErrScriptSig    = errors.New("snp07: the parent coinbase's first input script carries more than 16 bytes besides the height push, the commitment and the extra-nonce")
 )
+
+// MaxCoinbaseFree is how many bytes the NSP may add to the parent coinbase's first input script besides the height
+// push, the commitment and the extra-nonce (SNP-07 client check 1): too few to commit to another chain's block.
+const MaxCoinbaseFree = 16
+
+// heightPushLen is the length of a script's first push when it can be a BIP34 height (OP_0, OP_1…OP_16, or a push
+// of 1 to 8 bytes): the bytes check 1 does not count as the NSP's own. 0 for any other first opcode.
+func heightPushLen(script []byte) int {
+	if len(script) == 0 {
+		return 0
+	}
+	switch op := script[0]; {
+	case op == 0x00, op >= 0x51 && op <= 0x60:
+		return 1
+	case op >= 0x01 && op <= 0x08 && len(script) > int(op):
+		return 1 + int(op)
+	}
+	return 0
+}
 
 // Check runs the client checks 1–7 of SNP-07 §Client checks on a template a Stream produced, in order, and returns
 // the version the template is served under — Accepted or a newer version auto-acceptable from it, which the client
@@ -143,6 +173,9 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 	}
 	if extraAt < start || extraAt+t.ExtranonceSize > end {
 		return VersionTerms{}, &CheckError{1, ErrExtranonceIn}
+	}
+	if len(parsed.FirstScript)-heightPushLen(parsed.FirstScript)-snp02.CommitmentSize-t.ExtranonceSize > MaxCoinbaseFree {
+		return VersionTerms{}, &CheckError{1, ErrScriptSig}
 	}
 	auxOuts := make([][]snp02.TxOut, len(t.Aux))
 	for i := range t.Aux {
@@ -222,12 +255,23 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 	}
 
 	// 4. Outputs.
-	if err := CheckOutputs(parsed.Outputs, payout, parentFee, true); err != nil {
+	rule := func(c types.ChainID, height uint64, payout []byte, fee ChainFee, parent bool) OutputRule {
+		r := OutputRule{Payout: payout, Fee: fee, Parent: parent}
+		if rc, ok := reg.Lookup(c); ok {
+			r.Segwit = rc.Addresses.Segwit()
+			if sat, ok := rc.Subsidy(height); ok {
+				r.Floor = sat
+			}
+		}
+		return r
+	}
+	if err := CheckOutputs(parsed.Outputs, rule(t.Chain, t.Height, payout, parentFee, true)); err != nil {
 		return VersionTerms{}, &CheckError{4, fmt.Errorf("%s: %w", t.Chain, err)}
 	}
 	for i := range t.Aux {
-		if err := CheckOutputs(auxOuts[i], terms.Payouts[t.Aux[i].Chain], fees[i], false); err != nil {
-			return VersionTerms{}, &CheckError{4, fmt.Errorf("%s: %w", t.Aux[i].Chain, err)}
+		a := &t.Aux[i]
+		if err := CheckOutputs(auxOuts[i], rule(a.Chain, a.Height, terms.Payouts[a.Chain], fees[i], false)); err != nil {
+			return VersionTerms{}, &CheckError{4, fmt.Errorf("%s: %w", a.Chain, err)}
 		}
 	}
 
@@ -253,14 +297,26 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 		return VersionTerms{}, &CheckError{6, ErrMask}
 	}
 
-	// 7. Tip.
+	// 7. Tip, and the height on the viewed tip.
 	if terms.Tips != nil {
-		if !terms.Tips.Mineable(t.Chain, t.PrevBlock) {
-			return VersionTerms{}, &CheckError{7, fmt.Errorf("%w: %s", ErrStale, t.Chain)}
+		heights, _ := terms.Tips.(TipHeights)
+		tipCheck := func(c types.ChainID, prev [32]byte, height uint64) error {
+			if !terms.Tips.Mineable(c, prev) {
+				return &CheckError{7, fmt.Errorf("%w: %s", ErrStale, c)}
+			}
+			if heights != nil {
+				if want, ok := heights.NextHeight(c, prev); ok && want != height {
+					return &CheckError{7, fmt.Errorf("%w: %s", ErrHeight, c)}
+				}
+			}
+			return nil
+		}
+		if err := tipCheck(t.Chain, t.PrevBlock, t.Height); err != nil {
+			return VersionTerms{}, err
 		}
 		for i := range t.Aux {
-			if !terms.Tips.Mineable(t.Aux[i].Chain, t.Aux[i].Header.PrevBlock()) {
-				return VersionTerms{}, &CheckError{7, fmt.Errorf("%w: %s", ErrStale, t.Aux[i].Chain)}
+			if err := tipCheck(t.Aux[i].Chain, t.Aux[i].Header.PrevBlock(), t.Aux[i].Height); err != nil {
+				return VersionTerms{}, err
 			}
 		}
 	}
@@ -365,10 +421,33 @@ func FeeOf(v uint64, ppm uint32) uint64 {
 	return q
 }
 
-// CheckOutputs checks a coinbase's outputs against SNP-07 §Outputs: with V their sum and f = FeeOf(V, fee.PPM), the
-// first pays payout V − f′, the second pays fee.Script f′ only when f′ > 0, and every later one is worth zero;
+// OutputRule is what one coinbase's outputs are checked against (SNP-07 §Outputs): the client's payout script, the
+// version's fee for the chain, whether it is the parent (the one-unit shift allowed), whether the chain has segwit
+// (one zero-value witness commitment allowed) and the floor of V — the chain's block subsidy at the template's
+// height when the registry computes it there, else 0.
+type OutputRule struct {
+	Payout []byte
+	Fee    ChainFee
+	Parent bool
+	Segwit bool
+	Floor  uint64
+}
+
+// WitnessCommitmentPrefix opens a segwit coinbase's witness commitment script (BIP141): OP_RETURN, a 36-byte push,
+// the tag aa21a9ed; the commitment hash follows, 38 bytes in all.
+var WitnessCommitmentPrefix = []byte{0x6a, 0x24, 0xaa, 0x21, 0xa9, 0xed}
+
+// IsWitnessCommitment reports whether script is a witness commitment: WitnessCommitmentPrefix and a 32-byte hash.
+func IsWitnessCommitment(script []byte) bool {
+	return len(script) == 38 && bytes.HasPrefix(script, WitnessCommitmentPrefix)
+}
+
+// CheckOutputs checks a coinbase's outputs against SNP-07 §Outputs: with V their sum (at least r.Floor) and
+// f = FeeOf(V, fee.PPM), the first pays r.Payout V − f′, the second pays the fee script f′ only when f′ > 0, and
+// after them comes at most one more output, worth zero: the witness commitment, on a segwit chain only;
 // f′ = f, or on the parent f − 1 as well.
-func CheckOutputs(outs []snp02.TxOut, payout []byte, fee ChainFee, parent bool) error {
+func CheckOutputs(outs []snp02.TxOut, r OutputRule) error {
+	fee := r.Fee
 	if fee.PPM > 1_000_000 {
 		return ErrFeeTerms
 	}
@@ -381,24 +460,30 @@ func CheckOutputs(outs []snp02.TxOut, payout []byte, fee ChainFee, parent bool) 
 			return ErrValue
 		}
 	}
+	if v < r.Floor {
+		return ErrUnderClaimed
+	}
 	f := FeeOf(v, fee.PPM)
 	fp, rest := uint64(0), 1
 	if len(outs) > 1 && outs[1].Value > 0 {
 		fp, rest = outs[1].Value, 2
 	}
-	if fp != f && (!parent || f == 0 || fp != f-1) {
+	if fp != f && (!r.Parent || f == 0 || fp != f-1) {
 		return ErrFee
 	}
 	if fp > 0 && !bytes.Equal(outs[1].Script, fee.Script) {
 		return ErrFeeScript
 	}
-	if !bytes.Equal(outs[0].Script, payout) || outs[0].Value != v-fp {
+	if !bytes.Equal(outs[0].Script, r.Payout) || outs[0].Value != v-fp {
 		return ErrPayee
 	}
 	for _, o := range outs[rest:] {
 		if o.Value != 0 {
 			return ErrExtraOutput
 		}
+	}
+	if extra := outs[rest:]; len(extra) > 1 || (len(extra) == 1 && (!r.Segwit || !IsWitnessCommitment(extra[0].Script))) {
+		return ErrZeroOutput
 	}
 	return nil
 }

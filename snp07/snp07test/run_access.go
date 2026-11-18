@@ -22,6 +22,9 @@ type OrderJSON struct {
 	PriceMsat  U64    `json:"price_msat"`
 	MinHours   uint32 `json:"min_hours"`
 	Msat       U64    `json:"msat"`
+	Version    string `json:"version"`
+	Next       string `json:"next"`
+	NextFrom   U64    `json:"next_from"`
 }
 
 func evalOrderFit(raw json.RawMessage) (any, error) {
@@ -30,7 +33,8 @@ func evalOrderFit(raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	f := snp07.OrderFit(snp07.Order{Now: uint64(in.Now), CapSeconds: uint64(in.CapSeconds), PaidUntil: uint64(in.PaidUntil),
-		Expected: uint64(in.Expected), PriceMsat: uint64(in.PriceMsat), MinHours: in.MinHours, Msat: uint64(in.Msat)})
+		Expected: uint64(in.Expected), PriceMsat: uint64(in.PriceMsat), MinHours: in.MinHours, Msat: uint64(in.Msat),
+		Version: in.Version, Next: in.Next, NextFrom: uint64(in.NextFrom)})
 	return obj{"kind": string(f.Kind), "paid": U64(f.Paid), "hours": U64(f.Hours), "renew_from": U64(f.RenewFrom)}, nil
 }
 
@@ -260,13 +264,15 @@ type AdjustmentBodyJSON struct {
 	CreditSeq uint64      `json:"credit_seq"`
 	Reason    string      `json:"reason"`
 	CreatedAt uint64      `json:"created_at"`
+	Previous  uint64      `json:"previous_paid_until"`
+	Seconds   int64       `json:"seconds"`
 }
 
 // BodyFromJSON converts an AdjustmentBody.
 func BodyFromJSON(j AdjustmentBodyJSON) *snp07v1.AdjustmentBody {
 	return &snp07v1.AdjustmentBody{AdjustId: j.AdjustID, Key: MustHex(j.Key), Group: j.Group,
 		Entitlement: &snp07v1.AdjustmentBody_Prepaid{Prepaid: PrepaidFromJSON(j.Prepaid)},
-		CreditSeq:   j.CreditSeq, Reason: j.Reason, CreatedAt: j.CreatedAt}
+		CreditSeq:   j.CreditSeq, Reason: j.Reason, CreatedAt: j.CreatedAt, PreviousPaidUntil: j.Previous, Seconds: j.Seconds}
 }
 
 func evalAdjust(raw json.RawMessage) (any, error) {
@@ -420,6 +426,7 @@ type RefusalInput struct {
 	Code     string            `json:"code"`
 	Metadata map[string]string `json:"metadata"`
 	Features []string          `json:"features"`
+	Method   string            `json:"method,omitempty"`
 }
 
 func evalRefusal(raw json.RawMessage) (any, error) {
@@ -434,6 +441,11 @@ func evalRefusal(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return obj{"class": string(snp07.ClassOf(in.Code, in.Metadata)), "grpc": int(st.Code()),
-		"downgrade": snp07.Downgrade(in.Code, in.Features), "round_trip": back.Code == in.Code}, nil
+	o := obj{"class": string(snp07.ClassOf(in.Code, in.Metadata)), "grpc": int(st.Code()),
+		"downgrade": snp07.Downgrade(in.Code, in.Features), "round_trip": back.Code == in.Code}
+	if in.Method != "" {
+		re := snp07.ReactionOf(in.Method, in.Code, in.Metadata)
+		o["reaction"] = obj{"class": string(re.Class), "resubmit": re.Resubmit, "retry_after": re.RetryAfter}
+	}
+	return o, nil
 }

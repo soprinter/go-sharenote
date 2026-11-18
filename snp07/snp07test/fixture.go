@@ -71,8 +71,10 @@ type Options struct {
 	MerkleNonce uint32
 }
 
-// Default is the fixture of the vectors: 1 % on the parent, no fee on the aux chain.
-var Default = Options{PPMParent: 10_000, ParentValue: 5_000_000_000, AuxValue: 1_000_000_000_000, MerkleNonce: 7}
+// Default is the fixture of the vectors: 1 % on the parent, no fee on the aux chain; each coinbase worth exactly the
+// chain's subsidy at the template's height (flokicoin-regtest at 120: 1000 coins; dogecoin-regtest at 300: 125 000
+// coins), the floor of client check 4.
+var Default = Options{PPMParent: 10_000, ParentValue: 100_000_000_000, AuxValue: 12_500_000_000_000, MerkleNonce: 7}
 
 // Fixture is a template with everything around it.
 type Fixture struct {

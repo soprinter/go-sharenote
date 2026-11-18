@@ -3,7 +3,9 @@ package snp07test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -170,6 +172,51 @@ func genDecode(b *builder) {
 		DecodeInput{Messages: []string{wire(m1), wire(both)}}, []map[string]any{{"error": nil}, fail("delta-chain", true)})
 	b.addSeq("decode", "AuxDelta removing a chain twice",
 		DecodeInput{Messages: []string{wire(m1), wire(rm)}}, []map[string]any{{"error": nil}, fail("delta-chain", true)})
+
+	// Bounds (P3R1-LAT-01): counted before any entry is decoded.
+	refs := func(n int) []*snp07v1.AuxEntry {
+		out := make([]*snp07v1.AuxEntry, n)
+		for i := range out {
+			out[i] = &snp07v1.AuxEntry{Entry: &snp07v1.AuxEntry_Ref{Ref: &snp07v1.AuxRef{Chain: fmt.Sprintf("c%d", i)}}}
+		}
+		return out
+	}
+	first("a Full of 256 aux entries: too many, dropped before decoding them", full(func(f *snp07v1.Full) { f.Aux = refs(256) }, nil), fail("too-many", false))
+	first("a Full of 33 features: too many", full(func(f *snp07v1.Full) {
+		for i := range 33 {
+			f.Features = append(f.Features, fmt.Sprintf("snp07.f%d", i))
+		}
+	}, nil), fail("too-many", false))
+	first("a Full of 256 omitted chains: too many", full(func(f *snp07v1.Full) {
+		for i := range 256 {
+			f.Omitted = append(f.Omitted, &snp07v1.Omitted{Chain: fmt.Sprintf("c%d", i), Code: "degraded", Reason: "node-down"})
+		}
+	}, nil), fail("too-many", false))
+	big := proto.Clone(m3).(*snp07v1.Template)
+	big.GetAuxDelta().BaseId = []byte("tpl-0001")
+	for i := range 255 {
+		big.GetAuxDelta().Removed = append(big.GetAuxDelta().Removed, fmt.Sprintf("c%d", i))
+	}
+	b.addSeq("decode", "an AuxDelta of 1 upsert + 255 removed: too many, dropped before decoding them",
+		DecodeInput{Messages: []string{wire(m1), wire(big)}}, []map[string]any{{"error": nil}, fail("too-many", false)})
+	// A stream that writes AuxCommits for more than 255 chains overall: a delivery error.
+	var se snp07.Encoder
+	var msgs []string
+	var want []map[string]any
+	for i := range 3 {
+		ft := clone(fx.Template)
+		ft.Aux = nil
+		for j := range 100 {
+			a := fx.Template.Aux[0]
+			a.Chain = types.ChainID(fmt.Sprintf("x%d-%d", i, j))
+			ft.Aux = append(ft.Aux, a)
+		}
+		ft.ID = []byte(fmt.Sprintf("tpl-s%d", i))
+		msgs = append(msgs, wire(se.Full(ft)))
+		want = append(want, map[string]any{"error": nil})
+	}
+	want[2] = fail("stream-chains", true)
+	b.addSeq("decode", "a stream writing AuxCommits for 300 chains: past 255, discard and reopen", DecodeInput{Messages: msgs}, want)
 }
 
 func unknownField(num protowire.Number) []byte {
@@ -277,6 +324,39 @@ func genNegotiation(b *builder) {
 	add("refusal code refused-ineligible (the v1 fallback)", NegotiationInput{Row: "refusal", Code: "refused-ineligible"}, snp07.ReactAccepted)
 	add("a ChainView chain the registry lacks: ignored", NegotiationInput{Row: "chain", Chain: "newcoin"}, snp07.ReactIgnore)
 	add("a ChainView chain the registry holds", NegotiationInput{Row: "chain", Chain: string(Aux)}, snp07.ReactAccepted)
+	// The money-bearing unknowns of Account (P3R1-EXT-08).
+	add("AccountInfo.entitlement unset: needs a newer client, no order", NegotiationInput{Row: "entitlement", Value: 0}, snp07.ReactNeedsNewer)
+	add("AccountInfo.entitlement case 9 (post-v1): needs a newer client, no order", NegotiationInput{Row: "entitlement", Value: 9}, snp07.ReactNeedsNewer)
+	add("AccountInfo.entitlement prepaid", NegotiationInput{Row: "entitlement", Value: 4}, snp07.ReactAccepted)
+	add("AccountInfo.entitlement fee_only", NegotiationInput{Row: "entitlement", Value: 5}, snp07.ReactAccepted)
+	add("CreditEntry.source case 8 (post-v1): shown unknown, never paid time", NegotiationInput{Row: "credit-source", Value: 8}, snp07.ReactNotPaid)
+	add("CreditEntry.source unset: shown unknown, never paid time", NegotiationInput{Row: "credit-source", Value: 0}, snp07.ReactNotPaid)
+	add("CreditEntry.source zap", NegotiationInput{Row: "credit-source", Value: 2}, snp07.ReactAccepted)
+	add("HeldReason 5 (post-v1): shown unknown, never paid time", NegotiationInput{Row: "held-reason", Value: 5}, snp07.ReactNotPaid)
+	add("HeldReason 4 (unmappable, never sent): shown unknown", NegotiationInput{Row: "held-reason", Value: 4}, snp07.ReactNotPaid)
+	add("HeldReason 2 (over-cap)", NegotiationInput{Row: "held-reason", Value: 2}, snp07.ReactAccepted)
+	add("ManualCredit.reason unknown: display only", NegotiationInput{Row: "manual-reason", Reason: "goodwill"}, snp07.ReactDisplay)
+	add("ManualCredit.reason outage", NegotiationInput{Row: "manual-reason", Reason: "outage"}, snp07.ReactAccepted)
+	add("AdjustmentCredit.reason unknown: display only", NegotiationInput{Row: "adjustment-reason", Reason: "refund"}, snp07.ReactDisplay)
+	add("a ChainEvent chain the registry lacks: ignored", NegotiationInput{Row: "chain", Chain: "newcoin-regtest"}, snp07.ReactIgnore)
+	add("a block reason outside the reason list: shown as unknown", NegotiationInput{Row: "block-reason", Reason: "bad-txns-inputs-missingorspent"}, snp07.ReactUnknown)
+	add("block reason not-delivered", NegotiationInput{Row: "block-reason", Reason: "not-delivered"}, snp07.ReactAccepted)
+	add("block reason node-rejected", NegotiationInput{Row: "block-reason", Reason: "node-rejected"}, snp07.ReactAccepted)
+	// Feature names (P3R1-EXT-07): the grammar, ASCII space/tab trimmed only, at most 32.
+	feat := func(name, header string, want []string) {
+		b.add("negotiation", name, NegotiationInput{Row: "features", Code: header}, map[string]any{"reaction": want})
+	}
+	feat("features: names trimmed of spaces and tabs, a repeat once", " snp07.client-tree,\tsnp03.a-1 , snp07.client-tree", []string{"snp07.client-tree", "snp03.a-1"})
+	feat("features: U+FEFF and NBSP are not trimmed", "\ufeffsnp07.x,snp07.y\u00a0,snp07.z", []string{"snp07.z"})
+	feat("features: upper case, a short snp number, a leading digit or dash: skipped", "SNP07.x,snp07.X,snp7.x,snp07.1x,snp07.-x,snp07.ok", []string{"snp07.ok"})
+	feat("features: 32 letters after the dot kept, 33 skipped", "snp07."+strings.Repeat("a", 32)+",snp07."+strings.Repeat("b", 33),
+		[]string{"snp07." + strings.Repeat("a", 32)})
+	var many []string
+	for i := range 40 {
+		many = append(many, fmt.Sprintf("snp07.f%d", i))
+	}
+	feat("features: 40 names, the first 32 kept", strings.Join(many, ","), many[:32])
+	feat("features: empty header, the v1 set", "", []string{})
 }
 
 // Client is the fixture's client key, which signs calls and zap requests.

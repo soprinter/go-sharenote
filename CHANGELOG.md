@@ -8,6 +8,40 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — snp07 after P3 review R1 (P3-FIX-SNP07)
+
+- **Breaking** `snp07` receipts: `ChainResult.tip_height` in the signed encoding; a body or chain result with an
+  unknown field has no encoding (`ErrReceiptShape`); `VerifyReceipt` takes `[]AnnouncedVersion` (announcer, service,
+  id, created_at, receipt keys) and accepts a key only when the announcer's newest version of a service at
+  `received_at` lists it (`ReceiptKeyListed`, P3F-2), checked before the signature; `Submitted` gains `Announcer`,
+  `Group`, `SentAt`, `AnsweredAt` and `ReceiptNames` refuses a receipt outside [sent − 2 s, answered + 2 s]
+  (`ErrReceiptTime`). `ReceiptSigner` caches the key and signs with `schnorr.FastSign` (≈ 70 µs, was 255 µs).
+- **Breaking** `snp07` block reports: `NewBlockReport` takes a claim per chain; `VerifyBlockReport` returns a
+  `VerifiedReport` (claims, receipt digest, author = submitter), refuses claims the receipt does not back
+  (`ErrReportClaim`), needs each aux chain's AuxPoW over the report's parent (`snp08.AuxPoW.Link`), bounds the
+  content to 1 MiB and checks the cheap parts before any signature; `ReportCounter` counts by (receipt digest,
+  chain, block); `Job.AuxPoW` builds the proof.
+- **Breaking** `snp07` checks: `CheckOutputs(outs, OutputRule)` — the only zero-value output is one witness
+  commitment on a segwit chain (`ErrZeroOutput`), V at least the registry's subsidy at the height
+  (`ErrUnderClaimed`); check 1 bounds the parent's first-script bytes of the NSP's own to 16 (`ErrScriptSig`);
+  check 7 compares heights with a `TipHeights` view (`ErrHeight`). The fixture's coinbases are now worth their
+  chains' subsidies.
+- `snp07` templates: counts bounded before decoding (`ErrTooMany`; `MaxAuxEntries` 255, `MaxFeatures` 32,
+  `MaxTemplateMessage` 1 MiB as the client's receive limit, `ClientCallOptions`), a stream at most 255 chains
+  (`ErrStreamChains`, a delivery error), delta lookups by map (O(n)); `TipTracker` keeps 1024 blocks per chain and
+  confirms a tip lazily (`NextHeight` added); `ServerOptions` sets `grpc.MaxRecvMsgSize(MaxSubmission)`.
+- `snp07` auth: `AuthCheck.Replay` is a `ReplayGuard` — nmilat's `SeenIDs` with a per-key quota (64 live ids) and a
+  reserve for priority keys in front of it (`ErrKeyQuota` ⇒ `rate-limited` for that key only, P3F-3).
+- `snp07` access: `Order.Version/Next/NextFrom` and verdict `next-pending`; a 0-s credit limit holds the payment
+  whole at its msat, carry unchanged; `AdjustmentBody.previous_paid_until`/`seconds` checked (`ErrAdjustDelta`);
+  `EntryHash` via the schema-specific `AppendPrepaidCanonical` / `EntryHasher` (≈ 2.4 µs, 0 allocations, was 20 µs).
+- `snp07` refusals and negotiation: class `request` for `block-malformed`, `coinbase-mismatch`, `target-not-met`,
+  `block-unknown`, `block-expired` (+ `refused-request`); `ReactionOf(method, code, md)`; reason-code constants
+  (`node-rejected` added, `ReasonKnown`); `FeatureName` grammar in `ParseFeatures` (ASCII space/tab trim only, ≤ 32);
+  reactions for unknown entitlement cases, credit sources, held reasons, credit and block reasons.
+- `SubmissionDigestOf(received)` hashes the bytes received (no re-encoding on the submit path).
+- `testdata/vectors/snp07.json` regenerated.
+
 ### Changed
 
 - `testdata/vectors` holds exactly snps' `vectors/` set (INT-2): the pre-P3 copies of `snp04`–`snp06` and `snp08`

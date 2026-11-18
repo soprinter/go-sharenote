@@ -4,22 +4,29 @@ import (
 	"bytes"
 	"errors"
 	"math/rand/v2"
+	"slices"
+	"sort"
 	"testing"
 	"time"
 
+	"github.com/soprinter/go-sharenote/v3/internal/race"
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/types"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
-func receiptSetup(_ testing.TB) (*snp07v1.SubmitReceipt, []snp07.AnnouncedKey, *snp07.Submitted, *snp07test.Fixture, *snp07test.Block) {
+func receiptSetup(_ testing.TB) (*snp07v1.SubmitReceipt, []snp07.AnnouncedVersion, *snp07.Submitted, *snp07test.Fixture, *snp07test.Block) {
 	f := snp07test.New(snp07test.Default)
 	b := f.Mine()
 	r := snp07test.HonestReceipt(b, f)
-	keys := snp07test.KeysFromJSON(snp07test.AnnouncedKeys())
+	keys := snp07test.AnnouncedFromJSON(snp07test.AnnouncedVersions())
 	bc, _ := snp07.CheckBlock(f.Template, f.Registry, snp07test.Algorithm, b.Submission)
-	s := &snp07.Submitted{Submitter: snp07test.XOnly(snp07test.Client), TemplateID: f.Template.ID, Token: f.Template.Token, Blocks: bc.Chains}
+	s := &snp07.Submitted{Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
+		Group: snp07test.Group, TemplateID: f.Template.ID, Token: f.Template.Token, Blocks: bc.Chains,
+		SentAt: snp07test.SentAt, AnsweredAt: snp07test.AnsweredAt}
 	return r, keys, s, f, b
 }
 
@@ -43,12 +50,13 @@ func TestReceiptEveryBit(t *testing.T) {
 		func(b *snp07v1.ReceiptBody) { b.Submitter[3] ^= 1 },
 		func(b *snp07v1.ReceiptBody) { b.TemplateId = append(b.TemplateId, 0) },
 		func(b *snp07v1.ReceiptBody) { b.TokenDigest[0] ^= 1 },
-		func(b *snp07v1.ReceiptBody) { b.ReceivedAt ^= 1 << 40 },
+		func(b *snp07v1.ReceiptBody) { b.ReceivedAt ^= 1 << 4 },
 		func(b *snp07v1.ReceiptBody) { b.JournalSeq++ },
 		func(b *snp07v1.ReceiptBody) { b.Chains[0].Chain += "x" },
 		func(b *snp07v1.ReceiptBody) { b.Chains[0].Block[31] ^= 1 },
 		func(b *snp07v1.ReceiptBody) { b.Chains[0].State = snp07v1.State_STATE_STALE },
 		func(b *snp07v1.ReceiptBody) { b.Chains[1].Delivered = !b.Chains[1].Delivered },
+		func(b *snp07v1.ReceiptBody) { b.Chains[1].TipHeight++ },
 		func(b *snp07v1.ReceiptBody) { b.Chains = b.Chains[:1] },
 	}
 	for i, f := range fields {
@@ -60,8 +68,8 @@ func TestReceiptEveryBit(t *testing.T) {
 	}
 }
 
-// TestReceiptCanonicalProperty: the encoding does not depend on the order of chains, and unknown proto fields never
-// enter it (the signature is over the canonical encoding, not proto bytes).
+// TestReceiptCanonicalProperty: the encoding does not depend on the order of chains, and a body carrying an unknown
+// field — at the top or in a chain — has no v1 encoding, so it is never valid (P3R1-EXT-02).
 func TestReceiptCanonicalProperty(t *testing.T) {
 	r, keys, _, _, _ := receiptSetup(t)
 	want, _ := snp07.ReceiptBytes(r.Body)
@@ -74,16 +82,24 @@ func TestReceiptCanonicalProperty(t *testing.T) {
 			t.Fatal("order changed the encoding")
 		}
 	}
-	raw, _ := proto.Marshal(r)
-	raw = append(raw, 0xf8, 0x06, 0x01) // field 111 varint 1
-	var back snp07v1.SubmitReceipt
-	if err := proto.Unmarshal(raw, &back); err != nil || snp07.VerifyReceipt(&back, keys) != nil {
-		t.Fatal("an unknown field changed validity", err)
+	unknown := protowire.AppendVarint(protowire.AppendTag(nil, 111, protowire.VarintType), 1)
+	body, _ := proto.Marshal(r.Body)
+	var back snp07v1.ReceiptBody
+	if err := proto.Unmarshal(append(body, unknown...), &back); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(snp07.VerifyReceipt(&snp07v1.SubmitReceipt{Body: &back, Sig: r.Sig}, keys), snp07.ErrReceiptShape) {
+		t.Fatal("a body with an unknown field verified")
+	}
+	c := proto.Clone(r).(*snp07v1.SubmitReceipt)
+	c.Body.Chains[1].ProtoReflect().SetUnknown(unknown)
+	if !errors.Is(snp07.VerifyReceipt(c, keys), snp07.ErrReceiptShape) {
+		t.Fatal("a chain result with an unknown field verified")
 	}
 }
 
-// TestReceiptKeyTimes: the key counts only from the version that lists it (created_at × 1000 ≤ received_at), and only
-// for its announcer.
+// TestReceiptKeyTimes: the key counts only when the announcer's newest version of a service at received_at lists it
+// (P3F-2): a key dropped later stops validating receipts back-dated after the drop.
 func TestReceiptKeyTimes(t *testing.T) {
 	r, keys, _, _, _ := receiptSetup(t)
 	at := r.Body.ReceivedAt / 1000
@@ -93,32 +109,52 @@ func TestReceiptKeyTimes(t *testing.T) {
 	}{{at - 1, true}, {at, true}, {at + 1, false}} {
 		k := keys[0]
 		k.CreatedAt = c.created
-		if err := snp07.VerifyReceipt(r, []snp07.AnnouncedKey{k}); (err == nil) != c.ok {
+		if err := snp07.VerifyReceipt(r, []snp07.AnnouncedVersion{k}); (err == nil) != c.ok {
 			t.Errorf("created %d: %v", c.created, err)
 		}
 	}
 	k := keys[0]
 	k.Announcer[0] ^= 1
-	if !errors.Is(snp07.VerifyReceipt(r, []snp07.AnnouncedKey{k}), snp07.ErrReceiptKey) {
+	if !errors.Is(snp07.VerifyReceipt(r, []snp07.AnnouncedVersion{k}), snp07.ErrReceiptKey) {
 		t.Fatal("another announcer's listing counted")
 	}
-	// A key rotated in later does not validate a receipt signed before it was announced, by a key never listed.
+	// The key dropped at at−1: every receipt dated at or after the drop's second fails; one dated before passes.
+	drop := keys[0]
+	drop.ID, drop.CreatedAt, drop.ReceiptKeys = snp07test.Version2, at-1, nil
+	vs := []snp07.AnnouncedVersion{keys[0], drop}
+	if !errors.Is(snp07.VerifyReceipt(r, vs), snp07.ErrReceiptKey) {
+		t.Fatal("a key dropped before received_at still validates")
+	}
 	body := proto.Clone(r.Body).(*snp07v1.ReceiptBody)
+	body.ReceivedAt = (at-1)*1000 - 1
+	old, _ := snp07.SignReceipt(body, snp07test.ReceiptKey)
+	if err := snp07.VerifyReceipt(old, vs); err != nil {
+		t.Fatal("a receipt dated before the drop:", err)
+	}
+	// Rotation: another service of the same announcer still listing the key keeps it valid.
+	other := keys[0]
+	other.Service, other.ID = "nsp2", "3333333333333333333333333333333333333333333333333333333333333333"
+	if err := snp07.VerifyReceipt(r, append(vs, other)); err != nil {
+		t.Fatal(err)
+	}
+	// A key never listed.
+	nb := proto.Clone(r.Body).(*snp07v1.ReceiptBody)
 	ok := snp07test.XOnly(snp07test.OtherKey)
-	body.ReceiptPubkey = ok[:]
-	signed, err := snp07.SignReceipt(body, snp07test.OtherKey)
+	nb.ReceiptPubkey = ok[:]
+	signed, err := snp07.SignReceipt(nb, snp07test.OtherKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !errors.Is(snp07.VerifyReceipt(signed, keys), snp07.ErrReceiptKey) {
 		t.Fatal("unlisted key accepted")
 	}
-	if _, err := snp07.SignReceipt(body, snp07test.ReceiptKey); err == nil {
+	if _, err := snp07.SignReceipt(nb, snp07test.ReceiptKey); err == nil {
 		t.Fatal("signed with a key other than receipt_pubkey")
 	}
 }
 
-// TestReceiptNamesAttacks: a valid receipt replayed for another submission counts as missing.
+// TestReceiptNamesAttacks: a valid receipt replayed for another submission, signed under a sock-puppet announcer, for
+// another group, or dated outside the client's window counts as missing.
 func TestReceiptNamesAttacks(t *testing.T) {
 	r, _, s, _, _ := receiptSetup(t)
 	if snp07.ReceiptNames(r, s) != nil {
@@ -126,6 +162,8 @@ func TestReceiptNamesAttacks(t *testing.T) {
 	}
 	for i, f := range []func(*snp07.Submitted){
 		func(s *snp07.Submitted) { s.Submitter[0] ^= 1 },
+		func(s *snp07.Submitted) { s.Announcer[0] ^= 1 },
+		func(s *snp07.Submitted) { s.Group = "other" },
 		func(s *snp07.Submitted) { s.TemplateID = []byte("tpl-0009") },
 		func(s *snp07.Submitted) { s.Token = []byte("token-other") },
 		func(s *snp07.Submitted) { s.Blocks = s.Blocks[:1] },
@@ -142,35 +180,126 @@ func TestReceiptNamesAttacks(t *testing.T) {
 			t.Errorf("mutation %d still named", i)
 		}
 	}
+	at := r.Body.ReceivedAt
+	for _, c := range []struct {
+		sent, answered uint64
+		ok             bool
+	}{
+		{at + 2000, at + 3000, true}, {at + 2001, at + 3000, false},
+		{at - 3000, at - 2000, true}, {at - 3000, at - 2001, false},
+		{0, 0, false}, {0, ^uint64(0), true}, {1000, 1500, false},
+	} {
+		x := *s
+		x.SentAt, x.AnsweredAt = c.sent, c.answered
+		if err := snp07.ReceiptNames(r, &x); (err == nil) != c.ok || (err != nil && !errors.Is(err, snp07.ErrReceiptTime)) {
+			t.Errorf("window %d…%d: %v", c.sent, c.answered, err)
+		}
+	}
 	if snp07.AnswerCounts(nil, nil, s) == nil {
 		t.Fatal("a missing receipt counts")
 	}
 }
 
-// TestBlockReport: a report round trip; a report naming an altered receipt is not valid.
-func TestBlockReport(t *testing.T) {
-	r, keys, _, f, b := receiptSetup(t)
-	aux := []*snp07v1.ChainHeader{{Chain: string(snp07test.Aux), Header: bytes.Clone(f.Template.Aux[0].Header[:])}}
-	ev, err := snp07.NewBlockReport(r, &snp07v1.ChainHeader{Chain: string(snp07test.Parent), Header: bytes.Clone(b.Header[:])}, aux, snp07.ClaimWithheld, time.Unix(1_800_100_000, 0))
+func reportFor(t testing.TB, f *snp07test.Fixture, b *snp07test.Block) *snp07v1.ChainHeader {
+	t.Helper()
+	proof, err := b.Job.AuxPoW(f.Registry, snp07test.Aux, b.Coinbase, b.Header)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ev.Sign(snp07test.Hex(snp07test.Miner)); err != nil {
-		t.Fatal(err)
+	return &snp07v1.ChainHeader{Chain: string(snp07test.Aux), Header: bytes.Clone(f.Template.Aux[0].Header[:]), Auxpow: proof}
+}
+
+// TestBlockReport: a report round trip; the author names the miner only when it is the submitter; refusal receipts
+// back no claim; the aux chain's AuxPoW must link it to the report's parent; reports count once per receipt digest,
+// chain and block whatever their authors (P3R1-AUD-01, -05, -06, P3R1-ATT-02).
+func TestBlockReport(t *testing.T) {
+	r, keys, _, f, b := receiptSetup(t)
+	aux := []*snp07v1.ChainHeader{reportFor(t, f, b)}
+	parent := &snp07v1.ChainHeader{Chain: string(snp07test.Parent), Header: bytes.Clone(b.Header[:])}
+	claims := map[types.ChainID]string{snp07test.Parent: snp07.ClaimWithheld, snp07test.Aux: snp07.ClaimWithheld}
+	mk := func(r *snp07v1.SubmitReceipt, aux []*snp07v1.ChainHeader, c map[types.ChainID]string, key string) (snp07.VerifiedReport, error) {
+		ev, err := snp07.NewBlockReport(r, parent, aux, c, time.Unix(1_800_100_000, 0))
+		if err != nil {
+			return snp07.VerifiedReport{}, err
+		}
+		if err := ev.Sign(key); err != nil {
+			t.Fatal(err)
+		}
+		return snp07.VerifyBlockReport(ev, keys, f.Registry)
 	}
-	if c, err := snp07.VerifyBlockReport(ev, keys, f.Registry); err != nil || c != snp07.ClaimWithheld {
-		t.Fatal(c, err)
+	v, err := mk(r, aux, claims, snp07test.Hex(snp07test.Client))
+	if err != nil || len(v.Claims) != 2 || !v.AuthorIsSubmitter {
+		t.Fatal(v, err)
 	}
-	if _, err := snp07.NewBlockReport(r, nil, nil, "lost", time.Now()); err == nil {
+	other, err := mk(r, aux, map[types.ChainID]string{snp07test.Parent: snp07.ClaimLate}, snp07test.Hex(snp07test.OtherKey))
+	if err != nil || other.AuthorIsSubmitter {
+		t.Fatal("a report by another key:", err)
+	}
+	var cnt snp07.ReportCounter
+	if cnt.Add(v) != 2 || cnt.Add(other) != 0 || cnt.Add(v) != 0 || cnt.Against(v.Announcer) != 2 {
+		t.Fatal("reports counted by event, not by receipt and block")
+	}
+	if _, err := snp07.NewBlockReport(r, nil, nil, map[types.ChainID]string{snp07test.Parent: "lost"}, time.Now()); err == nil {
 		t.Fatal("claim lost built")
 	}
-	// Signed by any key: validity rests on the receipt.
-	ev.Sig, ev.ID = "", ""
-	if err := ev.Sign(snp07test.Hex(snp07test.OtherKey)); err != nil {
-		t.Fatal(err)
+	if _, err := snp07.NewBlockReport(r, nil, nil, nil, time.Now()); err == nil {
+		t.Fatal("a report without a claim built")
 	}
-	if _, err := snp07.VerifyBlockReport(ev, keys, f.Registry); err != nil {
-		t.Fatal("a report by another key:", err)
+	// A refusal receipt backs no claim.
+	rb := proto.Clone(r.Body).(*snp07v1.ReceiptBody)
+	for _, c := range rb.Chains {
+		c.State, c.Reason, c.Delivered = snp07v1.State_STATE_REJECTED, snp07.CodeCoinbaseMismatch, false
+	}
+	refused, _ := snp07.SignReceipt(rb, snp07test.ReceiptKey)
+	for _, cl := range []string{snp07.ClaimWithheld, snp07.ClaimLate} {
+		if _, err := mk(refused, aux, map[types.ChainID]string{snp07test.Parent: cl}, snp07test.Hex(snp07test.Client)); !errors.Is(err, snp07.ErrReportClaim) {
+			t.Errorf("%s over a refusal receipt: %v", cl, err)
+		}
+	}
+	// The aux chain without its proof, or with one over another parent.
+	if _, err := mk(r, []*snp07v1.ChainHeader{{Chain: aux[0].Chain, Header: aux[0].Header}}, claims, snp07test.Hex(snp07test.Client)); err == nil {
+		t.Fatal("an aux header without AuxPoW")
+	}
+	bad := proto.Clone(aux[0]).(*snp07v1.ChainHeader)
+	bad.Auxpow[len(bad.Auxpow)-1] ^= 1 // the proof's parent header nonce
+	if _, err := mk(r, []*snp07v1.ChainHeader{bad}, claims, snp07test.Hex(snp07test.Client)); err == nil {
+		t.Fatal("an AuxPoW over another parent")
+	}
+}
+
+// TestReceiptSignerBudget: the NSP's receipt signature stays within its budget (plan §11: sign p99 ≤ 100 µs on the
+// reference host; asserted here at 4× for a loaded CI host) and verifies.
+func TestReceiptSignerBudget(t *testing.T) {
+	if testing.Short() || race.Enabled {
+		t.Skip("timing")
+	}
+	r, keys, _, _, _ := receiptSetup(t)
+	s := snp07.NewReceiptSigner(snp07test.ReceiptKey)
+	if got := s.PubKey(); !bytes.Equal(got[:], r.Body.ReceiptPubkey) {
+		t.Fatal("pubkey")
+	}
+	var lat []time.Duration
+	for range 400 {
+		t0 := time.Now()
+		out, err := s.Sign(r.Body)
+		lat = append(lat, time.Since(t0))
+		if err != nil || snp07.VerifyReceipt(out, keys) != nil {
+			t.Fatal(err)
+		}
+	}
+	sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
+	if p99 := lat[len(lat)*99/100]; p99 > 400*time.Microsecond {
+		t.Errorf("receipt sign p99 %v", p99)
+	}
+}
+
+func BenchmarkReceiptSigner(b *testing.B) {
+	r, _, _, _, _ := receiptSetup(b)
+	s := snp07.NewReceiptSigner(snp07test.ReceiptKey)
+	for b.Loop() {
+		if _, err := s.Sign(r.Body); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -201,19 +330,25 @@ func FuzzReceiptBytes(f *testing.F) {
 	})
 }
 
-// FuzzBlockReport: VerifyBlockReport never panics on any content.
+// FuzzBlockReport: VerifyBlockReport never panics on any content, and a valid outcome always names claims on
+// chains of its receipt.
 func FuzzBlockReport(f *testing.F) {
 	r, keys, _, fx, b := receiptSetup(f)
-	ev, _ := snp07.NewBlockReport(r, &snp07v1.ChainHeader{Chain: string(snp07test.Parent), Header: b.Header[:]}, nil, snp07.ClaimLate, time.Unix(1, 0))
+	aux := []*snp07v1.ChainHeader{reportFor(f, fx, b)}
+	ev, _ := snp07.NewBlockReport(r, &snp07v1.ChainHeader{Chain: string(snp07test.Parent), Header: b.Header[:]}, aux,
+		map[types.ChainID]string{snp07test.Parent: snp07.ClaimLate}, time.Unix(1, 0))
 	f.Add(ev.Content)
 	f.Add("{}")
-	f.Fuzz(func(_ *testing.T, content string) {
+	f.Fuzz(func(t *testing.T, content string) {
 		e := *ev
 		e.Content = content
 		e.ID, e.Sig = "", ""
 		if e.Sign(snp07test.Hex(snp07test.Miner)) != nil {
 			return
 		}
-		_, _ = snp07.VerifyBlockReport(&e, keys, fx.Registry)
+		v, err := snp07.VerifyBlockReport(&e, keys, fx.Registry)
+		if err == nil && !slices.ContainsFunc(v.Claims, func(c snp07.ReportClaim) bool { return c.Chain == snp07test.Parent }) {
+			t.Fatal("a valid report without its claim")
+		}
 	})
 }
