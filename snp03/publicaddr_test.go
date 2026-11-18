@@ -3,10 +3,12 @@ package snp03
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -114,11 +116,56 @@ func TestPayerClient(t *testing.T) {
 			t.Errorf("redirect to %s: %v", u, err)
 		}
 	}
-	via := make([]*http.Request, MaxPayerRedirects)
-	if err := CheckPayerRedirect(req("https://ln.example/"), via[:MaxPayerRedirects-1]); err != nil {
-		t.Fatal(err)
+	// via holds the requests made so far, the first one included: len(via) is the number of this redirect.
+	via := make([]*http.Request, MaxPayerRedirects+1)
+	for n := 1; n <= MaxPayerRedirects; n++ {
+		if err := CheckPayerRedirect(req("https://ln.example/"), via[:n]); err != nil {
+			t.Fatalf("redirect %d: %v", n, err)
+		}
 	}
 	if err := CheckPayerRedirect(req("https://ln.example/"), via); !errors.Is(err, ErrPayerRedirect) {
 		t.Fatalf("redirect %d: %v", MaxPayerRedirects+1, err)
+	}
+}
+
+// TestPayerRedirectChain runs real https redirect chains through CheckPayerRedirect (P3F8-4, P3R8-COR-02): a chain
+// of 5 redirects is followed to its end, a chain of 6 is refused, and so is an A→B→A loop at its 6th redirect.
+func TestPayerRedirectChain(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		left, _ := strconv.Atoi(r.URL.Query().Get("left"))
+		switch {
+		case r.URL.Path == "/loop":
+			http.Redirect(w, r, srv.URL+"/loop", http.StatusFound)
+		case left > 0:
+			http.Redirect(w, r, fmt.Sprintf("%s/hop?left=%d", srv.URL, left-1), http.StatusTemporaryRedirect)
+		default:
+			_, _ = w.Write([]byte("ok"))
+		}
+	}))
+	defer srv.Close()
+	c := srv.Client()
+	c.CheckRedirect = CheckPayerRedirect
+	get := func(path string) error {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := c.Do(req)
+		if err == nil {
+			_ = r.Body.Close()
+		}
+		return err
+	}
+	for hops := 0; hops <= MaxPayerRedirects; hops++ {
+		if err := get(fmt.Sprintf("/hop?left=%d", hops)); err != nil {
+			t.Fatalf("%d redirects: %v", hops, err)
+		}
+	}
+	if err := get(fmt.Sprintf("/hop?left=%d", MaxPayerRedirects+1)); !errors.Is(err, ErrPayerRedirect) {
+		t.Fatalf("%d redirects: %v", MaxPayerRedirects+1, err)
+	}
+	if err := get("/loop"); !errors.Is(err, ErrPayerRedirect) {
+		t.Fatalf("redirect loop: %v", err)
 	}
 }

@@ -10,7 +10,8 @@ import (
 // UX-01: every reason code has a sentence, the codes are distinct, and errors.Is matches by code.
 func TestReasonCodes(t *testing.T) {
 	why := []string{WhyAbsent, WhyIDRepeated, WhyMalformed, WhyID, WhyCapability, WhyModel, WhyPricing, WhyParent,
-		WhyAlgorithm, WhyAux, WhyFeeEntries, WhyParentFee, WhyPPM, WhyFeeScript, WhyPrice, WhyPayment, WhyNoEndpoint, WhyGroupIDTaken}
+		WhyAlgorithm, WhyAux, WhyFeeEntries, WhyParentFee, WhyPPM, WhyFeeScript, WhyPrice, WhyPayment, WhyNoEndpoint, WhyGroupIDTaken,
+		WhyReceiptKeyShared}
 	ask := []string{AskOldUnusable, AskRemoved, AskUnknown, AskUnusable, AskHigherFee, AskPricing, AskPriceUnit, AskHigherPrice,
 		AskChanged, AskScript, AskEndpoints, AskCapabilities, AskPayment}
 	for _, set := range []struct {

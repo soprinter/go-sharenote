@@ -334,6 +334,32 @@ func TestUsable(t *testing.T) {
 				e.RequiredCapabilities = []string{"snp07.client-tree"}
 			}
 		}, WhyNoEndpoint},
+		// P3F8-5 (P3R8-AUD-02): no receipt key at two urls of the version.
+		{"one receipt key at two endpoints", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
+			g.Endpoints[1].ReceiptPubkey = key32(1)
+		}, WhyReceiptKeyShared},
+		{"one url with two receipt keys: keys distinct, not refused", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
+			g.Endpoints = append(g.Endpoints, &snp03v1.Endpoint{Url: "https://nsp1.example.com", ReceiptPubkey: key32(3)})
+		}, ""},
+		{"one receipt key shared with another group's endpoint", func(_ *snp03v1.Group, terms *snp03v1.NspTerms) {
+			o := feeOnlyGroup("other")
+			o.Endpoints[0].Url = "https://nsp3.example.com"
+			terms.Groups = append(terms.Groups, o)
+		}, WhyReceiptKeyShared},
+		{"one receipt key shared with an unusable endpoint (http)", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
+			g.Endpoints = append(g.Endpoints, &snp03v1.Endpoint{Url: "http://nsp9.example.com", ReceiptPubkey: key32(2)})
+		}, WhyReceiptKeyShared},
+		{"one url and key listed by two groups", func(_ *snp03v1.Group, terms *snp03v1.NspTerms) {
+			terms.Groups = append(terms.Groups, feeOnlyGroup("other"))
+		}, ""},
+		{"a short receipt key repeated: skipped, not compared", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
+			g.Endpoints = append(g.Endpoints, &snp03v1.Endpoint{Url: "https://nsp8.example.com", ReceiptPubkey: []byte{1}},
+				&snp03v1.Endpoint{Url: "https://nsp9.example.com", ReceiptPubkey: []byte{1}})
+		}, ""},
+		{"no usable endpoint before a shared key", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
+			g.Endpoints[0].Url, g.Endpoints[1].Url = "http://nsp1.example.com", "http://nsp2.example.com"
+			g.Endpoints[1].ReceiptPubkey = key32(1)
+		}, WhyNoEndpoint},
 		{"fee-only needs no payment", func(g *snp03v1.Group, terms *snp03v1.NspTerms) {
 			*g = *feeOnlyGroup("scrypt-main")
 			terms.Payment = nil

@@ -105,9 +105,9 @@ func (a *AuthCheck) refusal(code, why string, now time.Time) *Refusal {
 // Verify checks one call's auth event over the exact request bytes received (SNP-07 §Auth) and returns the client
 // key, or auth-invalid (why: header for a nil event — no value, or one ReadAuthHeader does not read — shape for a
 // readable event of another kind, without exactly one u and one method tag, or with more than one payload tag, each
-// of exactly two elements (P3F6-6, P3R7-COR-05), then clock-skew, payload-mismatch (the payload compared byte for
-// byte with the lowercase hex hash), bad-sig, url, method) or auth-replayed — each with server_time in unix ms. bad-sig is
-// kept for an id or signature that fails.
+// of exactly two elements (P3F6-6, P3R7-COR-05), then bad-sig for an id or signature that fails, clock-skew, url and
+// method in their tags' order, and last payload-mismatch — no payload tag, or one not byte for byte the lowercase hex
+// SHA-256 of the received bytes (P3R8-COR-06)) or auth-replayed — each with server_time in unix ms.
 func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) (string, *Refusal) {
 	now := a.now()
 	if received == nil {
@@ -122,10 +122,12 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 	if !a.Started.IsZero() && int64(ev.CreatedAt) < a.Started.Unix() && ev.CreatedAt <= uint64(1)<<62 {
 		return "", a.refusal(CodeAuthReplayed, "", now)
 	}
+	// nmilat checks the kind, signature, window, url and method; the payload is payloadExact's alone, after them
+	// (P3R8-LAT-01): the body is hashed once, and payload-mismatch stays the last why.
 	pk, err := nip98.VerifyEventAnyPubkey(ev, CallURL(a.EndpointURL, fullMethod), "POST", nip98.Options{
-		Body: received, RequirePayload: true, Window: AuthWindow, Now: func() time.Time { return now },
+		Window: AuthWindow, Now: func() time.Time { return now },
 	})
-	if err == nil && !payloadExact(ev, received) { // nmilat checks payload last, so this keeps the order of the whys
+	if err == nil && !payloadExact(ev, received) {
 		err = nip98.ErrPayloadMismatch
 	}
 	if err == nil && a.Replay != nil {
@@ -145,7 +147,7 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 		return "", NewRefusal(CodeRateLimited, "auth replay memory nearly full: only keys this NSP serves get in until ids expire", "retry_after", "1")
 	case errors.Is(err, nip98.ErrEventExpired):
 		return "", a.refusal(CodeAuthInvalid, WhyClockSkew, now)
-	case errors.Is(err, nip98.ErrPayloadMismatch), errors.Is(err, nip98.ErrMissingPayloadTag):
+	case errors.Is(err, nip98.ErrPayloadMismatch):
 		return "", a.refusal(CodeAuthInvalid, WhyPayloadMismatch, now)
 	case errors.Is(err, nip98.ErrURLMismatch):
 		return "", a.refusal(CodeAuthInvalid, WhyURL, now)
@@ -185,14 +187,16 @@ func authShape(ev *nip01.Event) bool {
 	return u == 1 && m == 1 && p <= 1
 }
 
-// payloadExact reports whether ev's payload tag is the lowercase hex SHA-256 of received, byte for byte (SNP-07
-// §Auth, P3R7-ATT-04): nmilat compares it case-insensitively, a second spelling of one hash no SNP reader accepts.
+// payloadExact reports whether ev has a payload tag that is the lowercase hex SHA-256 of received, byte for byte
+// (SNP-07 §Auth, P3R7-ATT-04): the only payload check of a call — always required, a 0-byte body included — and never
+// case-insensitive, a second spelling of one hash no SNP reader accepts. It allocates nothing.
 func payloadExact(ev *nip01.Event, received []byte) bool {
-	sum := sha256.Sum256(received)
-	want := hex.EncodeToString(sum[:])
 	for _, t := range ev.Tags {
 		if len(t) == 2 && t[0] == "payload" {
-			return t[1] == want
+			sum := sha256.Sum256(received)
+			var want [2 * sha256.Size]byte
+			hex.Encode(want[:], sum[:])
+			return t[1] == string(want[:])
 		}
 	}
 	return false

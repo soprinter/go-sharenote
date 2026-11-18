@@ -71,7 +71,8 @@ var autoCases = []autoCase{
 	}, true},
 	{"another group's price raised", none, func(m jm) { feeOf(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 900000 }, true},
 	{"another group's endpoints changed", none, func(m jm) {
-		grp(m, "other")["endpoints"].([]any)[0].(jm)["url"] = "https://elsewhere.example.com"
+		e := grp(m, "other")["endpoints"].([]any)[0].(jm)
+		e["url"], e["receipt_pubkey"] = "https://elsewhere.example.com", "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=" // its own key (P3F8-5)
 	}, true},
 	{"an unknown case in another group", none, func(m jm) {
 		g := grp(m, "other")
@@ -89,7 +90,7 @@ var autoCases = []autoCase{
 		p[0], p[1] = p[1], p[0]
 	}, true},
 	{"only a receipt_pubkey of group's endpoints", none, func(m jm) {
-		endpointOf(m, 0)["receipt_pubkey"] = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
+		endpointOf(m, 1)["receipt_pubkey"] = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM="
 	}, true},
 	{"only a weight of group's endpoints", none, func(m jm) { endpointOf(m, 1)["weight"] = 7 }, true},
 	{"an unknown payment case already in old identically, another group changed", func(m jm) {
@@ -130,7 +131,7 @@ var autoCases = []autoCase{
 	{"group's fee script changed", none, func(m jm) {
 		feeOf(m, "scrypt-main", 0)["ppm_fee"].(jm)["script"] = "ABQRERERERERERERERERERERERERERE="
 	}, false},
-	{"an endpoint's url changed", none, func(m jm) { endpointOf(m, 0)["url"] = "https://nsp9.example.com" }, false},
+	{"an endpoint's url changed", none, func(m jm) { endpointOf(m, 1)["url"] = "https://nsp9.example.com" }, false},
 	{"an endpoint's priority changed", none, func(m jm) { endpointOf(m, 0)["priority"] = 5 }, false},
 	{"an endpoint added", none, func(m jm) {
 		g := grp(m, "scrypt-main")

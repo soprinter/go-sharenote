@@ -85,17 +85,19 @@ func DialControl(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-// MaxPayerRedirects is the most redirects a payer follows on one connection of a payout.
+// MaxPayerRedirects is the most redirects a payer follows on one connection of a payout (SNP-03 §Pay): the 5th is
+// followed, the 6th refused.
 const MaxPayerRedirects = 5
 
 // ErrPayerRedirect is a redirect a payer does not follow: to another scheme than https, or past MaxPayerRedirects.
 var ErrPayerRedirect = errors.New("snp03: a payer follows a redirect only to https, at most 5 times")
 
 // CheckPayerRedirect is the http.Client CheckRedirect of a payer (SNP-03 §Pay, P3F7-2): a redirect is followed only to
-// an https URL, at most MaxPayerRedirects times; the address it leads to is checked at dialling like every other
+// an https URL, at most MaxPayerRedirects times (via holds the requests made so far, the first one included, so
+// len(via) is the number of this redirect); the address it leads to is checked at dialling like every other
 // (DialControl).
 func CheckPayerRedirect(req *http.Request, via []*http.Request) error {
-	if req.URL == nil || req.URL.Scheme != "https" || len(via) >= MaxPayerRedirects {
+	if req.URL == nil || req.URL.Scheme != "https" || len(via) > MaxPayerRedirects {
 		return ErrPayerRedirect
 	}
 	return nil
