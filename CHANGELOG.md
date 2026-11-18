@@ -21,6 +21,18 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Added
 
+- `types` (`sharenote.types.v1`, proto `types/proto/sharenote/types/v1/types.proto`, generated `types/typesv1`):
+  the `ChainID` registry (`Default`, `NewRegistry`, `Lookup`, `ByGenesis`) with the z-chain (0x534E) and
+  flokicoin (parent and aux, 0x21, 6-bit mask), dogecoin (0x62), pepecoin (0x3f), trumpow (0xa8), bellscoin (0x10,
+  5-bit mask) and litecoin (parent only, `parent_gate` `mweb-parent`, requires `mweb`) on main net and regtest,
+  read from each coin's source; per chain the genesis and fork block, roles, chain-id mask and AuxPoW flag, merge
+  scheme, address formats (P2PKH, P2WPKH where segwit), decimals (8), subsidy schedule, target interval, block-hash
+  function and required capabilities. `Registry.CheckGroup` validates a group at configuration time (roles,
+  parent gate, chain ids aliasing under a node's mask, separation within aux height 8, safe version mask);
+  `Chain.ParseAddress` / `Address` / `CheckPayoutScript` (N-11); `Amount{unit, chain, value}` in big integers with
+  `UNIT_CHAIN_SAT`, `UNIT_CHAIN_MSAT`, `UNIT_LIGHTNING_MSAT`; `MergeScheme`, `Network`, `Role`, `BlockHash` enums
+  under the D-a naming rules. go-flokicoin becomes a direct (test) dependency: the flokicoin entries and the
+  address codecs are checked against it.
 - `snp02.HeightFor(ids, maxHeight)`: the smallest separating height, from the ids alone (slots at height h differ
   exactly when the ids differ in their lowest h bits, whatever the merkle nonce).
 - `snp02.AuxTree.Replace(chainID, hash)` (a leaf replaced and its path rehashed, no allocation) and `Clone`.

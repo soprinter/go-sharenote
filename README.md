@@ -22,6 +22,7 @@ One package per SNP, the same names in every SDK:
 | `snp06` | Mining Providers | order (`1724`), quote (`1725`) and status (`1731`) rumors over relays; the cost cap and the quote check on the BOLT11 amount; the provider's `Decide` and order book (`Provider`), the customer's view (`Customer`), and the delivery checks |
 | `snp07` | Node Service Providers | the `snp07.v1.Templates` gRPC service (generated in `snp07/snp07v1`), job assembly from a template, client checks 1–4, NIP-98 call authentication |
 | `snp08` | Ask | ask (`1728`), status (`1729`), report request and report (`1730`); `Apply` and the `Rig` queue engine; NIP-59 gift wrap (nmilat `nip59`) |
+| `types` | — | `sharenote.types.v1` (generated in `types/typesv1`): the chain registry keyed by `ChainID` (the z-chain and the six chains on main net and regtest — genesis, roles, AuxPoW chain id and chain-id mask, merge scheme, parent gate, required capabilities, P2PKH / P2WPKH address formats, decimals, subsidy schedule, target interval, block-hash function), group validation (`Registry.CheckGroup`: roles, gates, mask aliasing, aux tree height cap 8, safe version mask), payout-script and address checks, and chain-tagged integer `Amount`s |
 | `snp09` | Access Paid in Work | the `Sharenote-Price` header, the payment binding, the caller proof (`Sharenote-Auth`), service checks 1–10 over a spent-set, epochs |
 
 ## Verifying a note
