@@ -68,6 +68,7 @@ type p3Case struct {
 		PaymentHash     string  `json:"payment_hash"`
 	} `json:"invoice"`
 	Network string        `json:"network"`
+	Bolt11  *string       `json:"bolt11"` // P3F10-2: a bolt11 read alone by SNP-05's grammar
 	Receipt *nip01.Event  `json:"receipt"`
 	Parts   []nip01.Event `json:"parts"`
 	Found   []struct {
@@ -548,6 +549,21 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		err = snp05.CheckInvoice(c.ZapRequest, srv, inv, c.Network, func(h string) bool { return tried[h] })
 		return obj{"pay": err == nil, "error": zapReason(err)}, nil
+	case "bolt11":
+		// P3F10-2: a zap receipt's bolt11 read by SNP-05's grammar alone: its amount (null without one) and payment
+		// hash, both null when it does not read.
+		if c.Bolt11 == nil {
+			return nil, errors.New("bolt11: missing")
+		}
+		b, ok := snp05.ReadBolt11(*c.Bolt11)
+		if !ok {
+			return obj{"amount_msat": nil, "payment_hash": nil}, nil
+		}
+		var amount any
+		if b.AmountMsat != nil {
+			amount = b.AmountMsat.String()
+		}
+		return obj{"amount_msat": amount, "payment_hash": b.PaymentHash}, nil
 	case "zap_receipt":
 		// P3F9-1: a kind:9735 read as a reader of payouts reads it; paid is the payment in the form of a
 		// judge_payouts zaps entry.

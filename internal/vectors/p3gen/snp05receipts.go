@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
-	"slices"
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -13,32 +12,40 @@ import (
 	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
 )
 
-// zapReceiptCases writes the zap_receipt cases (P3F9-1, P3R9-AUD-02, EXT-03): a kind:9735 as a reader of payouts reads
-// it (snp05.ReadZapReceipt, SNP-05 §Settling). Each case is {"receipt": <event>} and expects {"paid", "error"}: paid
-// the payment in the form of a judge_payouts zaps entry ({id, created_at, signer, p, amount, tags} of its zap request,
-// {payment_hash, receipt_id, receipt_pubkey, receipt_created_at} of its receipt) and error null; or paid null and
-// error "receipt-invalid". Every invoice is a real BOLT 11 invoice (nmilat's nip57/bolt11 writer) signed by node key
-// snp05test.NodeKey, its timestamp snp05test.InvoiceTime.
+// zapReceiptCases writes the zap_receipt cases (P3F9-1, P3R9-AUD-02, EXT-03, P3F10): a kind:9735 as a reader of
+// payouts reads it (snp05.ReadZapReceipt, SNP-05 §Settling). Each case is {"receipt": <event>} and expects {"paid",
+// "error"}: paid the payment in the form of a judge_payouts zaps entry ({id, created_at, signer, p, amount, tags} of
+// its zap request, {payment_hash, receipt_id, receipt_pubkey, receipt_created_at} of its receipt) and error null; or
+// paid null and error "receipt-invalid". The server's own invoices are real BOLT 11 invoices (nmilat's nip57/bolt11
+// writer) signed by node key snp05test.NodeKey; the grammar's cases (P3F10-2) are written word by word
+// (snp05test.Raw), their signature never read. The bolt11 cases read the same strings alone (snp05.ReadBolt11).
 func zapReceiptCases(f *file) {
 	server := uint64(bobSK)
-	z := &snp05.ZapRequest{Payee: pub(server), AmountMsat: big.NewInt(100), Relays: []string{"wss://relay.example.com"}, CreatedAt: 1700000000,
-		Tags: [][]string{{"payee", pub(aliceSK)}, {"settles", strings.Repeat("0", 63) + "1", "100"}}}
-	zr, err := z.Sign(sk(issuerSK))
-	must(err)
+	// P3F10-4: a payout's p is the payee's key; P3F10-5: its e the offer.
+	request := func(amount string, extra ...[]string) (nip01.Event, *snp05.ZapRequest) {
+		a, _ := new(big.Int).SetString(amount, 10)
+		z := &snp05.ZapRequest{Payee: pub(aliceSK), AmountMsat: a, Relays: []string{"wss://relay.example.com"}, CreatedAt: 1700000000,
+			Tags: append([][]string{{"payee", pub(aliceSK)}, {"e", offerO}, {"settles", strings.Repeat("0", 63) + "1", amount}}, extra...)}
+		zr, err := z.Sign(sk(issuerSK))
+		must(err)
+		return zr, z
+	}
+	zr, z := request("100")
 	ph := sha256.Sum256([]byte("payout 0"))
 	base := snp05test.Receipt{Request: zr, ServerKey: server, PaymentHash: ph, CreatedAt: 1700000005}
-	paid := func(ev nip01.Event) obj {
+	paidOf := func(ev nip01.Event, zr nip01.Event, z *snp05.ZapRequest) obj {
 		tags := []any{}
 		for _, t := range z.Tags {
 			tags = append(tags, strs(t))
 		}
-		return obj{"id": zr.ID, "created_at": zr.CreatedAt, "signer": zr.PubKey, "p": pub(server), "amount": "100", "tags": tags,
+		return obj{"id": zr.ID, "created_at": zr.CreatedAt, "signer": zr.PubKey, "p": z.Payee, "amount": z.AmountMsat.String(), "tags": tags,
 			"payment_hash": hex.EncodeToString(ph[:]), "receipt_id": ev.ID, "receipt_pubkey": ev.PubKey, "receipt_created_at": ev.CreatedAt}
 	}
-	ok := func(name string, r snp05test.Receipt) {
+	okOf := func(name string, r snp05test.Receipt, req nip01.Event, rz *snp05.ZapRequest) {
 		ev := r.Event()
-		f.add("zap receipt: "+name, "zap_receipt", obj{"receipt": ev}, obj{"paid": paid(ev), "error": nil})
+		f.add("zap receipt: "+name, "zap_receipt", obj{"receipt": ev}, obj{"paid": paidOf(ev, req, rz), "error": nil})
 	}
+	ok := func(name string, r snp05test.Receipt) { okOf(name, r, zr, z) }
 	bad := func(name string, ev nip01.Event) {
 		f.add("zap receipt: "+name, "zap_receipt", obj{"receipt": ev}, obj{"paid": nil, "error": snp05.ErrReceiptInvalid.Reason})
 	}
@@ -71,9 +78,15 @@ func zapReceiptCases(f *file) {
 	otherEv, err := other.Sign(sk(issuerSK))
 	must(err)
 	otherCanon, _ := snp05.CanonicalZapRequest(&otherEv)
-	bad("the description another zap request than the one the invoice hashes",
-		edited(func(r *snp05test.Receipt) { r.Description, r.HashOf = string(otherCanon), string(canon) }))
-	bad("the invoice's description hash over other bytes", edited(func(r *snp05test.Receipt) { r.HashOf = "x" }))
+	// P3F10-2: the invoice's description hash is not read: the receipt carries the request it names, signed by the
+	// server whose key the ledger holds.
+	okOf("the description another zap request than the one the invoice hashes: read (h is not read), the description's request",
+		func() snp05test.Receipt {
+			r := base
+			r.Description, r.HashOf = string(otherCanon), string(canon)
+			return r
+		}(), otherEv, &other)
+	ok("the invoice's description hash over other bytes: read (h is not read)", func() snp05test.Receipt { r := base; r.HashOf = "x"; return r }())
 	forgedReq := zr
 	forgedReq.Sig = strings.Repeat("0", 128)
 	forgedCanon, _ := snp05.CanonicalZapRequest(&forgedReq)
@@ -84,15 +97,114 @@ func zapReceiptCases(f *file) {
 	const cs = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 	flipped := inv[:len(inv)-1] + string(cs[(strings.IndexByte(cs, inv[len(inv)-1])+1)%32])
 	bad("a bolt11 one checksum character off", edited(func(r *snp05test.Receipt) { r.Bolt11 = flipped }))
-	nonce := *z
-	nonce.Tags = append(slices.Clone(z.Tags), []string{"nonce", "1", "0"})
-	nonceEv, err := nonce.Sign(sk(issuerSK))
-	must(err)
+	nonceEv, _ := request("100", []string{"nonce", "1", "0"})
 	bad("a nonce tag on the zap request", edited(func(r *snp05test.Receipt) { r.Request = nonceEv }))
+	// P3F10-1 (P3R10-ATT-02, COR-01, EXT-01): no Sharenote payer writes an lnurl tag, so a request carrying one is no
+	// receipt, whatever its value: no URL is ever parsed.
+	lnurlEv, _ := request("100", []string{"lnurl", strings.ToLower(lud01)})
+	bad("an lnurl tag on the zap request (a valid LUD-01 lnurl)", edited(func(r *snp05test.Receipt) { r.Request = lnurlEv }))
+	lnurlBare, _ := request("100", []string{"lnurl"})
+	bad("an lnurl tag without a value on the zap request", edited(func(r *snp05test.Receipt) { r.Request = lnurlBare }))
 	forged := base.Event()
 	forged.Sig = strings.Repeat("1", 128)
 	bad("a forged receipt signature (the server's key named)", forged)
 	kind := base.Event()
 	kind.Kind = snp05.KindZapRequest
 	bad("kind 9734", kind)
+
+	// P3F10-2 (P3R10-ATT-01, MON-01, COR-02, PAR-01): the bolt11 grammar, each boundary. Every invoice is written word
+	// by word; its signature (zeros) is never read.
+	pf := snp05test.HashField(1, ph)
+	dh := sha256.Sum256(canon)
+	hf := snp05test.HashField(23, dh)
+	at := func(amount string) (nip01.Event, *snp05.ZapRequest) {
+		if amount == "100" {
+			return zr, z
+		}
+		return request(amount)
+	}
+	// rawCase: the receipt carrying bolt11 over a request of amount msat (read: the receipt reads), and the bolt11 read
+	// alone (read, or alone: it reads with no amount).
+	rawCase := func(name, amount, bolt11 string, read bool, alone ...bool) {
+		req, rz := at(amount)
+		r := snp05test.Receipt{Request: req, ServerKey: server, PaymentHash: ph, CreatedAt: 1700000005, Bolt11: bolt11}
+		if read {
+			okOf(name, r, req, rz)
+		} else {
+			bad(name, r.Event())
+		}
+		x := obj{"amount_msat": nil, "payment_hash": nil}
+		if read {
+			x = obj{"amount_msat": amount, "payment_hash": hex.EncodeToString(ph[:])}
+		} else if len(alone) > 0 {
+			x = obj{"amount_msat": nil, "payment_hash": hex.EncodeToString(ph[:])}
+		}
+		f.add("bolt11: "+name, "bolt11", obj{"bolt11": bolt11}, x)
+	}
+	raw := func(hrp string, fields ...snp05test.Field) string { return snp05test.Raw(hrp, fields, nil, false) }
+	rawCase("the grammar's invoice: p and h, a zero signature: read", "100", raw("lnbc1n", pf, hf), true)
+	rawCase("p alone (no description hash): read", "100", raw("lnbc1n", pf), true)
+	ones := make([]byte, 104)
+	for i := range ones {
+		ones[i] = 31
+	}
+	rawCase("a signature no key made: read (the signature is not read)", "100", snp05test.Raw("lnbc1n", []snp05test.Field{pf, hf}, ones, false), true)
+	rawCase("an x of 2^40 seconds: read (x is not read)", "100", raw("lnbc1n", pf, snp05test.Field{Type: 6, Data: []byte{1, 0, 0, 0, 0, 0, 0, 0, 0}}), true)
+	x13 := make([]byte, 13)
+	for i := range x13 {
+		x13[i] = 31
+	}
+	rawCase("an x of 13 words: read (x is not read)", "100", raw("lnbc1n", pf, snp05test.Field{Type: 6, Data: x13}), true)
+	rawCase("a field of a type no reader knows: read", "100", raw("lnbc1n", snp05test.Field{Type: 31, Data: []byte{1, 2, 3}}, pf), true)
+	rawCase("an empty field: read", "100", raw("lnbc1n", pf, snp05test.Field{Type: 13}), true)
+	rawCase("100 msat as 1000p: read", "100", raw("lnbc1000p", pf), true)
+	rawCase("100 msat as 001n (leading zeros): read", "100", raw("lnbc001n", pf), true)
+	rawCase("1u: 100000 msat, read", "100000", raw("lnbc1u", pf), true)
+	rawCase("1m: 100000000 msat, read", "100000000", raw("lnbc1m", pf), true)
+	rawCase("1 (no multiplier): 100000000000 msat, read", "100000000000", raw("lnbc1", pf), true)
+	rawCase("the currency bcrt: read", "100", raw("lnbcrt1n", pf), true)
+	rawCase("the currency tbs: read", "100", raw("lntbs1n", pf), true)
+	rawCase("pico at the bound: 9223372036854775800p, 922337203685477580 msat: read", "922337203685477580", raw("lnbc9223372036854775800p", pf), true)
+	rawCase("pico 1 msat past the bound: 9223372036854775810p: not read", "922337203685477581", raw("lnbc9223372036854775810p", pf), false)
+	rawCase("pico not ending in 0: 1001p: not read", "100", raw("lnbc1001p", pf), false)
+	rawCase("whole units past the bound: 9223373 (9.2e17 msat): not read", "922337300000000000", raw("lnbc9223373", pf), false)
+	rawCase("whole units at the bound's floor: 9223372 (922337200000000000 msat): read", "922337200000000000", raw("lnbc9223372", pf), true)
+	rawCase("a bech32m checksum: not read", "100", snp05test.Raw("lnbc1n", []snp05test.Field{pf, hf}, nil, true), false)
+	rawCase("in upper case: not read", "100", strings.ToUpper(raw("lnbc1n", pf, hf)), false)
+	rawCase("a currency with a dash (lnb-c): not read", "100", raw("lnb-c1n", pf), false)
+	rawCase("a currency with an underscore (lnbc_): not read", "100", raw("lnbc_1n", pf), false)
+	rawCase("no currency (ln1n): not read", "100", raw("ln1n", pf), false)
+	rawCase("not ln (lpbc1n): not read", "100", raw("lpbc1n", pf), false)
+	rawCase("no amount: the invoice reads without one, the receipt does not", "100", raw("lnbc", pf), false, true)
+	rawCase("an unknown multiplier (1x): not read", "100", raw("lnbc1x", pf), false)
+	rawCase("no p field: not read", "100", raw("lnbc1n", hf), false)
+	rawCase("two p fields: not read", "100", raw("lnbc1n", pf, pf), false)
+	rawCase("a second p field of 51 words: not read", "100", raw("lnbc1n", pf, snp05test.Field{Type: 1, Data: pf.Data[:51]}), false)
+	rawCase("a p field of 53 words: not read", "100", raw("lnbc1n", snp05test.Field{Type: 1, Data: append(append([]byte{}, pf.Data...), 0)}), false)
+	pad := snp05test.Field{Type: 1, Data: append([]byte{}, pf.Data...)}
+	pad.Data[51] |= 1
+	rawCase("a p field whose last 4 bits are not 0: not read", "100", raw("lnbc1n", pad), false)
+	sig := make([]byte, 104)
+	tail := func(extra ...byte) string {
+		w := append(append(snp05test.Timestamp(), snp05test.FieldWords(pf)...), extra...)
+		return snp05test.Encode("lnbc1n", append(w, sig...), false)
+	}
+	rawCase("a field cut short by the signature: not read", "100", tail(6, 0, 10, 1, 2, 3), false)
+	rawCase("one word left before the signature: not read", "100", tail(6), false)
+	rawCase("two words left before the signature: not read", "100", tail(6, 0), false)
+	rawCase("a data part shorter than timestamp and signature: not read", "100", snp05test.Encode("lnbc1n", make([]byte, 110), false), false)
+	// 7089 characters at most: description fields (at most 1023 words each) sized to land exactly on the bound, then
+	// one word more.
+	sized := func(n int) string {
+		left := n - (len("lnbc1n") + 1 + 7 + 55 + 104 + 6) // hrp, 1, timestamp, p field, signature, checksum
+		fields := []snp05test.Field{pf}
+		for left > 0 {
+			k := min(left-3, 1023)
+			fields = append(fields, snp05test.Field{Type: 13, Data: make([]byte, k)})
+			left -= 3 + k
+		}
+		return raw("lnbc1n", fields...)
+	}
+	rawCase("7089 characters: read", "100", sized(snp05.MaxBolt11), true)
+	rawCase("7090 characters: not read", "100", sized(snp05.MaxBolt11+1), false)
 }

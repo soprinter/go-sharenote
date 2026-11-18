@@ -1033,6 +1033,34 @@ const lud01 = "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVU
 // lnurlOf is the LNURL of u (LUD-01: bech32, hrp lnurl, upper case as LNURLs are shown).
 func lnurlOf(u string) string { return strings.ToUpper(lnbech32.Encode("lnurl", []byte(u))) }
 
+// P3F10-5: the offers of the payout vectors, 64 lowercase hex — a payout zap's e tag names one.
+var (
+	offerO = fmt.Sprintf("%064x", 0xf00)
+	offerP = fmt.Sprintf("%064x", 0xf01)
+)
+
+// withOffer returns tags with ["e", offer] after a leading payee tag (first when there is none), unless the zap
+// already carries an e tag; for an ln: payout the offer is its first period tag's (P3F10-5).
+func withOffer(tags [][]string, offer string) [][]string {
+	for _, t := range tags {
+		if len(t) > 0 && t[0] == "e" {
+			return tags
+		}
+	}
+	for _, t := range tags {
+		if len(t) > 1 && t[0] == "period" {
+			offer = t[1]
+			break
+		}
+	}
+	at := 0
+	if len(tags) > 0 && len(tags[0]) > 0 && tags[0][0] == "payee" {
+		at = 1
+	}
+	out := append(append([][]string{}, tags[:at]...), []string{"e", offer})
+	return append(out, tags[at:]...)
+}
+
 func payoutExpect(ok bool, spans any, amount string, tags [][]string, name string, msatAt int, refused [][]any) obj {
 	if !ok {
 		return obj{"ok": false, "spans": nil, "refused": nil, "paid_msat": "0"}
@@ -1147,8 +1175,6 @@ func snp05File() *file {
 		{"below minSendable", srv("21001", "1000000000", true), inv("21000", hh, "lnbc"), false, snp05.ErrInvoiceRange.Reason},
 		{"another description hash", srv("1000", "1000000000", true), inv("21000", otherHash, "lnbc"), false, snp05.ErrInvoiceHash.Reason},
 		{"another network", srv("1000", "1000000000", true), inv("21000", hh, "lntb"), false, snp05.ErrInvoiceNetwork.Reason},
-		// P3F9-2 (P3R9-COR-02): p is the server's nostrPubkey, never the payee's own key.
-		{"p is not the server's nostrPubkey", otherKey, inv("21000", hh, "lnbc"), false, snp05.ErrZapServerKey.Reason},
 		// P3F9-2 (P3R9-ATT-01): a payment hash already paid or tried, for any zap request, is never paid again.
 		{"a payment hash already tried", srv("1000", "1000000000", true), withHash(inv("21000", hh, "lnbc"), triedHash), false, snp05.ErrInvoicePaymentHash.Reason},
 		{"no payment hash", srv("1000", "1000000000", true), withHash(inv("21000", hh, "lnbc"), ""), false, snp05.ErrInvoicePaymentHash.Reason},
@@ -1303,7 +1329,7 @@ func snp05File() *file {
 		due := []any{}
 		for _, d := range owed {
 			d := d.(obj)
-			rs[d["receipt"].(string)] = obj{"offer": "o", "pot": false, "period": d["period"], "final": true}
+			rs[d["receipt"].(string)] = obj{"offer": offerO, "pot": false, "period": d["period"], "final": true}
 			po[fmt.Sprint(d["period"])] = d["msat"]
 			due = append(due, obj{"receipt": d["receipt"], "period": d["period"]})
 		}
@@ -1433,25 +1459,25 @@ func snp05File() *file {
 	receipts := obj{}
 	periodOwed := obj{}
 	for k := uint64(0); k < 10; k++ {
-		receipts[rid(k)] = obj{"offer": "o", "pot": false, "period": k, "final": true}
+		receipts[rid(k)] = obj{"offer": offerO, "pot": false, "period": k, "final": true}
 		periodOwed[fmt.Sprint(k)] = "100"
 	}
 	// P3R2-COR-03: periods 10 and 12 owe the payee 100, 11 nothing.
 	for k, m := range map[uint64]string{10: "100", 11: "0", 12: "100"} {
-		receipts[rid(k)] = obj{"offer": "o", "pot": false, "period": k, "final": true}
+		receipts[rid(k)] = obj{"offer": offerO, "pot": false, "period": k, "final": true}
 		periodOwed[fmt.Sprint(k)] = m
 	}
-	receipts[rid(50)] = obj{"offer": "o", "pot": true, "period": 0, "final": false}
+	receipts[rid(50)] = obj{"offer": offerO, "pot": true, "period": 0, "final": false}
 	// Non-final parts: 60 and 61 of period 9, 62 of period 2, 63 of period 4. Re-signed final parts: 70 of period 1,
 	// 71 of period 3. 90 a final part of another offer.
-	receipts[rid(60)] = obj{"offer": "o", "pot": false, "period": 9, "final": false}
-	receipts[rid(61)] = obj{"offer": "o", "pot": false, "period": 9, "final": false}
-	receipts[rid(62)] = obj{"offer": "o", "pot": false, "period": 2, "final": false}
-	receipts[rid(63)] = obj{"offer": "o", "pot": false, "period": 4, "final": false}
-	receipts[rid(64)] = obj{"offer": "o", "pot": false, "period": 5, "final": false}
-	receipts[rid(70)] = obj{"offer": "o", "pot": false, "period": 1, "final": true}
-	receipts[rid(71)] = obj{"offer": "o", "pot": false, "period": 3, "final": true}
-	receipts[rid(90)] = obj{"offer": "p", "pot": false, "period": 0, "final": true}
+	receipts[rid(60)] = obj{"offer": offerO, "pot": false, "period": 9, "final": false}
+	receipts[rid(61)] = obj{"offer": offerO, "pot": false, "period": 9, "final": false}
+	receipts[rid(62)] = obj{"offer": offerO, "pot": false, "period": 2, "final": false}
+	receipts[rid(63)] = obj{"offer": offerO, "pot": false, "period": 4, "final": false}
+	receipts[rid(64)] = obj{"offer": offerO, "pot": false, "period": 5, "final": false}
+	receipts[rid(70)] = obj{"offer": offerO, "pot": false, "period": 1, "final": true}
+	receipts[rid(71)] = obj{"offer": offerO, "pot": false, "period": 3, "final": true}
+	receipts[rid(90)] = obj{"offer": offerP, "pot": false, "period": 0, "final": true}
 	payee := pub(aliceSK)
 	payeeTag := []string{"payee", payee}
 	issuer := pub(issuerSK)
@@ -1485,7 +1511,8 @@ func snp05File() *file {
 		hash    string // the payment hash ("": hashOf(the receipt id))
 		rpub    string // the receipt's signer ("": the server)
 		why     string // the expected receipt outcome ("": it counts)
-		p       string // the zap request's p ("": the server)
+		p       string // the zap request's p ("": the payee's key; for an ln: guest the server's)
+		noE     bool   // P3F10-5: no e tag is added (else ["e", <offer>] follows the payee tag when the zap has none)
 	}
 	payment := func(z vz) (string, uint64) {
 		r, p := z.rcpt, z.paid
@@ -1507,12 +1534,21 @@ func snp05File() *file {
 			rp = server
 		}
 		if zp == "" {
-			zp = server
+			zp = payee
 		}
 		return obj{"id": z.id, "created_at": z.at, "signer": z.signer, "p": zp, "amount": z.amount, "tags": z.tags,
 			"payment_hash": h, "receipt_id": r, "receipt_pubkey": rp, "receipt_created_at": p}
 	}
 	history := func(name, kind string, in obj, zaps []vz, name2 string, msatAt int, spansKey string) {
+		zaps = slices.Clone(zaps)
+		for i := range zaps {
+			if kind == "judge_ln_payouts" && zaps[i].p == "" {
+				zaps[i].p = server
+			}
+			if !zaps[i].noE {
+				zaps[i].tags = withOffer(zaps[i].tags, offerO)
+			}
+		}
 		var verdicts, listed []any
 		total := new(big.Int)
 		for _, z := range zaps {
@@ -1681,6 +1717,21 @@ func snp05File() *file {
 		[][]string{{"settles", rid(0), "100"}, {"settles", rid(50), "100", rid(300)}}, nil, true, []any{[]any{false, 0, 0}}, []any{1, "unknown"})
 	payout("receipts of two offers: not in form", "200", [][]string{{"settles", rid(0), "100"}, {"settles", rid(90), "100"}}, nil, false, nil)
 	payout("a range end that is the pot: not in form", "500", [][]string{{"settles", rid(50), "500", rid(4)}}, nil, false, nil)
+	// P3F10-5 (P3R10-LAT-01): a payout zap carries exactly one ["e", <offer id>], the offer of every receipt it names
+	// that the reader holds; readers find its receipts by it. Without it, or naming another offer, it settles nothing.
+	eCase := func(name string, ok bool, spans any, tags [][]string, refused ...[]any) {
+		history("payout: "+name, "judge_payouts", ledgerIn(nil), []vz{{id: zapID(0), at: 1700001000, signer: issuer, amount: "100",
+			tags: append([][]string{payeeTag}, tags...), ok: ok, spans: spans, refused: refused, noE: true}}, "settles", 2, "spans")
+	}
+	one := []string{"settles", rid(0), "100"}
+	eCase("no e tag: settles nothing", false, nil, [][]string{one})
+	eCase("two e tags: settles nothing", false, nil, [][]string{{"e", offerO}, {"e", offerO}, one})
+	eCase("an e tag of another offer than its receipt: settles nothing", false, nil, [][]string{{"e", offerP}, one})
+	eCase("an e tag in upper case: settles nothing", false, nil, [][]string{{"e", strings.ToUpper(offerO)}, one})
+	eCase("an e tag without its value: settles nothing", false, nil, [][]string{{"e"}, one})
+	eCase("an e tag with a 3rd element: ignored, settles", true, []any{[]any{false, 0, 0}}, [][]string{{"e", offerO, "wss://relay.example.com"}, one})
+	eCase("an e tag of an offer none of whose receipts the reader holds: the tag unknown", true, []any{},
+		[][]string{{"e", offerP}, {"settles", rid(300), "100"}}, []any{0, "unknown"})
 	// P3F6-4, P3F7-4 (P3R6-COR-02, MON-02, AUD-02; P3R7-MON-01): payments are judged in the payment order
 	// (receipt_created_at, receipt_id), never in the order a reader met them, so every reader gives one <paid>.
 	hist("a crash retry replanned as a longer range: the earlier zap settles, the retry is refused already-paid",
@@ -1724,7 +1775,7 @@ func snp05File() *file {
 	// periods, each paid once.
 	hist("two offers' period 0, one zap each: both settle",
 		vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(0), "100"}}, ok: true, spans: []any{[]any{false, 0, 0}}},
-		vz{id: zapID(2), at: 1700000100, amount: "100", tags: [][]string{{"settles", rid(90), "100"}}, ok: true, spans: []any{[]any{false, 0, 0}}})
+		vz{id: zapID(2), at: 1700000100, amount: "100", tags: [][]string{{"e", offerP}, {"settles", rid(90), "100"}}, ok: true, spans: []any{[]any{false, 0, 0}}})
 	// P3R6-MON-01: an issuer that replans from the settled periods only, after a crash, folds a period it already paid
 	// into its retry's range: the whole range is refused already-paid (its msat a gift). The issuer keeps every period a
 	// pending payment names out of its plan (P3F8-1), so it never sends this.
@@ -1783,9 +1834,14 @@ func snp05File() *file {
 	selfSigned := vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(0), "100"}}, p: issuer, rpub: issuer, why: "receipt-signer",
 		hash: strings.Repeat("ab", 32)}
 	hist("the issuer's own key as p and receipt signer, for a payout never made: not counted (receipt-signer)", selfSigned)
-	pServer := selfSigned
-	pServer.p = ""
-	hist("p the server's key, the receipt signed by the issuer: not counted (receipt-signer)", pServer)
+	pPayee := selfSigned
+	pPayee.p = ""
+	hist("p the payee's key, the receipt signed by the issuer: not counted (receipt-signer)", pPayee)
+	// P3F10-4 (P3R10-UX-01): p is the payee's key (NIP-57's recipient) and no reader judges it: only the receipt's
+	// signer, a key of the ledger's server_keys, counts.
+	pOther := vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(0), "100"}}, ok: true, spans: []any{[]any{false, 0, 0}},
+		p: pub(mallorySK)}
+	hist("p a key that is neither the payee's nor the server's, the receipt the server's: counts (p is not judged)", pOther)
 	// P3F9-1 (P3R9-PAR-01): a stranger copies the real payment's hash into its own zap request and receipt, one second
 	// earlier: it never takes the hash's one receipt; the real payment is judged, <paid> 100.
 	realPay := vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(0), "100"}}, ok: true, spans: []any{[]any{false, 0, 0}}}
@@ -1803,7 +1859,7 @@ func snp05File() *file {
 	// P3F9-1: a payee that moved its Lightning address: a receipt of the old server counts while server_keys holds
 	// its key, never once it does not.
 	moved := vz{id: zapID(2), at: 1700000100, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, ok: true, spans: []any{[]any{false, 1, 1}},
-		p: pub(0xb0c), rpub: pub(0xb0c)}
+		rpub: pub(0xb0c)}
 	both2 := ledgerIn(nil)
 	both2["server_keys"] = []any{server, pub(0xb0c)}
 	history("payouts: two server keys (an address change): receipts of both count", "judge_payouts", both2, []vz{
@@ -1826,7 +1882,11 @@ func snp05File() *file {
 		if h == "" {
 			h = hashOf(rcptOf(z.id))
 		}
-		return obj{"id": z.id, "created_at": z.at, "signer": z.signer, "p": server, "amount": z.amount, "tags": append([][]string{payeeTag}, z.tags...),
+		tags := append([][]string{payeeTag}, z.tags...)
+		if !z.noE {
+			tags = withOffer(tags, offerO)
+		}
+		return obj{"id": z.id, "created_at": z.at, "signer": z.signer, "p": payee, "amount": z.amount, "tags": tags,
 			"payment_hash": h, "state": state, "settled_at": at}
 	}
 	books := func(name string, sent []any, periods ...uint64) {
@@ -1908,6 +1968,11 @@ func snp05File() *file {
 	// settled after the timeout never has its periods paid again.
 	all10 := vz{id: zapID(4), at: 1700000000, amount: "1000", tags: [][]string{{"settles", rid(0), "1000", rid(9)}}}
 	books("a pay call that timed out (pending): its periods stay out", []any{sentOf(all10, "pending", 0)})
+	// P3F10-5: a zap without its e tag settles nothing whatever its outcome: pending or settled, it names nothing paid.
+	all10NoE := all10
+	all10NoE.noE = true
+	books("a pending zap without its e tag: names nothing, every period owed", []any{sentOf(all10NoE, "pending", 0)}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	books("a settled zap without its e tag: settles nothing, every period owed", []any{sentOf(all10NoE, "settled", 1700000010)}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 	books("the timed-out payment settled after the timeout: nothing paid twice", []any{sentOf(all10, "settled", 1700009999)})
 	// P3F9-4: a pot due pays the ledger's pot_owed; a pot in a unit not settled by zap (pot_owed 0) is refused.
 	potIn := ledgerIn(nil)
@@ -1968,6 +2033,14 @@ func snp05File() *file {
 	lnp("periods of two offers: not in form", "2000", [][]string{lnTag, two[1], {"period", rid(401), "1731003600", "1731007200", "800"}}, false, false, nil)
 	lnp("a period of 0 msat", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "0"}, two[2]}, false, false, nil)
 	lnp("one of the two periods", "800", [][]string{lnTag, two[2]}, false, true, []any{[]any{off, 1731003600, 1731007200, "800"}})
+	// P3F10-5: an ln: payout carries one e tag, its periods' offer.
+	lnE := func(name string, tags [][]string) {
+		history("ln payout: "+name, "judge_ln_payouts", lnIn, []vz{{id: zapID(0), at: 1700001000, signer: issuer, amount: "2000", tags: tags, noE: true}},
+			"period", 4, "periods")
+	}
+	lnE("no e tag: pays nothing", two)
+	lnE("an e tag of another offer than its periods: pays nothing", append([][]string{lnTag, {"e", rid(401)}}, two[1:]...))
+	lnE("two e tags: pays nothing", append([][]string{{"e", off}}, withOffer(two, off)...))
 	// P3F6-4: the short period repaid by a later zap; and a retry met before the zap it retries — judged in the order
 	// (created_at, id), so the earlier zap settles both periods' first payment in every reader.
 	history("ln payout: the short period repaid by a later correct zap: a refused tag blocked nothing", "judge_ln_payouts", lnIn, []vz{
@@ -2003,7 +2076,7 @@ func snp05File() *file {
 	}
 	lnSent := func(id int, tags [][]string, amount, state string, at uint64) obj {
 		return obj{"id": zapID(id), "created_at": 1700000000, "signer": issuer, "p": server, "amount": amount,
-			"tags": append([][]string{lnTag}, tags...), "payment_hash": hashOf(rcptOf(zapID(id))), "state": state, "settled_at": at}
+			"tags": withOffer(append([][]string{lnTag}, tags...), off), "payment_hash": hashOf(rcptOf(zapID(id))), "state": state, "settled_at": at}
 	}
 	both := []any{lp1, lp2}
 	lnBooks("nothing sent: both periods", lnOwed, both, []any{}, both, []any{})

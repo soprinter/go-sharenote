@@ -197,7 +197,8 @@ type Ledger interface {
 	Issuer() string
 	// ServerKey reports whether key is the nostrPubkey of an LNURL-pay server the payee's payouts are paid at (P3F9-1):
 	// what the payee's Lightning address answered (LUD-06, the destination of its lightning Pay announcement), never a
-	// key taken from a zap or a receipt. A reader that met the payee's addresses over time holds each one's key.
+	// key taken from a zap or a receipt. A reader MUST keep every server key it ever learned for the payee and never
+	// drop one on a new lookup (P3F10-7): <paid> is a function of the payments, the receipts and these keys.
 	ServerKey(key string) bool
 	// Payee is the identity the ledger is kept for: the one a payout's payee tag must name.
 	Payee() string
@@ -235,6 +236,51 @@ func ParsePayee(tags [][]string) (string, error) {
 		return "", ErrPayee
 	}
 	return out[0], nil
+}
+
+// ErrPayoutOffer is a payout zap without exactly one ["e", <offer id>] tag (64 lowercase hex) naming the offer of what
+// it settles (SNP-05 §Settling, P3F10-5): readers find a payout's receipts by that tag, so a zap without it settles
+// nothing for any reader.
+var ErrPayoutOffer = errors.New("snp05: a payout zap request carries one e tag, the id of the offer it pays")
+
+// payoutOffer reads a payout zap's one ["e", <offer id>] tag (elements after the 2nd ignored).
+func payoutOffer(tags [][]string) (string, error) {
+	var out []string
+	for _, t := range tags {
+		if len(t) > 0 && t[0] == "e" {
+			if len(t) < 2 || !evt.IsHex64(t[1]) {
+				return "", ErrPayoutOffer
+			}
+			out = append(out, t[1])
+		}
+	}
+	if len(out) != 1 {
+		return "", ErrPayoutOffer
+	}
+	return out[0], nil
+}
+
+// PayoutZap returns the payout zap request to payee — a 64-hex identity, the receipt's pay identity — for the settles
+// tags of one offer (PlanSettles): p the payee's key (NIP-57's recipient, P3F10-4), amount the tags' sum, one
+// ["payee", payee], one ["e", offer] (P3F10-5: readers fetch {"kinds":[9735],"authors":[<server keys>],"#e":[offer]}),
+// then the settles tags. The issuer signs it (ZapRequest.Sign with the issuer's key).
+func PayoutZap(payee, offer string, settles []Settles, relays []string, createdAt uint64) (*ZapRequest, error) {
+	if !evt.IsHex64(payee) || !evt.IsHex64(offer) {
+		return nil, ErrPayoutOffer
+	}
+	z := &ZapRequest{Payee: payee, AmountMsat: new(big.Int), Relays: relays, CreatedAt: createdAt,
+		Tags: [][]string{{"payee", payee}, {"e", offer}}}
+	for _, st := range settles {
+		if st.Msat == nil {
+			return nil, settlesErr("a settles tag without msat")
+		}
+		z.AmountMsat.Add(z.AmountMsat, st.Msat)
+		z.Tags = append(z.Tags, st.Tag())
+	}
+	if _, err := ParseSettles(z.Tags, z.AmountMsat); err != nil {
+		return nil, err
+	}
+	return z, nil
 }
 
 // Reasons a payout tag settles nothing while the other tags of its zap are judged on their own (SNP-05 §Settling,
@@ -282,7 +328,7 @@ type PaidZap struct {
 	Zap              *ZapRequest
 	PaymentHash      string // the payment hash of the receipt's bolt11: 64 lowercase hex
 	ReceiptID        string
-	ReceiptPubkey    string // the receipt's signer: counts only as a key the ledger's ServerKey names, the zap request's p
+	ReceiptPubkey    string // the receipt's signer: counts only as a key the ledger's ServerKey names
 	ReceiptCreatedAt uint64
 }
 
@@ -306,8 +352,8 @@ var (
 	ErrReceiptCreatedAt = &ReceiptError{Reason: evt.CreatedAtRange}
 	// ErrReceiptPaymentHash: its bolt11's payment hash is not 64 lowercase hex.
 	ErrReceiptPaymentHash = &ReceiptError{Reason: "payment-hash"}
-	// ErrReceiptSigner: not signed by a key the ledger's ServerKey names, or the zap request's p is not that key
-	// (P3F9-1: the key is the ledger's, never the zap request's p alone, which its signer chooses).
+	// ErrReceiptSigner: not signed by a key the ledger's ServerKey names (P3F9-1, P3F10-4: the key is the ledger's,
+	// learned from the payee's Lightning address, never the zap request's p, which its signer chooses).
 	ErrReceiptSigner = &ReceiptError{Reason: "receipt-signer"}
 	// ErrReceiptDuplicate: another counting receipt of an issuer-signed zap request with the same payment hash comes
 	// first in (created_at, id).
@@ -328,7 +374,7 @@ func receiptErr(pz PaidZap, l readers) error {
 		return ErrReceiptCreatedAt
 	case !evt.IsHex64(pz.PaymentHash):
 		return ErrReceiptPaymentHash
-	case pz.Zap == nil || pz.ReceiptPubkey == "" || pz.ReceiptPubkey != pz.Zap.Payee || !l.ServerKey(pz.ReceiptPubkey):
+	case pz.Zap == nil || pz.ReceiptPubkey == "" || !l.ServerKey(pz.ReceiptPubkey):
 		return ErrReceiptSigner
 	case pz.Zap.Signer == "" || pz.Zap.Signer != l.Issuer():
 		return ErrPayoutSigner
@@ -448,7 +494,7 @@ func judgeInOrder(zaps []*ZapRequest, l Ledger, done *settled) []PayoutVerdict {
 // the payments and the receipts the ledger holds (SNP-05 §Settling, P3F6-4). A payment counts only through its zap
 // receipt (P3F8-2, P3F9-1), read by ReadZapReceipt: created_at at most 2^53 − 1 (else ErrReceiptCreatedAt, and its
 // verdict comes after the others, by receipt id), a payment hash (ErrReceiptPaymentHash), signed by a key the ledger's
-// ServerKey names that is also the zap request's p (ErrReceiptSigner), its zap request signed by the issuer (else
+// ServerKey names (ErrReceiptSigner), its zap request signed by the issuer (else
 // ErrPayoutSigner, before any receipt competes for its hash), and the first such receipt of its payment hash in
 // (created_at, id) (ErrReceiptDuplicate); a payment whose receipt does not count is not judged. The others are judged in the payment order (PaidBefore, P3F7-4), never in the order they arrived, and the
 // verdicts come back in that order; a reader that learns a payment or a receipt judges again, so every reader holding
@@ -458,8 +504,8 @@ func judgeInOrder(zaps []*ZapRequest, l Ledger, done *settled) []PayoutVerdict {
 //
 // Zap level — any failure is the verdict's Err and the whole zap settles nothing: its zap request signed by the
 // receipts' issuer (ErrPayoutSigner, P3R2-AUD-04); exactly one payee tag, the ledger's payee (ErrPayee); the settles
-// tags in form for the zap's amount (ParseSettles); every single tag a positive msat; the receipts the ledger holds
-// all of one offer; no pot or period named by two single tags; a range whose two ends the ledger both holds being from
+// tags in form for the zap's amount (ParseSettles); exactly one e tag (ErrPayoutOffer, P3F10-5), and every receipt
+// the ledger holds that a tag names of that offer; every single tag a positive msat; no pot or period named by two single tags; a range whose two ends the ledger both holds being from
 // an earlier period to a strictly later one, neither a pot; and no range end's period named by a single tag of the
 // zap, both through the period's final part (a range end that is not final is refused TagNotFinal). A single
 // tag names a period only through the period's final part (two ids of one re-signed final part are one period); a
@@ -504,12 +550,16 @@ func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
 		v.Err = err
 		return v
 	}
+	offer, err := payoutOffer(z.Tags)
+	if err != nil {
+		v.Err = err
+		return v
+	}
 	type held struct {
 		ref ReceiptRef
 		ok  bool
 	}
 	refs := map[string]held{}
-	offer := ""
 	for _, s := range ss {
 		for _, id := range []string{s.First, s.Last} {
 			if id == "" {
@@ -520,11 +570,10 @@ func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
 			if !ok {
 				continue
 			}
-			if offer != "" && r.Offer != offer {
-				v.Err = settlesErr("receipts of two offers")
+			if r.Offer != offer {
+				v.Err = settlesErr("a receipt of another offer than the zap's e")
 				return v
 			}
-			offer = r.Offer
 		}
 	}
 	singles := map[uint64]bool{} // periods named by a single tag through a held final part: cut out of the range
@@ -680,12 +729,15 @@ func (p LnPeriod) Tag() []string {
 }
 
 // LnGuestZap returns the payout zap request to an ln: guest at Lightning address guest (SNP-04 §Lightning-address
-// guests): p the LNURL server's nostrPubkey, amount the periods' sum, one ["payee", "ln:<guest>"] and one period tag
-// per period paid (1 to MaxSettles, each (offer, start) once, each a positive msat). The offers' issuer signs it
+// guests): p the LNURL server's nostrPubkey, amount the periods' sum, one ["payee", "ln:<guest>"], one ["e", <offer
+// id>] (P3F10-5) and one period tag per period paid (1 to MaxSettles, each (offer, start) once, each a positive msat). The offers' issuer signs it
 // (ZapRequest.Sign with the issuer's key): a zap request any other key signs pays nothing (P3R2-AUD-04).
 func LnGuestZap(guest, serverKey string, periods []LnPeriod, relays []string, createdAt uint64) (*ZapRequest, error) {
 	z := &ZapRequest{Payee: serverKey, AmountMsat: new(big.Int), Relays: relays, CreatedAt: createdAt,
 		Tags: [][]string{{"payee", "ln:" + guest}}}
+	if len(periods) > 0 {
+		z.Tags = append(z.Tags, []string{"e", periods[0].Offer})
+	}
 	for _, p := range periods {
 		if p.Msat == nil || p.Msat.Sign() <= 0 {
 			return nil, settlesErr("period without a positive msat")
@@ -702,7 +754,7 @@ func LnGuestZap(guest, serverKey string, periods []LnPeriod, relays []string, cr
 // ParseLnPeriods reads an ln: guest payout's period tags: each ["period", <offer id>, <start>, <end>, <msat>], 64-hex
 // offer, start < end numbers of at most 2^53 − 1, msat a positive decimal; 1 to MaxSettles of them, all of one offer
 // (P3F5-5, as settles tags name receipts of one offer), no start twice, adding up to amount (a positive zap amount),
-// and no settles tag beside them.
+// no settles tag beside them, and exactly one e tag naming that offer (P3F10-5, ErrPayoutOffer).
 func ParseLnPeriods(tags [][]string, amount *big.Int) ([]LnPeriod, error) {
 	var out []LnPeriod
 	sum := new(big.Int)
@@ -743,6 +795,9 @@ func ParseLnPeriods(tags [][]string, amount *big.Int) ([]LnPeriod, error) {
 	case amount == nil || amount.Sign() <= 0 || sum.Cmp(amount) != 0:
 		return nil, settlesErr("periods add up to %s msat, the zap's amount is %v", sum, amount)
 	}
+	if e, err := payoutOffer(tags); err != nil || e != out[0].Offer {
+		return nil, ErrPayoutOffer
+	}
 	return out, nil
 }
 
@@ -752,7 +807,7 @@ type LnLedger interface {
 	// Issuer is the offers' issuer: only a zap request it signed is a payout (P3R2-AUD-04).
 	Issuer() string
 	// ServerKey reports whether key is the nostrPubkey of the LNURL-pay server the guest's Lightning address answered
-	// (P3F9-1), never a key taken from a zap or a receipt.
+	// (P3F9-1), never a key taken from a zap or a receipt; every key it ever learned for the guest is kept (P3F10-7).
 	ServerKey(key string) bool
 	// Owed returns, for the issuer's offer and a period starting at start, the period's end (SNP-04 §Per note: the
 	// offer's period grid) and the guest's pay for it; ok is false when the offer is not the issuer's or start is not
@@ -794,7 +849,7 @@ func judgeLnInOrder(zaps []*ZapRequest, guest string, l LnLedger, paid map[strin
 // payments and the ledger (SNP-05 §Settling, P3F6-4): a payment counts only through its zap receipt, as for
 // JudgePayouts (P3F8-2, P3F9-1: signed by the guest's Lightning-address server key, the ledger's); the others in the payment order (PaidBefore, P3F7-4), the verdicts in that order. Zap level —
 // any failure is the verdict's Err: its zap request signed by the offer's issuer; its payee tag "ln:<guest>"; its
-// period tags in form for its amount, all of one offer (ParseLnPeriods, P3F5-5). Tag level, each period tag on its
+// period tags in form for its amount, all of one offer, its one e tag (ParseLnPeriods, P3F5-5, P3F10-5). Tag level, each period tag on its
 // own, the first reason that applies: TagUnknown when it is not one of the issuer's periods by its exact bounds (a
 // wrong end included), TagAlreadyPaid when a good tag of a zap earlier in the judging order paid it, TagAmount when its
 // msat is not the guest's pay for it. The issuer does not judge its own books with it (PlanLnPeriods, P3F8-1).

@@ -114,7 +114,7 @@ func TestAlreadyPaidIsNeverReopened(t *testing.T) {
 // its periods are owed again in full. A failed payment names nothing; a pending one names every period it names.
 func TestReopenRule(t *testing.T) {
 	l := hourly(10)
-	l.refs[rid(60)] = ReceiptRef{Offer: "o", Period: 4} // a part of period 4 that is not final
+	l.refs[rid(60)] = ReceiptRef{Offer: testOffer, Period: 4} // a part of period 4 that is not final
 	stranger := zapN(7, one100(6))
 	stranger.Signer = strangerKey
 	anotherPayee := zapN(8, one100(7))
@@ -156,8 +156,8 @@ func TestReopenRule(t *testing.T) {
 // due is the held final parts (or the pot) of one offer.
 func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 	l := hourly(10)
-	l.refs[rid(60)] = ReceiptRef{Offer: "o", Period: 4}
-	l.refs[rid(90)] = ReceiptRef{Offer: "p", Period: 5, Final: true}
+	l.refs[rid(60)] = ReceiptRef{Offer: testOffer, Period: 4}
+	l.refs[rid(90)] = ReceiptRef{Offer: otherOffer, Period: 5, Final: true}
 	z := zapN(1, one100(1))
 	for name, sent := range map[string][]Sent{
 		"a hash twice":         {sentOf(z, SentSettled, 1), sentOf(z, SentFailed, 0)},
@@ -186,7 +186,7 @@ func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 		}
 	}
 	// A pot is planned, and kept out once settled.
-	l.refs[rid(50)] = ReceiptRef{Offer: "o", Pot: true}
+	l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 	l.pot = 445000
 	pot := []Due{{Receipt: rid(50)}}
 	if ss, _, err := PlanSettles(pot, nil, l); err != nil || len(ss) != 1 || ss[0].Msat.Int64() != 445000 {

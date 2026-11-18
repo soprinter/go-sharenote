@@ -8,6 +8,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R10 fixes: SNP-05 receipts (p3/fix10-receipts, 2026-11-18)
+
+- **Breaking** (deletion) `ReadZapReceipt` takes from the bolt11 only its amount and payment hash, by SNP-05's
+  grammar (new `ReadBolt11`, `Bolt11`, `MaxBolt11`, `MaxZapMsat`): bech32m, a non-`a–z` currency, a pico amount past
+  ⌊(2^63 − 1)/10⌋ msat no longer read; the node signature, description hash and `x` are no longer read. It runs
+  nmilat's `nip57.ValidateZapReceiptForRelay` + `ParseZapReceipt` for the NIP-57 checks, never nmilat's BOLT 11
+  decoder for the verdict (a fuzz test pins that nmilat reads whatever the grammar reads) (P3F10-2, P3R10-ATT-01,
+  MON-01, COR-02, PAR-01, AUD-02, AUD-04, LAT-04).
+- **Breaking** (deletion) a zap request with an `lnurl` tag is `receipt-invalid` (P3F10-1).
+- **Breaking** (deletion) `ErrZapServerKey` is gone and `receipt-signer` no longer compares the receipt's signer
+  with the request's `p`: `p` is the payee's key (P3F10-4, P3R10-UX-01).
+- **Breaking** every payout zap needs exactly one `["e", <offer id>]` (`ErrPayoutOffer`): `JudgePayouts`,
+  `JudgeLnPayouts`, `ParseLnPeriods`, the issuer's books; new `PayoutZap` builder (p = payee, `payee`, `e`,
+  `settles`); `LnGuestZap` writes the `e` (P3F10-5, P3R10-LAT-01).
+- `Ledger.ServerKey` / `LnLedger.ServerKey` docs: a reader MUST keep every key it learned (P3F10-7).
+- Vectors: new kind `bolt11`; `internal/bech32.Words` / `Checksum`; `snp05test.Raw` writes any invoice word by word.
+- Parity: `scripts/parity/fuzz-receipts.sh` + `genreceipts`, a Go-vs-JS-vs-Py differential fuzz of receipt reading
+  (P3F10-8, E-CROSS-31).
+
 ### Changed — P3 R9 fixes: SNP-05 payouts (p3/fix9-payouts, 2026-11-18)
 
 - **Breaking** a zap receipt counts only after the full NIP-57 read and only signed by the payee's LNURL-pay server

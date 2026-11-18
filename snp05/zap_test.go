@@ -239,8 +239,9 @@ func TestCheckInvoiceAndReceived(t *testing.T) {
 		"above maxSendable":     {func(s *LNURLPay, _ *Invoice) { s.MaxSendable = big.NewInt(20999) }, ErrInvoiceRange},
 		"another description":   {func(_ *LNURLPay, i *Invoice) { i.DescriptionHash[0] ^= 1 }, ErrInvoiceHash},
 		"another network":       {func(_ *LNURLPay, i *Invoice) { i.Network = "lntb" }, ErrInvoiceNetwork},
-		// P3F9-2 (P3R9-COR-02): p is always the server's nostrPubkey, never the payee's own key.
-		"p is not the server's key": {func(s *LNURLPay, _ *Invoice) { s.NostrPubkey = pubOf(0x5E) }, ErrZapServerKey},
+		// P3F10-4 (P3R10-UX-01): p is the payee's key (NIP-57's recipient); the payer never compares it with the
+		// server's key, which only the reader's signer check uses.
+		"p is not the server's key: paid": {func(s *LNURLPay, _ *Invoice) { s.NostrPubkey = pubOf(0x5E) }, nil},
 		// P3F9-2 (P3R9-ATT-01): a payment hash already paid or tried for any zap request is never paid again.
 		"a payment hash already tried": {func(_ *LNURLPay, i *Invoice) { i.PaymentHash = paidHash }, ErrInvoicePaymentHash},
 		"no payment hash":              {func(_ *LNURLPay, i *Invoice) { i.PaymentHash = "" }, ErrInvoicePaymentHash},

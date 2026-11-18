@@ -36,8 +36,8 @@ linters:
         - G115
   exclusions:
     rules:
-      # Tests use math/rand for reproducible pseudo-random inputs, never for secrets.
-      - path: _test\.go
+      # Tests and the parity fuzz generator use math/rand for reproducible pseudo-random inputs, never for secrets.
+      - path: (_test\.go|^scripts/parity/genreceipts/)
         linters: [gosec]
         text: G404
       # Tests, the vector tool, the table generator and the vector loader read the files they are given.
