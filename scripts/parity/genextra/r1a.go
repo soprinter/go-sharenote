@@ -191,8 +191,8 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, nsp 
 			Tags: [][]string{{"expiration", "2000"}, {"every", every}}}})
 	}
 	report := func(workers, queue, rate, last string, part ...string) nip01.Event {
-		tags := [][]string{{"e", strings.Repeat("e", 64)}, {"rate", "scrypt-aux", rate}, {"workers", workers}, {"mining", "usual"},
-			{"queue", queue}, {"worker", "w1", "scrypt-aux", rate, last}}
+		tags := [][]string{{"e", strings.Repeat("e", 64)}, {"state", "mining", "999"}, {"work", "usual"},
+			{"rate", "scrypt-aux", rate}, {"workers", workers}, {"queue", queue}, {"worker", "w1", "scrypt-aux", rate, last}}
 		if len(part) > 0 {
 			tags = append(tags, append([]string{"part"}, part...))
 		}

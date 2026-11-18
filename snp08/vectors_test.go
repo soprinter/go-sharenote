@@ -1,8 +1,11 @@
 package snp08
 
 import (
+	"encoding/json"
 	"errors"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -198,10 +201,37 @@ func TestVectorsNumbers(t *testing.T) {
 		}
 	}
 	for _, c := range v.Reports {
-		if _, err := ParseReport(&c.Rumor); (err == nil) != c.Valid {
+		r, ok := migrateReport(c.Rumor)
+		if !ok {
+			continue // a mining value no state and work express: testdata/vectors-p3/snp08-reports.json covers it
+		}
+		if _, err := ParseReport(&r, ScopeOwner); (err == nil) != c.Valid {
 			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
 		}
 	}
+}
+
+// migrateReport rewrites a report of the snps file, written before state and work replaced the mining tag: mining
+// ask or usual becomes state mining and that work, mining standby state standby and work usual. ok is false for
+// another mining value.
+func migrateReport(r nip01.Event) (nip01.Event, bool) {
+	var tags [][]string
+	for _, t := range r.Tags {
+		if len(t) < 2 || t[0] != "mining" {
+			tags = append(tags, t)
+			continue
+		}
+		switch t[1] {
+		case "ask", "usual":
+			tags = append(tags, []string{"state", "mining", "1730999000"}, []string{"work", t[1]})
+		case "standby":
+			tags = append(tags, []string{"state", "standby", "1730999000"}, []string{"work", "usual"})
+		default:
+			return r, false
+		}
+	}
+	r.Tags = tags
+	return r, true
 }
 
 // TestR3A15QueueBounds: a rig with no bound set (MaxQueue 0, the vectors' null) takes every ask; one with a bound
@@ -276,4 +306,46 @@ func TestR4A07AheadBounds(t *testing.T) {
 	u := v.AheadBounds[1].askFile
 	u.Rig.MaxAhead = -1
 	run("MaxAhead -1", u)
+}
+
+// TestVectorsP3: the report and found cases of testdata/vectors-p3/snp08-reports.json, read by this package (the CLI
+// checks every kind).
+func TestVectorsP3(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(vectors.P3Dir(), "snp08-reports.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct {
+			Case, Kind, Scope string
+			Rumor, Event      *nip01.Event
+			Expect            map[string]any
+		}
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range v.Cases {
+		switch c.Kind {
+		case "report":
+			scope := map[string]Scope{"owner": ScopeOwner, "guest": ScopeGuest}[c.Scope]
+			_, err := ParseReport(c.Rumor, scope)
+			if (err == nil) != c.Expect["valid"] {
+				t.Errorf("%s: %v", c.Case, err)
+			}
+		case "found":
+			_, err := VerifyFound(c.Event, reg)
+			want, _ := c.Expect["error"].(string)
+			if FoundErrorCode(err) != want {
+				t.Errorf("%s: %v, want %q", c.Case, err, want)
+			}
+		default:
+			continue
+		}
+		n++
+	}
+	if n < 100 {
+		t.Fatalf("%d cases", n)
+	}
 }

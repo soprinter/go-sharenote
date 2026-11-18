@@ -117,6 +117,16 @@ func TestCoinbaseParse(t *testing.T) {
 	if s, err := CoinbaseScript(cb); err != nil || !bytes.Equal(s, script) {
 		t.Fatal(err)
 	}
+	// SplitCoinbase: the coinbase at the start, whatever follows it.
+	if c, rest, err := SplitCoinbase(append(append([]byte{}, cb...), 7, 8)); err != nil || !bytes.Equal(c, cb) || !bytes.Equal(rest, []byte{7, 8}) {
+		t.Fatal(err)
+	}
+	if c, rest, err := SplitCoinbase(cb); err != nil || len(c) != len(cb) || len(rest) != 0 {
+		t.Fatal(err)
+	}
+	if _, _, err := SplitCoinbase(cb[:len(cb)-1]); !errors.Is(err, ErrCoinbaseTruncated) {
+		t.Fatal(err)
+	}
 	cases := map[string]struct {
 		b    []byte
 		want error

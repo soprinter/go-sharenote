@@ -19,8 +19,9 @@ func Dir() string {
 // rules the snps vector files do not hold yet. They are not copies of snps, so TestInSyncWithSNPs does not cover them.
 func P3Dir() string { return filepath.Join(Dir(), "..", "vectors-p3") }
 
-// LegacyDir is the absolute path of internal/vectors/legacy: the snps vector files for SNP-04, SNP-05 and SNP-06 as
-// they stood before the P3 specs (offers without the pricing tag, quotes with an invoice), frozen. internal/vectors/p3gen
+// LegacyDir is the absolute path of internal/vectors/legacy: the snps vector files for SNP-04, SNP-05, SNP-06 and
+// SNP-08 as they stood before the P3 specs (offers without the pricing tag, quotes with an invoice, reports with the
+// mining tag), frozen. internal/vectors/p3gen
 // ports their cases to the current rules, and the packages' tests read them migrated; they are never synced.
 func LegacyDir() string {
 	return filepath.Join(filepath.Dir(Dir()), "..", "internal", "vectors", "legacy")

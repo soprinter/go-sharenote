@@ -112,6 +112,16 @@ type p3Case struct {
 		Order  int    `json:"order"`
 		Record string `json:"record"`
 	} `json:"deliveries"`
+
+	Scope      string          `json:"scope"`
+	Owners     []string        `json:"owners"`
+	Guests     []string        `json:"guests"`
+	Rig        json.RawMessage `json:"rig"`
+	Requester  string          `json:"requester"`
+	E          string          `json:"e"`
+	Every      int64           `json:"every"`
+	Own        int64           `json:"own"`
+	GuestEvery int64           `json:"guest_every"`
 }
 
 type paymentStep struct {
@@ -551,6 +561,9 @@ func p3Outcome(c *p3Case) (obj, error) {
 		return obj{"outcomes": outcomes, "held": len(e.Held), "paid": e.Paid}, nil
 	}
 	if o, ok, err := p3Legacy(c); ok {
+		return o, err
+	}
+	if o, ok, err := p3SNP08(c); ok {
 		return o, err
 	}
 	return nil, fmt.Errorf("unknown kind %q", c.Kind)

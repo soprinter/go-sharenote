@@ -11802,6 +11802,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -11809,10 +11818,6 @@
      [
       "workers",
       "1"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -11842,6 +11847,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "999999999999999999999999999999"
@@ -11849,10 +11863,6 @@
      [
       "workers",
       "1"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -11882,6 +11892,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -11889,10 +11908,6 @@
      [
       "workers",
       "1"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -11922,6 +11937,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -11929,10 +11953,6 @@
      [
       "workers",
       "1"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -11962,6 +11982,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -11969,10 +11998,6 @@
      [
       "workers",
       "1"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -12002,6 +12027,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -12009,10 +12043,6 @@
      [
       "workers",
       "1"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -12042,6 +12072,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -12049,10 +12088,6 @@
      [
       "workers",
       "9007199254740992"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -12082,6 +12117,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -12089,10 +12133,6 @@
      [
       "workers",
       "3"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -12127,6 +12167,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -12134,10 +12183,6 @@
      [
       "workers",
       "3"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",
@@ -12172,6 +12217,15 @@
       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
      ],
      [
+      "state",
+      "mining",
+      "999"
+     ],
+     [
+      "work",
+      "usual"
+     ],
+     [
       "rate",
       "scrypt-aux",
       "1000"
@@ -12179,10 +12233,6 @@
      [
       "workers",
       "3"
-     ],
-     [
-      "mining",
-      "usual"
      ],
      [
       "queue",

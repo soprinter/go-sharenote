@@ -1,7 +1,7 @@
-// Command p3gen writes the P3 vector files — testdata/vectors-p3/snp03-nsp.json, snp04-pricing.json, snp05-zaps.json
-// and snp06-zap.json — for the rules of SNP-03 (NSP terms), SNP-04 (pricing, guests), SNP-05 (parts, zaps, settles)
-// and SNP-06 (zap payment) that the snps vector files do not hold yet. Each case states its expected outcome here,
-// by hand, from the spec; the SDKs compute it (cmd/sharenote-vectors, its JS and Python mirrors). Keys, times and
+// Command p3gen writes the P3 vector files — testdata/vectors-p3/snp03-nsp.json, snp04-pricing.json, snp05-zaps.json,
+// snp06-zap.json and snp08-reports.json — for the rules of SNP-03 (NSP terms), SNP-04 (pricing, guests), SNP-05 (parts,
+// zaps, settles), SNP-06 (zap payment) and SNP-08 (guest reports, the report tags, found events) that the snps vector
+// files do not hold yet. Each case states its expected outcome here, by hand, from the spec; the SDKs compute it (cmd/sharenote-vectors, its JS and Python mirrors). Keys, times and
 // nonces are fixed, so a rerun writes the same bytes.
 //
 //	go run ./internal/vectors/p3gen testdata/vectors-p3
@@ -87,6 +87,7 @@ func main() {
 	snp04File().write(dir, "snp04-pricing.json")
 	snp05File().write(dir, "snp05-zaps.json")
 	snp06File().write(dir, "snp06-zap.json")
+	snp08File().write(dir, "snp08-reports.json")
 }
 
 // ------------------------------------------------------------------------------------------------------- SNP-03
