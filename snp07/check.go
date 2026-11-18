@@ -118,7 +118,7 @@ var (
 	ErrUnderClaimed  = errors.New("snp07: a coinbase's value is below the chain's block subsidy at its height")
 	ErrZeroOutput    = errors.New("snp07: a zero-value output other than one witness commitment on a segwit chain")
 	ErrScriptSig     = errors.New("snp07: the parent coinbase's first input script carries more than 16 bytes besides the height push, the commitment and the extra-nonce")
-	ErrCoinbaseShape = errors.New("snp07: a coinbase has not exactly one input with a null prevout (32 zero bytes, index ffffffff) and lock time 0")
+	ErrCoinbaseShape = errors.New("snp07: a coinbase has not exactly one input with a null prevout (32 zero bytes, index ffffffff) and a lock time below its height")
 	ErrHeightPush    = errors.New("snp07: a coinbase's first input script does not start with its template height as a minimal BIP34 push")
 )
 
@@ -149,11 +149,16 @@ func HeightPush(height uint64) ([]byte, bool) {
 	return append([]byte{byte(len(num))}, num...), true
 }
 
-// checkCoinbaseShape is client check 1's fixed coinbase structure (P3F2-2): exactly one input, its previous output
-// null (32 zero bytes, index ffffffff) and lock time 0 — a coinbase as consensus has it, so no second input's script
-// carries bytes past the 16-byte bound and no parent block is invalid by its shape. cb parsed as p.
-func checkCoinbaseShape(cb []byte, p *snp02.Coinbase) error {
-	if p.Inputs != 1 || p.LockTime != 0 {
+// MaxHeightLock is the first lock time a node reads as a time, not a height (Bitcoin's LOCKTIME_THRESHOLD).
+const MaxHeightLock = 500_000_000
+
+// checkCoinbaseShape is client check 1's fixed coinbase structure (P3F2-2, P3F8-6): exactly one input, its previous
+// output null (32 zero bytes, index ffffffff) and a lock time below height (the template's, or the AuxCommit's for an
+// aux coinbase) and below MaxHeightLock — a coinbase as consensus has it, final in the block at height whatever its
+// sequence (BIP54's height − 1 and the usual 0 both), so no second input's script carries bytes past the 16-byte bound
+// and no parent block is invalid by its shape. cb parsed as p.
+func checkCoinbaseShape(cb []byte, p *snp02.Coinbase, height uint64) error {
+	if p.Inputs != 1 || p.LockTime >= MaxHeightLock || uint64(p.LockTime) >= height {
 		return ErrCoinbaseShape
 	}
 	at := 4 + compactLen(cb[4])
@@ -205,7 +210,7 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 	if err != nil {
 		return VersionTerms{}, &CheckError{1, fmt.Errorf("%w: %v", ErrCoinbase, err)}
 	}
-	if err := checkCoinbaseShape(cb, &parsed); err != nil {
+	if err := checkCoinbaseShape(cb, &parsed, t.Height); err != nil {
 		return VersionTerms{}, &CheckError{1, err}
 	}
 	start := firstScriptOffset(cb)
@@ -238,7 +243,7 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 		if err != nil {
 			return VersionTerms{}, &CheckError{1, fmt.Errorf("%w (%s): %v", ErrCoinbase, a.Chain, err)}
 		}
-		if err := checkCoinbaseShape(a.Coinbase, &p); err != nil {
+		if err := checkCoinbaseShape(a.Coinbase, &p, a.Height); err != nil {
 			return VersionTerms{}, &CheckError{1, fmt.Errorf("%w (%s)", err, a.Chain)}
 		}
 		if _, err := checkHeightPush(p.FirstScript, a.Height); err != nil {

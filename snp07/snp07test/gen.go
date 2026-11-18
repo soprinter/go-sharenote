@@ -2,6 +2,7 @@ package snp07test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -247,7 +248,19 @@ func genTemplates(b *builder) {
 	}), terms, want(1, "coinbase-shape"))
 	check("1: the prevout hash not null: coinbase-shape", mutated(func(t *snp07.Template) { t.CoinbaseHead[5] = 0xee }), terms, want(1, "coinbase-shape"))
 	check("1: the prevout index not ffffffff: coinbase-shape", mutated(func(t *snp07.Template) { t.CoinbaseHead[37] = 0 }), terms, want(1, "coinbase-shape"))
-	check("1: lock time not 0: coinbase-shape", mutated(func(t *snp07.Template) { t.CoinbaseTail[len(t.CoinbaseTail)-1] = 0x7f }), terms, want(1, "coinbase-shape"))
+	// P3F8-6 (P3R8-EXT-01): a lock time below the height (BIP54's height − 1 with a non-final sequence) is a
+	// coinbase's shape; one at the height, or a time lock, is not.
+	lockAt := func(lock uint32, seq byte) func(t *snp07.Template) {
+		return func(t *snp07.Template) {
+			t.CoinbaseTail[0] = seq // the first input's sequence opens the tail
+			binary.LittleEndian.PutUint32(t.CoinbaseTail[len(t.CoinbaseTail)-4:], lock)
+		}
+	}
+	h := uint32(fx.Template.Height)
+	check("1: lock time the height − 1 with sequence fffffffe (BIP54): every check passes", mutated(lockAt(h-1, 0xfe)), terms,
+		map[string]any{"check": nil, "version": Version1})
+	check("1: lock time the template's height: coinbase-shape", mutated(lockAt(h, 0xfe)), terms, want(1, "coinbase-shape"))
+	check("1: lock time 500000000 (a time lock): coinbase-shape", mutated(lockAt(snp07.MaxHeightLock, 0xfe)), terms, want(1, "coinbase-shape"))
 	auxShape := func(f func(cb []byte) []byte) *snp07.Template {
 		return mutated(func(t *snp07.Template) {
 			setAuxCoinbase(reg, t, f(AuxCoinbase(300, Outputs(Default.AuxValue, 0, PayoutAux, FeeAux, false))))
@@ -259,7 +272,12 @@ func genTemplates(b *builder) {
 		return append(append([]byte{}, cb[:at]...), secondInput(cb[at:])...)
 	}), terms, want(1, "coinbase-shape"))
 	check("1: the aux coinbase's prevout hash not null: coinbase-shape", auxShape(func(cb []byte) []byte { cb[5] = 0xee; return cb }), terms, want(1, "coinbase-shape"))
-	check("1: the aux coinbase's lock time not 0: coinbase-shape", auxShape(func(cb []byte) []byte { cb[len(cb)-1] = 0x7f; return cb }), terms, want(1, "coinbase-shape"))
+	auxLock := func(lock uint32) func(cb []byte) []byte {
+		return func(cb []byte) []byte { binary.LittleEndian.PutUint32(cb[len(cb)-4:], lock); return cb }
+	}
+	check("1: the aux coinbase's lock time its AuxCommit height − 1: every check passes", auxShape(auxLock(299)), terms,
+		map[string]any{"check": nil, "version": Version1})
+	check("1: the aux coinbase's lock time its AuxCommit height: coinbase-shape", auxShape(auxLock(300)), terms, want(1, "coinbase-shape"))
 	check("1: the template claims height 2^40, the coinbase pushes 120: height-push", mutated(func(t *snp07.Template) { t.Height = 1 << 40 }), terms, want(1, "height-push"))
 	check("1: height 2^40 claimed on a prev_block the client does not know, push 120: height-push", mutated(func(t *snp07.Template) {
 		t.Height = 1 << 40

@@ -2,7 +2,9 @@ package snp07test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -589,6 +591,20 @@ func genAuth(b *builder) {
 		return ts
 	}), body), map[string]any{"code": "auth-invalid", "why": "payload-mismatch", "key": nil})
 	add("no payload tag, signed: payload-mismatch", in(tagged(drop("payload")), body), map[string]any{"code": "auth-invalid", "why": "payload-mismatch", "key": nil})
+	// P3R8-UX-L01: the payload tag is always required, a 0-byte request message (ChainInfo for all chains) included.
+	emptyHash := sha256.Sum256(nil)
+	withPayload := func(p string) func(*nip01.Event) {
+		return func(e *nip01.Event) {
+			e.Tags = slices.DeleteFunc(e.Tags, func(t []string) bool { return t[0] == "payload" })
+			if p != "" {
+				e.Tags = append(e.Tags, []string{"payload", p})
+			}
+		}
+	}
+	add("a 0-byte request message, payload the SHA-256 of the empty string: accepted",
+		in(signedAuth(m, []byte{}, now, withPayload(hex.EncodeToString(emptyHash[:]))), []byte{}), map[string]any{"key": key, "code": nil})
+	add("a 0-byte request message, no payload tag: payload-mismatch",
+		in(signedAuth(m, []byte{}, now, withPayload("")), []byte{}), map[string]any{"code": "auth-invalid", "why": "payload-mismatch", "key": nil})
 
 	// The authorization header as sent (P3R4-COR-01, P3F4-5): base64 then the strict event reader of SNP-01, never a
 	// lenient decoder that folds key case, keeps the last of two keys or reads a bad byte as U+FFFD.

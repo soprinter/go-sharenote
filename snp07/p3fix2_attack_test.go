@@ -23,8 +23,9 @@ import (
 )
 
 // TestCoinbaseShape: a parent or aux coinbase with a second input (a foreign merged-mining tag past the 16-byte
-// bound), a non-null prevout or a lock time other than 0 is dropped by client check 1 (P3R2-ATT-01, P3F2-2): every
-// single-byte change of the prevout and every lock time but 0 is refused.
+// bound), a non-null prevout or a lock time not below its height is dropped by client check 1 (P3R2-ATT-01, P3F2-2,
+// P3F8-6): every single-byte change of the prevout and every lock time from the height up is refused; every lock time
+// below the height (BIP54's height − 1 with a non-final sequence included) is admitted.
 func TestCoinbaseShape(t *testing.T) {
 	f := honest(t)
 	for i := 5; i < 5+36; i++ {
@@ -37,15 +38,37 @@ func TestCoinbaseShape(t *testing.T) {
 			}
 		}
 	}
-	r := rand.New(rand.NewPCG(21, 22))
-	for range 200 {
+	withLock := func(lock uint32, seq byte) *snp07.Template {
 		c := *f.Template
 		c.CoinbaseTail = bytes.Clone(c.CoinbaseTail)
-		lock := r.Uint32() | 1
+		c.CoinbaseTail[0] = seq // the first input's sequence opens the tail
 		binary.LittleEndian.PutUint32(c.CoinbaseTail[len(c.CoinbaseTail)-4:], lock)
-		if _, err := snp07.Check(&c, f.Terms); !errors.Is(err, snp07.ErrCoinbaseShape) {
+		return &c
+	}
+	h := uint32(f.Template.Height)
+	for _, lock := range []uint32{0, 1, h - 2, h - 1} {
+		for _, seq := range []byte{0xff, 0xfe, 0x00} {
+			if _, err := snp07.Check(withLock(lock, seq), f.Terms); err != nil {
+				t.Fatalf("lock time %d, sequence %02x: %v", lock, seq, err)
+			}
+		}
+	}
+	r := rand.New(rand.NewPCG(21, 22))
+	locks := []uint32{h, h + 1, snp07.MaxHeightLock - 1, snp07.MaxHeightLock, snp07.MaxHeightLock + 1, 1<<32 - 1}
+	for range 200 {
+		locks = append(locks, h+r.Uint32N(1<<32-1-h))
+	}
+	for _, lock := range locks {
+		if _, err := snp07.Check(withLock(lock, 0xfe), f.Terms); !errors.Is(err, snp07.ErrCoinbaseShape) {
 			t.Fatalf("lock time %d: %v", lock, err)
 		}
+	}
+	// A height at or above MaxHeightLock: a lock time below it but at MaxHeightLock is a time lock, refused. The height
+	// push then fails too, but the shape is check 1's first word.
+	tall := withLock(snp07.MaxHeightLock, 0xfe)
+	tall.Height = snp07.MaxHeightLock + 10
+	if _, err := snp07.Check(tall, f.Terms); !errors.Is(err, snp07.ErrCoinbaseShape) {
+		t.Fatal("a time lock below a tall height:", err)
 	}
 	// Two inputs, the second carrying RSKBLOCK: and 32 bytes.
 	two := *f.Template
@@ -62,10 +85,17 @@ func TestCoinbaseShape(t *testing.T) {
 	aux := *f.Template
 	aux.Aux = []snp07.AuxCommit{f.Template.Aux[0]}
 	cb := bytes.Clone(aux.Aux[0].Coinbase)
-	cb[len(cb)-1] = 1
-	aux.Aux[0].Coinbase = cb
-	if _, err := snp07.Check(&aux, f.Terms); !errors.Is(err, snp07.ErrCoinbaseShape) {
-		t.Fatal("an aux lock time:", err)
+	ah := uint32(aux.Aux[0].Height)
+	for lock, ok := range map[uint32]bool{0: true, ah - 1: true, ah: false, h - 1: ah > h, snp07.MaxHeightLock: false} {
+		binary.LittleEndian.PutUint32(cb[len(cb)-4:], lock)
+		aux.Aux[0].Coinbase = bytes.Clone(cb)
+		// The aux header's root is not refreshed here, so an admitted shape fails later (check 5), never check 1.
+		_, err := snp07.Check(&aux, f.Terms)
+		var ce *snp07.CheckError
+		passed1 := err == nil || (errors.As(err, &ce) && ce.Check > 1)
+		if passed1 != ok || (!ok && !errors.Is(err, snp07.ErrCoinbaseShape)) {
+			t.Fatalf("an aux lock time %d (height %d): %v", lock, ah, err)
+		}
 	}
 }
 

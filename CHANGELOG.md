@@ -28,6 +28,24 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   the back-dated receipt (reader and issuer views), the reopen rule, receipts that do not count, and one zap request
   paid twice with a retry between (`already-paid`, P3F8-3, P3R8-UX-01); case names say `already-paid` (P3R8-COR-07).
 
+### Changed — P3 R8 fixes: SNP-03/07 (p3/fix8-other, 2026-11-18)
+
+- `CheckPayerRedirect` follows the 5th redirect and refuses the 6th, as its doc and JS/Py do (P3F8-4, P3R8-COR-02,
+  ATT-04): Go refused the 5th. Test over real https chains of 5, 6 and an A→B→A loop.
+- **Breaking** a version listing one 32-byte `receipt_pubkey` at two endpoint urls (in any groups, a skipped endpoint
+  included) has no usable group: reason code `receipt-key-shared` (`WhyReceiptKeyShared`), checked after
+  `no-endpoint` (P3F8-5, P3R8-AUD-02). Vectors: `snp03-nsp.json` 6 `nsp` + 2 `nsp_group` cases; two `auto_accept`
+  cases changed so their versions keep distinct keys.
+- **Breaking** client check 1's coinbase shape takes a lock time below the height (the template's, or the
+  `AuxCommit`'s for an aux coinbase) and below 500 000 000 (`MaxHeightLock`) instead of lock time 0, so BIP54
+  coinbases (lock time height − 1, sequence `fffffffe`) pass (P3F8-6, P3R8-EXT-01). Vectors: `checks` "lock time not
+  0" cases replaced by height − 1 (passes), the height, 500 000 000, and the aux height − 1 / height.
+- `AuthCheck.Verify` hashes the body once: nmilat no longer checks the payload, `payloadExact` (allocation-free) is
+  the only payload check, still last (P3R8-LAT-01); its doc lists the real why order (P3R8-COR-06). Vectors: `auth`
+  gains a 0-byte request with the empty string's SHA-256 (accepted) and without a payload tag (`payload-mismatch`)
+  (P3R8-UX-L01).
+- The `later_receipt` proto comment no longer names `instance_id` as a match key (P3R8-EXT-03).
+
 ### Changed — P3 R7 fixes: SNP-07 (p3/fix7-snp07, 2026-11-18)
 
 - **Breaking** a `later_receipt` is the same server's by `receipt_pubkey` alone; `instance_id` is no longer matched

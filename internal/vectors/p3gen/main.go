@@ -340,6 +340,27 @@ func snp03File() *file {
 	ann("a duplicate group id within the version: neither usable", func(m jm) {
 		m["groups"] = append(m["groups"].([]any), grp(m, "other"))
 	}, []any{"scrypt-main"})
+	// P3F8-5 (P3R8-AUD-02): a version that lists one 32-byte receipt key at two urls, in any groups, has no usable
+	// group (receipt-key-shared, after no-endpoint).
+	k1 := "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	ann("one receipt_pubkey at two endpoints of a group: no group usable", func(m jm) { endpoint(m, 1)["receipt_pubkey"] = k1 }, []any{})
+	ann("one receipt_pubkey at endpoints of two groups: no group usable", func(m jm) {
+		grp(m, "other")["endpoints"].([]any)[0].(jm)["url"] = "https://nsp3.example.com"
+	}, []any{})
+	ann("one url with two receipt_pubkeys in two groups: the keys distinct, both usable", func(m jm) {
+		grp(m, "other")["endpoints"].([]any)[0].(jm)["receipt_pubkey"] = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM="
+	}, both)
+	ann("one url and receipt_pubkey listed by two groups: both usable", none, both)
+	ann("one receipt_pubkey at a skipped (http) endpoint too: no group usable", func(m jm) {
+		g := grp(m, "scrypt-main")
+		g["endpoints"] = append(g["endpoints"].([]any), jm{"url": "http://nsp9.example.com", "receipt_pubkey": k1})
+	}, []any{})
+	ann("a 16-byte receipt_pubkey at two endpoints: those skipped, not compared", func(m jm) {
+		g := grp(m, "scrypt-main")
+		short := "AQEBAQEBAQEBAQEBAQEBAQ=="
+		g["endpoints"] = append(g["endpoints"].([]any), jm{"url": "https://nsp8.example.com", "receipt_pubkey": short},
+			jm{"url": "https://nsp9.example.com", "receipt_pubkey": short})
+	}, both)
 	// One group as a reader uses it: usable or not, the aux chains offered, the endpoints it may try.
 	// grpCase: one group as a reader uses it; reason the stable code of SNP-03 §Usable groups (nil: usable).
 	grpCase := func(name string, edit func(m jm), id string, reason any, aux, eps []any) {
@@ -405,6 +426,11 @@ func snp03File() *file {
 		m["groups"] = append(m["groups"].([]any), grp(m, "scrypt-main"))
 	}, "scrypt-main", "id-repeated", nil, nil)
 	// One case per remaining reason code (UX-01), and the price bound (MON-03): 2^64 - 1 msat the most.
+	grpCase("group: one receipt_pubkey at its two endpoints (P3F8-5)", func(m jm) { endpoint(m, 1)["receipt_pubkey"] = k1 },
+		"scrypt-main", "receipt-key-shared", nil, nil)
+	grpCase("group: no usable endpoint and one receipt_pubkey shared: no-endpoint first", func(m jm) {
+		endpoint(m, 0)["url"], endpoint(m, 1)["url"], endpoint(m, 1)["receipt_pubkey"] = "http://nsp1.example.com", "http://nsp2.example.com", k1
+	}, "scrypt-main", "no-endpoint", nil, nil)
 	grpCase("group: absent", none, "nope", "absent", nil, nil)
 	grpCase("group: malformed (two oneof cases)", func(m jm) { svc(m, "scrypt-main")["fee_only"] = jm{} }, "scrypt-main", "malformed", nil, nil)
 	grpCase("group: an id outside [a-z0-9._-]", func(m jm) { grp(m, "scrypt-main")["id"] = "Main" }, "Main", "id", nil, nil)
@@ -496,7 +522,10 @@ func snp03File() *file {
 		{"a lower price", none, func(m jm) { hourly(m)["price"].(jm)["value"] = "49999" }, ""},
 		{"a lower min_hours", none, func(m jm) { hourly(m)["min_hours"] = 1 }, ""},
 		{"another group's price raised", none, func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 900000 }, ""},
-		{"another group's endpoints changed", none, func(m jm) { grp(m, "other")["endpoints"].([]any)[0].(jm)["url"] = "https://x.example.com" }, ""},
+		{"another group's endpoints changed", none, func(m jm) {
+			e := grp(m, "other")["endpoints"].([]any)[0].(jm)
+			e["url"], e["receipt_pubkey"] = "https://x.example.com", "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=" // its own key (P3F8-5)
+		}, ""},
 		{"an unknown case in another group", none, func(m jm) {
 			g := grp(m, "other")
 			g["lease"] = g["service"]
@@ -511,7 +540,7 @@ func snp03File() *file {
 			m["payment"] = []any{bolt, m["payment"].([]any)[0]}
 		}, ""},
 		{"only a receipt_pubkey of group's endpoints (U6-a)", none, func(m jm) {
-			endpoint(m, 0)["receipt_pubkey"] = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
+			endpoint(m, 1)["receipt_pubkey"] = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=" // a key no other endpoint lists (P3F8-5)
 		}, ""},
 		{"only a weight of group's endpoints", none, func(m jm) { endpoint(m, 1)["weight"] = 7 }, ""},
 		{"an unknown payment case already in old identically, another group changed", func(m jm) { addPay(m, bolt) }, func(m jm) {
@@ -537,7 +566,7 @@ func snp03File() *file {
 		{"group's fee script changed", none, func(m jm) {
 			fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["script"] = "ABQREREREREREREREREREREREREREQ=="
 		}, "script"},
-		{"an endpoint's url changed", none, func(m jm) { endpoint(m, 0)["url"] = "https://nsp9.example.com" }, "endpoints"},
+		{"an endpoint's url changed", none, func(m jm) { endpoint(m, 1)["url"] = "https://nsp9.example.com" }, "endpoints"},
 		{"an endpoint's priority changed", none, func(m jm) { endpoint(m, 0)["priority"] = 5 }, "endpoints"},
 		{"the aux set changed", none, func(m jm) {
 			grp(m, "scrypt-main")["aux"] = []any{}

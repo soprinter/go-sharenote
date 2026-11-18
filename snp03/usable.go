@@ -93,27 +93,31 @@ const (
 	WhyPayment      = "payment"
 	WhyNoEndpoint   = "no-endpoint"
 	WhyGroupIDTaken = "group-id-taken"
+	// WhyReceiptKeyShared is a version that lists one receipt_pubkey at two endpoint urls (P3F8-5): every group of it
+	// is unusable, checked after no-endpoint.
+	WhyReceiptKeyShared = "receipt-key-shared"
 )
 
 var unusableText = map[string]string{
-	WhyAbsent:       "no such group",
-	WhyIDRepeated:   "id repeated within the announcement",
-	WhyMalformed:    "malformed",
-	WhyID:           "id is not 1 to 64 bytes of [a-z0-9._-]",
-	WhyCapability:   "a required capability is unknown",
-	WhyModel:        "model unset",
-	WhyPricing:      "pricing unset",
-	WhyParent:       "parent not in the registry, or without the parent role",
-	WhyAlgorithm:    "algorithm is not the registry's for parent",
-	WhyAux:          "aux chain repeated or the parent",
-	WhyFeeEntries:   "a ChainFee missing, repeated or for a chain outside the group",
-	WhyParentFee:    "parent fee unset",
-	WhyPPM:          "ppm outside 1 to 1000000",
-	WhyFeeScript:    "fee script not accepted",
-	WhyPrice:        "price is not a Lightning msat amount from 1 to 2^64 - 1, or min_hours is 0",
-	WhyPayment:      "hourly without a known payment method that pays the price's unit",
-	WhyNoEndpoint:   "no usable endpoint",
-	WhyGroupIDTaken: "id taken by another address of the announcer",
+	WhyAbsent:           "no such group",
+	WhyIDRepeated:       "id repeated within the announcement",
+	WhyMalformed:        "malformed",
+	WhyID:               "id is not 1 to 64 bytes of [a-z0-9._-]",
+	WhyCapability:       "a required capability is unknown",
+	WhyModel:            "model unset",
+	WhyPricing:          "pricing unset",
+	WhyParent:           "parent not in the registry, or without the parent role",
+	WhyAlgorithm:        "algorithm is not the registry's for parent",
+	WhyAux:              "aux chain repeated or the parent",
+	WhyFeeEntries:       "a ChainFee missing, repeated or for a chain outside the group",
+	WhyParentFee:        "parent fee unset",
+	WhyPPM:              "ppm outside 1 to 1000000",
+	WhyFeeScript:        "fee script not accepted",
+	WhyPrice:            "price is not a Lightning msat amount from 1 to 2^64 - 1, or min_hours is 0",
+	WhyPayment:          "hourly without a known payment method that pays the price's unit",
+	WhyNoEndpoint:       "no usable endpoint",
+	WhyGroupIDTaken:     "id taken by another address of the announcer",
+	WhyReceiptKeyShared: "the version lists one receipt key at two endpoint urls",
 }
 
 // UnusableText is the English sentence for an unusable reason code ("" for a code this SDK does not define): a UI
@@ -233,7 +237,34 @@ func (n *NSP) Usable(id string, r *Reader) (*Usable, error) {
 	if len(u.Endpoints) == 0 {
 		return bad(WhyNoEndpoint)
 	}
+	if !n.receiptKeysDistinct() {
+		return bad(WhyReceiptKeyShared)
+	}
 	return u, nil
+}
+
+// receiptKeysDistinct reports whether no receipt_pubkey of the version is listed at two endpoint urls (SNP-03 §Usable
+// groups, P3F8-5). A "same server" receipt is matched by key alone (SNP-07 §Receipts), so a key two servers share
+// would let one server's late receipt stand as the other's. Only 32-byte keys are compared, at every endpoint of every
+// group (a skipped endpoint included); one url listed with the same key in several groups is one server.
+func (n *NSP) receiptKeysDistinct() bool {
+	urlOf := map[string]string{}
+	for _, g := range n.Groups {
+		if g.Proto == nil {
+			continue
+		}
+		for _, e := range g.Proto.Endpoints {
+			if len(e.ReceiptPubkey) != 32 {
+				continue
+			}
+			k := string(e.ReceiptPubkey)
+			if had, ok := urlOf[k]; ok && had != e.Url {
+				return false
+			}
+			urlOf[k] = e.Url
+		}
+	}
+	return true
 }
 
 // paysLightning reports whether a payment entry has a case the reader knows that pays UNIT_LIGHTNING_MSAT (v1: a

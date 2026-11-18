@@ -1917,7 +1917,7 @@ type BlockReport struct {
 	Aux          []*ChainHeader   `protobuf:"bytes,3,rep,name=aux,proto3" json:"aux,omitempty"`                                       // each aux chain of the receipt: its header
 	Template     *CheckedTemplate `protobuf:"bytes,4,opt,name=template,proto3" json:"template,omitempty"`                             // a false-refusal claim: the template the submission was checked against
 	Submission   []byte           `protobuf:"bytes,5,opt,name=submission,proto3" json:"submission,omitempty"`                         // a false-refusal claim: the BlockSubmission bytes as sent, at most 64 KiB
-	LaterReceipt *SubmitReceipt   `protobuf:"bytes,6,opt,name=later_receipt,json=laterReceipt,proto3" json:"later_receipt,omitempty"` // a withheld or late claim: the same server's receipt (instance_id, receipt_pubkey) for the same submission, received >= 5 s later
+	LaterReceipt *SubmitReceipt   `protobuf:"bytes,6,opt,name=later_receipt,json=laterReceipt,proto3" json:"later_receipt,omitempty"` // a withheld or late claim: the same server's receipt (its receipt_pubkey; instance_id never matched) for the same submission, received >= 5 s later
 }
 
 func (x *BlockReport) Reset() {
