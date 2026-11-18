@@ -74,6 +74,9 @@ func ParseWithdrawal(ev *nip01.Event) (Withdrawal, error) {
 	if ev.Kind != KindDeletion {
 		return Withdrawal{}, fail(ErrKind, "kind %d, want %d", ev.Kind, KindDeletion)
 	}
+	if evt.CheckCreatedAt(ev) != nil {
+		return Withdrawal{}, fail(ErrCreatedAt, "created_at %d", ev.CreatedAt)
+	}
 	if err := evt.CheckSigned(ev); err != nil {
 		return Withdrawal{}, fail(ErrSignature, "%v", err)
 	}

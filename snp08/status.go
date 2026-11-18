@@ -141,6 +141,9 @@ func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 	if r.Kind != KindStatus {
 		return p, ErrKind
 	}
+	if evt.CheckCreatedAt(r) != nil {
+		return p, ErrCreatedAt
+	}
 	bad := func(why string) (ParsedStatus, error) { return p, fmt.Errorf("%w: %s", ErrStatus, why) }
 	one := func(name string) (string, bool) {
 		if evt.Count(r, name) != 1 {

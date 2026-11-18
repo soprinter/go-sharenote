@@ -72,8 +72,8 @@ func Decide(cfg *Config, held bool, r *nip01.Event, now int64, open int) Decisio
 	if held {
 		return Decision{Action: Repeat}
 	}
-	if exp, err := Expiration(r); err != nil || exp <= now {
-		return Decision{Action: Drop} // §Expiration: before any check of §The order
+	if exp, err := Expiration(r); err != nil || exp <= now || evt.CheckCreatedAt(r) != nil {
+		return Decision{Action: Drop} // §Expiration, and created_at past 2^53 − 1: before any check of §The order
 	}
 	o, err := ParseOrder(r)
 	var re *RefusalError

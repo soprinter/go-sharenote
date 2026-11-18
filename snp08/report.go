@@ -35,6 +35,9 @@ func ParseReportRequest(r *nip01.Event, now int64) (ReportRequest, error) {
 	if r.Kind != KindReport {
 		return ReportRequest{}, ErrKind
 	}
+	if evt.CheckCreatedAt(r) != nil {
+		return ReportRequest{}, ErrCreatedAt
+	}
 	q := ReportRequest{Owner: r.PubKey, ID: evt.ID(r), CreatedAt: int64(r.CreatedAt)}
 	bad := func(why string) (ReportRequest, error) { return q, fmt.Errorf("%w: %s", ErrReportRequest, why) }
 	if evt.Count(r, "e") != 0 {
@@ -188,6 +191,9 @@ func ParseReport(r *nip01.Event) (Report, error) {
 	var rp Report
 	if r.Kind != KindReport {
 		return rp, ErrKind
+	}
+	if evt.CheckCreatedAt(r) != nil {
+		return rp, ErrCreatedAt
 	}
 	bad := func(why string) (Report, error) { return rp, fmt.Errorf("%w: %s", ErrReport, why) }
 	one := func(name string) (string, bool) {

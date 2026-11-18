@@ -38,6 +38,9 @@ func ParseQuote(r *nip01.Event) (Quote, error) {
 	if r.Kind != KindQuote {
 		return Quote{}, ErrKind
 	}
+	if evt.CheckCreatedAt(r) != nil {
+		return Quote{}, ErrCreatedAt
+	}
 	e, okE := oneValue(r, "e")
 	a, okA := oneValue(r, "amount")
 	exp, err := Expiration(r)

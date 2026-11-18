@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -528,6 +529,14 @@ func legacySNP06(f *file) {
 		}
 		f.add("quote: "+c.Case, "quote", obj{"order": c.Order, "quote": c.Quote, "announcement": c.Announcement, "now": c.Now,
 			"margin": c.Margin, "paid_before": c.PaidBefore}, obj{"pay": c.Expect.Pay, "reason": reason})
+	}
+	if len(v.Statuses) > 0 { // JS-1: a rumor's created_at above 2^53 − 1 makes it invalid
+		for _, at := range []uint64{1 << 53, 1<<53 - 1} {
+			r := v.Statuses[0].Rumor
+			r.CreatedAt = at
+			r.ID = evt.ID(&r)
+			f.add(fmt.Sprintf("status: created_at %d", at), "status", obj{"rumor": r}, obj{"valid": at < 1<<53 && v.Statuses[0].Valid})
+		}
 	}
 	for _, c := range v.Statuses {
 		f.add("status: "+c.Case, "status", obj{"rumor": c.Rumor}, obj{"valid": c.Valid})

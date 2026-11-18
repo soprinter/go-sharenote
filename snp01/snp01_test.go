@@ -474,6 +474,7 @@ func TestEventBuildAndAccept(t *testing.T) {
 		f    func(e *nip01.Event)
 		want error
 	}{
+		{"created_at 2^53 (created-at-range)", rehash(func(e *nip01.Event) { e.CreatedAt = 1 << 53 }), ErrEventCreated},
 		{"kind", rehash(func(e *nip01.Event) { e.Kind = 1 }), ErrEventKind},
 		{"uppercase content", rehash(func(e *nip01.Event) { e.Content = "534E" + e.Content[4:] }), ErrEventContent},
 		{"odd content", rehash(func(e *nip01.Event) { e.Content += "0" }), ErrEventContent},

@@ -248,6 +248,9 @@ func ParseReceipt(ev *nip01.Event, o *snp04.Offer) (*Receipt, error) {
 	if o == nil || !o.Pricing.Known() {
 		return nil, malformed("e is not a valid SNP-04 offer priced pot or per_note")
 	}
+	if evt.CheckCreatedAt(ev) != nil {
+		return nil, malformed("%s: created_at %d", evt.CreatedAtRange, ev.CreatedAt)
+	}
 	if err := evt.CheckSigned(ev); err != nil {
 		return nil, malformed("%v", err)
 	}

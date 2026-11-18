@@ -244,7 +244,9 @@ read as amounts; each expected outcome is the legacy file's (quote cases refused
 The CLI reads any file in this layout by its content, whatever its name (snps ships them as its `snpNN.json`). Each file
 is `{"snp", "about", "cases": [{"case", "kind", …inputs, "expect": {…}}]}`; the output is
 `{"cases": [{"case", "kind", …outcome}]}` in input order, each outcome holding exactly the keys of its `expect`.
-Hashes, ids and keys are lowercase hex; amounts, weights and units decimal strings.
+Hashes, ids and keys are lowercase hex; amounts, weights and units decimal strings. Every parser refuses an event
+or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a zap request's `error` name it
+`created-at-range`; any other kind reads it as not valid.
 
 | `kind` | inputs | outcome |
 |---|---|---|

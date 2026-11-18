@@ -157,6 +157,7 @@ func (e *ZapError) Is(target error) bool {
 // The zap refusals.
 var (
 	ErrZapRequest     = &ZapError{Reason: "not a validly signed kind:9734"}
+	ErrZapCreatedAt   = &ZapError{Reason: evt.CreatedAtRange}
 	ErrZapPayee       = &ZapError{Reason: "not exactly one p, a 64 lowercase hex key"}
 	ErrZapAmount      = &ZapError{Reason: "not exactly one amount, a positive number of msat"}
 	ErrZapRelaysTag   = &ZapError{Reason: "relays tag missing or out of bounds"}
@@ -172,6 +173,9 @@ var (
 // key may sign), exactly one p (64 lowercase hex), exactly one amount (a positive decimal without leading zeros,
 // unbounded), one relays tag of 1 to MaxZapRelays wss:// values, and a canonical serialization.
 func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
+	if ev.Kind == KindZapRequest && evt.CheckCreatedAt(ev) != nil {
+		return nil, ErrZapCreatedAt
+	}
 	if ev.Kind != KindZapRequest || evt.CheckSigned(ev) != nil {
 		return nil, ErrZapRequest
 	}

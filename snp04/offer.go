@@ -32,6 +32,7 @@ type Rule string
 // The validity rules, in the order Parse checks them.
 const (
 	RuleSigned       Rule = "a signed kind:1726 event"
+	RuleCreatedAt    Rule = evt.CreatedAtRange // created_at at most 2^53 − 1
 	RuleOneG         Rule = "exactly one g"
 	RuleOneZ         Rule = "exactly one z"
 	RuleRelay        Rule = "at least one relay"
@@ -155,6 +156,9 @@ func (o *Offer) Build(secretKey string) (nip01.Event, *Offer, error) {
 func ParseOffer(ev *nip01.Event) (*Offer, error) {
 	if ev.Kind != KindOffer {
 		return nil, invalid(RuleSigned, "kind "+strconv.Itoa(ev.Kind))
+	}
+	if evt.CheckCreatedAt(ev) != nil {
+		return nil, invalid(RuleCreatedAt, strconv.FormatUint(ev.CreatedAt, 10))
 	}
 	if err := evt.CheckSigned(ev); err != nil {
 		return nil, invalid(RuleSigned, err.Error())

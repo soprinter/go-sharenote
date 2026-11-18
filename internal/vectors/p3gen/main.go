@@ -317,6 +317,9 @@ func snp03File() *file {
 	at65 := at64
 	at65.Content = deep(65)
 	f.add("content nested 65 deep: invalid", "nsp", obj{"event": sign(at65, nspSK)}, obj{"valid": false, "usable": nil})
+	// JS-1: created_at above 2^53 − 1 makes any event invalid.
+	f.add("created_at 2^53: invalid (created-at-range)", "nsp", obj{"event": nspAt("main", edited(none), 1<<53, nspSK)}, obj{"valid": false, "usable": nil})
+	f.add("created_at 2^53 - 1, the largest: valid", "nsp", obj{"event": nspAt("main", edited(none), 1<<53-1, nspSK)}, obj{"valid": true, "usable": both})
 	// Tags against content.
 	good := nspAt("main", edited(none), created, nspSK)
 	retag := func(name string, edit func(t [][]string) [][]string, valid bool) {
@@ -553,8 +556,11 @@ func snp04File() *file {
 	offerAt := func(at uint64) nip01.Event {
 		return sign(nip01.Event{Kind: snp04.KindOffer, CreatedAt: at, Tags: [][]string{g, z, {"pricing", "per_note", "1000", "10000", "3600"}, ln, st, rl}}, issuerSK)
 	}
-	f.add("period: an offer created at 2^53: no period", "period_of", obj{"offer": offerAt(max53 + 1), "at": max53 + 1},
-		obj{"period": nil, "start": nil, "end": nil})
+	// JS-1: every SDK refuses an event whose created_at is above 2^53 − 1.
+	f.add("offer: created_at 2^53: invalid (created-at-range)", "offer", obj{"event": offerAt(max53 + 1)},
+		obj{"valid": false, "rule": "created-at-range", "pays": false, "per_note": false})
+	f.add("offer: created_at 2^53 - 1, the largest: valid", "offer", obj{"event": offerAt(max53)},
+		obj{"valid": true, "rule": nil, "pays": true, "per_note": true})
 	// PY-3b: no period starts or ends past 2^53 − 1.
 	f.add("period: an offer created at 2^53 - 1: period 0 would end past it, no period", "period_of", obj{"offer": offerAt(max53), "at": max53},
 		obj{"period": nil, "start": nil, "end": nil})
@@ -683,6 +689,8 @@ func snp05File() *file {
 		{"amount with a leading zero", zapReq(nil, "", "021000"), false, snp05.ErrZapAmount.Reason},
 		{"amount of 30 digits", zapReq(nil, "", strings.Repeat("9", 30)), true, nil},
 		{"two p tags", zapReq([][]string{{"p", pub(carolSK)}}, "", "21000"), false, snp05.ErrZapPayee.Reason},
+		{"created_at 2^53", func() nip01.Event { e := zr; e.CreatedAt = 1 << 53; return sign(e, aliceSK) }(), false, snp05.ErrZapCreatedAt.Reason},
+		{"created_at 2^53 - 1", func() nip01.Event { e := zr; e.CreatedAt = 1<<53 - 1; return sign(e, aliceSK) }(), true, nil},
 	} {
 		f.add("zap request: "+c.name, "zap_request", obj{"event": c.ev}, obj{"valid": c.valid, "error": c.reason})
 	}

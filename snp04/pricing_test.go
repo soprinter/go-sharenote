@@ -1,6 +1,7 @@
 package snp04
 
 import (
+	"github.com/ohstr/nmilat/nip01"
 	"math/big"
 	"math/rand/v2"
 	"strings"
@@ -278,4 +279,23 @@ func FuzzSpendCap(f *testing.F) {
 			t.Fatal("over budget")
 		}
 	})
+}
+
+// JS-1: an offer whose created_at is above 2^53 − 1 is invalid (created-at-range); at 2^53 − 1 it is valid.
+func TestOfferCreatedAtRange(t *testing.T) {
+	for _, c := range []struct {
+		at   uint64
+		rule Rule
+	}{{1 << 53, RuleCreatedAt}, {1<<64 - 1, RuleCreatedAt}, {1<<53 - 1, ""}} {
+		ev := nip01.Event{Kind: KindOffer, CreatedAt: c.at, Tags: [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"relay", "wss://relay.example"}}}
+		if err := ev.Sign(sk(issuerSK)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ParseOffer(&ev); RuleOf(err) != c.rule {
+			t.Errorf("created_at %d: %v", c.at, err)
+		}
+	}
+	if string(RuleCreatedAt) != "created-at-range" {
+		t.Fatal(RuleCreatedAt)
+	}
 }

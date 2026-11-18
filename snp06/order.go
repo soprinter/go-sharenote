@@ -221,6 +221,8 @@ func (o *Order) BindingBytes() ([]byte, bool) {
 // Errors of ParseOrder and ParseExpiration.
 var (
 	ErrKind = errors.New("snp06: not a rumor of this kind")
+	// ErrCreatedAt is a rumor whose created_at is above 2^53 − 1 (created-at-range): not a valid rumor of any kind.
+	ErrCreatedAt = evt.ErrCreatedAt
 	// ErrExpiration is an order without exactly one valid expiration: it is dropped without answer.
 	ErrExpiration = errors.New("snp06: not exactly one expiration, a decimal of at most 2^53 - 1")
 )
@@ -277,6 +279,9 @@ func oneValue(r *nip01.Event, name string) (string, bool) {
 func ParseOrder(r *nip01.Event) (Order, error) {
 	if r.Kind != KindOrder {
 		return Order{}, ErrKind
+	}
+	if evt.CheckCreatedAt(r) != nil {
+		return Order{}, ErrCreatedAt
 	}
 	exp, err := Expiration(r)
 	if err != nil {

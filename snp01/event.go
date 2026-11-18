@@ -17,6 +17,7 @@ var (
 	ErrEventTags    = &Error{Verdict: Reject, Check: 6, Reason: "tags are not exactly the g/z/b tags of the record"}
 	ErrEventPubKey  = &Error{Verdict: Reject, Check: 6, Reason: "pubkey is not the record's identity"}
 	ErrEventID      = &Error{Verdict: Reject, Check: 6, Reason: "id is not the NIP-01 hash of the event"}
+	ErrEventCreated = &Error{Verdict: Reject, Check: 6, Reason: "created_at is above 2^53 - 1 (created-at-range)"}
 )
 
 // Tags returns the note's mirrored tags: exactly one g, one z, and one b when the binding is non-empty.
@@ -88,6 +89,9 @@ func AcceptEvent(ev *nip01.Event) (Note, error) {
 	}
 	if ev.PubKey != hex.EncodeToString(n.Identity[:]) {
 		return Note{}, ErrEventPubKey
+	}
+	if evt.CheckCreatedAt(ev) != nil {
+		return Note{}, ErrEventCreated
 	}
 	if !evt.CheckID(ev) {
 		return Note{}, ErrEventID

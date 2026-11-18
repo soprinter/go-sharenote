@@ -43,7 +43,9 @@ func (e *Error) Is(target error) bool {
 
 // The rules, as sentinel errors.
 var (
-	ErrKind      = &Error{Rule: "kind"}
+	ErrKind = &Error{Rule: "kind"}
+	// ErrCreatedAt is an event whose created_at is above 2^53 − 1.
+	ErrCreatedAt = &Error{Rule: evt.CreatedAtRange}
 	ErrSignature = &Error{Rule: "signed by its author"}
 	ErrD         = &Error{Rule: "exactly one d"}
 	ErrURL       = &Error{Rule: "exactly one url, https with no trailing slash"}
@@ -105,6 +107,9 @@ func fail(rule *Error, format string, a ...any) error {
 func checkHead(ev *nip01.Event, kind int) (string, error) {
 	if ev.Kind != kind {
 		return "", fail(ErrKind, "kind %d, want %d", ev.Kind, kind)
+	}
+	if evt.CheckCreatedAt(ev) != nil {
+		return "", fail(ErrCreatedAt, "created_at %d", ev.CreatedAt)
 	}
 	if err := evt.CheckSigned(ev); err != nil {
 		return "", fail(ErrSignature, "%v", err)
