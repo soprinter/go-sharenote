@@ -100,9 +100,11 @@ func vectorConfig(v askFile, store RigStore) Config {
 	return Config{Owners: v.Rig.Owners, Algorithms: v.Rig.Algorithms, DefaultZ: snp01.MustParseZBit(v.Rig.DefaultZ), MaxQueue: v.Rig.MaxQueue, MaxAhead: v.Rig.MaxAhead, Store: store}
 }
 
+// vectorRig reads the frozen pre-P3 snps file (internal/vectors/legacy/snp08.json): snps now ships its ask side as
+// snp08-asks.json and its snp08.json as the reports of testdata/vectors-p3, both in the P3 layout the CLI compares.
 func vectorRig(t *testing.T) (*Rig, askFile) {
 	var v askFile
-	vectors.Load(t, "snp08.json", &v)
+	vectors.LoadLegacy(t, "snp08.json", &v)
 	rig, err := NewRig(vectorConfig(v, nil))
 	if err != nil {
 		t.Fatal(err)

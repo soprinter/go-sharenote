@@ -184,6 +184,9 @@ func TestVectorOutcomes(t *testing.T) {
 		}
 	})
 	t.Run("snp08", func(t *testing.T) {
+		if p3Layout(t, filepath.Join(dir, "snp08.json")) {
+			return // the ask side is snp08-asks.json, compared with the P3 files
+		}
 		got, want := outcomes(t, filepath.Join(dir, "snp08.json")), expected(t, "snp08.json")
 		for i, s := range list(want, "steps") {
 			g := list(got, "steps")[i].(map[string]any)
@@ -279,6 +282,9 @@ func TestVectorOutcomes(t *testing.T) {
 			{"snp09.json", "keyed", "calls", []string{"status", "error", "check"}, []string{"status", "error", "check"}},
 			{"snp09.json", "sessions", "calls", []string{"status", "error", "issued", "covered"}, []string{"status", "error", "issued", "covered"}},
 		} {
+			if b, err := os.ReadFile(filepath.Join(dir, c.file)); err == nil && isP3(b) {
+				continue // a file snps now ships in the P3 layout: compared case by case above
+			}
 			got, want := outcomes(t, filepath.Join(dir, c.file)), expected(t, c.file)
 			ws := list(want, c.key)
 			if c.sub != "" {
@@ -305,7 +311,7 @@ func TestVectorOutcomes(t *testing.T) {
 		}
 	})
 	// The P3 files: every case's outcome is exactly its expect.
-	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports"} {
+	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports", "snp08-asks"} {
 		t.Run(name, func(t *testing.T) { p3Compare(t, filepath.Join(vectors.P3Dir(), name+".json")) })
 	}
 	t.Run("unknown file", func(t *testing.T) {

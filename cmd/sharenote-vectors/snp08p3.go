@@ -13,7 +13,7 @@ import (
 	"github.com/soprinter/go-sharenote/v3/types"
 )
 
-// p3SNP08 computes the kinds of snp08-reports.json; ok is false for another kind.
+// p3SNP08 computes the kinds of snp08-reports.json and snp08-asks.json; ok is false for another kind.
 func p3SNP08(c *p3Case) (obj, bool, error) {
 	o, err := p3SNP08Outcome(c)
 	if errors.Is(err, errNotLegacy) {
@@ -72,6 +72,22 @@ func p3SNP08Outcome(c *p3Case) (obj, error) {
 			"balances": balances, "found": found, "skipped": skipped}, nil
 	case "report_request":
 		return obj{"answer": requestAnswer(c.Rumor, c.Now)}, nil
+	case "ask":
+		_, err := snp08.ParseAsk(c.Rumor)
+		return obj{"valid": err == nil}, nil
+	case "rig":
+		var v rigFile
+		if err := json.Unmarshal(c.Rig, &v.Rig); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(c.Steps, &v.Steps); err != nil {
+			return nil, err
+		}
+		steps, err := runRig(v)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"steps": steps}, nil
 	case "authorize":
 		owners := map[string]int{}
 		for _, k := range c.Owners {

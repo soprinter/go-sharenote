@@ -72,6 +72,7 @@ var files = map[string]func([]byte) (obj, error){
 	"snp05-zaps":    p3File,
 	"snp06-zap":     p3File,
 	"snp08-reports": p3File,
+	"snp08-asks":    p3File,
 }
 
 // canonical marshals v with sorted keys, no whitespace and no HTML escaping, and a trailing newline. Maps sort their
