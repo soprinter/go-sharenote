@@ -8,13 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohstr/nmilat/nip57"
 	"github.com/soprinter/go-sharenote/v3/snp05"
 	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
 )
 
-// P3F10-2: the bolt11 grammar of SNP-05 §Settling, each boundary, and the invariant that keeps Go equal to the spec
-// while it also runs nmilat's NIP-57 reading: whatever the grammar reads, nmilat's decoder reads alike.
+// P3F10-2: the bolt11 grammar of SNP-05 §Settling and each boundary; the grammar is the only bolt11 reading
+// (P3F11-6).
 
 var ph = sha256.Sum256([]byte("payout 0"))
 
@@ -95,34 +94,37 @@ func TestReadBolt11Grammar(t *testing.T) {
 	}
 }
 
-// agreesWithNmilat is the invariant of P3F10-2's Go reader: an invoice the grammar reads, with an amount, is one
-// nmilat's NIP-57 decoder (inside ValidateZapReceiptForRelay) reads with the same amount and payment hash, so the
-// nmilat call never decides what SNP-05 reads.
-func agreesWithNmilat(t *testing.T, s string) {
+// readsInBounds is the invariant of the grammar on any string (P3F11-6: no nmilat decoder takes part in a reading
+// any more, so nothing is compared with one): it never panics, a reading is the same twice, its payment hash is 64
+// lowercase hex and its amount, when it has one, lies in 0…922337203685477580 msat.
+func readsInBounds(t *testing.T, s string) {
 	t.Helper()
 	b, ok := snp05.ReadBolt11(s)
-	if !ok || b.AmountMsat == nil {
+	again, ok2 := snp05.ReadBolt11(s)
+	if ok != ok2 || ok && (b.PaymentHash != again.PaymentHash || (b.AmountMsat == nil) != (again.AmountMsat == nil)) {
+		t.Fatalf("%q: two readings differ", s)
+	}
+	if !ok {
 		return
 	}
-	inv, err := nip57.DecodeBolt11(s)
-	if err != nil {
-		t.Fatalf("%q: the grammar reads it, nmilat does not: %v", s, err)
+	if len(b.PaymentHash) != 64 || strings.ToLower(b.PaymentHash) != b.PaymentHash {
+		t.Fatalf("%q: payment hash %q", s, b.PaymentHash)
 	}
-	if inv.PaymentHash != b.PaymentHash || big.NewInt(inv.AmountMloki).Cmp(b.AmountMsat) != 0 {
-		t.Fatalf("%q: nmilat %s %d, the grammar %s %s", s, inv.PaymentHash, inv.AmountMloki, b.PaymentHash, b.AmountMsat)
+	if b.AmountMsat != nil && (b.AmountMsat.Sign() < 0 || b.AmountMsat.Cmp(big.NewInt(922337203685477580)) > 0) {
+		t.Fatalf("%q: amount %s", s, b.AmountMsat)
 	}
 }
 
-// FuzzReadBolt11: the grammar never panics on any string, and what it reads nmilat reads alike.
+// FuzzReadBolt11: the grammar never panics on any string, and what it reads is in bounds.
 func FuzzReadBolt11(f *testing.F) {
 	f.Add(raw("lnbc1n", pField()))
 	f.Add(raw("lnbc9223372036854775800p", pField()))
 	f.Add("lnbc1notaninvoice")
-	f.Fuzz(func(t *testing.T, s string) { agreesWithNmilat(t, s) })
+	f.Fuzz(func(t *testing.T, s string) { readsInBounds(t, s) })
 }
 
 // FuzzBolt11Fields builds invoices from fuzzed parts — an amount, a multiplier, field types and lengths, a checksum
-// variant — so the fuzzer reaches the grammar's every branch past the checksum, and checks the invariant.
+// variant — so the fuzzer reaches the grammar's every branch past the checksum, and checks the bounds.
 func FuzzBolt11Fields(f *testing.F) {
 	f.Add("1", byte('n'), []byte{1, 52, 23, 52}, false)
 	f.Add("9223372036854775800", byte('p'), []byte{1, 52, 6, 13}, false)
@@ -141,7 +143,7 @@ func FuzzBolt11Fields(f *testing.F) {
 			}
 			fields = append(fields, snp05test.Field{Type: typ, Data: make([]byte, n)})
 		}
-		agreesWithNmilat(t, snp05test.Raw(hrp, fields, nil, m))
+		readsInBounds(t, snp05test.Raw(hrp, fields, nil, m))
 	})
 }
 

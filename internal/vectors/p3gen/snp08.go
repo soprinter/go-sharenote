@@ -555,6 +555,15 @@ func snp08Found(f *file) {
 	fe("a parent chain's block (flokicoin-regtest)", parent(good), rigSK, nil, nil)
 	fe("the same signed by another key under the rig's pubkey", parent(good), mallorySK, func(ev *nip01.Event) { ev.PubKey = pub(rigSK) }, "signature")
 	fe("a tag changed after signing", parent(good), rigSK, func(ev *nip01.Event) { ev.Tags[0] = []string{"c", "flokicoin"} }, "signature")
+	// P3F11-2 (P3R11-ATT-02, AUD-01): sig is outside the id, so anyone can re-case a real found event; SNP-01 reads
+	// only 128 lowercase hex, so the copy is no event.
+	fe("the rig's event with its sig in upper case", parent(good), rigSK, func(ev *nip01.Event) {
+		up := strings.ToUpper(ev.Sig)
+		if up == ev.Sig {
+			panic("p3gen: a found sig without a letter")
+		}
+		ev.Sig = up
+	}, "signature")
 	wrong := parent(good)
 	wrong.Block = h64b
 	fe("block not the header's hash", wrong, rigSK, nil, "hash")

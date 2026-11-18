@@ -310,12 +310,57 @@ type Invoice struct {
 // amount and within minSendable and maxSendable, its description hash the SHA-256 of the request's canonical
 // serialization, its network the one the payer pays on, and its payment hash one the payer never paid nor tried —
 // tried reports whether the payer's books hold a hash, for any zap request and any outcome (nil: none). Any failure:
-// the payer MUST NOT pay.
+// the payer MUST NOT pay. A payout is checked with CheckPayoutInvoice.
 func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string, tried func(paymentHash string) bool) error {
 	z, err := ParseZapRequest(zr)
 	if err != nil {
 		return err
 	}
+	return checkInvoice(zr, z, server, inv, network, tried)
+}
+
+// ErrPayoutUnreadable is a payout zap request no reader would read the receipt of (SNP-05 §Settling, P3F11-4): the
+// payer MUST NOT pay it, and the payout is held — still owed, paid by a request that reads.
+var ErrPayoutUnreadable = &ZapError{Reason: "payout-unreadable"}
+
+// CheckPayoutRequest reports whether a reader would read the receipt of payout zap request zr (SNP-05 §Settling,
+// P3F11-4): no lnurl and no nonce tag, exactly one e tag — 64 lowercase hex, the offer it pays — and at most one P
+// tag of 2 or more elements, 64 hex. ErrPayoutUnreadable otherwise. It is the payout's rule only: ParseZapRequest,
+// which order and access payments share (SNP-06/07, whose payers may be generic NIP-57 wallets writing lnurl), never
+// applies it. PayoutZap and LnGuestZap always build a request that passes.
+func CheckPayoutRequest(zr *nip01.Event) error {
+	if len(evt.All(zr, "lnurl")) != 0 || len(evt.All(zr, "nonce")) != 0 {
+		return ErrPayoutUnreadable
+	}
+	if _, err := payoutOffer(zr.Tags); err != nil {
+		return ErrPayoutUnreadable
+	}
+	ps := 0
+	for _, t := range zr.Tags {
+		if len(t) >= 2 && t[0] == "P" {
+			if ps++; ps > 1 || len(t[1]) != 64 || !evt.IsLowerHex(strings.ToLower(t[1])) {
+				return ErrPayoutUnreadable
+			}
+		}
+	}
+	return nil
+}
+
+// CheckPayoutInvoice is CheckInvoice for a payout (SNP-05 §Zaps, Paying, and §Settling): the request read as a payee
+// counts it (ParseZapRequest), then one a reader reads the receipt of (CheckPayoutRequest, payout-unreadable), then
+// every check of CheckInvoice. Any failure: the payer MUST NOT pay, and the payout is held.
+func CheckPayoutInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string, tried func(paymentHash string) bool) error {
+	z, err := ParseZapRequest(zr)
+	if err != nil {
+		return err
+	}
+	if err := CheckPayoutRequest(zr); err != nil {
+		return err
+	}
+	return checkInvoice(zr, z, server, inv, network, tried)
+}
+
+func checkInvoice(zr *nip01.Event, z *ZapRequest, server *LNURLPay, inv *Invoice, network string, tried func(paymentHash string) bool) error {
 	if !server.Zappable() {
 		return ErrServerNostr
 	}
@@ -387,16 +432,18 @@ func Received(zr *nip01.Event, s *Settled) (*ZapRequest, *big.Int, error) {
 	return z, new(big.Int).Sub(s.ReceivedMsat, s.AmountMsat), nil
 }
 
-// PayoutDestination returns where a payout to a payee is paid (SNP-05 §Zaps, Paying): the first pay destination of
-// its lightning Pay announcement (d = lightning, signed by the payee's key) whose server zappable reports usable.
-// ok is false when the payee has no such announcement or none of its destinations is usable: its amount is held —
-// still owed, paid once it publishes a usable one.
-func PayoutDestination(payee string, pay *snp03.Pay, zappable func(destination string) bool) (string, bool) {
+// PayoutDestination returns where a payout to a payee is paid (SNP-05 §Zaps, Paying, P3F11-5): the first pay
+// destination of method lightning of its lightning Pay announcement version (d = lightning, signed by the payee's
+// key), and only that one — never a later one when it does not answer, so a reader learns exactly one server key per
+// announcement version, the one the payer used. ok is false when the payee has no such announcement or it has no
+// lightning destination. When that destination's server is not zappable, or fails any other check of Paying, the
+// payout is held as well: still owed, paid once the payee publishes a usable one.
+func PayoutDestination(payee string, pay *snp03.Pay) (string, bool) {
 	if pay == nil || pay.PubKey != payee || pay.D != snp03.Lightning {
 		return "", false
 	}
 	for _, d := range pay.Destinations {
-		if d.Method == snp03.Lightning && zappable(d.Destination) {
+		if d.Method == snp03.Lightning {
 			return d.Destination, true
 		}
 	}

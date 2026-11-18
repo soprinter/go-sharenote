@@ -12,11 +12,20 @@ import (
 	"github.com/ohstr/nmilat/utils"
 )
 
-func TestCheckSigned(t *testing.T) {
-	sk, err := utils.GeneratePrivateKey()
-	if err != nil {
-		t.Fatal(err)
+// fixedKey is the secret key TestCheckSigned signs with (P3F11-7): a fixed key gives one fixed sig, so the re-cased
+// copies below always differ from it (a random key's sig starting with a digit made the old test pass or fail by chance).
+const fixedKey = "7f7ff03d7f9ea7a1e1d4fe9f0b3c1a6d9b4c0f5e2a8d3b6c1e4f7a0d2c5b8e91"
+
+// firstLetterUpper re-cases the first letter of s (a hex digit a–f), or returns s when it has none.
+func firstLetterUpper(s string) string {
+	if i := strings.IndexAny(s, "abcdef"); i >= 0 {
+		return s[:i] + strings.ToUpper(s[i:i+1]) + s[i+1:]
 	}
+	return s
+}
+
+func TestCheckSigned(t *testing.T) {
+	sk := fixedKey
 	ev := nip01.Event{Kind: 1, CreatedAt: 1, Tags: [][]string{{"a", "1"}, {"b"}, {"a", "2"}}, Content: "x"}
 	if err := ev.Sign(sk); err != nil {
 		t.Fatal(err)
@@ -48,7 +57,10 @@ func TestCheckSigned(t *testing.T) {
 		t.Fatal("uppercase pubkey")
 	}
 	// P3F10-3: sig is outside the id, so anyone can re-case it; the signature still verifies, the form does not.
-	for _, s := range []string{strings.ToUpper(ev.Sig), strings.ToUpper(ev.Sig[:1]) + ev.Sig[1:], ev.Sig[:126], ev.Sig + "00", ""} {
+	for _, s := range []string{strings.ToUpper(ev.Sig), firstLetterUpper(ev.Sig), ev.Sig[:126], ev.Sig + "00", ""} {
+		if s == ev.Sig {
+			t.Fatal("a re-cased sig equal to the sig: the fixed key no longer gives a sig with a letter")
+		}
 		bad = ev
 		bad.Sig = s
 		if s == strings.ToUpper(ev.Sig) && bad.Verify(nip01.WithoutPowCheck()) != nil {

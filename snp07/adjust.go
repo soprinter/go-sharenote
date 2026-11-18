@@ -11,6 +11,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip98"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -125,12 +126,13 @@ func NewAdjustmentEvent(body []byte, announcer string, createdAt time.Time) *nip
 	return nip98.NewEvent(nip98.Request{URL: AdjustURLPrefix + announcer, Method: "POST", Body: body}, createdAt)
 }
 
-// VerifyAdjustment checks an adjustment event over body (SNP-07 §Crediting) and returns the decoded body: a signed
-// kind:27235 whose u is snp07-adjust:<announcer>, method POST and one payload equal to SHA-256 of body, body its
+// VerifyAdjustment checks an adjustment event over body (SNP-07 §Crediting) and returns the decoded body: a
+// kind:27235 signed as SNP-01 reads it (evt.CheckSigned: id, pubkey and sig in lowercase hex — a re-cased sig is no
+// adjustment, P3F11-2 —, created_at at most 2^53 − 1) whose u is snp07-adjust:<announcer>, method POST and one payload equal to SHA-256 of body, body its
 // canonical encoding, and the signer the announcer or one of operators. Its created_at is not windowed: an
 // adjustment is self-contained, not bound to a call.
 func VerifyAdjustment(ev *nip01.Event, body []byte, announcer string, operators []string) (*snp07v1.AdjustmentBody, error) {
-	if ev.Kind != nip98.KindHTTPAuth || ev.Verify(nip01.WithoutPowCheck()) != nil {
+	if ev.Kind != nip98.KindHTTPAuth || evt.CheckSigned(ev) != nil {
 		return nil, ErrAdjustEvent
 	}
 	var u, method, payload []string

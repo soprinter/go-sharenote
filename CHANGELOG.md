@@ -21,6 +21,29 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   `zap_receipt`, `judge_payouts`, `judge_ln_payouts`, `quote`, `report`, `ask_status`); `extra.json` and
   `genreceipts` gain long digit runs.
 
+### Changed — P3 R11 fixes: SNP-05 payouts and signatures (p3/fix11-payouts, 2026-11-18)
+
+- **Breaking** (deletion) `ReadZapReceipt` no longer calls nmilat's `nip57.ValidateZapReceiptForRelay`, which decoded
+  the bolt11 through the process-wide `nip57.DecodeBolt11` var: the receipt's signature is `evt.CheckSignature` (new:
+  `CheckSigned` without the created_at bound, which JudgePayouts places), the recipient cross-check is the receipt's
+  `p` = the request's, and nmilat is used only for `ParseZapReceipt` (no bolt11 decode). The nmilat-agreement fuzz
+  invariant is gone; `FuzzReadBolt11` / `FuzzBolt11Fields` check the grammar's bounds. A test runs every `snp05.json`
+  case with a failing and with nmilat's strict decoder swapped in (P3F11-6, P3R11-EXT-01, LAT-03).
+- **Breaking** a receipt reads only when its `e` tags of 2 or more elements are exactly one, equal to its request's
+  one `e` (P3F11-3, P3R11-ATT-03, COR-03, AUD-03). `snp05test.Receipt` copies the request's `e`, as a NIP-57 server.
+- New `CheckPayoutRequest`, `CheckPayoutInvoice` and `ErrPayoutUnreadable` (`payout-unreadable`): a payer holds a
+  payout zap request whose receipt no reader reads — `lnurl`, `nonce`, not exactly one lowercase `e`, two `P` or a
+  `P` not 64 hex; `ParseZapRequest` and `CheckInvoice` (order and access payments) unchanged (P3F11-4, P3R11-UX-01).
+- **Breaking** (deletion) `PayoutDestination(payee, pay)` returns the first `lightning` destination only; the
+  `zappable` fallback parameter is gone — that server failing a check holds the payout (P3F11-5, P3R11-AUD-02).
+- `PayoutZap` returns `ErrPayee` for a bad payee, `ErrPayoutOffer` only for a bad offer (P3R11-UX-L01).
+- SNP-07 `VerifyAdjustment` and `VerifyBlockReport` verify through `evt.CheckSigned` (lowercase `sig`);
+  `AuthCheck.Verify` checks the id, pubkey and sig forms of an event handed in as a struct (P3F11-2, P3F10-9).
+- `evt.TestCheckSigned` signs with a fixed key (P3F11-7, P3R11-PAR-02).
+- `genreceipts` edits the receipt's `e` (drop, change, re-case, double, relay hint) (P3R11-ATT-04, part).
+- Vectors: `snp05.json` (receipt `e` cases, `check_invoice` `payout`, new kind `payout_destination`), `snp07.json`
+  (an `adjust` sig in upper case), `snp08.json` (a `found` sig in upper case → `signature`).
+
 ### Changed — P3 R10 fixes: SNP-05 receipts (p3/fix10-receipts, 2026-11-18)
 
 - **Breaking** (deletion) `ReadZapReceipt` takes from the bolt11 only its amount and payment hash, by SNP-05's

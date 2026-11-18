@@ -119,6 +119,11 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 	if !authShape(ev) {
 		return "", a.refusal(CodeAuthInvalid, WhyShape, now)
 	}
+	// SNP-01's forms (P3F11-2): an event handed in as a struct, not read by ReadAuthHeader, has its id, pubkey and
+	// sig checked as lowercase hex here, since nmilat's verifier decodes hex in either case.
+	if !evt.IsHex64(ev.ID) || !evt.IsHex64(ev.PubKey) || !evt.IsHex128(ev.Sig) {
+		return "", a.refusal(CodeAuthInvalid, WhyBadSig, now)
+	}
 	if !a.Started.IsZero() && int64(ev.CreatedAt) < a.Started.Unix() && ev.CreatedAt <= uint64(1)<<62 {
 		return "", a.refusal(CodeAuthReplayed, "", now)
 	}

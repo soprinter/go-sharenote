@@ -86,6 +86,16 @@ func CheckSigned(ev *nip01.Event) error {
 	if err := CheckCreatedAt(ev); err != nil {
 		return err
 	}
+	return CheckSignature(ev)
+}
+
+// CheckSignature is CheckSigned without the created_at bound, for a reader that places such an event itself (a zap
+// receipt, which SNP-05's judgement refuses created-at-range in its order, P3F11-6): CheckShape, the id its NIP-01
+// hash, pubkey 64 and sig 128 lowercase hex, and sig a valid BIP-340 signature of the id by pubkey.
+func CheckSignature(ev *nip01.Event) error {
+	if err := CheckShape(ev); err != nil {
+		return err
+	}
 	if !CheckID(ev) {
 		return ErrID
 	}

@@ -22429,6 +22429,36 @@
    "kind": "found"
   },
   {
+   "case": "found: the rig's event with its sig in upper case",
+   "event": {
+    "id": "7cc334c6519895b320efe5d6ad933dd207f535241139384008a09227d3d3da18",
+    "pubkey": "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92",
+    "created_at": 1731000000,
+    "kind": 1732,
+    "tags": [
+     [
+      "c",
+      "flokicoin-regtest"
+     ],
+     [
+      "block",
+      "5f9d328effa121792c9d9682958a448772f26ac525a2a8fe835675fbda993a14"
+     ],
+     [
+      "header",
+      "0400210010101010101010101010101010101010101010101010101010101010101010101111111111111111111111111111111111111111111111111111111111111111c0f62c67ffff7f2002000000"
+     ]
+    ],
+    "content": "",
+    "sig": "3A1ECB8480CC21C2629F4AB494B955D0C512B3C0B677ABE3843498CA06A4ADD64B69B10CEA4C7C0E05BA2019510BEFECCBDBD8F81BD5A21C9010758F94CE3CD7"
+   },
+   "expect": {
+    "error": "signature",
+    "valid": false
+   },
+   "kind": "found"
+  },
+  {
    "case": "found: block not the header's hash",
    "event": {
     "id": "5ebfb000746da3cc091cb74ceaf9b57347406b7343671720de04a9071a575302",

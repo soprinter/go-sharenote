@@ -62,11 +62,41 @@ func zapReceiptCases(f *file) {
 	ok("an invoice with feature bits no reader may know: read", func() snp05test.Receipt { r := base; r.Features = []uint16{14, 100}; return r }())
 	ok("created_at 2^53: read (JudgePayouts places it, created-at-range)", func() snp05test.Receipt { r := base; r.CreatedAt = 1 << 53; return r }())
 
-	bad("two bolt11 tags", tagsEdit(func(ts [][]string) [][]string { return append(ts, ts[1]) }))
-	bad("two description tags", tagsEdit(func(ts [][]string) [][]string { return append(ts, ts[2]) }))
+	bad("two bolt11 tags", tagsEdit(func(ts [][]string) [][]string { return append(ts, named(ts, "bolt11")) }))
+	bad("two description tags", tagsEdit(func(ts [][]string) [][]string { return append(ts, named(ts, "description")) }))
 	bad("two p tags", tagsEdit(func(ts [][]string) [][]string { return append(ts, []string{"p", pub(mallorySK)}) }))
-	bad("no bolt11 tag", tagsEdit(func(ts [][]string) [][]string { return [][]string{ts[0], ts[2]} }))
-	bad("no description tag", tagsEdit(func(ts [][]string) [][]string { return ts[:2] }))
+	bad("no bolt11 tag", tagsEdit(func(ts [][]string) [][]string { return without(ts, "bolt11") }))
+	bad("no description tag", tagsEdit(func(ts [][]string) [][]string { return without(ts, "description") }))
+	// P3F11-3 (P3R11-ATT-03, COR-03, AUD-03): NIP-57's copy rule checked — the receipt's e tags of 2 or more elements are
+	// exactly one, the request's one e — so every receipt that counts is one the "#e" filter of SNP-05/08 returns.
+	bad("no e on the receipt (the server did not copy it)", tagsEdit(func(ts [][]string) [][]string { return without(ts, "e") }))
+	bad("the receipt's e another offer than the request's", tagsEdit(func(ts [][]string) [][]string {
+		return append(without(ts, "e"), []string{"e", strings.Repeat("0", 61) + "f01"})
+	}))
+	bad("two e on the receipt, one the request's", tagsEdit(func(ts [][]string) [][]string {
+		return append(ts, []string{"e", strings.Repeat("0", 61) + "f01"})
+	}))
+	bad("the receipt's e the request's in upper case", tagsEdit(func(ts [][]string) [][]string {
+		return append(without(ts, "e"), []string{"e", strings.ToUpper(offerO)})
+	}))
+	ok("the receipt's e with a relay hint and a one-element e beside it: read (only e tags of 2 or more elements count)",
+		func() snp05test.Receipt {
+			r := base
+			r.Tags = func(ts [][]string) [][]string {
+				return append(append(without(ts, "e"), []string{"e", offerO, "wss://relay.example.com"}), []string{"e"})
+			}
+			return r
+		}())
+	noE := func() nip01.Event {
+		z := *z
+		z.Tags = without(z.Tags, "e")
+		ev, err := z.Sign(sk(issuerSK))
+		must(err)
+		return ev
+	}()
+	bad("a zap request without e, the receipt without e", edited(func(r *snp05test.Receipt) { r.Request = noE }))
+	twoE, _ := request("100", []string{"e", strings.Repeat("0", 61) + "f01"})
+	bad("a zap request with two e, the receipt copying both", edited(func(r *snp05test.Receipt) { r.Request = twoE }))
 	bad("the receipt's p not the request's", tagsEdit(func(ts [][]string) [][]string { return append([][]string{{"p", pub(mallorySK)}}, ts[1:]...) }))
 	bad("a nonce tag on the receipt", tagsEdit(func(ts [][]string) [][]string { return append(ts, []string{"nonce", "1", "0"}) }))
 	pretty, _ := json.Marshal(map[string]any{"pubkey": zr.PubKey, "id": zr.ID, "created_at": zr.CreatedAt, "kind": zr.Kind, "tags": zr.Tags, "content": zr.Content, "sig": zr.Sig})
@@ -222,4 +252,25 @@ func zapReceiptCases(f *file) {
 	upperReq.Sig = strings.ToUpper(zr.Sig)
 	upperCanon, _ := snp05.CanonicalZapRequest(&upperReq)
 	bad("the zap request inside the description with its sig in upper case (P3F10-3)", edited(func(r *snp05test.Receipt) { r.Description = string(upperCanon) }))
+}
+
+// named returns the first tag of ts named n.
+func named(ts [][]string, n string) []string {
+	for _, t := range ts {
+		if len(t) > 0 && t[0] == n {
+			return t
+		}
+	}
+	panic("p3gen: no " + n + " tag")
+}
+
+// without returns ts without its tags named n.
+func without(ts [][]string, n string) [][]string {
+	var out [][]string
+	for _, t := range ts {
+		if len(t) == 0 || t[0] != n {
+			out = append(out, t)
+		}
+	}
+	return out
 }

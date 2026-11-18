@@ -68,6 +68,7 @@ type p3Case struct {
 		PaymentHash     string  `json:"payment_hash"`
 	} `json:"invoice"`
 	Network string        `json:"network"`
+	Payout  bool          `json:"payout"` // P3F11-4: check_invoice for a payout (CheckPayoutInvoice)
 	Bolt11  *string       `json:"bolt11"` // P3F10-2: a bolt11 read alone by SNP-05's grammar
 	Receipt *nip01.Event  `json:"receipt"`
 	Parts   []nip01.Event `json:"parts"`
@@ -547,8 +548,27 @@ func p3Outcome(c *p3Case) (obj, error) {
 		for _, h := range c.Tried {
 			tried[h] = true
 		}
-		err = snp05.CheckInvoice(c.ZapRequest, srv, inv, c.Network, func(h string) bool { return tried[h] })
+		check := snp05.CheckInvoice
+		if c.Payout {
+			check = snp05.CheckPayoutInvoice
+		}
+		err = check(c.ZapRequest, srv, inv, c.Network, func(h string) bool { return tried[h] })
 		return obj{"pay": err == nil, "error": zapReason(err)}, nil
+	case "payout_destination":
+		// P3F11-5: the one destination a payout to payee pays at, from its lightning Pay announcement (null: held).
+		var pay *snp03.Pay
+		if c.Pay != nil {
+			pp, err := snp03.ParsePay(c.Pay)
+			if err != nil {
+				return nil, err
+			}
+			pay = &pp
+		}
+		d, ok := snp05.PayoutDestination(c.Payee, pay)
+		if !ok {
+			return obj{"destination": nil}, nil
+		}
+		return obj{"destination": d}, nil
 	case "bolt11":
 		// P3F10-2: a zap receipt's bolt11 read by SNP-05's grammar alone: its amount (null without one) and payment
 		// hash, both null when it does not read.

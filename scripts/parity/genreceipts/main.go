@@ -166,7 +166,7 @@ func main() {
 }
 
 // receipt is a signed zap receipt carrying s, its request at the amount the grammar read (else 100 msat), with a
-// random edit of the request (an lnurl, e or P tag, a sig in upper case, a nonce) or of the receipt.
+// random edit of the request (an lnurl, e or P tag, a sig in upper case, a nonce) or of the receipt (a nonce, its e).
 func receipt(r *rand.Rand, i int, s string, b snp05.Bolt11, ok bool) obj {
 	amount := "100"
 	if ok && b.AmountMsat != nil && b.AmountMsat.Sign() > 0 && r.IntN(8) != 0 {
@@ -207,8 +207,33 @@ func receipt(r *rand.Rand, i int, s string, b snp05.Bolt11, ok bool) obj {
 		desc = string(c)
 	}
 	rc := snp05test.Receipt{Request: ev, ServerKey: serverSK, CreatedAt: 1700000005 + uint64(i), Bolt11: s, Description: desc}
-	if r.IntN(10) == 0 {
+	switch r.IntN(10) {
+	case 0:
 		rc.Tags = func(ts [][]string) [][]string { return append(ts, []string{"nonce", "1", "0"}) }
+	case 1:
+		// P3F11-3: the receipt's copy of e dropped, changed, re-cased, doubled or given a relay hint.
+		edit := r.IntN(5)
+		rc.Tags = func(ts [][]string) [][]string {
+			var out [][]string
+			for _, t := range ts {
+				if len(t) > 1 && t[0] == "e" {
+					switch edit {
+					case 0:
+						continue
+					case 1:
+						t = []string{"e", fmt.Sprintf("%064x", 0xf01)}
+					case 2:
+						t = []string{"e", strings.ToUpper(t[1])}
+					case 3:
+						out = append(out, t)
+					case 4:
+						t = []string{"e", t[1], "wss://relay.example.com"}
+					}
+				}
+				out = append(out, t)
+			}
+			return out
+		}
 	}
 	re := rc.Event()
 	if r.IntN(12) == 0 {

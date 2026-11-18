@@ -97,6 +97,27 @@ func single(k uint64, msat int64) snp05.Settles {
 
 func hash(n byte) [32]byte { return sha256.Sum256([]byte{n}) }
 
+// tagOf returns the first tag of ts named n.
+func tagOf(ts [][]string, n string) []string {
+	for _, t := range ts {
+		if len(t) > 0 && t[0] == n {
+			return t
+		}
+	}
+	panic("no " + n + " tag")
+}
+
+// dropTag returns ts without its tags named n.
+func dropTag(ts [][]string, n string) [][]string {
+	var out [][]string
+	for _, t := range ts {
+		if len(t) == 0 || t[0] != n {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // read is ReadZapReceipt that must succeed.
 func read(t testing.TB, r snp05test.Receipt) snp05.PaidZap {
 	t.Helper()
@@ -140,11 +161,11 @@ func TestReadZapReceipt(t *testing.T) {
 	}
 	edit := func(f func([][]string) [][]string) func([][]string) [][]string { return f }
 	for name, r := range map[string]snp05test.Receipt{
-		"two bolt11 tags":      {Tags: edit(func(ts [][]string) [][]string { return append(ts, ts[1]) })},
-		"two description tags": {Tags: edit(func(ts [][]string) [][]string { return append(ts, ts[2]) })},
+		"two bolt11 tags":      {Tags: edit(func(ts [][]string) [][]string { return append(ts, tagOf(ts, "bolt11")) })},
+		"two description tags": {Tags: edit(func(ts [][]string) [][]string { return append(ts, tagOf(ts, "description")) })},
 		"two p tags":           {Tags: edit(func(ts [][]string) [][]string { return append(ts, []string{"p", pub(strangerSK)}) })},
-		"no bolt11":            {Tags: edit(func(ts [][]string) [][]string { return [][]string{ts[0], ts[2]} })},
-		"no description":       {Tags: edit(func(ts [][]string) [][]string { return ts[:2] })},
+		"no bolt11":            {Tags: edit(func(ts [][]string) [][]string { return dropTag(ts, "bolt11") })},
+		"no description":       {Tags: edit(func(ts [][]string) [][]string { return dropTag(ts, "description") })},
 		"the receipt's p not the request's": {Tags: edit(func(ts [][]string) [][]string {
 			return append([][]string{{"p", pub(strangerSK)}}, ts[1:]...)
 		})},
