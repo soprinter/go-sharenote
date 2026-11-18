@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -130,9 +131,17 @@ func FuzzMarkerEdge(f *testing.F) {
 
 // TestEncoderSharedTemplate: one template shared by many goroutines, each encoding it on its own stream (an NSP
 // serving one template to many clients), encodes the same bytes from each (run with -race), and a caller appending to
-// a message's branch slices does not reach the template or other messages.
+// a message's slices (branches, coinbase parts, handles, ids, features) does not reach the template or other messages.
 func TestEncoderSharedTemplate(t *testing.T) {
 	tpl := honest(t).Template
+	// Spare capacity past each field's length: an unclipped field would let a caller's append write into it.
+	spare := func(b []byte) []byte { return append(make([]byte, 0, len(b)+16), b...) }
+	tpl.CoinbaseHead, tpl.CoinbaseMiddle, tpl.CoinbaseTail = spare(tpl.CoinbaseHead), spare(tpl.CoinbaseMiddle), spare(tpl.CoinbaseTail)
+	tpl.Handle, tpl.ID, tpl.Token = spare(tpl.Handle), spare(tpl.ID), spare(tpl.Token)
+	tpl.Features = append(make([]string, 0, len(tpl.Features)+4), tpl.Features...)
+	if len(tpl.Aux) > 0 {
+		tpl.Aux[0].Coinbase, tpl.Aux[0].Handle = spare(tpl.Aux[0].Coinbase), spare(tpl.Aux[0].Handle)
+	}
 	want, _ := proto.Marshal((&snp07.Encoder{}).Full(tpl))
 	var wg sync.WaitGroup
 	for range 16 {
@@ -154,12 +163,42 @@ func TestEncoderSharedTemplate(t *testing.T) {
 				if c := full.GetAux()[0].GetCommit(); c != nil && len(c.CoinbaseBranch) > 0 {
 					c.CoinbaseBranch[0] = append(c.CoinbaseBranch[0], 0xEE)
 				}
+				// The coinbase parts, handles, ids and features are the template's own slices, clipped the same way.
+				full.CoinbaseHead = append(full.CoinbaseHead, 0xEE)
+				full.CoinbaseMiddle = append(full.CoinbaseMiddle, 0xEE)
+				full.CoinbaseTail = append(full.CoinbaseTail, 0xEE)
+				full.Handle = append(full.Handle, 0xEE)
+				full.Features = append(full.Features, "injected")
+				p.Id = append(p.Id, 0xEE)
+				p.Token = append(p.Token, 0xEE)
+				if c := full.GetAux()[0].GetCommit(); c != nil {
+					c.Coinbase = append(c.Coinbase, 0xEE)
+					c.Handle = append(c.Handle, 0xEE)
+				}
 			}
 		})
 	}
 	wg.Wait()
 	if b, _ := proto.Marshal((&snp07.Encoder{}).Full(tpl)); !bytes.Equal(b, want) {
 		t.Fatal("a caller's appends reached the template")
+	}
+	untouched := func(name string, b []byte) {
+		if tail := b[len(b):cap(b)]; bytes.IndexByte(tail, 0xEE) >= 0 {
+			t.Errorf("a caller's append wrote into the template's %s", name)
+		}
+	}
+	untouched("coinbase head", tpl.CoinbaseHead)
+	untouched("coinbase middle", tpl.CoinbaseMiddle)
+	untouched("coinbase tail", tpl.CoinbaseTail)
+	untouched("handle", tpl.Handle)
+	untouched("id", tpl.ID)
+	untouched("token", tpl.Token)
+	if len(tpl.Aux) > 0 {
+		untouched("aux coinbase", tpl.Aux[0].Coinbase)
+		untouched("aux handle", tpl.Aux[0].Handle)
+	}
+	if f := tpl.Features[:cap(tpl.Features)]; slices.Contains(f, "injected") {
+		t.Error("a caller's append wrote into the template's features")
 	}
 	// Merging into a message builds new slices too.
 	dst := (&snp07.Encoder{}).Full(tpl)

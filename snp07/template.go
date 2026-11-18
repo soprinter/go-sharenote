@@ -201,8 +201,8 @@ func DecodeAuxCommit(m *snp07v1.AuxCommit) (AuxCommit, error) {
 // Proto encodes a as a message.
 func (a *AuxCommit) Proto() *snp07v1.AuxCommit {
 	return &snp07v1.AuxCommit{Chain: string(a.Chain), Scheme: a.Scheme, Slot: a.Slot, Height: a.Height,
-		Header: bytes.Clone(a.Header[:]), Coinbase: a.Coinbase, CoinbaseBranch: splitBranch(a.CoinbaseBranch),
-		Handle: a.Handle}
+		Header: bytes.Clone(a.Header[:]), Coinbase: slices.Clip(a.Coinbase), CoinbaseBranch: splitBranch(a.CoinbaseBranch),
+		Handle: slices.Clip(a.Handle)}
 }
 
 func decodeOmitted(ms []*snp07v1.Omitted) ([]Omitted, error) {
@@ -408,15 +408,17 @@ type Encoder struct {
 // ErrDeltaParent is returned by Encoder.Delta when the template differs from the last one outside its aux part.
 var ErrDeltaParent = errors.New("snp07: a delta changes only aux commits, the tree and omitted chains")
 
-// Full encodes t as a Full, with references for AuxCommits already written.
+// Full encodes t as a Full, with references for AuxCommits already written. The message shares t's byte and string
+// slices (never copied: one template feeds every connection), each clipped to its length, so a caller appending to
+// a field of its message gets its own array and never writes into t.
 func (e *Encoder) Full(t *Template) *snp07v1.Template {
 	f := &snp07v1.Full{
-		Announcement: t.Announcement, Chain: string(t.Chain), Handle: t.Handle, Height: t.Height,
+		Announcement: t.Announcement, Chain: string(t.Chain), Handle: slices.Clip(t.Handle), Height: t.Height,
 		Version: uint32(t.Version), PrevBlock: bytes.Clone(t.PrevBlock[:]), Time: t.Time, Bits: t.Bits,
-		VersionMask: t.VersionMask, Clean: t.Clean, CoinbaseHead: t.CoinbaseHead, CoinbaseMiddle: t.CoinbaseMiddle,
-		CoinbaseTail: t.CoinbaseTail, ExtranonceSize: uint32(t.ExtranonceSize),
-		CoinbaseBranch: splitBranch(t.CoinbaseBranch), Tree: t.Tree.proto(), Omitted: omittedProto(t.Omitted),
-		Features: t.Features,
+		VersionMask: t.VersionMask, Clean: t.Clean, CoinbaseHead: slices.Clip(t.CoinbaseHead),
+		CoinbaseMiddle: slices.Clip(t.CoinbaseMiddle), CoinbaseTail: slices.Clip(t.CoinbaseTail),
+		ExtranonceSize: uint32(t.ExtranonceSize), CoinbaseBranch: splitBranch(t.CoinbaseBranch), Tree: t.Tree.proto(),
+		Omitted: omittedProto(t.Omitted), Features: slices.Clip(t.Features),
 	}
 	if e.aux == nil {
 		e.aux = make(map[types.ChainID]AuxCommit)
@@ -437,7 +439,7 @@ func (e *Encoder) Full(t *Template) *snp07v1.Template {
 		}
 	}
 	e.last = t
-	return &snp07v1.Template{Id: t.ID, Token: t.Token, Body: &snp07v1.Template_Full{Full: f}}
+	return &snp07v1.Template{Id: slices.Clip(t.ID), Token: slices.Clip(t.Token), Body: &snp07v1.Template_Full{Full: f}}
 }
 
 // Delta encodes t as an AuxDelta against the template last written; t must equal it outside Aux, Tree, Omitted,
@@ -446,7 +448,7 @@ func (e *Encoder) Delta(t *Template) (*snp07v1.Template, error) {
 	if e.last == nil || !sameParent(e.last, t) {
 		return nil, ErrDeltaParent
 	}
-	d := &snp07v1.AuxDelta{BaseId: e.last.ID, Tree: t.Tree.proto(), Omitted: omittedProto(t.Omitted)}
+	d := &snp07v1.AuxDelta{BaseId: slices.Clip(e.last.ID), Tree: t.Tree.proto(), Omitted: omittedProto(t.Omitted)}
 	for i := range t.Aux {
 		a := &t.Aux[i]
 		if old, ok := e.last.AuxOf(a.Chain); ok && old.Equal(a) {
@@ -461,7 +463,7 @@ func (e *Encoder) Delta(t *Template) (*snp07v1.Template, error) {
 		}
 	}
 	e.last = t
-	return &snp07v1.Template{Id: t.ID, Token: t.Token, Body: &snp07v1.Template_AuxDelta{AuxDelta: d}}, nil
+	return &snp07v1.Template{Id: slices.Clip(t.ID), Token: slices.Clip(t.Token), Body: &snp07v1.Template_AuxDelta{AuxDelta: d}}, nil
 }
 
 func sameParent(a, b *Template) bool {
