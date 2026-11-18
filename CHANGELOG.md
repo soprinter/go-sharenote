@@ -32,6 +32,14 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - `types.Registry.Records()` and the new cross-SDK vector `registry.json` (generated with
   `-update-types-vectors`, a `registry` outcome in `cmd/sharenote-vectors`): every SDK's registry equals it
   (P3R1-EXT-05).
+- **Breaking** `snp04.ParseUsername`: a refusal is a `*UsernameError{Why}` (errors.Is `ErrBadUsername`) with the
+  stable why (`worker`, `length`, `forbidden-char`, `whitespace`, `key`, `nip05-domain`, `scheme`, `ln-address`,
+  `nip05-local`, `rig-name`); a rig name is 1–64 of ASCII `A-Za-z0-9._-`; an identity that looks like a key
+  (`npub1…` or 64 hex in any case) is refused `key`; `ln:` addresses are ASCII-lowercased (P3R1-UX-04, UX-09, UX-10,
+  PAR-07). `OptionRig` (`!rig=<secret>`), `CheckRig` / `ErrRigAuth` (`rig-auth`), `ErrNIP05Unresolved`
+  (`nip05-unresolved`), `AuthorizeError` (the `[24, "<code>: <why>", null]` stratum error).
+- `snp04.PotMsat(unit, amount)` (sat ×1000, msat ×1) and `Offer.Pays` false for a lightning pot in any other unit
+  (P3F-5, P3R1-MON-02, AUD-09).
 
 ### Changed
 

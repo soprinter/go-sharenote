@@ -577,6 +577,10 @@ func snp04File() *file {
 		pays, perNote bool
 	}{
 		{"pot with a reward and lightning", [][]string{g, z, pot, rw, ln, rl}, nil, true, false},
+		// MON-02: over Lightning a pot's reward is in sat or msat; any other unit pays nothing (still valid).
+		{"pot with a reward in msat and lightning", [][]string{g, z, pot, {"reward", "1000", "msat"}, ln, rl}, nil, true, false},
+		{"pot with a reward in USD and lightning: pays nothing", [][]string{g, z, pot, {"reward", "1000", "USD"}, ln, rl}, nil, false, false},
+		{"pot with a reward in SAT (not sat) and lightning: pays nothing", [][]string{g, z, pot, {"reward", "1000", "SAT"}, ln, rl}, nil, false, false},
 		{"per_note with a stratum", [][]string{g, z, pn, ln, st, rl}, nil, true, true},
 		{"no pricing: promises no pay", [][]string{g, z, rl}, nil, false, false},
 		{"an unknown pricing case: valid, pays nothing", [][]string{g, z, {"pricing", "auction", "x"}, ln, rl}, nil, false, false},
@@ -675,24 +679,41 @@ func snp04File() *file {
 		if expect["error"] == nil {
 			expect["error"] = nil
 		}
+		if _, ok := expect["why"]; !ok {
+			expect["why"] = nil
+		}
 		f.add("username: "+in, "username", obj{"input": in}, expect)
 	}
-	bad := obj{"error": snp04.CodeBadUsername, "identity": nil, "key": nil, "name": nil, "worker": nil}
+	// badW: refused with bad-username and its why (UX-04, UX-09), the first rule of SNP-04 §Username broken.
+	badW := func(why string) obj {
+		return obj{"error": snp04.CodeBadUsername, "why": why, "identity": nil, "key": nil, "name": nil, "worker": nil}
+	}
 	user(alice+"/asic1", obj{"identity": "key", "key": alice, "name": nil, "worker": "asic1"})
 	user(npub, obj{"identity": "key", "key": alice, "name": nil, "worker": ""})
 	user("Alice@Example.com/asic1", obj{"identity": "nip05", "key": nil, "name": "alice@example.com", "worker": "asic1"})
 	user("ln:alice+tips@example.com/asic1", obj{"identity": "ln", "key": nil, "name": "alice+tips@example.com", "worker": "asic1"})
 	user("rig-7", obj{"identity": "rig", "key": nil, "name": "rig-7", "worker": ""})
-	user(strings.ToUpper(alice), obj{"identity": "rig", "key": nil, "name": strings.ToUpper(alice), "worker": ""})
+	user(strings.ToUpper(alice), badW(snp04.WhyKey)) // looks like a key: never a rig name
 	user("K@EXAMPLE.COM", obj{"identity": "nip05", "key": nil, "name": "k@example.com", "worker": ""}) // ASCII lowering
 	// PY-2: no Unicode case folding — the Kelvin sign U+212A is not "k", a non-ASCII local part is not a NIP-05 name.
-	for _, in := range []string{"\u212Aelvin@example.com", "alice@example.co\u212A", "\u00c9mile@example.com"} {
-		user(in, obj{"error": snp04.CodeBadUsername, "identity": nil, "key": nil, "name": nil, "worker": nil})
-	}
-	user("\u212Aelvin", obj{"identity": "rig", "key": nil, "name": "\u212Aelvin", "worker": ""}) // no '@': a worker name
-	for _, in := range []string{"", "alice@example.com/a/b", "alice@example.com/", "alice@example.com/" + strings.Repeat("w", 65), "alice@localhost",
-		"ln:alice", "ln:Alice@example.com", "btc:bc1q", "rig:7", "a@b@c.com", "rig\u202e7", "rig\x007", strings.Repeat("a", 321)} {
-		user(in, bad)
+	user("\u212Aelvin@example.com", badW(snp04.WhyNIP05Local))
+	user("alice@example.co\u212A", badW(snp04.WhyNIP05Domain))
+	user("\u00c9mile@example.com", badW(snp04.WhyNIP05Local))
+	user("\u212Aelvin", badW(snp04.WhyRigName)) // row 4 is ASCII only
+	user("ln:Alice@Example.com", obj{"identity": "ln", "key": nil, "name": "alice@example.com", "worker": ""}) // UX-10: ASCII-lowercased
+	user("Rig_7.b/a1", obj{"identity": "rig", "key": nil, "name": "Rig_7.b", "worker": "a1"})
+	user(strings.Repeat("r", 64), obj{"identity": "rig", "key": nil, "name": strings.Repeat("r", 64), "worker": ""})
+	for _, c := range []struct{ in, why string }{
+		{"", snp04.WhyLength}, {"alice@example.com/a/b", snp04.WhyWorker}, {"alice@example.com/", snp04.WhyWorker},
+		{"alice@example.com/" + strings.Repeat("w", 65), snp04.WhyWorker}, {"alice@localhost", snp04.WhyNIP05Domain},
+		{"ln:alice", snp04.WhyLnAddress}, {"btc:bc1q", snp04.WhyScheme}, {"rig:7", snp04.WhyScheme}, {"LN:alice@example.com", snp04.WhyScheme},
+		{"a@b@c.com", snp04.WhyNIP05Domain}, {"rig\u202e7", snp04.WhyForbiddenChar}, {"rig\x007", snp04.WhyForbiddenChar},
+		{strings.Repeat("a", 321), snp04.WhyLength}, {"alice@example.com ", snp04.WhyWhitespace}, {" " + alice, snp04.WhyWhitespace},
+		{"alice@example.com\u00a0", snp04.WhyWhitespace}, {"npub1notakey", snp04.WhyKey}, {strings.ToUpper(npub), snp04.WhyKey},
+		{npub[:len(npub)-1] + "q", snp04.WhyKey}, {strings.Repeat("0", 64), snp04.WhyKey}, {"my rig 1", snp04.WhyRigName},
+		{"rig\u200b7", snp04.WhyRigName}, {strings.Repeat("r", 65), snp04.WhyRigName}, {"\ufb01", snp04.WhyRigName},
+	} {
+		user(c.in, badW(c.why))
 	}
 	opt := func(name, pw string, known []string, expect obj) {
 		f.add("options: "+name, "options", obj{"password": pw, "known": known}, expect)
@@ -702,6 +723,9 @@ func snp04File() *file {
 	opt("an unknown critical key: bad-option", "d=1,!mode=solo", []string{"d"}, obj{"error": snp04.CodeBadOption, "options": nil})
 	opt("v1 knows no key: any critical key refused", "!d=1", nil, obj{"error": snp04.CodeBadOption, "options": nil})
 	opt("split at the first =", "d=a=b", []string{"d"}, obj{"error": nil, "options": []any{[]any{"d", "a=b", false}}})
+	opt("the rig secret, critical, on a server taking rig names", "x,!rig=s3cret", []string{snp04.OptionRig},
+		obj{"error": nil, "options": []any{[]any{"rig", "s3cret", true}}})
+	opt("the rig secret on a server taking no rig names: bad-option", "!rig=s3cret", nil, obj{"error": snp04.CodeBadOption, "options": nil})
 	legacySNP04(f)
 	return f
 }

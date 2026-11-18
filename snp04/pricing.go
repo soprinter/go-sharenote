@@ -84,17 +84,43 @@ func parsePricing(t []string) (*Pricing, error) {
 }
 
 // Pays reports whether the offer promises this reader pay it can count on (SNP-04 §The offer, §Pricing): a pricing
-// case it knows and a method it knows (lightning). Any other offer pays it nothing; its contributions still count.
+// case it knows and a method it knows (lightning) — for a pot, a reward in sat or msat, the units a zap pays
+// (PotMsat). Any other offer pays it nothing; its contributions still count.
 func (o *Offer) Pays() bool {
 	if !o.Pricing.Known() {
 		return false
 	}
+	lightning := false
 	for _, m := range o.Methods {
-		if m == MethodLightning {
-			return true
-		}
+		lightning = lightning || m == MethodLightning
 	}
-	return false
+	if !lightning {
+		return false
+	}
+	if o.Pricing.Case() == PricingPot {
+		if o.Reward == nil {
+			return false
+		}
+		_, ok := PotMsat(o.Reward.Unit, o.Reward.Amount)
+		return ok
+	}
+	return true
+}
+
+// PotMsat converts an amount of a pot's reward unit to the msat a zap pays it in (SNP-04 §Pot, SNP-05 §Settling):
+// ×1000 for "sat", ×1 for "msat" (exactly those names). ok is false for any other unit — a pot in it is not paid over
+// Lightning — or a nil or negative amount. Every payout planner and checker converts with it (P3F-5).
+func PotMsat(unit string, amount *big.Int) (*big.Int, bool) {
+	if amount == nil || amount.Sign() < 0 {
+		return nil, false
+	}
+	switch unit {
+	case "sat":
+		return new(big.Int).Mul(amount, big.NewInt(1000)), true
+	case "msat":
+		return new(big.Int).Set(amount), true
+	}
+	return nil, false
 }
 
 // PerNote reports whether the offer is a per_note offer this reader can settle: per_note with its one method known

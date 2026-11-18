@@ -358,7 +358,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "username":
 		u, err := snp04.ParseUsername(*c.Input)
 		if err != nil {
-			return obj{"error": snp04.CodeBadUsername, "identity": nil, "key": nil, "name": nil, "worker": nil}, nil
+			var ue *snp04.UsernameError
+			if !errors.As(err, &ue) {
+				return nil, err
+			}
+			return obj{"error": snp04.CodeBadUsername, "why": ue.Why, "identity": nil, "key": nil, "name": nil, "worker": nil}, nil
 		}
 		kinds := map[snp04.IdentityKind]string{snp04.IdentityKey: "key", snp04.IdentityNIP05: "nip05", snp04.IdentityLightning: "ln",
 			snp04.IdentityRig: "rig"}
@@ -368,7 +372,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		} else {
 			name = u.Name
 		}
-		return obj{"error": nil, "identity": kinds[u.Kind], "key": key, "name": name, "worker": u.Worker}, nil
+		return obj{"error": nil, "why": nil, "identity": kinds[u.Kind], "key": key, "name": name, "worker": u.Worker}, nil
 	case "options":
 		opts, err := snp04.ParseOptions(c.Password, c.Known...)
 		if err != nil {
