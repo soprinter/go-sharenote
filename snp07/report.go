@@ -36,10 +36,10 @@ func knownClaim(c string) bool { return c == ClaimWithheld || c == ClaimLate || 
 // ErrReport is wrapped by every reason a block report is not valid.
 var ErrReport = errors.New("snp07: block report not valid")
 
-// ErrReportClaim is wrapped (with ErrReport) when the receipt does not back a claim: withheld on an answer other than
-// pending or accepted with no reason at the NSP's tip + 1, late on a refused chain or on a block that was not on the
-// NSP's tip when the request arrived, a false-refusal claim on a chain not refused or whose refusal the report's
-// evidence — the template and submission bytes the receipt binds — does not disprove.
+// ErrReportClaim is wrapped (with ErrReport) when the receipt does not back a claim: withheld or late on an answer
+// other than pending or accepted with no reason at the NSP's tip + 1 (P3F6-3: late is backed exactly like withheld),
+// a false-refusal claim on a chain not refused or whose refusal the report's evidence — the template and submission
+// bytes the receipt binds — does not disprove.
 var ErrReportClaim = fmt.Errorf("%w: the receipt does not back the claim", ErrReport)
 
 // ErrClaimVersion is wrapped (with ErrReport) when every claim of a report is of a newer version — a claim value
@@ -47,7 +47,8 @@ var ErrReportClaim = fmt.Errorf("%w: the receipt does not back the claim", ErrRe
 var ErrClaimVersion = fmt.Errorf("%w: every claim is of a newer version (unknown-version)", ErrReport)
 
 // LaterReceiptGap is how much later, in ms, a report's later_receipt must have been received than its receipt
-// (SNP-07 §Block report, P3F5-3): the resubmit rule's 5 s, after which an NSP that has the block has delivered it.
+// (SNP-07 §Block report, P3F5-3): the resubmit rule's 5 s, after which the server that held the block (the same
+// instance_id and receipt_pubkey, P3F6-3) has delivered it.
 const LaterReceiptGap = 5000
 
 // ReportClaim is one chain a block report accuses: its block, the claim, the receipt's answer for that chain
@@ -87,22 +88,35 @@ func (v ChainView) landed(chain types.ChainID, block [32]byte) Landed {
 // every other standing is shown beside the report, never counted.
 type Standing string
 
-// The standings of a claim, each with its one display text (SNP-07 §Block report, P3F5-8).
+// The standings of a claim (SNP-07 §Block report, Counting). Each shows one text (ReportClaim.Text).
 const (
 	// StandingAccusation counts: a false-refusal; or a withheld or late claim over a pending, not-delivered answer
-	// that a later receipt shows still undelivered 5 s on, whose block the reader sees out of its main chain.
+	// that a later receipt of the same server shows still undelivered 5 s on, whose block the reader sees out of its
+	// main chain.
 	StandingAccusation Standing = "accusation"
-	// StandingNotLanded: withheld or late over an accepted answer ("accepted, did not land") or a pending one the NSP
-	// said it delivered ("said delivered, did not land") — an honest NSP's block lost in a race reads the same (P3F5-2).
+	// StandingNotLanded: withheld or late over an accepted answer or a pending one the NSP said it delivered — an
+	// honest NSP's block lost in a race reads the same (P3F5-2).
 	StandingNotLanded Standing = "not-landed"
-	// StandingUnconfirmed: over a pending, not-delivered answer with no later receipt still pending 5 s on — "pending
-	// once, not shown undelivered 5 s later": an honest NSP whose node took over 2 s answers the same (P3F5-3).
+	// StandingUnconfirmed: over a pending, not-delivered answer with no later receipt still pending 5 s on — an
+	// honest NSP whose node took over 2 s answers the same (P3F5-3).
 	StandingUnconfirmed Standing = "unconfirmed"
-	// StandingUnverified: the evidence holds, but the reader's view cannot yet tell whether the block landed —
-	// "not yet seen out of the main chain".
+	// StandingUnverified: the evidence holds, but the reader's view cannot yet tell whether the block landed.
 	StandingUnverified Standing = "unverified"
-	// StandingLanded: the reader's main chain holds the block — "the block is in the main chain".
+	// StandingLanded: the reader's main chain holds the block.
 	StandingLanded Standing = "landed"
+)
+
+// The display texts of the standings: SNP-07 §Block report's one standing-text table (P3F6-3), the only texts a
+// reader shows for a claim — the vectors carry them, so every SDK shows the same words.
+const (
+	TextFalseRefusal  = "refused a valid block"                           // accusation, false-refusal
+	TextWithheld      = "received it and never sent it"                   // accusation, withheld
+	TextLate          = "sent it too late"                                // accusation, late
+	TextLanded        = "the block is in the main chain"                  // landed
+	TextAccepted      = "accepted, did not land"                          // not-landed over an accepted answer
+	TextSaidDelivered = "said delivered, did not land"                    // not-landed over a pending answer said delivered
+	TextUnconfirmed   = "pending once, not confirmed by a second receipt" // unconfirmed
+	TextUnverified    = "not yet seen out of the main chain"              // unverified
 )
 
 // Standing judges a valid known claim under the reader's main-chain view (SNP-07 §Block report, Counting; P3F5-2,
@@ -128,8 +142,35 @@ func (c ReportClaim) Standing(view ChainView) Standing {
 	return StandingAccusation
 }
 
-// standingRank orders the standings a counter keeps per block: the strongest a reader met wins, so the counts never
-// depend on the order of the reports.
+// Text is the claim's one display text under view: the row of SNP-07's standing-text table for its standing — by
+// the claim for an accusation, by the answer for not-landed (P3F6-3).
+func (c ReportClaim) Text(view ChainView) string { return standingText(c, c.Standing(view)) }
+
+func standingText(c ReportClaim, st Standing) string {
+	switch st {
+	case StandingAccusation:
+		switch c.Claim {
+		case ClaimFalseRefusal:
+			return TextFalseRefusal
+		case ClaimLate:
+			return TextLate
+		}
+		return TextWithheld
+	case StandingLanded:
+		return TextLanded
+	case StandingNotLanded:
+		if c.State == snp07v1.State_STATE_ACCEPTED {
+			return TextAccepted
+		}
+		return TextSaidDelivered
+	case StandingUnconfirmed:
+		return TextUnconfirmed
+	default:
+		return TextUnverified
+	}
+}
+
+// standingRank orders the standings of one block: Judge keeps the strongest (SNP-07 §Block report, Counting).
 var standingRank = map[Standing]int{StandingLanded: 1, StandingNotLanded: 2, StandingUnconfirmed: 3, StandingUnverified: 4,
 	StandingAccusation: 5}
 
@@ -210,39 +251,31 @@ type VerifiedReport struct {
 	AuthorIsSubmitter bool
 }
 
-// WillCount reports, before a client publishes, whether a withheld or late claim over the receipt's answer for chain
-// can count as an accusation (SNP-07 §Block report, Publish report; P3F5-8): the answer pending, not delivered, and a
-// later receipt (nil: none) answering it so too. A client SHOULD warn the miner when it cannot — the claim is then
-// shown "did not land" or "unconfirmed", never counted — and SHOULD NOT offer it as an accusation. A false-refusal
-// claim always can (its backing is the re-run).
-func WillCount(receipt, later *snp07v1.SubmitReceipt, chain types.ChainID, claim string) bool {
-	if claim == ClaimFalseRefusal {
-		return true
+// WillCount is Judge on the single report a client is about to publish (SNP-07 §Block report, Publish report;
+// P3F6-3): the report verified as every reader verifies it (VerifyBlockReport — an invalid report is its error, never
+// "will count"), then each claim's standing and text under the client's own view (nil: unknown). A client SHOULD tell
+// the miner the standing and text of each claim that is not an accusation (unverified: one once the block is two deep
+// out of the main chain) — it is shown, never counted — and SHOULD NOT offer it as an accusation. The client signs
+// the report first (any key; the submitter's names the miner): judging it costs nothing to publish.
+func WillCount(ev *nip01.Event, versions []AnnouncedVersion, reg *types.Registry, view ChainView) (Judgement, error) {
+	r, err := VerifyBlockReport(ev, versions, reg)
+	if err != nil {
+		return nil, err
 	}
-	held := func(r *snp07v1.SubmitReceipt) bool {
-		for _, c := range r.GetBody().GetChains() {
-			if c.GetChain() == string(chain) {
-				return c.GetState() == snp07v1.State_STATE_PENDING && !c.GetDelivered() && c.GetReason() == ""
-			}
-		}
-		return false
-	}
-	return later != nil && held(receipt) && held(later)
+	return Judge([]VerifiedReport{r}, view), nil
 }
 
-// backs reports whether the receipt's answer for one chain backs a claim: withheld only on a chain answered pending
-// (delivered or not) or accepted, with no reason, at the NSP's tip + 1 (P3F3-2) — a stale, rejected, orphaned or
-// matured answer, or a block already behind the NSP's tip, shows the block lost or too late; late only on a chain not
-// refused whose block was at the NSP's tip + 1 when the request arrived; false-refusal only on a refused chain, whose
-// disproof the caller checks after the signatures (RefusalDisproved).
+// backs reports whether the receipt's answer for one chain backs a claim: withheld and late alike (P3F6-3) only on a
+// chain answered pending (delivered or not) or accepted, with no reason, at the NSP's tip + 1 (P3F3-2) — a stale,
+// rejected, orphaned or matured answer, a reason, or a block already behind the NSP's tip shows the block lost or too
+// late on its own; false-refusal only on a refused chain, whose disproof the caller checks after the signatures
+// (RefusalDisproved).
 func backs(c *snp07v1.ChainResult, claim string) bool {
 	onTip := c.GetTipHeight() < c.GetHeight() && c.GetHeight() == c.GetTipHeight()+1
 	switch claim {
-	case ClaimWithheld:
+	case ClaimWithheld, ClaimLate:
 		st := c.GetState()
 		return (st == snp07v1.State_STATE_PENDING || st == snp07v1.State_STATE_ACCEPTED) && c.GetReason() == "" && onTip
-	case ClaimLate:
-		return !RefusalReason(c.GetReason()) && onTip
 	case ClaimFalseRefusal:
 		return RefusalReason(c.GetReason())
 	}
@@ -258,8 +291,9 @@ func backs(c *snp07v1.ChainResult, claim string) bool {
 //     at most one per chain, each on a chain of the receipt; a claim value this reader does not know is of a newer
 //     version (P3F3-9): not counted, its backing not judged, listed in VerifiedReport.Unknown — and a report with no
 //     known claim is ErrClaimVersion (unknown-version);
-//   - the receipt's answer backing each known claim (backs); later_receipt, if set, the same submission received at
-//     least LaterReceiptGap later (laterOf); the receipt and later_receipt valid (VerifyReceipt);
+//   - the receipt's answer backing each known claim (backs); later_receipt, if set, the same server's receipt of the
+//     same submission received at least LaterReceiptGap later (laterOf); the receipt and later_receipt valid
+//     (VerifyReceipt);
 //   - the event signed;
 //   - each false-refusal disproved (RefusalDisproved: the submission and template the receipt binds, the NSP's check
 //     re-run on them — hashes, so after the signatures);
@@ -268,9 +302,9 @@ func backs(c *snp07v1.ChainResult, claim string) bool {
 //     header is the report's parent, linking the aux block to it (snp08.AuxPoW.Link), the parent's work meeting the
 //     aux header's bits.
 //
-// Readers count reports by distinct (announcer, chain, block) — ReportCounter — never by event or receipt: anyone
-// can re-sign a published report, and one block resubmitted earns many receipts. A valid claim is not an accusation
-// by itself: ReportClaim.Standing judges it under the reader's chain view (P3F5-2, P3F5-3).
+// Readers count reports by distinct (announcer, chain, block) — Judge — never by event or receipt: anyone can re-sign
+// a published report, and one block resubmitted earns many receipts. A valid claim is not an accusation by itself:
+// ReportClaim.Standing judges it under the reader's chain view (P3F5-2, P3F5-3).
 func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.Registry) (VerifiedReport, error) {
 	var out VerifiedReport
 	if ev.Kind != KindBlockReport {
@@ -368,7 +402,7 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	}
 	later := rep.GetLaterReceipt()
 	if later != nil && !laterOf(b, later.GetBody()) {
-		return out, fmt.Errorf("%w: later_receipt is not the same submission received at least 5 s later", ErrReport)
+		return out, fmt.Errorf("%w: later_receipt is not the same server's receipt of the submission at least 5 s later", ErrReport)
 	}
 	// The receipts: each key listed, then each signature; then the event's.
 	if err := VerifyReceipt(r, versions); err != nil {
@@ -498,59 +532,99 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	return out, nil
 }
 
-// reportKey is what readers count a report by: (announcer, chain, block).
-type reportKey struct {
-	announcer [32]byte
-	chain     types.ChainID
-	block     [32]byte
+// JudgedBlock is one distinct reported block — (announcer, chain, block), what readers count by — with the strongest
+// standing any valid known claim on it has under the reader's view, the claim giving it (the evidence shown: among
+// claims of that standing the lowest receipt digest, then the lowest claim value) and that claim's text.
+type JudgedBlock struct {
+	Announcer     [32]byte
+	Claim         ReportClaim
+	ReceiptDigest [32]byte
+	Standing      Standing
+	Text          string
 }
 
-// ReportCounter counts valid block reports against NSPs by distinct (announcer, chain, block), never by event or
-// receipt (SNP-07 §Block report, P3F2-4): the same receipt re-published under other keys counts once, and so do the
-// many receipts one block earns by resubmission, a joined duplicate or another endpoint. Each block keeps the
-// strongest standing any of its claims has (ReportClaim.Standing) under the reader's main-chain view, so the counts
-// never depend on the order the reports were met: only accusations count (Against); the others are tallied apart
-// (Count) and shown, never counted (P3F4-3, P3F5-2, P3F5-3). A reader whose view changes adds the reports again.
-type ReportCounter struct {
-	seen map[reportKey]Standing
-	by   map[[32]byte]map[Standing]int
+// Judgement is what a reader shows of a set of valid block reports under one chain view: one JudgedBlock per distinct
+// (announcer, chain, block), sorted by announcer, chain and block.
+type Judgement []JudgedBlock
+
+// Judge judges valid block reports under the reader's main-chain view (SNP-07 §Block report, Counting; P3F6-3): a
+// pure function of the reports and the view, so the order the reports were met never matters, and a reader whose view
+// changes — a block two deep, a reorg landing an accused block — calls it again with the new view: an accusation is
+// taken back as the view says landed, an unverified block becomes landed or an accusation. Counted by distinct
+// (announcer, chain, block), never by event or receipt (P3F2-4): the same receipt re-published under other keys, and
+// the many receipts one block earns by resubmission, give one block. Only accusations count (Judgement.Against); the
+// others are tallied apart (Judgement.Count) and shown, never counted (P3F4-3, P3F5-2, P3F5-3). Claims of a newer
+// version (VerifiedReport.Unknown) are not judged.
+func Judge(reports []VerifiedReport, view ChainView) Judgement {
+	type key struct {
+		announcer [32]byte
+		chain     types.ChainID
+		block     [32]byte
+	}
+	best := map[key]JudgedBlock{}
+	for _, r := range reports {
+		for _, cl := range r.Claims {
+			k := key{r.Announcer, cl.Chain, cl.Block}
+			st := cl.Standing(view)
+			j := JudgedBlock{Announcer: r.Announcer, Claim: cl, ReceiptDigest: r.ReceiptDigest, Standing: st, Text: standingText(cl, st)}
+			if was, ok := best[k]; ok && !stronger(j, was) {
+				continue
+			}
+			best[k] = j
+		}
+	}
+	out := make(Judgement, 0, len(best))
+	for _, j := range best {
+		out = append(out, j)
+	}
+	slices.SortFunc(out, func(x, y JudgedBlock) int {
+		if c := bytes.Compare(x.Announcer[:], y.Announcer[:]); c != 0 {
+			return c
+		}
+		if c := bytes.Compare([]byte(x.Claim.Chain), []byte(y.Claim.Chain)); c != 0 {
+			return c
+		}
+		return bytes.Compare(x.Claim.Block[:], y.Claim.Block[:])
+	})
+	return out
 }
 
-// Add judges r's claims under view and returns how many new accusations it added.
-func (c *ReportCounter) Add(r VerifiedReport, view ChainView) int {
-	if c.seen == nil {
-		c.seen, c.by = map[reportKey]Standing{}, map[[32]byte]map[Standing]int{}
+// stronger reports whether j is the evidence shown over was for one block: the stronger standing, then the lower
+// receipt digest, then the lower claim value — one answer whatever the order.
+func stronger(j, was JudgedBlock) bool {
+	if a, b := standingRank[j.Standing], standingRank[was.Standing]; a != b {
+		return a > b
 	}
-	tally := c.by[r.Announcer]
-	if tally == nil {
-		tally = map[Standing]int{}
-		c.by[r.Announcer] = tally
+	if c := bytes.Compare(j.ReceiptDigest[:], was.ReceiptDigest[:]); c != 0 {
+		return c < 0
 	}
+	if j.Claim.Claim != was.Claim.Claim {
+		return j.Claim.Claim < was.Claim.Claim
+	}
+	// One receipt answers a chain one way; only its later receipt differs between reports, which changes neither the
+	// standing nor the text here: kept total, so the judgement is one value whatever the order.
+	if j.Claim.State != was.Claim.State {
+		return j.Claim.State < was.Claim.State
+	}
+	if j.Claim.Delivered != was.Claim.Delivered {
+		return !j.Claim.Delivered
+	}
+	return j.Claim.StillHeld && !was.Claim.StillHeld
+}
+
+// Against is the number of distinct accused blocks counted against announcer.
+func (j Judgement) Against(announcer [32]byte) int { return j.Count(announcer, StandingAccusation) }
+
+// Count is the number of distinct blocks reported against announcer whose strongest standing is st.
+func (j Judgement) Count(announcer [32]byte, st Standing) int {
 	n := 0
-	for _, cl := range r.Claims {
-		k := reportKey{r.Announcer, cl.Chain, cl.Block}
-		st := cl.Standing(view)
-		was, ok := c.seen[k]
-		if ok && standingRank[was] >= standingRank[st] {
-			continue
-		}
-		if ok {
-			tally[was]--
-		}
-		c.seen[k] = st
-		tally[st]++
-		if st == StandingAccusation {
+	for _, b := range j {
+		if b.Announcer == announcer && b.Standing == st {
 			n++
 		}
 	}
 	return n
 }
-
-// Against is the number of distinct accused blocks counted against announcer.
-func (c *ReportCounter) Against(announcer [32]byte) int { return c.by[announcer][StandingAccusation] }
-
-// Count is the number of distinct blocks reported against announcer whose strongest standing is st.
-func (c *ReportCounter) Count(announcer [32]byte, st Standing) int { return c.by[announcer][st] }
 
 // AuxPoW returns the AuxPoW proof of aux chain chain for a block found on job j — the coinbase sent and the parent
 // header — in the merge scheme's encoding (snp08.AuxPoW, SNP-08 §Found blocks): what a block report carries for
@@ -587,11 +661,14 @@ func (j *Job) AuxPoW(reg *types.Registry, chain types.ChainID, coinbase []byte, 
 // ReceiptDigestOf is the digest readers count reports by: SHA-256 of the receipt's canonical encoding (ReceiptDigest).
 func ReceiptDigestOf(r *snp07v1.SubmitReceipt) ([32]byte, error) { return ReceiptDigest(r.GetBody()) }
 
-// laterOf reports whether later is a receipt of the same submission as first, received at least LaterReceiptGap
-// later (SNP-07 §Block report, P3F5-3): the same announcer, group, submitter, template and submission digests.
-// Another endpoint of the group may have signed it (the resubmit rule goes to each of them).
+// laterOf reports whether later is the same server's receipt of the same submission as first, received at least
+// LaterReceiptGap later (SNP-07 §Block report, P3F5-3, P3F6-3): the same instance_id and receipt_pubkey — the server
+// that held the block, a joined duplicate or its stored verdict, never another endpoint that got the block fresh or
+// another clock — and the same announcer, group, submitter, template and submission digests.
 func laterOf(first, later *snp07v1.ReceiptBody) bool {
-	return later != nil && bytes.Equal(first.GetAnnouncer(), later.GetAnnouncer()) && first.GetGroup() == later.GetGroup() &&
+	return later != nil && first.GetInstanceId() == later.GetInstanceId() &&
+		bytes.Equal(first.GetReceiptPubkey(), later.GetReceiptPubkey()) &&
+		bytes.Equal(first.GetAnnouncer(), later.GetAnnouncer()) && first.GetGroup() == later.GetGroup() &&
 		bytes.Equal(first.GetSubmitter(), later.GetSubmitter()) &&
 		bytes.Equal(first.GetTemplateDigest(), later.GetTemplateDigest()) &&
 		bytes.Equal(first.GetSubmissionDigest(), later.GetSubmissionDigest()) &&

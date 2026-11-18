@@ -56,7 +56,7 @@ func ReceiptBytes(b *snp07v1.ReceiptBody) ([]byte, error) {
 		return nil, ErrReceiptShape
 	}
 	for _, c := range b.GetChains() {
-		if c == nil || len(c.ProtoReflect().GetUnknown()) > 0 || !v1State(c.GetState()) || !ReasonKnown(c.GetReason()) {
+		if c == nil || len(c.ProtoReflect().GetUnknown()) > 0 || !v1State(c.GetState()) || !receiptV1Reason(c.GetReason()) {
 			return nil, ErrReceiptShape
 		}
 	}
@@ -325,5 +325,5 @@ func AnswerCounts(r *snp07v1.SubmitReceipt, versions []AnnouncedVersion, s *Subm
 
 // v1State reports whether st is a State value of snp07-receipt-v1: STATE_UNSPECIFIED … STATE_ORPHANED (0–6).
 func v1State(st snp07v1.State) bool {
-	return st >= snp07v1.State_STATE_UNSPECIFIED && st <= snp07v1.State_STATE_ORPHANED
+	return st >= 0 && st <= 6 // the v1 States, frozen: STATE_UNSPECIFIED (0) … STATE_ORPHANED (6) (P3F6-7)
 }

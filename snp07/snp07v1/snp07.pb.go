@@ -1389,8 +1389,8 @@ func (x *BlockResult) GetReceipt() *SubmitReceipt {
 	return nil
 }
 
-// FROZEN under snp07-receipt-v1 (signed inside ReceiptBody): under that tag state is a v1 State (0-6) and reason a
-// v1 reason code or empty, otherwise the receipt has no encoding (receipt-shape).
+// FROZEN under snp07-receipt-v1 (signed inside ReceiptBody): under that tag state is a v1 State (0-6) and reason one
+// of the frozen v1 receipt reasons (SNP-07 §Receipts) or empty, otherwise the receipt has no encoding (receipt-shape).
 type ChainResult struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -1917,7 +1917,7 @@ type BlockReport struct {
 	Aux          []*ChainHeader   `protobuf:"bytes,3,rep,name=aux,proto3" json:"aux,omitempty"`                                       // each aux chain of the receipt: its header
 	Template     *CheckedTemplate `protobuf:"bytes,4,opt,name=template,proto3" json:"template,omitempty"`                             // a false-refusal claim: the template the submission was checked against
 	Submission   []byte           `protobuf:"bytes,5,opt,name=submission,proto3" json:"submission,omitempty"`                         // a false-refusal claim: the BlockSubmission bytes as sent, at most 64 KiB
-	LaterReceipt *SubmitReceipt   `protobuf:"bytes,6,opt,name=later_receipt,json=laterReceipt,proto3" json:"later_receipt,omitempty"` // a withheld or late claim: a receipt for the same submission, received >= 5 s later
+	LaterReceipt *SubmitReceipt   `protobuf:"bytes,6,opt,name=later_receipt,json=laterReceipt,proto3" json:"later_receipt,omitempty"` // a withheld or late claim: the same server's receipt (instance_id, receipt_pubkey) for the same submission, received >= 5 s later
 }
 
 func (x *BlockReport) Reset() {

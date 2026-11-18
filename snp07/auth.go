@@ -73,6 +73,7 @@ const (
 	WhyPayloadMismatch = "payload-mismatch"
 	WhyBadSig          = "bad-sig"
 	WhyHeader          = "header" // the authorization value missing, or not "Nostr " + canonical padded base64 of an event text SNP-01 reads
+	WhyShape           = "shape"  // a readable event that is no NIP-98 event of a call: another kind, or not exactly one u and one method tag (P3F6-6)
 	WhyURL             = "url"
 	WhyMethod          = "method"
 )
@@ -101,8 +102,10 @@ func (a *AuthCheck) refusal(code, why string, now time.Time) *Refusal {
 }
 
 // Verify checks one call's auth event over the exact request bytes received (SNP-07 §Auth) and returns the client
-// key, or auth-invalid (why: header for a nil event — no value, or one ReadAuthHeader does not read — clock-skew,
-// payload-mismatch, bad-sig, url, method) or auth-replayed — each with server_time in unix ms.
+// key, or auth-invalid (why: header for a nil event — no value, or one ReadAuthHeader does not read — shape for a
+// readable event of another kind or without exactly one u and one method tag, each with a value (P3F6-6), then
+// clock-skew, payload-mismatch, bad-sig, url, method) or auth-replayed — each with server_time in unix ms. bad-sig is
+// kept for an id or signature that fails.
 func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) (string, *Refusal) {
 	now := a.now()
 	if received == nil {
@@ -110,6 +113,9 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 	}
 	if ev == nil { // no authorization value, or one ReadAuthHeader does not read
 		return "", a.refusal(CodeAuthInvalid, WhyHeader, now)
+	}
+	if !authShape(ev) {
+		return "", a.refusal(CodeAuthInvalid, WhyShape, now)
 	}
 	if !a.Started.IsZero() && int64(ev.CreatedAt) < a.Started.Unix() && ev.CreatedAt <= uint64(1)<<62 {
 		return "", a.refusal(CodeAuthReplayed, "", now)
@@ -142,6 +148,34 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 		return "", a.refusal(CodeAuthInvalid, WhyMethod, now)
 	}
 	return "", a.refusal(CodeAuthInvalid, WhyBadSig, now)
+}
+
+// authShape reports whether a readable event has the shape of a call's NIP-98 event (SNP-07 §Auth, P3F6-6): kind
+// 27235 and exactly one u and exactly one method tag, each with a value. A repeated tag is refused, never read
+// first-wins, so every reader checks the one u and method the signer wrote.
+func authShape(ev *nip01.Event) bool {
+	if ev.Kind != nip98.KindHTTPAuth {
+		return false
+	}
+	u, m := 0, 0
+	for _, t := range ev.Tags {
+		if len(t) == 0 {
+			continue
+		}
+		switch t[0] {
+		case "u":
+			if len(t) < 2 {
+				return false
+			}
+			u++
+		case "method":
+			if len(t) < 2 {
+				return false
+			}
+			m++
+		}
+	}
+	return u == 1 && m == 1
 }
 
 // ClockOffset is a client's per-endpoint clock offset after a clock-skew or auth-replayed refusal: server_time −
@@ -300,8 +334,21 @@ func (c *Client) Account(ctx context.Context, req *snp07v1.AccountRequest, opts 
 type Verifier struct {
 	Check    AuthCheck
 	Deferred map[string]bool // full method names whose auth the handler verifies
+	// Admit, when set, is §Blocks step 2 on a SubmitBlock request's wire fields (P3F6-5): called by the codec once
+	// step 1 passed (ReadSubmissionHead) and before proto.Unmarshal — the NSP's template lookup, or its token check,
+	// then Template.Admits. A refusal (template-unknown, block-malformed) is answered unsigned before auth, and the
+	// submission is never parsed: keyless junk costs a scan and a lookup, never a parse. nil admits every step-1
+	// submission to the parse (the handler then runs step 2 on the message).
+	Admit func(SubmissionHead) *Refusal
 
-	digests sync.Map // request message pointer → its received bytes
+	digests sync.Map // request message pointer → its received
+}
+
+// received is a request as the codec saw it: its bytes and, for a SubmitBlock, the refusal of steps 1–2 (nil: the
+// submission passed them and was parsed) — the interceptor answers it without scanning the bytes again (P3R6-LAT-02).
+type received struct {
+	raw     []byte
+	refusal *Refusal
 }
 
 type serverCodec struct{ v *Verifier }
@@ -311,18 +358,39 @@ func (serverCodec) Marshal(v any) ([]byte, error) {
 	return proto.Marshal(v.(proto.Message))
 }
 func (s serverCodec) Unmarshal(data []byte, v any) error {
+	rec := received{raw: append([]byte{}, data...)}
 	if sub, ok := v.(*snp07v1.BlockSubmission); ok {
-		// Step 1 on the wire, before any message is built (P3F5-6): bytes that are not a canonical submission within
-		// its list bounds — bytes no parser reads included — are left an empty message, refused block-malformed by the
-		// interceptor, never a transport error (P3F4-1, P3F4S7-2).
-		if !CanonicalSubmissionWire(data) || proto.Unmarshal(data, sub) != nil {
-			proto.Reset(sub)
-		}
+		// Steps 1 and 2 on the wire, before any message is built (P3F5-6, P3F6-5): bytes that are not a canonical
+		// submission within its list bounds — bytes no parser reads included — and a head Admit refuses are left an
+		// empty message, refused by the interceptor, never a transport error (P3F4-1, P3F4S7-2).
+		rec.refusal = s.v.admitSubmission(data, sub)
 	} else if err := proto.Unmarshal(data, v.(proto.Message)); err != nil {
 		return err
 	}
-	s.v.digests.Store(v, append([]byte{}, data...))
+	s.v.digests.Store(v, rec)
 	return nil
+}
+
+// admitSubmission runs §Blocks steps 1 and 2 on a SubmitBlock request's bytes and parses only what they admit into
+// sub, which is left empty on a refusal.
+func (v *Verifier) admitSubmission(data []byte, sub *snp07v1.BlockSubmission) *Refusal {
+	r := CheckSubmissionSize(len(data))
+	if r == nil {
+		head, ok := ReadSubmissionHead(data)
+		switch {
+		case !ok:
+			r = errNotCanonical()
+		case v.Admit != nil:
+			r = v.Admit(head)
+		}
+	}
+	if r == nil && proto.Unmarshal(data, sub) != nil {
+		r = errNotCanonical()
+	}
+	if r != nil {
+		proto.Reset(sub)
+	}
+	return r
 }
 
 // CallAuth is the auth of one call: the key the event names, as read (before verification — an admission key only),
@@ -330,8 +398,10 @@ func (s serverCodec) Unmarshal(data []byte, v any) error {
 type CallAuth struct {
 	Claimed  string
 	Features []string
-	size     int    // the request's bytes as received
-	received []byte // those bytes
+	size     int      // the request's bytes as received
+	received []byte   // those bytes
+	seen     bool     // the codec saw the request
+	step     *Refusal // a SubmitBlock's step-1/2 refusal, from the codec
 	once     sync.Once
 	verify   func() (string, *Refusal)
 	key      string
@@ -358,9 +428,10 @@ func CallAuthOf(ctx context.Context) (*CallAuth, bool) {
 
 func (v *Verifier) callAuth(ctx context.Context, method string, msg any) *CallAuth {
 	raw, _ := v.digests.LoadAndDelete(msg)
-	body, _ := raw.([]byte)
+	rec, seen := raw.(received)
+	body := rec.raw
 	md, _ := metadata.FromIncomingContext(ctx)
-	a := &CallAuth{size: len(body), received: body}
+	a := &CallAuth{size: len(body), received: body, seen: seen, step: rec.refusal}
 	if f := md.Get(MetadataFeatures); len(f) == 1 {
 		a.Features = ParseFeatures(f[0])
 	}
@@ -393,10 +464,10 @@ func (v *Verifier) ServerOptions() []grpc.ServerOption {
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 			a := v.callAuth(ctx, info.FullMethod, req)
 			if info.FullMethod == snp07v1.Templates_SubmitBlock_FullMethodName {
-				// Step 1: a server run with a larger limit still refuses the submission by its size, and bytes that
-				// are not the canonical BlockSubmission are refused unsigned, before the proof of work (P3F4-1).
-				r := CheckSubmissionSize(a.size)
-				if _, ok := req.(*snp07v1.BlockSubmission); r == nil && (!ok || !CanonicalSubmissionWire(a.received)) {
+				// Steps 1 and 2 as the codec found them, scanned once (P3R6-LAT-02): the size, the canonical bytes
+				// (P3F4-1) and Admit — each refused unsigned, before auth and the proof of work.
+				r := a.step
+				if _, ok := req.(*snp07v1.BlockSubmission); r == nil && (!ok || !a.seen) {
 					r = errNotCanonical()
 				}
 				if r != nil {

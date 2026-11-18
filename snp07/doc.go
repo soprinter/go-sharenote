@@ -11,7 +11,8 @@
 //     VerifyReceipt with the newest-version key rule per service, ReceiptNames with the client's window,
 //     heights, template digest and false refusals; TemplateDigest) and the kind:1736 block report with its claims per
 //     chain, AuxPoW proofs and false-refusal evidence (NewBlockReport, NewBlockReportOf, Job.AuxPoW, VerifyBlockReport,
-//     ReportCounter by announcer, chain and block);
+//     Judge by announcer, chain and block — pure, re-run whenever the reader's chain view changes — with each
+//     standing's one text, ReportClaim.Text; WillCount, Judge on the one report a client is about to publish);
 //   - access as pure functions: the order-fit rule (OrderFit), crediting (Credit: once by payment hash, version rule
 //     with the 20-minute grace and its budget, seconds and carry, cap, entitlement, held reasons, the overpaid excess), the fold of next, adjustments
 //     (AdjustmentBytes, VerifyAdjustment, CheckAdjustment) and the incremental billing state digest (StateDigest,

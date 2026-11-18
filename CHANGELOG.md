@@ -8,6 +8,33 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R6 fixes: SNP-07 (p3/fix6-snp07, 2026-11-18)
+
+- **Breaking** block reports judged by one pure function (P3F6-3; P3R6-COR-04, ATT-03, AUD-04): `ReportCounter` is
+  removed; `Judge(reports, view) Judgement` gives one `JudgedBlock` per (announcer, chain, block) — the strongest
+  standing, the evidence (lowest receipt digest, then claim value) and its text — and a reader re-runs it whenever its
+  chain view changes, so an accusation is taken back when a reorg lands the block (`Judgement.Against`, `Count`).
+- **Breaking** `late` is backed exactly like `withheld` — pending or accepted, no reason, at `tip_height` + 1
+  (P3R6-COR-01, ATT-05); `later_receipt` must have the same `instance_id` and `receipt_pubkey` as `receipt`
+  (P3R6-AUD-01).
+- **Breaking** `WillCount(ev, versions, reg, view) (Judgement, error)` is `VerifyBlockReport` + `Judge` on the one
+  report: an invalid report is its error, never "will count" (P3R6-UX-03, AUD-06).
+- `ReportClaim.Text(view)` and the `Text*` constants: SNP-07's one standing-text table; the `unconfirmed` text is now
+  "pending once, not confirmed by a second receipt" (P3R6-UX-02, UX-L01). Vectors carry each claim's `text`; the
+  judged `reports` cases output `valid` per event and `blocks` (no `counted`).
+- **Breaking** `ReasonCodes` is a func returning a copy (the display list); a v1 receipt is checked against a
+  separate, frozen, unexported list (P3F6-7, P3R6-EXT-02).
+- Step 2 on the wire (P3F6-5, P3R6-LAT-01/02): `ReadSubmissionHead` returns the fields step 2 reads from the step-1
+  pass; `Verifier.Admit` runs step 2 in the codec before `proto.Unmarshal` (keyless junk is never parsed: 0
+  allocations), the interceptor reuses the codec's verdict (no second scan), and the pass walks per-message tables
+  instead of descriptors (≈ 3× faster). **Breaking** `Template.Admits` / `CheckBlock`: more `AuxCommit`s than the
+  template's is `block-malformed`, unsigned.
+- An auth event of another kind, or without exactly one `u` and one `method` tag, is `auth-invalid` why `shape`
+  (`WhyShape`), not `bad-sig` (P3F6-6, P3R6-UX-01).
+- `decode` vectors output each template's `template_digest` and, with input `share`, its `submission`; the unknown
+  `AuxCommit` field cases (a `Full` and an `AuxDelta` upsert) have twins without the field (P3F6-7, P3R6-EXT-01).
+- `MaxReportBranch` is 30, as a `CheckedTemplate`'s (P3R6-COR-06); types.proto rule 4 reworded (P3R6-EXT-04).
+
 ### Changed — P3 R5 fixes: SNP-07 (p3/fix5-snp07, 2026-11-18)
 
 - **Breaking** block-report counting (P3F5-2, P3F5-3; P3R5-ATT-01/03, AUD-01): `late` is judged like `withheld`;

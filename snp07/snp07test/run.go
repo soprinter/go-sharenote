@@ -145,6 +145,47 @@ type DecodeInput struct {
 	Messages  []string   `json:"messages"`
 	Terms     *TermsJSON `json:"terms"`
 	Requested []string   `json:"requested"` // the WorkRequest's features (absent: a v1 client)
+	Share     *ShareJSON `json:"share"`     // a fixed share: each decoded template's submission of it (absent: none)
+}
+
+// ShareJSON is a share on a decoded template, as a "job" input names one without the template: the submission its
+// header and coinbase make (Job.Submission, canonical bytes) is what an NSP's step 1 reads (P3R6-EXT-01).
+type ShareJSON struct {
+	Record     RecordJSON `json:"record"`
+	Extranonce string     `json:"extranonce"`
+	Nonce      uint32     `json:"nonce"`
+	Group      string     `json:"group"`
+}
+
+// shareSubmission is the canonical submission of share on t (the template's own version and time), "" when no job
+// can be made of it.
+func shareSubmission(t *snp07.Template, share *ShareJSON) any {
+	if share == nil {
+		return nil
+	}
+	z, err := snp01.ParseZBit(share.Record.ZBit)
+	if err != nil {
+		return nil
+	}
+	rec := snp01.Record{Algorithm: share.Record.Algorithm, ZBit: z, Binding: MustHex(share.Record.Binding)}
+	copy(rec.Identity[:], MustHex(share.Record.Identity))
+	j, err := snp07.NewJob(t, rec)
+	if err != nil {
+		return nil
+	}
+	cb, err := j.Coinbase(MustHex(share.Extranonce))
+	if err != nil {
+		return nil
+	}
+	hdr, err := j.HeaderAt(j.MerkleRoot(cb), t.Version, t.Time, share.Nonce)
+	if err != nil {
+		return nil
+	}
+	b, err := snp07.SubmissionBytes(j.Submission(share.Group, cb, hdr))
+	if err != nil {
+		return nil
+	}
+	return hx(b)
 }
 
 func evalDecode(raw json.RawMessage) (any, error) {
@@ -157,13 +198,20 @@ func evalDecode(raw json.RawMessage) (any, error) {
 	for _, m := range in.Messages {
 		var msg snp07v1.Template
 		if err := proto.Unmarshal(MustHex(m), &msg); err != nil {
-			out = append(out, obj{"error": "wire", "reopen": false, "template": nil, "check": nil})
+			out = append(out, obj{"error": "wire", "reopen": false, "template": nil, "check": nil, "template_digest": nil, "submission": nil})
 			continue
 		}
 		t, err := s.Apply(&msg)
-		o := obj{"error": nullable(ErrName(err)), "reopen": snp07.Reopens(err), "template": nil, "check": nil}
+		o := obj{"error": nullable(ErrName(err)), "reopen": snp07.Reopens(err), "template": nil, "check": nil,
+			"template_digest": nil, "submission": nil}
 		if err == nil {
 			o["template"] = TemplateToJSON(t)
+			// What protojson cannot show (P3R6-EXT-01): the CheckedTemplate digest and the submission bytes, so a
+			// decoder that kept an unknown AuxCommit field in either fails here.
+			if d, err := snp07.TemplateDigestOf(t); err == nil {
+				o["template_digest"] = hx(d[:])
+			}
+			o["submission"] = shareSubmission(t, in.Share)
 			if in.Terms != nil {
 				_, cerr := snp07.Check(t, TermsFromJSON(*in.Terms, types.Default()))
 				o["check"] = nullable(ErrName(cerr))
@@ -569,8 +617,8 @@ func evalReceipt(raw json.RawMessage) (any, error) {
 	return o, nil
 }
 
-// ReportInput is a "reports" input: one report event, or several (counted by ReportCounter), judged under the
-// reader's main-chain view (ChainView: a block not listed is unknown).
+// ReportInput is a "reports" input: one report event, or several (judged together by Judge), under the reader's
+// main-chain view (ChainView: a block not listed is unknown).
 type ReportInput struct {
 	Event     json.RawMessage   `json:"event"`
 	Events    []json.RawMessage `json:"events"`
@@ -619,7 +667,7 @@ func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion, view 
 	for _, c := range r.Claims {
 		cl = append(cl, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim, "state": c.State.String(),
 			"delivered": c.Delivered, "still_held": c.StillHeld,
-			"standing": string(c.Standing(view))})
+			"standing": string(c.Standing(view)), "text": c.Text(view)})
 	}
 	for _, c := range r.Unknown {
 		uc = append(uc, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim})
@@ -639,24 +687,29 @@ func evalReport(raw json.RawMessage) (any, error) {
 		o, _, err := reportOutcome(in.Event, versions, view)
 		return o, err
 	}
-	var c snp07.ReportCounter
-	counted := []any{}
+	var reps []snp07.VerifiedReport
+	valid := []any{}
 	for _, e := range in.Events {
 		_, r, err := reportOutcome(e, versions, view)
 		if err != nil {
 			return nil, err
 		}
-		n := 0
 		if r != nil {
-			n = c.Add(*r, view)
+			reps = append(reps, *r)
 		}
-		counted = append(counted, n)
+		valid = append(valid, r != nil)
+	}
+	j := snp07.Judge(reps, view) // pure: the reports in any order, re-run whenever the view changes (P3F6-3)
+	blocks := []any{}
+	for _, b := range j {
+		blocks = append(blocks, obj{"announcer": hx(b.Announcer[:]), "chain": string(b.Claim.Chain), "block": hx(b.Claim.Block[:]),
+			"claim": b.Claim.Claim, "receipt_digest": hx(b.ReceiptDigest[:]), "standing": string(b.Standing), "text": b.Text})
 	}
 	var an [32]byte
 	copy(an[:], MustHex(in.Against))
-	return obj{"counted": counted, "against": c.Against(an), "not_landed": c.Count(an, snp07.StandingNotLanded),
-		"unconfirmed": c.Count(an, snp07.StandingUnconfirmed), "unverified": c.Count(an, snp07.StandingUnverified),
-		"landed": c.Count(an, snp07.StandingLanded)}, nil
+	return obj{"valid": valid, "blocks": blocks, "against": j.Against(an), "not_landed": j.Count(an, snp07.StandingNotLanded),
+		"unconfirmed": j.Count(an, snp07.StandingUnconfirmed), "unverified": j.Count(an, snp07.StandingUnverified),
+		"landed": j.Count(an, snp07.StandingLanded)}, nil
 }
 
 // unknownBytes is a message holding only field n, an empty length-delimited value: a case or field this reader does

@@ -181,9 +181,8 @@ func TestUnknownClaims(t *testing.T) {
 	if err != nil || len(v.Claims) != 1 || len(v.Unknown) != 1 || v.Unknown[0].Claim != "lost" || v.Unknown[0].Chain != snp07test.Aux {
 		t.Fatal("a known and an unknown claim:", v, err)
 	}
-	var c snp07.ReportCounter
 	an := snp07test.XOnly(snp07test.Announcer)
-	if c.Add(v, nil) != 0 || c.Against(an) != 0 || c.Count(an, snp07.StandingNotLanded) != 1 { // withheld over accepted: did not land (P3F4-3)
+	if j := snp07.Judge([]snp07.VerifiedReport{v}, nil); len(j) != 1 || j.Against(an) != 0 || j.Count(an, snp07.StandingNotLanded) != 1 { // withheld over accepted: did not land (P3F4-3)
 		t.Fatal("the unknown claim counted")
 	}
 	for name, tags := range map[string][][]string{

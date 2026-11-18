@@ -26,12 +26,26 @@ const (
 	ReasonNodeRejected    = "node-rejected"     // the nodes marked it invalid, or one replied with a rejection (node_text)
 )
 
-// ReasonCodes is the v1 reason list: the four reasons and the two signed refusal codes.
-var ReasonCodes = []string{ReasonAuxRootMismatch, ReasonNotDelivered, ReasonUntracked, ReasonNodeRejected,
+// reasonCodes is the reason list for display (SNP-07 §Verdicts): append-only — a reason a feature adds is appended
+// here. It is NOT the v1 receipt list (receiptV1Reasons), which is frozen (P3F6-7).
+var reasonCodes = []string{ReasonAuxRootMismatch, ReasonNotDelivered, ReasonUntracked, ReasonNodeRejected,
 	CodeBlockMalformed, CodeCoinbaseMismatch}
 
-// ReasonKnown reports whether r is "" or a v1 reason code.
-func ReasonKnown(r string) bool { return r == "" || slices.Contains(ReasonCodes, r) }
+// ReasonCodes returns a copy of the reason list for display (SNP-07 §Verdicts): the four reasons and the two signed
+// refusal codes. A copy, so no importer changes what this package shows or accepts.
+func ReasonCodes() []string { return slices.Clone(reasonCodes) }
+
+// ReasonKnown reports whether r is "" or a code of the reason list for display (BlockReasonReaction). A v1 receipt
+// is checked against its own frozen list instead (receiptV1Reasons).
+func ReasonKnown(r string) bool { return r == "" || slices.Contains(reasonCodes, r) }
+
+// receiptV1Reasons is the v1 receipt reason list (SNP-07 §Receipts, P3F6-7): frozen — a reason appended to the
+// display list never widens what a snp07-receipt-v1 receipt may carry; a new one comes with a new receipt tag.
+var receiptV1Reasons = [...]string{ReasonAuxRootMismatch, ReasonNotDelivered, ReasonUntracked, ReasonNodeRejected,
+	CodeBlockMalformed, CodeCoinbaseMismatch}
+
+// receiptV1Reason reports whether r may stand in a snp07-receipt-v1 ChainResult: "" or a v1 receipt reason.
+func receiptV1Reason(r string) bool { return r == "" || slices.Contains(receiptV1Reasons[:], r) }
 
 // ChainBlock is one chain whose target a header cleared: its block hash, its height and, for an aux chain whose
 // check failed, the reason it is rejected.
@@ -133,7 +147,8 @@ func (r *Refusal) Signable() bool {
 // under the group's SNP-02 algorithm alg, after the size check and the template lookup. It is a pure function:
 //
 //   - the header must be 80 bytes and zchain_leaf 32 (else block-malformed, before the proof of work — not
-//     signable); token and announcement must be t's (else template-unknown);
+//     signable); token and announcement must be t's (else template-unknown), and aux at most t's AuxCommits (else
+//     block-malformed, not signable) — step 2's part on t (Admits);
 //   - proof of work against the targets of t's chains from t alone: the header's bits must be t's, and no target
 //     cleared ⇒ target-not-met;
 //   - then (signable refusals) the header's version within version_mask of t's, its time within the rolling range,
@@ -146,8 +161,8 @@ func CheckBlock(t *Template, reg *types.Registry, alg string, m *snp07v1.BlockSu
 	if len(m.GetHeader()) != snp02.HeaderSize || len(m.GetZchainLeaf()) != 32 {
 		return BlockCheck{}, NewRefusal(CodeBlockMalformed, "header or zchain_leaf of the wrong size")
 	}
-	if !bytes.Equal(m.GetToken(), t.Token) || m.GetAnnouncement() != t.Announcement || !bytes.Equal(m.GetTemplateId(), t.ID) {
-		return BlockCheck{}, NewRefusal(CodeTemplateUnknown, "token, announcement or id not the template's")
+	if r := t.admits(m.GetTemplateId(), m.GetToken(), m.GetAnnouncement(), len(m.GetAux())); r != nil {
+		return BlockCheck{}, r
 	}
 	var hdr snp02.Header
 	copy(hdr[:], m.GetHeader())
@@ -198,6 +213,29 @@ func CheckBlock(t *Template, reg *types.Registry, alg string, m *snp07v1.BlockSu
 		}
 	}
 	return bc, nil
+}
+
+// Admits is step 2's part on a template the NSP found for a submission's head (SNP-07 §Blocks step 2, P3F6-5): the
+// submission's template id, token and announcement must be t's (else template-unknown), and it carries at most as many
+// AuxCommits as t (else block-malformed): an admitted parse is bounded by the template, not by the step-1 bounds.
+// Both refusals come before the proof of work, so neither is ever signed. An NSP calls it from Verifier.Admit, on the
+// wire, before the message is built; CheckBlock runs the same check on the message.
+func (t *Template) Admits(h SubmissionHead) *Refusal {
+	return t.admitted(bytes.Equal(h.TemplateID, t.ID) && bytes.Equal(h.Token, t.Token) && string(h.Announcement) == t.Announcement, h.Aux)
+}
+
+func (t *Template) admits(id, token []byte, announcement string, aux int) *Refusal {
+	return t.admitted(bytes.Equal(id, t.ID) && bytes.Equal(token, t.Token) && announcement == t.Announcement, aux)
+}
+
+func (t *Template) admitted(same bool, aux int) *Refusal {
+	if !same {
+		return NewRefusal(CodeTemplateUnknown, "token, announcement or id not the template's")
+	}
+	if aux > len(t.Aux) {
+		return NewRefusal(CodeBlockMalformed, "more AuxCommits than the template's")
+	}
+	return nil
 }
 
 // checkParent is step 4's parent part (SNP-07 §Blocks): the header's version within version_mask of t's, its time
