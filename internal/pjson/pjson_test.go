@@ -48,7 +48,7 @@ func TestDecode(t *testing.T) {
 func FuzzDecode(f *testing.F) {
 	f.Add([]byte(`{"body":{"received_at":"5","chains":[{"chain":"c","state":"STATE_ACCEPTED"}]},"sig":"AAE=","tag":"x"}`))
 	f.Add([]byte(`{"body":{"receivedAt":5}}`))
-	f.Fuzz(func(t *testing.T, b []byte) {
+	f.Fuzz(func(_ *testing.T, b []byte) {
 		var m snp07v1.SubmitReceipt
 		_ = Decode(b, &m, func(string) error { return nil })
 	})
