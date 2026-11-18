@@ -199,6 +199,7 @@ message BlockState {
 message SubmitReceipt {
   ReceiptBody body = 1;
   bytes sig = 2;                      // 64 bytes, BIP-340
+  string tag = 3;                     // the encoding sig is over: "" = snp07-receipt-v1; else that domain tag
 }
 
 message ReceiptBody {

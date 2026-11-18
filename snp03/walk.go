@@ -1,13 +1,14 @@
 package snp03
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 	"strconv"
+
+	"github.com/soprinter/go-sharenote/v3/internal/pjson"
+	"github.com/soprinter/go-sharenote/v3/internal/strictjson"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -69,75 +70,38 @@ type obj struct {
 // MarshalJSON writes the object with sorted keys, as encoding/json writes a map.
 func (o *obj) MarshalJSON() ([]byte, error) { return json.Marshal(o.vals) }
 
-// parseJSON reads exactly one JSON value, numbers as json.Number and objects as *obj, refusing duplicate keys and
-// trailing data.
+// parseJSON reads exactly one JSON value under SNP-01 §Reading JSON (pjson.Parse: strict JSON, each key once,
+// nesting at most MaxDepth, every number an integer literal), numbers as json.Number and objects as *obj.
 func parseJSON(raw []byte) (any, error) {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	v, err := parseValue(d, 1)
+	v, err := pjson.Parse(raw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errJSON, err)
 	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil, fmt.Errorf("%w: data after the value", errJSON)
-	}
-	return v, nil
+	return fromStrict(v), nil
 }
 
 // MaxDepth is the deepest nesting of objects and arrays NspTerms content may have, the outermost object at depth 1:
 // deeper content is not protojson this reader takes (every SDK refuses it at the same depth).
-const MaxDepth = 64
+const MaxDepth = strictjson.MaxDepth
 
-func parseValue(d *json.Decoder, depth int) (any, error) {
-	t, err := d.Token()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errJSON, err)
-	}
-	if delim, ok := t.(json.Delim); ok && (delim == '{' || delim == '[') && depth > MaxDepth {
-		return nil, fmt.Errorf("%w: nested deeper than %d", errJSON, MaxDepth)
-	}
-	switch t := t.(type) {
-	case json.Delim:
-		switch t {
-		case '{':
-			o := &obj{vals: map[string]any{}}
-			for d.More() {
-				kt, err := d.Token()
-				if err != nil {
-					return nil, fmt.Errorf("%w: %v", errJSON, err)
-				}
-				k := kt.(string)
-				if _, dup := o.vals[k]; dup {
-					return nil, fmt.Errorf("%w: duplicate key %q", errJSON, k)
-				}
-				v, err := parseValue(d, depth+1)
-				if err != nil {
-					return nil, err
-				}
-				o.keys = append(o.keys, k)
-				o.vals[k] = v
-			}
-			if _, err := d.Token(); err != nil {
-				return nil, fmt.Errorf("%w: %v", errJSON, err)
-			}
-			return o, nil
-		case '[':
-			a := []any{}
-			for d.More() {
-				v, err := parseValue(d, depth+1)
-				if err != nil {
-					return nil, err
-				}
-				a = append(a, v)
-			}
-			if _, err := d.Token(); err != nil {
-				return nil, fmt.Errorf("%w: %v", errJSON, err)
-			}
-			return a, nil
+// fromStrict turns strictjson's objects into obj, which marshals with sorted keys (the form unknowns compare in).
+func fromStrict(v any) any {
+	switch v := v.(type) {
+	case *strictjson.Object:
+		o := &obj{vals: make(map[string]any, len(v.Keys))}
+		for _, k := range v.Keys {
+			o.keys = append(o.keys, k)
+			o.vals[k] = fromStrict(v.Vals[k])
 		}
-		return nil, fmt.Errorf("%w: unexpected %v", errJSON, t)
+		return o
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = fromStrict(e)
+		}
+		return out
 	default:
-		return t, nil
+		return v
 	}
 }
 
@@ -214,21 +178,19 @@ func pruneOne(v any, fd protoreflect.FieldDescriptor, path string, unk *[]Unknow
 		return p, true, err
 	case protoreflect.EnumKind:
 		values := fd.Enum().Values()
-		switch e := v.(type) {
-		case string:
-			if values.ByName(protoreflect.Name(e)) != nil {
-				return v, true, nil
-			}
-		case json.Number:
-			if n, err := strconv.ParseInt(string(e), 10, 32); err == nil && values.ByNumber(protoreflect.EnumNumber(n)) != nil {
-				return v, true, nil
-			}
-		default:
-			return nil, false, fmt.Errorf("%w: %s is not an enum value", errJSON, path)
+		e, ok := v.(string)
+		if !ok { // SNP-03 §Encoding: enum values by name; a number is the wrong JSON type
+			return nil, false, fmt.Errorf("%w: %s is not an enum value name", errJSON, path)
+		}
+		if values.ByName(protoreflect.Name(e)) != nil {
+			return v, true, nil
 		}
 		*unk = append(*unk, Unknown{Path: path, Value: canonicalJSON(v)})
 		return nil, false, nil
 	default:
+		if err := pjson.CheckScalar(fd, v, path); err != nil {
+			return nil, false, fmt.Errorf("%w: %v", errJSON, err)
+		}
 		return v, true, nil
 	}
 }

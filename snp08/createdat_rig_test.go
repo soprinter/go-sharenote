@@ -10,7 +10,8 @@ import (
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
-// P3 R1 PAR-03: an ask created after 2^53 − 1 is refused created-at-range by the rig, naming its rumor and owner — a
+// P3 R1 PAR-03, P3 R2 PAR-02: an ask created after 2^53 − 1 is refused created-at-range by the rig, naming its owner
+// and d but no rumor (no id is computed over such a created_at) — a
 // first version as a final entry kept (and persisted) under the real owner until its expiration, a later version
 // leaving the ask as it was — and a status with that reason parses. Attack: an owner sending such asks with fresh d
 // values grows nothing the rig does not forget at their expirations.
@@ -38,7 +39,7 @@ func TestRigCreatedAtRange(t *testing.T) {
 	}
 	p := ask(1<<53, strings.Repeat("4d", 32))
 	st := one(rig.Ask(p, now))
-	if st.State != Refused || st.Reason != ReasonCreatedAtRange || st.E != p.ID || st.D != strings.Repeat("4d", 32) {
+	if st.State != Refused || st.Reason != ReasonCreatedAtRange || st.E != "" || st.D != strings.Repeat("4d", 32) {
 		t.Fatal(st)
 	}
 	if e, ok := rig.Get(owner, st.D); !ok || e.Owner != owner || e.State != Refused {
@@ -52,8 +53,18 @@ func TestRigCreatedAtRange(t *testing.T) {
 	}
 	// The status a conforming rig sends parses.
 	sr := st.Rumor(owner, 1)
-	if ps, err := ParseStatus(&sr); err != nil || ps.Reason != ReasonCreatedAtRange {
+	if ps, err := ParseStatus(&sr); err != nil || ps.Reason != ReasonCreatedAtRange || ps.E != "" || evt.Count(&sr, "e") != 0 {
 		t.Fatal(ps, err)
+	}
+	// Attack: a created-at-range refusal naming a rumor, and any other status naming none, are malformed.
+	withE := Status{D: st.D, E: strings.Repeat("ab", 32), State: Refused, Reason: ReasonCreatedAtRange}.Rumor(owner, 1)
+	noE := Status{D: st.D, State: Refused, Reason: ReasonInvalidTag}.Rumor(owner, 1)
+	twoE := Status{D: st.D, E: strings.Repeat("ab", 32), State: Refused, Reason: ReasonInvalidTag}.Rumor(owner, 1)
+	twoE.Tags = append(twoE.Tags, []string{"e", strings.Repeat("cd", 32)})
+	for _, bad := range []*nip01.Event{&withE, &noE, &twoE} {
+		if _, err := ParseStatus(bad); err == nil {
+			t.Fatal("status e rule", bad.Tags)
+		}
 	}
 	// A later version of a running ask: refused, the ask runs as it was.
 	q := ask(uint64(now+2), strings.Repeat("5e", 32))
@@ -62,7 +73,7 @@ func TestRigCreatedAtRange(t *testing.T) {
 	}
 	q2 := ask(1<<53, strings.Repeat("5e", 32), []string{"want", "13z00"})
 	st = one(rig.Ask(q2, now+3))
-	if st.State != Refused || st.Reason != ReasonCreatedAtRange || st.E != q2.ID {
+	if st.State != Refused || st.Reason != ReasonCreatedAtRange || st.E != "" {
 		t.Fatal(st)
 	}
 	if h := rig.Head(); h == nil || h.Version.ID != q.ID || h.Want != nil {

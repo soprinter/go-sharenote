@@ -8,6 +8,32 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R2 fixes: strict reading of events, rumors and protojson (p3/fix2-events, 2026-11-18)
+
+- New `snp01.ReadEvent` (`internal/evt.Read`): SNP-01 §Reading an event — keys exact and once (only `id pubkey
+  created_at kind tags content sig`; `id`/`sig` optional, `""` read as absent), integer literals only, kind ≤ 65535,
+  tags an array of arrays of strings (an empty tag allowed), lowercase hex, nesting ≤ 64. `ErrMalformedEvent`, or
+  `ErrCreatedAtRange` for a well-formed event past 2^53 − 1 (CreatedAt saturated past 2^64 − 1, no id computed)
+  (P3F2-1, P3R2-PAR-01, ATT-03, PAR-02). `internal/strictjson` holds the JSON layer.
+- **Breaking** `snp08.UnwrapWith` reads the seal and the rumor strictly (nmilat's `nip59.Unwrap` with a strict
+  opener): a malformed seal is `ErrSeal`, a malformed rumor `ErrRumor`; a rumor past 2^53 − 1 (to and past 2^64) is
+  returned without an id for the rig to refuse.
+- **Breaking** `snp08`: a `created-at-range` refusal names no rumor — `ParseAsk` sets no `ID`, `Status.Rumor` writes
+  no `e`, and `ParseStatus` requires `e` exactly on every other status (P3R2-PAR-02).
+- **Breaking** `internal/pjson` (SNP-01 §Reading JSON + SNP-03 §Encoding) for NspTerms and BlockReport content: every
+  number an integer literal, a 32-bit integer canonical (number or exact string), a 64-bit integer an exact decimal
+  string, bytes canonical padded standard base64, enums by name only (a number is malformed) (P3R2-ATT-05).
+- **Breaking** `snp07.DecodeReportContent` / `VerifyBlockReport`: report content read as above; unknown keys are
+  ignored outside `receipt` and make the report invalid inside it; `SubmitReceipt.tag` (field 3, `""` =
+  `snp07-receipt-v1`): any other tag is `ErrReceiptVersion` (`unknown-version`) in `VerifyReceipt` and in reports
+  (P3R2-EXT-01).
+- **Breaking** `snp07`: `ParseFeatureList` reads `WorkRequest.features` per element (no split, no trim, first 32
+  elements); `Stream.Requested` / `Stream.Features()`: `Template.features` only on the first `Full`, a subset of the
+  request, else `ErrFeatures` (a delivery error: reopen) (P3R2-EXT-02).
+- Vectors: `snp01-events.json` `event_read` (67 cases), `snp08-asks.json` created_at bound at 2^53 + 1, 2^63 + 5,
+  2^64 with no `e`, `snp03-nsp.json` number/bytes/enum forms, `snp07.json` `reports` content rows (+ `unknown_version`
+  output), `decode` rows with `requested`, `negotiation` row `feature-list`, `descriptors.json` (SubmitReceipt.tag).
+
 ### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
 
 - **Breaking** `snp03`: an unknown top-level key of `NspTerms` is ignored, kept in `NSP.Unknowns` for display, never

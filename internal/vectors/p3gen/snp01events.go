@@ -21,7 +21,11 @@ func snp01EventsFile() *file {
 	f := &file{snp: "SNP-01 (P3)", about: "NIP-01 event ids (SNP-01 §Event ids): events whose content or tag values hold " +
 		"control characters, U+007F, U+2028, HTML characters, non-ASCII text, a surrogate pair and unpaired surrogates, " +
 		"each as JSON text (event_json) with the id a reader computes, its serialization, and whether it verifies; " +
-		"events signed over another serialization (control characters verbatim, a surrogate kept escaped) do not."}
+		"events signed over another serialization (control characters verbatim, a surrogate kept escaped) do not. " +
+		"event_read (SNP-01 §Reading an event): event texts every reader classifies alike — malformed (keys in another case, " +
+		"twice or unknown; numbers with a fraction, exponent, sign or leading zero; kind past 65535; tags null or missing; " +
+		"upper-case hex), created-at-range (created_at at or past 2^53, up to and past 2^64: no id computed), or ok with " +
+		"the id, the content read and whether it verifies (empty tags included)."}
 	pk := pub(aliceSK)
 	// ser writes the NIP-01 serialization by the rule, from the decoded strings.
 	esc := func(s string) string {
@@ -123,6 +127,7 @@ func snp01EventsFile() *file {
 	// A surrogate pair escape is one character: the same id as the character itself.
 	ev = sign(mk("😀", nil), aliceSK)
 	add("a surrogate pair escape: the character it encodes", strings.ReplaceAll(text(ev), "😀", `😀`), &ev, true)
+	eventReadCases(f)
 	return f
 }
 

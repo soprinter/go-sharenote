@@ -28,6 +28,9 @@ var (
 	ErrReceiptKey   = errors.New("snp07: the announcer's newest version at received_at (of any service) does not list receipt_pubkey")
 	ErrReceiptOther = errors.New("snp07: the receipt names another submission")
 	ErrReceiptTime  = errors.New("snp07: the receipt's received_at lies outside the client's send-to-answer window")
+	// ErrReceiptVersion is a receipt whose tag names an encoding this reader does not know (unknown-version): a
+	// receipt of a newer version, neither valid nor forged to this reader.
+	ErrReceiptVersion = errors.New("snp07: receipt signed under an encoding tag this reader does not know (unknown-version)")
 )
 
 // ReceiptSlack is how far a receipt's received_at may lie outside the client's own send-to-answer window, in ms,
@@ -196,10 +199,14 @@ func ReceiptKeyListed(versions []AnnouncedVersion, announcer, k [32]byte, receiv
 	return false
 }
 
-// VerifyReceipt checks that a receipt is valid (SNP-07 §Receipts): the body has its canonical encoding, the key is
+// VerifyReceipt checks that a receipt is valid (SNP-07 §Receipts): its tag is "" or snp07-receipt-v1 (any other tag is
+// a newer encoding this reader does not know: ErrReceiptVersion, checked first), the body has its canonical encoding, the key is
 // listed (ReceiptKeyListed — checked first, it costs no signature check) and sig verifies under receipt_pubkey over
 // the canonical encoding.
 func VerifyReceipt(r *snp07v1.SubmitReceipt, versions []AnnouncedVersion) error {
+	if t := r.GetTag(); t != "" && t != ReceiptTag {
+		return ErrReceiptVersion
+	}
 	b := r.GetBody()
 	d, err := ReceiptDigest(b)
 	if err != nil {

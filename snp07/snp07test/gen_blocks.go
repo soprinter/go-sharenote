@@ -340,6 +340,7 @@ func genReceipts(b *builder) {
 	win("received_at = answered + 2 s + 1 ms: counts as missing", ReceivedAt-2100, ReceivedAt-2001, "receipt-time")
 
 	genReports(b, fx, blk, honest, keys)
+	genReportContent(b, fx, blk, honest, keys)
 }
 
 func reportEvent(r *snp07v1.SubmitReceipt, parent []byte, aux []*snp07v1.ChainHeader, claims map[types.ChainID]string, signer *crypto.PrivateKey, f func(*nip01.Event)) json.RawMessage {

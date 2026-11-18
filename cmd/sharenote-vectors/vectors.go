@@ -713,6 +713,19 @@ func snp07File(b []byte) (obj, error) { return snp07test.Run(b) }
 
 // ---------------------------------------------------------------------------------------------------- snp08
 
+// rumorText is a rumor the harness reads as a rig does after UnwrapWith: under SNP-01 §Reading an event
+// (snp01.ReadEvent), a created_at past 2^53 − 1 kept (saturated past 2^64 − 1) for the SDK to refuse.
+type rumorText nip01.Event
+
+func (r *rumorText) UnmarshalJSON(b []byte) error {
+	ev, err := snp01.ReadEvent(b)
+	if err != nil && !errors.Is(err, snp01.ErrCreatedAtRange) {
+		return err
+	}
+	*r = rumorText(ev)
+	return nil
+}
+
 type rigFile struct {
 	Rig struct {
 		Owners     map[string]int
@@ -726,7 +739,7 @@ type rigFile struct {
 		Input struct {
 			Kind   string
 			Now    int64
-			Rumor  *nip01.Event
+			Rumor  *rumorText
 			Weight string
 			Owner  string
 			D      string
@@ -735,7 +748,10 @@ type rigFile struct {
 }
 
 func statusOut(s snp08.Status) obj {
-	m := obj{"d": s.D, "e": s.E, "state": string(s.State)}
+	m := obj{"d": s.D, "state": string(s.State)}
+	if s.E != "" { // a created-at-range refusal names no rumor
+		m["e"] = s.E
+	}
 	if s.G != "" {
 		m["g"] = s.G
 	}
@@ -774,7 +790,7 @@ func runRig(v rigFile) ([]any, error) {
 		var err error
 		switch in := s.Input; in.Kind {
 		case "ask":
-			got, err = rig.Ask(in.Rumor, in.Now)
+			got, err = rig.Ask((*nip01.Event)(in.Rumor), in.Now)
 		case "tick":
 			got, err = rig.Tick(in.Now)
 		case "mined":
