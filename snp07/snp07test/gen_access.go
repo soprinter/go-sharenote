@@ -437,6 +437,8 @@ func genAdjust(b *builder) {
 	reord := reorder(body)
 	add("fields out of number order (signed over): not canonical", adjustEvent(reord, ann, Hex(Operator), nil), reord, ann, "adjust-body")
 	add("kind 1, not 27235", adjustEvent(body, ann, Hex(Operator), func(e *nip01.Event) { e.Kind = 1 }), body, ann, "adjust-event")
+	// P3F11-2: sig is outside the id, so anyone can re-case it; SNP-01 reads only 128 lowercase hex.
+	add("the operator's adjustment with its sig in upper case", UpperSig(adjustEvent(body, ann, Hex(Operator), nil)), body, ann, "adjust-event")
 	// The signed change (P3R1-AUD-10): seconds = paid_until − previous_paid_until, negative for a decrease.
 	delta := func(name string, f func(*AdjustmentBodyJSON), err string) {
 		j := adjustBody(t0+1000, 5+snp07.AdjustmentHeadroom)

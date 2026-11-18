@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/pow"
 	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
@@ -415,7 +416,8 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 			return out, fmt.Errorf("%w: later_receipt: %w", ErrReport, err)
 		}
 	}
-	if err := ev.Verify(nip01.WithoutPowCheck()); err != nil {
+	// SNP-01's signed-event check (P3F11-2): id, pubkey and sig in lowercase hex, so a re-cased copy is no report.
+	if err := evt.CheckSigned(ev); err != nil {
 		return out, fmt.Errorf("%w: %v", ErrReport, err)
 	}
 	// The headers and the proofs of work.
