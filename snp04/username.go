@@ -76,11 +76,11 @@ func ParseUsername(s string) (Username, error) {
 		u.Kind, u.Key = IdentityKey, k
 		return u, nil
 	}
-	if local, domain, ok := strings.Cut(id, "@"); ok && isNIP05Local(strings.ToLower(local)) {
-		if !snp03.IsDomain(strings.ToLower(domain)) {
+	if local, domain, ok := strings.Cut(id, "@"); ok && isNIP05Local(asciiLower(local)) {
+		if !snp03.IsDomain(asciiLower(domain)) {
 			return Username{}, ErrBadUsername
 		}
-		u.Kind, u.Name = IdentityNIP05, strings.ToLower(local)+"@"+strings.ToLower(domain)
+		u.Kind, u.Name = IdentityNIP05, asciiLower(local)+"@"+asciiLower(domain)
 		return u, nil
 	}
 	if m := schemeRE.FindString(id); m != "" {
@@ -106,7 +106,7 @@ func parseKey(s string) (string, bool) {
 		k, err := nip19.ParsePublicKey(s)
 		return k, err == nil
 	}
-	if len(s) == 64 && strings.ToLower(s) == s {
+	if len(s) == 64 && asciiLower(s) == s {
 		k, err := nip19.ParsePublicKey(s)
 		return k, err == nil
 	}
@@ -188,4 +188,16 @@ func ParseOptions(password string, known ...string) ([]Option, error) {
 		}
 	}
 	return out, nil
+}
+
+// asciiLower lowers A-Z only: no Unicode case folding, so the Kelvin sign U+212A never becomes "k" and a non-ASCII
+// local part never matches the NIP-05 row (every SDK lowers the same bytes).
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }

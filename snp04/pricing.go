@@ -105,14 +105,14 @@ func (o *Offer) PerNote() bool { return o.Pricing.Case() == PricingPerNote && o.
 func (o *Offer) W() *big.Int { return o.Min.Weight() }
 
 // Period returns the bounds [start, end) of the offer's period k (SNP-04 §Per note): start = created_at + k·period,
-// end = start + period, the last cut at closes. ok is false for a non-per_note offer, or a period that starts at or
-// after closes or past 2^53 − 1.
+// end = start + period, the last cut at closes. ok is false for a non-per_note offer, an offer created after
+// 2^53 − 1, or a period that starts at or after closes or past 2^53 − 1.
 func (o *Offer) Period(k uint64) (start, end uint64, ok bool) {
 	if o.Pricing.Case() != PricingPerNote {
 		return 0, 0, false
 	}
 	p := o.Pricing.Period
-	if k > (MaxNumber-o.CreatedAt)/p {
+	if o.CreatedAt > MaxNumber || k > (MaxNumber-o.CreatedAt)/p {
 		return 0, 0, false
 	}
 	start = o.CreatedAt + k*p
@@ -129,7 +129,7 @@ func (o *Offer) Period(k uint64) (start, end uint64, ok bool) {
 // PeriodOf returns the index of the period holding a note created at t; ok is false when no period holds it
 // (before the offer's created_at, at or after closes, or not per_note).
 func (o *Offer) PeriodOf(t uint64) (k uint64, ok bool) {
-	if o.Pricing.Case() != PricingPerNote || t < o.CreatedAt {
+	if o.Pricing.Case() != PricingPerNote || t < o.CreatedAt || o.CreatedAt > MaxNumber {
 		return 0, false
 	}
 	k = (t - o.CreatedAt) / o.Pricing.Period

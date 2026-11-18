@@ -33,7 +33,8 @@ func TestParseUsername(t *testing.T) {
 		{"rig 7/a.B_c-9", IdentityRig, "rig 7", "a.B_c-9"},
 		{strings.ToUpper(key), IdentityRig, strings.ToUpper(key), ""}, // not lowercase hex: a worker name
 		{"npub1notakey", IdentityRig, "npub1notakey", ""},
-		{" " + key, IdentityRig, " " + key, ""}, // spaces are not stripped: not a key, so a worker name
+		{"K@Example.com", IdentityNIP05, "k@example.com", ""}, // ASCII lowering only
+		{" " + key, IdentityRig, " " + key, ""},               // spaces are not stripped: not a key, so a worker name
 		{key + " ", IdentityRig, key + " ", ""},
 		{"x/" + strings.Repeat("w", 64), IdentityRig, "x", strings.Repeat("w", 64)},
 		{strings.Repeat("é", 160), IdentityRig, strings.Repeat("é", 160), ""}, // 320 bytes
@@ -49,6 +50,7 @@ func TestParseUsername(t *testing.T) {
 		"", "/asic1", "alice@example.com/", "alice@example.com/a/b", "alice@example.com/a b", "alice@example.com/" + strings.Repeat("w", 65),
 		"alice@localhost", "alice@-bad.com", "alice@", "ln:", "ln:alice", "ln:Alice@example.com", "ln:alice@@example.com",
 		"btc:bc1qxyz", "x:", "a-very-long-scheme-name:x", "rig:7", "rig@", "a@b@c", "alice@ex ample.com",
+		"\u212Aelvin@example.com", "alice@example.co\u212A", "\u00c9mile@example.com", // PY-2: no Unicode folding
 		"rig\x00", "rig\t7", "rig‮7", "rig⁦", "‏rig", strings.Repeat("é", 161), string([]byte{0xff, 0xfe}),
 	} {
 		if _, err := ParseUsername(bad); !errors.Is(err, ErrBadUsername) {

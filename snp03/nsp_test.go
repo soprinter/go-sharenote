@@ -633,3 +633,29 @@ func FuzzStrictDecode(f *testing.F) {
 		}
 	})
 }
+
+// PY-1: content nested deeper than MaxDepth is not protojson this reader takes; at MaxDepth it is.
+func TestNSPDepth(t *testing.T) {
+	nested := func(depth int) string {
+		// The top object (1), groups (2), a group (3), then depth − 3 arrays in an unknown field of the group.
+		inner := strings.Repeat("[", depth-3) + strings.Repeat("]", depth-3)
+		g := edit(t, sampleTerms(), func(m map[string]any) {})
+		return strings.Replace(g, `"id":"scrypt-main"`, `"id":"scrypt-main","deep":`+inner, 1)
+	}
+	at := signContent(t, "main", nested(MaxDepth), 1)
+	n, err := ParseNSP(&at)
+	if err != nil || len(n.UsableGroups(DefaultReader())) != 1 {
+		t.Fatal(err)
+	}
+	past := at // the same tags: NSPEventContent refuses to derive them from content it cannot read
+	past.Content = nested(MaxDepth + 1)
+	if err := past.Sign(sk(nspSK)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseNSP(&past); !errors.Is(err, ErrContent) {
+		t.Fatal(err)
+	}
+	if _, err := parseJSON([]byte(strings.Repeat("[", 100000) + strings.Repeat("]", 100000))); err == nil {
+		t.Fatal("a 100 000-deep list")
+	}
+}

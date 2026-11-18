@@ -306,6 +306,17 @@ func snp03File() *file {
 	grpCase("group: the id repeated inside the version: unusable", func(m jm) {
 		m["groups"] = append(m["groups"].([]any), grp(m, "scrypt-main"))
 	}, "scrypt-main", false, nil, nil)
+	// PY-1: nesting at most snp03.MaxDepth (64) deep, the outermost object at depth 1; an unknown field of a group
+	// carries the nesting (the top object, groups and the group are depths 1 to 3).
+	deep := func(depth int) string {
+		inner := strings.Repeat("[", depth-3) + strings.Repeat("]", depth-3)
+		return strings.Replace(edited(none), `"id":"scrypt-main"`, `"id":"scrypt-main","deep":`+inner, 1)
+	}
+	at64 := nspAt("main", deep(64), created, nspSK)
+	f.add("content nested 64 deep, the most: valid", "nsp", obj{"event": at64}, obj{"valid": true, "usable": both})
+	at65 := at64
+	at65.Content = deep(65)
+	f.add("content nested 65 deep: invalid", "nsp", obj{"event": sign(at65, nspSK)}, obj{"valid": false, "usable": nil})
 	// Tags against content.
 	good := nspAt("main", edited(none), created, nspSK)
 	retag := func(name string, edit func(t [][]string) [][]string, valid bool) {
@@ -537,6 +548,15 @@ func snp04File() *file {
 	} {
 		f.add("period: "+c.name, "period_of", obj{"offer": hourlyOffer, "at": c.at}, obj{"period": c.k, "start": c.s, "end": c.e})
 	}
+	// PY-3: created_at past 2^53 − 1 has no period (MaxNumber − created_at must not wrap); at 2^53 − 1, period 0.
+	const max53 = uint64(1<<53 - 1)
+	offerAt := func(at uint64) nip01.Event {
+		return sign(nip01.Event{Kind: snp04.KindOffer, CreatedAt: at, Tags: [][]string{g, z, {"pricing", "per_note", "1000", "10000", "3600"}, ln, st, rl}}, issuerSK)
+	}
+	f.add("period: an offer created at 2^53: no period", "period_of", obj{"offer": offerAt(max53 + 1), "at": max53 + 1},
+		obj{"period": nil, "start": nil, "end": nil})
+	f.add("period: an offer created at 2^53 - 1: period 0 starts there", "period_of", obj{"offer": offerAt(max53), "at": max53},
+		obj{"period": 0, "start": max53, "end": max53 + 3600})
 	alice, bob, carol := pub(aliceSK), pub(bobSK), pub(carolSK)
 	w := snp01.MustParseZBit("20z00").Weight()
 	units := func(n int64) string { return new(big.Int).Mul(big.NewInt(n), w).String() }
@@ -586,6 +606,12 @@ func snp04File() *file {
 	user("ln:alice+tips@example.com/asic1", obj{"identity": "ln", "key": nil, "name": "alice+tips@example.com", "worker": "asic1"})
 	user("rig-7", obj{"identity": "rig", "key": nil, "name": "rig-7", "worker": ""})
 	user(strings.ToUpper(alice), obj{"identity": "rig", "key": nil, "name": strings.ToUpper(alice), "worker": ""})
+	user("K@EXAMPLE.COM", obj{"identity": "nip05", "key": nil, "name": "k@example.com", "worker": ""}) // ASCII lowering
+	// PY-2: no Unicode case folding — the Kelvin sign U+212A is not "k", a non-ASCII local part is not a NIP-05 name.
+	for _, in := range []string{"\u212Aelvin@example.com", "alice@example.co\u212A", "\u00c9mile@example.com"} {
+		user(in, obj{"error": snp04.CodeBadUsername, "identity": nil, "key": nil, "name": nil, "worker": nil})
+	}
+	user("\u212Aelvin", obj{"identity": "rig", "key": nil, "name": "\u212Aelvin", "worker": ""}) // no '@': a worker name
 	for _, in := range []string{"", "alice@example.com/a/b", "alice@example.com/", "alice@example.com/" + strings.Repeat("w", 65), "alice@localhost",
 		"ln:alice", "ln:Alice@example.com", "btc:bc1q", "rig:7", "a@b@c.com", "rig‮7", "rig\x007", strings.Repeat("a", 321)} {
 		user(in, bad)

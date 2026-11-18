@@ -22,13 +22,15 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - **Breaking** `snp03` Pay announcement: a `pay` method other than `lightning` is skipped, never refused; `onchain`
   is gone (G-4). `Pay.ID`, `Pay.Lightning`. `IsChainID` is `IsGenesisID`. Provider announcement: `payment` tags
   (`["payment","zap",<lightning address>,<wss>…]`, an unknown case kept and skipped; `Provider.Zap`, G-3).
-  `IsLightningAddress`, `IsDomain`. A `pay` destination carrying a secret (a wallet connection in any case, a
+  `IsLightningAddress`, `IsDomain`. NspTerms content nested deeper than `snp03.MaxDepth` (64, the outermost object
+  at 1) is unparseable (PY-1). A `pay` destination carrying a secret (a wallet connection in any case, a
   `secret=` parameter) makes the Pay announcement invalid under any method, not only `lightning`.
 - **Breaking** `snp04` offer: `pricing` (`pot`, `per_note` with rate, cap and period, or an unknown case), `stratum`
   tags (url + rig key, at most 8, only without `target`/`via`); `reward` only with pricing pot, `method` only with
   pricing (any method name; `onchain` gone); per_note needs a stratum and exactly one method. `Offer.Pays`,
   `PerNote`, `W`, `Period`, `PeriodOf`, `IsPeriod`; `SpendCap`, `Spent`, `PartAmounts`, `LnGuestPay`;
-  `ParseUsername` (`bad-username`), `ParseOptions` (`bad-option`).
+  `ParseUsername` (`bad-username`; lowering is ASCII only, no Unicode case folding — PY-2), `ParseOptions`
+  (`bad-option`). An offer created after 2^53 − 1 has no period (PY-3).
 - **Breaking** `snp05` receipts are pot receipts or per_note parts (`period`, `part`, `final`, `cap_applied`, at most
   700 `n`): `NewPart`, `AuditPeriod` (cap_applied, order, amounts in list order, omission by the minter's claim),
   `Equivocates` for parts. Zaps: `CanonicalZapRequest`, `DescriptionHash`, `ZapRequest`, `ParseZapRequest`,

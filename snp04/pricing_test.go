@@ -173,6 +173,21 @@ func TestPeriods(t *testing.T) {
 	if _, _, ok := far.Period(1 << 62); ok {
 		t.Fatal("k overflow")
 	}
+	// PY-3: an offer created after 2^53 − 1 has no period (MaxNumber − created_at must not wrap to period 0).
+	late := perNoteOffer(t, MaxNumber+1, nil, 3600)
+	if _, _, ok := late.Period(0); ok {
+		t.Fatal("created after 2^53 - 1")
+	}
+	if _, ok := late.PeriodOf(MaxNumber + 1); ok {
+		t.Fatal("created after 2^53 - 1: PeriodOf")
+	}
+	last := perNoteOffer(t, MaxNumber, nil, 3600)
+	if s, _, ok := last.Period(0); !ok || s != MaxNumber {
+		t.Fatal("created at 2^53 - 1: period 0 starts there")
+	}
+	if _, _, ok := last.Period(1); ok {
+		t.Fatal("period 1 starts past 2^53 - 1")
+	}
 	pot := &Offer{Pricing: &Pricing{Name: PricingPot}}
 	if _, _, ok := pot.Period(0); ok {
 		t.Fatal("pot has no periods")

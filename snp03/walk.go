@@ -74,7 +74,7 @@ func (o *obj) MarshalJSON() ([]byte, error) { return json.Marshal(o.vals) }
 func parseJSON(raw []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	v, err := parseValue(d)
+	v, err := parseValue(d, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -84,10 +84,17 @@ func parseJSON(raw []byte) (any, error) {
 	return v, nil
 }
 
-func parseValue(d *json.Decoder) (any, error) {
+// MaxDepth is the deepest nesting of objects and arrays NspTerms content may have, the outermost object at depth 1:
+// deeper content is not protojson this reader takes (every SDK refuses it at the same depth).
+const MaxDepth = 64
+
+func parseValue(d *json.Decoder, depth int) (any, error) {
 	t, err := d.Token()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errJSON, err)
+	}
+	if delim, ok := t.(json.Delim); ok && (delim == '{' || delim == '[') && depth > MaxDepth {
+		return nil, fmt.Errorf("%w: nested deeper than %d", errJSON, MaxDepth)
 	}
 	switch t := t.(type) {
 	case json.Delim:
@@ -103,7 +110,7 @@ func parseValue(d *json.Decoder) (any, error) {
 				if _, dup := o.vals[k]; dup {
 					return nil, fmt.Errorf("%w: duplicate key %q", errJSON, k)
 				}
-				v, err := parseValue(d)
+				v, err := parseValue(d, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -117,7 +124,7 @@ func parseValue(d *json.Decoder) (any, error) {
 		case '[':
 			a := []any{}
 			for d.More() {
-				v, err := parseValue(d)
+				v, err := parseValue(d, depth+1)
 				if err != nil {
 					return nil, err
 				}
