@@ -15,7 +15,7 @@ func TestLightningDestination(t *testing.T) {
 		"alice@ln.example": true, "a.b-c_d+e@xn--bcher-kva.example": true,
 		lnurl("https://ln.example/.well-known/lnurlp/alice"): true, strings.ToLower(lnurl("https://ln.example/p?x=1")): true,
 		lnurl("https://192.0.2.1:8443/p"): true,
-		"alice@127.0.0.1": false, "alice@0x7f.1": false, "alice@1.2.3": false, "alice@4294967295": false, "alice@[::1]": false,
+		"alice@127.0.0.1":                 false, "alice@0x7f.1": false, "alice@1.2.3": false, "alice@4294967295": false, "alice@[::1]": false,
 		"alice@localhost": false, "alice@example.123": false, "alice@-a.com": false, "@example.com": false, "a b@example.com": false,
 		"a@b@example.com": false, "alice@EXAMPLE.com": false, "Alice@example.com": false, "https://ln.example/p": false,
 		lnurl("https://0x7f.1/p"): false, lnurl("http://ln.example/p"): false, lnurl("https://u@ln.example/p"): false,

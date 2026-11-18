@@ -8,6 +8,21 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R5 fixes: SNP-01/03/04/05/08/09 (p3/fix5-other, 2026-11-18)
+
+- `snp09.ReadAuth` / `ErrAuthRead` / `MaxAuth`: `Sharenote-Auth` is canonical padded base64 of at most 16 KiB read
+  with the strict event reader (`evt.ReadBase64`); `VerifyAuth` no longer calls nmilat's lenient `nip98.DecodeEvent`
+  (P3F5-1, P3R5-COR-01/ATT-02).
+- **Breaking** `snp05.CheckPayout` returns `*Payout{Spans, Refused}` and `CheckLnGuestPayout` `*LnPayout{Periods,
+  Refused}`: zap-level faults are the error, each tag otherwise settles or is refused (`TagUnknown`, `TagNotFinal`,
+  `TagRangeEnd`, `TagPaid`, `TagAmount`); `Ledger.Paid` / `LnLedger.Paid` mean "settled by a good tag";
+  `ParseLnPeriods` refuses period tags of two offers (P3F5-4, P3F5-5). Vectors carry `refused`.
+- `internal/hostrule`: SNP-03's host rule, now also for every relay (`evt.IsWSS`) and stratum URL (P3F4-11);
+  `snp03.IsLightningDestination` / `DecodeLNURL` (`internal/bech32`): a Pay `lightning` destination is a Lightning
+  address or an https LNURL under the host rule, else `ParsePay` refuses the announcement (P3F5-10).
+- `snp04.HelpPoolUsername` / `HelpNIP05Root` (pinned to SNP-04); `snp08.ErrRumorText`: `WrapWith` refuses a rumor
+  holding U+FFFD or invalid UTF-8 (P3R5-UX-L02, PAR-02).
+
 ### Changed — P3 R4 fixes: SNP-07 (p3/fix4-snp07, 2026-11-18)
 
 - **Breaking** a submission's bytes must be the canonical protobuf of the `BlockSubmission` they decode to (P3F4-1,

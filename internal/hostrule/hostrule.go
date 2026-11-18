@@ -148,7 +148,7 @@ func isCanonicalIPv6(h string) bool {
 	return err == nil && a.Is6() && !a.Is4In6() && a.Zone() == "" && a.String() == h
 }
 
-// IsPort: 1 to 65535 in decimal, no sign or leading zero.
+// IsPort reports a port: 1 to 65535 in decimal, no sign or leading zero.
 func IsPort(p string) bool {
 	if p == "" || len(p) > 5 || p[0] == '0' {
 		return false
