@@ -30,7 +30,7 @@ type obj = map[string]any
 // declaration order; nested messages and enums are listed after their parent, by full name. An enum is {"name",
 // "values": [[name, number]…]}; a service {"name", "methods": [{"name", "input", "output", "client_streaming",
 // "server_streaming"}]}.
-func All() obj {
+func All() map[string]any {
 	files := []any{}
 	for _, fd := range Files() {
 		msgs, enums := []any{}, []any{}
