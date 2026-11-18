@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"strings"
 	"testing"
 
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
@@ -92,57 +92,44 @@ func TestVectorOutcomes(t *testing.T) {
 				t.Fatal("no", k)
 			}
 			for i, r := range list(want, k) {
-				if g := list(got, k)[i].(map[string]any); g["valid"] != r.(map[string]any)["valid"] {
+				g, w := list(got, k)[i].(map[string]any), r.(map[string]any)
+				if legacyNSP(w) {
+					// An NSP announcement of the file predates NspTerms content: not valid now.
+					if g["valid"] != false {
+						t.Errorf("legacy NSP %v", g)
+					}
+					continue
+				}
+				if g["valid"] != w["valid"] {
 					t.Errorf("%v", g)
 				}
 			}
 		}
 	})
+	// The files' offers predate the pricing tag: the CLI reports them not valid and computes nothing over them (the
+	// packages' tests read the files migrated; the P3 vector files cover the current rules).
 	t.Run("snp04", func(t *testing.T) {
-		got, want := outcomes(t, filepath.Join(dir, "snp04.json")), expected(t, "snp04.json")
-		for i, r := range list(want, "invalid_offers") {
-			if g := list(got, "invalid_offers")[i].(map[string]any); g["rule"] != r.(map[string]any)["rule"] {
-				t.Errorf("%v", g)
-			}
+		if p3Layout(t, filepath.Join(dir, "snp04.json")) {
+			return
 		}
-		for i, r := range list(want, "not_answering") {
-			if g := list(got, "not_answering")[i].(map[string]any); g["fails"] != r.(map[string]any)["fails_check"] {
-				t.Errorf("%v", g)
-			}
-		}
-		amounts := want["split"].(map[string]any)["amounts"].(map[string]any)
-		for name, c := range want["contributions"].(map[string]any) {
-			id := c.(map[string]any)["identity"].(string)
-			if got["split"].(map[string]any)[id] != amounts[name] {
-				t.Errorf("%s: %v", name, got["split"])
-			}
+		got := outcomes(t, filepath.Join(dir, "snp04.json"))
+		if o := got["offer"].(map[string]any); o["valid"] != false || o["rule"] != "method with pricing only, one or more" {
+			t.Fatal(o)
 		}
 	})
 	t.Run("snp05", func(t *testing.T) {
-		got, want := outcomes(t, filepath.Join(dir, "snp05.json")), expected(t, "snp05.json")
-		for i, r := range list(want, "receipts") {
-			exp := []string{}
-			for _, e := range list(r.(map[string]any), "expect") {
-				exp = append(exp, e.(string))
-			}
-			sort.Strings(exp)
-			g := list(got, "receipts")[i].(map[string]any)
-			gs := []string{}
-			for _, e := range list(g, "findings") {
-				gs = append(gs, e.(string))
-			}
-			if !reflect.DeepEqual(gs, exp) {
-				t.Errorf("%v: %v", g["case"], gs)
-			}
+		if p3Layout(t, filepath.Join(dir, "snp05.json")) {
+			return
 		}
-		dr := want["destination_request"].(map[string]any)
-		for i, inv := range list(dr, "invoices") {
-			if g := list(got["destination_request"].(map[string]any), "invoices")[i].(map[string]any); g["pay"] != inv.(map[string]any)["pay"] {
-				t.Errorf("%v", g)
-			}
+		got := outcomes(t, filepath.Join(dir, "snp05.json"))
+		if got["offer_valid"] != false || got["receipts"] != nil {
+			t.Fatal(got)
 		}
 	})
 	t.Run("snp06", func(t *testing.T) {
+		if p3Layout(t, filepath.Join(dir, "snp06.json")) {
+			return
+		}
 		got, want := outcomes(t, filepath.Join(dir, "snp06.json")), expected(t, "snp06.json")
 		for i, r := range list(want, "rejected") {
 			if g := list(got, "rejected")[i].(map[string]any); g["check"] != r.(map[string]any)["check"] {
@@ -166,21 +153,13 @@ func TestVectorOutcomes(t *testing.T) {
 		}
 		same("decisions", func(w map[string]any) any { return w["expect"].(map[string]any)["action"] }, "action")
 		same("decisions", func(w map[string]any) any { return w["expect"].(map[string]any)["reason"] }, "reason")
-		same("quotes", func(w map[string]any) any { return w["expect"].(map[string]any)["pay"] }, "pay")
-		same("quotes", func(w map[string]any) any { return w["expect"].(map[string]any)["reason"] }, "reason")
 		same("statuses", func(w map[string]any) any { return w["valid"] }, "valid")
 		same("status_merge", func(w map[string]any) any { return w["expect"] }, "merged") // R5-D-11
 		same("status_split", func(w map[string]any) any { return w["expect"] }, "parts")  // R5-D-11
-		for _, sc := range []struct{ key, field string }{{"provider_script", "messages"}, {"customer_script", "result"}} {
-			steps := list(want[sc.key].(map[string]any), "steps")
-			if len(steps) == 0 || len(list(got, sc.key)) != len(steps) {
-				t.Fatal(sc.key)
-			}
-			for i, w := range steps {
-				g := list(got, sc.key)[i].(map[string]any)
-				if !reflect.DeepEqual(g[sc.field], w.(map[string]any)["expect"]) {
-					t.Errorf("%s %v: %v", sc.key, w.(map[string]any)["case"], g[sc.field])
-				}
+		// The file's quotes predate SNP-06's zap payment (they carry an invoice): those sections are null.
+		for _, k := range []string{"quotes", "provider_script", "customer_script"} {
+			if got[k] != nil {
+				t.Errorf("%s: %v", k, got[k])
 			}
 		}
 	})
@@ -291,9 +270,6 @@ func TestVectorOutcomes(t *testing.T) {
 		}
 		for _, c := range []sec{
 			{"snp03.json", "tag_edges", "", []string{"valid"}, []string{"valid"}},
-			{"snp04.json", "offer_edges", "", []string{"valid"}, []string{"valid"}},
-			{"snp05.json", "equivocation_pairs", "", []string{"equivocation", "cutoff"}, []string{"equivocation", "cutoff"}},
-			{"snp06.json", "provider_invoices", "", []string{"expiry", "ok"}, []string{"expiry", "ok"}},
 			{"snp08.json", "ask_edges", "", []string{"valid"}, []string{"valid"}},
 			{"snp08.json", "report_requests", "", []string{"answer"}, []string{"expect"}},
 			{"snp08.json", "reports", "", []string{"valid"}, []string{"valid"}},
@@ -311,6 +287,12 @@ func TestVectorOutcomes(t *testing.T) {
 			}
 			for i := range ws {
 				g, w := gs[i].(map[string]any), ws[i].(map[string]any)
+				if legacyNSP(w) {
+					if g["valid"] != false {
+						t.Errorf("legacy NSP %v", g)
+					}
+					continue
+				}
 				for j := range c.got {
 					if !reflect.DeepEqual(g[c.got[j]], w[c.wanted[j]]) || g["case"] != w["case"] {
 						t.Errorf("%s %s %v: %s %v, want %v", c.file, c.key, w["case"], c.got[j], g[c.got[j]], w[c.wanted[j]])
@@ -318,26 +300,11 @@ func TestVectorOutcomes(t *testing.T) {
 				}
 			}
 		}
-		// equivocation_pairs: each receipt's findings at the latest cutoff.
-		got, want := outcomes(t, filepath.Join(dir, "snp05.json")), expected(t, "snp05.json")
-		for i, w := range list(want, "equivocation_pairs") {
-			g := list(got, "equivocation_pairs")[i].(map[string]any)
-			for j, exp := range list(w.(map[string]any), "expect") {
-				e := []string{}
-				for _, k := range exp.([]any) {
-					e = append(e, k.(string))
-				}
-				sort.Strings(e)
-				gk := []string{}
-				for _, k := range list(g, "findings")[j].([]any) {
-					gk = append(gk, k.(string))
-				}
-				if !reflect.DeepEqual(gk, e) {
-					t.Errorf("%v %d: %v, want %v", g["case"], j, gk, e)
-				}
-			}
-		}
 	})
+	// The P3 files: every case's outcome is exactly its expect.
+	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap"} {
+		t.Run(name, func(t *testing.T) { p3Compare(t, filepath.Join(vectors.P3Dir(), name+".json")) })
+	}
 	t.Run("unknown file", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "other.json")
 		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
@@ -347,4 +314,58 @@ func TestVectorOutcomes(t *testing.T) {
 			t.Fatal("unknown file accepted")
 		}
 	})
+}
+
+// legacyNSP reports an NSP announcement case of the snps file written before NSP terms became NspTerms protojson.
+func legacyNSP(w map[string]any) bool {
+	a, _ := w["announcement"].(map[string]any)
+	c, _ := a["content"].(string)
+	return a["kind"] == float64(31725) && !strings.HasPrefix(strings.TrimSpace(c), "{")
+}
+
+// p3Layout compares a snps file already in the P3 layout (snps ships the P3 files as its vectors) case by case and
+// reports true; false for a file in its older layout.
+func p3Layout(t *testing.T, path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isP3(b) {
+		return false
+	}
+	p3Compare(t, path)
+	return true
+}
+
+// p3Compare checks every case's outcome against its expect.
+func p3Compare(t *testing.T, path string) {
+	t.Helper()
+	var want map[string]any
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &want) != nil {
+		t.Fatal(err)
+	}
+	got := outcomes(t, path)
+	ws, gs := list(want, "cases"), list(got, "cases")
+	if len(ws) < 10 || len(gs) != len(ws) {
+		t.Fatalf("%d outcomes for %d cases", len(gs), len(ws))
+	}
+	for i, w := range ws {
+		g, w := gs[i].(map[string]any), w.(map[string]any)
+		out := map[string]any{}
+		for k, v := range g {
+			if k != "case" && k != "kind" {
+				out[k] = v
+			}
+		}
+		// Numbers decode as json.Number from the CLI and float64 from the file: compare their JSON.
+		a, _ := json.Marshal(out)
+		e, _ := json.Marshal(w["expect"])
+		var x, y any
+		_ = json.Unmarshal(a, &x)
+		_ = json.Unmarshal(e, &y)
+		if g["case"] != w["case"] || !reflect.DeepEqual(x, y) {
+			t.Errorf("%v:\n got %s\nwant %s", w["case"], a, e)
+		}
+	}
 }

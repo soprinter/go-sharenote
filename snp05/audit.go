@@ -15,15 +15,17 @@ type FindingKind string
 
 // The audit findings.
 const (
-	FalseReward  FindingKind = "provably false: reward"  // reward differs from the offer's
-	FalseAmounts FindingKind = "provably false: amounts" // pay amounts do not follow from the receipt's weights
-	FalseNotes   FindingKind = "provably false: notes"   // a listed note does not answer the offer, or a key is listed twice
-	FalsePay     FindingKind = "provably false: pay"     // pay weights or tie-breakers differ from the listed notes
-	Unverified   FindingKind = "unverified"              // a listed note is found nowhere
-	Omission     FindingKind = "omission"                // a note that answers the offer, on its relays before the cutoff, is not listed
-	Late         FindingKind = "late"                    // a note that answers the offer, not known on its relays before the cutoff, is not listed
-	Consistent   FindingKind = "consistent"              // no finding
-	Equivocation FindingKind = "equivocated"             // see Equivocates
+	FalseReward  FindingKind = "provably false: reward"      // reward differs from the offer's
+	FalseAmounts FindingKind = "provably false: amounts"     // pay amounts do not follow from the receipt's weights (or a part's notes in list order)
+	FalseCap     FindingKind = "provably false: cap_applied" // a part's cap_applied does not follow from the part before it
+	FalseOrder   FindingKind = "provably false: order"       // a part lists a note outside its period, out of order, or before an earlier part's
+	FalseNotes   FindingKind = "provably false: notes"       // a listed note does not answer the offer, or a key is listed twice
+	FalsePay     FindingKind = "provably false: pay"         // pay weights or tie-breakers differ from the listed notes
+	Unverified   FindingKind = "unverified"                  // a listed note is found nowhere
+	Omission     FindingKind = "omission"                    // a note that answers the offer, on its relays before the cutoff, is not listed
+	Late         FindingKind = "late"                        // a note that answers the offer, not known on its relays before the cutoff, is not listed
+	Consistent   FindingKind = "consistent"                  // no finding
+	Equivocation FindingKind = "equivocated"                 // see Equivocates
 )
 
 // Finding is one audit outcome; Key names the note for Omission, Late, FalseNotes and Unverified.
@@ -35,7 +37,7 @@ type Finding struct {
 // ProvablyFalse reports whether the finding proves the receipt false.
 func (f Finding) ProvablyFalse() bool {
 	switch f.Kind {
-	case FalseReward, FalseAmounts, FalseNotes, FalsePay:
+	case FalseReward, FalseAmounts, FalseNotes, FalsePay, FalseCap, FalseOrder:
 		return true
 	default:
 		return false
@@ -93,11 +95,15 @@ func (r *Report) keys(kind FindingKind) []snp01.Key {
 
 // Found is a note an auditor holds — from the offer's relays or from a worker — with, for an offer with via, the event
 // it is bound to, and Shown: the earliest time, Unix seconds, the auditor knows it was on one of the offer's relays (a
-// relay's OK when it was published there, or a fetch from there); nil when it does not know.
+// relay's OK when it was published there, or a fetch from there); nil when it does not know. For a per_note offer,
+// CreatedAt is the created_at of the kind:1723 event the issuer published the note in (nil when unknown), and Minted
+// is the auditor's own claim, as the note's minter, that it mined it on the issuer's stratum.
 type Found struct {
-	Record   []byte
-	ViaEvent *nip01.Event
-	Shown    *uint64
+	Record    []byte
+	ViaEvent  *nip01.Event
+	Shown     *uint64
+	CreatedAt *uint64
+	Minted    bool
 }
 
 type pooled struct {
@@ -124,7 +130,7 @@ func Audit(o *snp04.Offer, r *Receipt, found []Found) *Report {
 func AuditAt(o *snp04.Offer, r *Receipt, found []Found, cutoff uint64) *Report {
 	rep := &Report{}
 	add := func(k FindingKind, key snp01.Key) { rep.Findings = append(rep.Findings, Finding{Kind: k, Key: key}) }
-	if r.Reward.Amount.Cmp(o.Reward.Amount) != 0 || r.Reward.Unit != o.Reward.Unit {
+	if r.Reward == nil || o.Reward == nil || r.Reward.Amount.Cmp(o.Reward.Amount) != 0 || r.Reward.Unit != o.Reward.Unit {
 		add(FalseReward, snp01.Key{})
 	}
 	if !amountsFollow(r) {
@@ -197,6 +203,9 @@ func amountsFollow(r *Receipt) bool {
 	rs := make([]snp01.Recipient, len(r.Pays))
 	for i, p := range r.Pays {
 		rs[i] = snp01.Recipient{Weight: p.Weight, MinH: p.MinH}
+	}
+	if r.Reward == nil {
+		return false
 	}
 	want, err := snp01.Split(r.Reward.Amount, rs)
 	if err != nil {

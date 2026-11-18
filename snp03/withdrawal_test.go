@@ -2,6 +2,8 @@ package snp03
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -24,6 +26,12 @@ type withdrawalFile struct {
 	} `json:"expiration_edges"`
 }
 
+// legacyNSP reports an NSP announcement of the snps vector file written before SNP-03 terms became NspTerms
+// protojson: its content is not a JSON object.
+func legacyNSP(ev *nip01.Event) bool {
+	return ev.Kind == KindNSP && !strings.HasPrefix(strings.TrimSpace(ev.Content), "{")
+}
+
 // parseAny validates an announcement by its kind and returns its Expired method.
 func parseAny(ev *nip01.Event) (func(uint64) bool, error) {
 	switch ev.Kind {
@@ -31,6 +39,15 @@ func parseAny(ev *nip01.Event) (func(uint64) bool, error) {
 		p, err := ParseProvider(ev)
 		return p.Expired, err
 	case KindNSP:
+		if legacyNSP(ev) {
+			// The snps file's NSP announcements predate NspTerms content: not valid now; withdrawal and expiration
+			// are read from their tags alone.
+			if _, err := ParseNSP(ev); !errors.Is(err, ErrContent) && !errors.Is(err, ErrExpiration) {
+				return nil, fmt.Errorf("a legacy NSP announcement parsed: %v", err)
+			}
+			at, has, err := Expiration(ev)
+			return func(now uint64) bool { return has && now >= at }, err
+		}
 		n, err := ParseNSP(ev)
 		return n.Expired, err
 	default:
@@ -76,6 +93,7 @@ func TestWithdrawalVectors(t *testing.T) {
 
 func TestWithdrawalBuild(t *testing.T) {
 	v := load(t)
+	v.NSP = sampleNSPEvent(t, 1700000000)
 	n, _ := ParseNSP(&v.NSP)
 	other := Address{Kind: KindNSP, PubKey: n.PubKey, D: "other"}
 	w := Withdrawal{Addresses: []Address{n.Address(), other, n.Address()}, Content: "closed", CreatedAt: n.CreatedAt + 10}
@@ -136,10 +154,13 @@ func TestWithdrawalBuild(t *testing.T) {
 
 func TestExpirationRoundTrip(t *testing.T) {
 	v := load(t)
+	v.NSP = sampleNSPEvent(t, 1700000000)
 	n, _ := ParseNSP(&v.NSP)
-	n.Expiration, n.HasExpiration = n.CreatedAt+1000, true
-	ev, err := n.Build(sk(nspSK))
+	ev, err := NSPEvent(n.D, n.Terms(), n.CreatedAt, n.CreatedAt+1000, true)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if ev, err = sign(ev, sk(nspSK), ParseNSP); err != nil {
 		t.Fatal(err)
 	}
 	back, err := ParseNSP(&ev)

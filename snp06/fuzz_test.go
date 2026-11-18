@@ -16,7 +16,7 @@ func FuzzParse(f *testing.F) {
 		Services: map[string]Terms{"main": {Largest: map[string]snp01.ZBit{"sha256d": {Z: 24}}, Max: 100}}}
 	f.Fuzz(func(t *testing.T, a, b, c, d, e, g, h, i string) {
 		tags := [][]string{{a, b}, {c, d}, {e, g}, {h, i}, {"e", "e072ac44922b0d8da1a1b1d0bfeb1c94b5a7a0c41a9c13c93fe32fbc4bd4b0c7"},
-			{"g", "sha256d"}, {"identity", "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"}, {"invoice", "lnbc10n1x"}}
+			{"g", "sha256d"}, {"identity", "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"}, {"amount", "1000"}}
 		for _, kind := range []int{KindOrder, KindQuote, KindStatus} {
 			r := nip01.Event{Kind: kind, Tags: tags, PubKey: cfg.PubKey}
 			_ = Decide(cfg, false, &r, 1731000000, 0)

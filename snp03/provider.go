@@ -34,11 +34,43 @@ type Provider struct {
 	Horizon    uint64
 	HasHorizon bool
 	Prices     []Price
-	Content    string
-	CreatedAt  uint64
+	// Payment are the `payment` tags in order of preference: where orders are paid (SNP-03 §Provider).
+	Payment   []ProviderPayment
+	Content   string
+	CreatedAt uint64
 	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
 	Expiration    uint64
 	HasExpiration bool
+}
+
+// ProviderPayment is a provider's `payment` tag: the tag form of an NSP's PaymentMethod. Case is its second element;
+// v1 knows "zap", with Address a Lightning address and Relays the wss:// relays its receipts go to. A tag of
+// another case is kept with Rest its remaining elements, and a payer skips it.
+type ProviderPayment struct {
+	Case    string
+	Address string
+	Relays  []string
+	Rest    []string
+}
+
+// Known reports whether the payment's case is one this reader knows (v1: zap).
+func (p ProviderPayment) Known() bool { return p.Case == PaymentZap }
+
+// PaymentZap is the zap case of a payment method.
+const PaymentZap = "zap"
+
+// ErrPayment is a malformed `payment` tag.
+var ErrPayment = &Error{Rule: "payment tags"}
+
+// Zap returns the first payment entry whose case the payer knows (v1: zap): where an order is paid. ok is false
+// when there is none; orders are then paid at the provider key's lightning Pay announcement.
+func (p *Provider) Zap() (ProviderPayment, bool) {
+	for _, pm := range p.Payment {
+		if pm.Known() {
+			return pm, true
+		}
+	}
+	return ProviderPayment{}, false
 }
 
 // Address returns the announcement's address, 31724:<pubkey>:<d>.
@@ -47,7 +79,7 @@ func (p *Provider) Address() Address { return Address{Kind: KindProvider, PubKey
 // DefaultHorizon is a provider's horizon when its announcement has none: one day.
 const DefaultHorizon = 86400
 
-// Event returns the unsigned announcement: tags d, g…, max, horizon when set, price…, expiration.
+// Event returns the unsigned announcement: tags d, g…, max, horizon when set, price…, payment…, expiration.
 func (p *Provider) Event() nip01.Event {
 	tags := [][]string{{"d", p.D}}
 	for _, m := range p.Mined {
@@ -59,6 +91,15 @@ func (p *Provider) Event() nip01.Event {
 	}
 	for _, pr := range p.Prices {
 		tags = append(tags, []string{"price", pr.Amount, pr.Unit, pr.Algorithm, pr.ZBit.String()})
+	}
+	for _, pm := range p.Payment {
+		t := []string{"payment", pm.Case}
+		if pm.Known() {
+			t = append(append(t, pm.Address), pm.Relays...)
+		} else {
+			t = append(t, pm.Rest...)
+		}
+		tags = append(tags, t)
 	}
 	tags = expirationTag(tags, p.Expiration, p.HasExpiration)
 	return nip01.Event{Kind: KindProvider, CreatedAt: p.CreatedAt, Tags: tags, Content: p.Content}
@@ -99,7 +140,8 @@ func (p *Provider) PriceIn(algorithm string) (Price, bool) {
 // g (a registry id and a Z-bit, at most one per algorithm), exactly one max (a number from 1 to 2^53 − 1), at most one
 // horizon (a number from 1 to 2^53 − 1; DefaultHorizon when absent), and price tags (an amount — a decimal without
 // sign or leading zeros, unbounded —, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm
-// listed in g, and at most one expiration.
+// listed in g, payment tags (a zap: a Lightning address and at most 8 wss:// relays; another case is kept and
+// skipped by payers), and at most one expiration.
 func ParseProvider(ev *nip01.Event) (Provider, error) {
 	d, err := checkHead(ev, KindProvider)
 	if err != nil {
@@ -168,5 +210,31 @@ func ParseProvider(ev *nip01.Event) (Provider, error) {
 		}
 		p.Prices = append(p.Prices, Price{Amount: t[1], Unit: t[2], Algorithm: t[3], ZBit: z})
 	}
+	for _, t := range evt.All(ev, "payment") {
+		pm, err := parsePayment(t)
+		if err != nil {
+			return Provider{}, err
+		}
+		p.Payment = append(p.Payment, pm)
+	}
 	return p, nil
+}
+
+// parsePayment reads a `payment` tag: ["payment", "zap", <lightning address>, <wss url>…] with at most MaxRelays
+// relays, or a case this reader does not know (kept, any elements).
+func parsePayment(t []string) (ProviderPayment, error) {
+	if len(t) < 2 || t[1] == "" {
+		return ProviderPayment{}, fail(ErrPayment, "%v", t)
+	}
+	if t[1] != PaymentZap {
+		return ProviderPayment{Case: t[1], Rest: append([]string{}, t[2:]...)}, nil
+	}
+	if len(t) < 3 || !IsLightningAddress(t[2]) {
+		return ProviderPayment{}, fail(ErrPayment, "%v: not a Lightning address", t)
+	}
+	relays := append([]string{}, t[3:]...)
+	if err := CheckRelays(relays); err != nil {
+		return ProviderPayment{}, fail(ErrPayment, "%v: %v", t, err)
+	}
+	return ProviderPayment{Case: PaymentZap, Address: t[2], Relays: relays}, nil
 }

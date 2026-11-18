@@ -1,68 +1,187 @@
 package snp03
 
 import (
+	"net/url"
 	"slices"
+	"sort"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
-// MaxFeePPM is one million parts per million: the whole reward.
+// MaxFeePPM is one million parts per million: the whole coinbase value.
 const MaxFeePPM = 1_000_000
 
-// NSP is a kind:31725 announcement (SNP-03 §NSP).
+// MaxGroupID is the longest group id, in bytes.
+const MaxGroupID = 64
+
+// The `m` tag values: the pricing cases of SNP-03 §NSP.
+const (
+	ModelFeeOnly = "fee-only"
+	ModelHourly  = "hourly"
+)
+
+// The NSP rules a version breaks outside every group, which make it invalid (SNP-03 §Versions).
+var (
+	ErrContent = &Error{Rule: "content is NspTerms in protojson"}
+	ErrNSPTags = &Error{Rule: "c, g and m tags are the sets the content gives"}
+	ErrGroups  = &Error{Rule: "one or more groups"}
+)
+
+// NSP is a kind:31725 announcement (SNP-03 §NSP): one version of an NSP's terms. Its content is read strictly by
+// scope: an unknown inside NspTerms itself makes the version invalid; one inside a group, a payment entry or info is
+// kept (Group.Unknowns, Payment.Unknowns) for AutoAcceptable and never breaks the version.
 type NSP struct {
-	PubKey     string
-	D          string
-	Chains     []string // genesis block ids
-	Algorithms []string // SNP-02 algorithms
-	URL        string
-	FeePPM     uint64 // 0 when HasFee is false: no fee
-	HasFee     bool
-	Content    string
-	CreatedAt  uint64
+	ID        string
+	PubKey    string
+	D         string
+	CreatedAt uint64
 	// Expiration is when the announcement expires (SNP-03 §Common rules), when HasExpiration.
 	Expiration    uint64
 	HasExpiration bool
+	// Chains, Algorithms and Models are the c, g and m tags, in tag order.
+	Chains, Algorithms, Models []string
+	// Groups are the content's groups in order, each as read (a malformed one has Err set and Proto nil).
+	Groups []Group
+	// Payment are the content's payment entries in order.
+	Payment []Payment
+	// Info is the content's info (nil when absent); its unknowns are ignored.
+	Info *snp03v1.Info
+	// RequiredCapabilities and Capabilities are the announcement's top-level lists.
+	RequiredCapabilities []string
+	Capabilities         []string
+	Content              string
 }
 
-// Event returns the unsigned announcement: tags d, c…, g…, url, fee, expiration.
-func (n *NSP) Event() nip01.Event {
-	tags := [][]string{{"d", n.D}}
-	for _, c := range n.Chains {
-		tags = append(tags, []string{"c", c})
+// Group is one group of an NSP version as read.
+type Group struct {
+	// ID is the group's id as the content gives it ("" when absent or not a string).
+	ID string
+	// Proto is the decoded group; nil when it did not decode (Err).
+	Proto *snp03v1.Group
+	// Unknowns are the fields, enum values and oneof cases inside the group the reader lacks, by path relative to
+	// the group.
+	Unknowns []Unknown
+	// Err is why the group did not decode: it is unusable.
+	Err error
+}
+
+// Payment is one entry of an NSP's payment list as read.
+type Payment struct {
+	Proto    *snp03v1.PaymentMethod
+	Unknowns []Unknown
+	// JSON is the entry as canonical JSON: an entry with an unknown case is identified by it.
+	JSON string
+}
+
+// Case returns the entry's case: "zap", or for a case the reader does not know, its JSON key (the unknown).
+func (p *Payment) Case() string {
+	if p.Proto.GetZap() != nil {
+		return "zap"
 	}
-	for _, g := range n.Algorithms {
-		tags = append(tags, []string{"g", g})
+	if len(p.Unknowns) > 0 {
+		return p.Unknowns[0].Path
 	}
-	tags = append(tags, []string{"url", n.URL})
-	if n.HasFee {
-		tags = append(tags, []string{"fee", formatUint(n.FeePPM)})
-	}
-	tags = expirationTag(tags, n.Expiration, n.HasExpiration)
-	return nip01.Event{Kind: KindNSP, CreatedAt: n.CreatedAt, Tags: tags, Content: n.Content}
+	return ""
 }
 
-// Build signs the announcement and checks it validates.
-func (n *NSP) Build(secretKey string) (nip01.Event, error) {
-	return sign(n.Event(), secretKey, ParseNSP)
-}
-
-// Serves reports whether the NSP announces templates for chain in algorithm.
-func (n *NSP) Serves(chain, algorithm string) bool {
-	return slices.Contains(n.Chains, chain) && slices.Contains(n.Algorithms, algorithm)
-}
-
-// Expired reports whether the announcement is expired at now.
-func (n *NSP) Expired(now uint64) bool { return expired(n.Expiration, n.HasExpiration, now) }
+// Known reports whether the entry's case is one the reader knows (v1: zap).
+func (p *Payment) Known() bool { return p.Proto.GetZap() != nil }
 
 // Address returns the service's address `31725:<pubkey>:<d>`.
 func (n *NSP) Address() Address { return Address{Kind: KindNSP, PubKey: n.PubKey, D: n.D} }
 
-// ParseNSP validates a kind:31725 event: a valid signature, exactly one d, one or more c (64 lowercase hex), one or
-// more g (an SNP-02 algorithm), exactly one https url, and at most one fee (decimal parts per million, at most one
-// million), and at most one expiration.
+// Expired reports whether the announcement is expired at now.
+func (n *NSP) Expired(now uint64) bool { return expired(n.Expiration, n.HasExpiration, now) }
+
+// Group returns the group with id, and whether this version has it. A group id repeated within one version is
+// unusable (Usable); Group returns the first.
+func (n *NSP) Group(id string) (*Group, bool) {
+	for i := range n.Groups {
+		if n.Groups[i].ID == id {
+			return &n.Groups[i], true
+		}
+	}
+	return nil, false
+}
+
+// GroupIDs returns the ids of the version's groups, in order.
+func (n *NSP) GroupIDs() []string {
+	out := make([]string, len(n.Groups))
+	for i, g := range n.Groups {
+		out[i] = g.ID
+	}
+	return out
+}
+
+// Terms returns the version's terms as one NspTerms: the decoded groups and payment entries (unknowns dropped, a
+// malformed group left out), info and the top-level lists.
+func (n *NSP) Terms() *snp03v1.NspTerms {
+	t := &snp03v1.NspTerms{Info: n.Info, RequiredCapabilities: n.RequiredCapabilities, Capabilities: n.Capabilities}
+	for _, g := range n.Groups {
+		if g.Proto != nil {
+			t.Groups = append(t.Groups, g.Proto)
+		}
+	}
+	for _, p := range n.Payment {
+		t.Payment = append(t.Payment, p.Proto)
+	}
+	return t
+}
+
+// NSPEvent returns the unsigned kind:31725 event of terms at d: content the protojson of terms (MarshalTerms), tags
+// d, then c, g and m as TagSets gives them, then the expiration when has.
+func NSPEvent(d string, terms *snp03v1.NspTerms, createdAt uint64, expiration uint64, has bool) (nip01.Event, error) {
+	content, err := MarshalTerms(terms)
+	if err != nil {
+		return nip01.Event{}, err
+	}
+	return NSPEventContent(d, content, createdAt, expiration, has)
+}
+
+// NSPEventContent is NSPEvent for content already in JSON (which may carry what this reader does not know): the c,
+// g and m tags are derived from it.
+func NSPEventContent(d, content string, createdAt uint64, expiration uint64, has bool) (nip01.Event, error) {
+	v, err := parseJSON([]byte(content))
+	if err != nil {
+		return nip01.Event{}, err
+	}
+	top, ok := v.(*obj)
+	if !ok {
+		return nip01.Event{}, fail(ErrContent, "not an object")
+	}
+	c, g, m := tagSets(top)
+	tags := [][]string{{"d", d}}
+	for _, x := range c {
+		tags = append(tags, []string{"c", x})
+	}
+	for _, x := range g {
+		tags = append(tags, []string{"g", x})
+	}
+	for _, x := range m {
+		tags = append(tags, []string{"m", x})
+	}
+	tags = expirationTag(tags, expiration, has)
+	return nip01.Event{Kind: KindNSP, CreatedAt: createdAt, Tags: tags, Content: content}, nil
+}
+
+// BuildNSP signs NSPEvent and checks the result parses.
+func BuildNSP(secretKey, d string, terms *snp03v1.NspTerms, createdAt uint64) (nip01.Event, error) {
+	ev, err := NSPEvent(d, terms, createdAt, 0, false)
+	if err != nil {
+		return nip01.Event{}, err
+	}
+	return sign(ev, secretKey, ParseNSP)
+}
+
+// ParseNSP validates a kind:31725 event (SNP-03 §NSP): a valid signature, exactly one d, at most one expiration,
+// content an NspTerms in protojson with no unknown at its top level and one or more groups, and c, g, m tags each
+// value once and equal, as sets, to the chains (parent and aux), algorithms and known pricing cases of the content's
+// groups — m values this reader does not know are not compared, as a group whose pricing case it does not know adds
+// none. A rule broken inside one group does not fail the parse: that group is unusable (Usable).
 func ParseNSP(ev *nip01.Event) (NSP, error) {
 	d, err := checkHead(ev, KindNSP)
 	if err != nil {
@@ -72,41 +191,193 @@ func ParseNSP(ev *nip01.Event) (NSP, error) {
 	if err != nil {
 		return NSP{}, err
 	}
-	n := NSP{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
-	for _, t := range evt.All(ev, "c") {
-		if len(t) < 2 || !IsChainID(t[1]) || slices.Contains(n.Chains, t[1]) {
-			return NSP{}, fail(ErrChain, "%v", t)
-		}
-		n.Chains = append(n.Chains, t[1])
+	n := NSP{ID: ev.ID, PubKey: ev.PubKey, D: d, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp, Content: ev.Content}
+	v, err := parseJSON([]byte(ev.Content))
+	if err != nil {
+		return NSP{}, fail(ErrContent, "%v", err)
 	}
-	if len(n.Chains) == 0 {
-		return NSP{}, fail(ErrChain, "no c tag")
+	top, ok := v.(*obj)
+	if !ok {
+		return NSP{}, fail(ErrContent, "not an object")
 	}
-	for _, t := range evt.All(ev, "g") {
-		if len(t) < 2 || !snp02.IsAux(t[1]) || slices.Contains(n.Algorithms, t[1]) {
-			return NSP{}, fail(ErrG, "%v", t)
-		}
-		n.Algorithms = append(n.Algorithms, t[1])
-	}
-	if len(n.Algorithms) == 0 {
-		return NSP{}, fail(ErrG, "no g tag")
-	}
-	if n.URL, err = one(ev, "url", ErrURL, evt.IsHTTPS); err != nil {
+	if err := n.readContent(top); err != nil {
 		return NSP{}, err
 	}
-	switch fees := evt.All(ev, "fee"); len(fees) {
-	case 0:
-	case 1:
-		v, ok := uint64(0), len(fees[0]) >= 2
-		if ok {
-			v, ok = evt.ParseDecimal(fees[0][1])
+	if len(n.Groups) == 0 {
+		return NSP{}, fail(ErrGroups, "no group")
+	}
+	for _, spec := range []struct {
+		name string
+		dst  *[]string
+	}{{"c", &n.Chains}, {"g", &n.Algorithms}, {"m", &n.Models}} {
+		for _, t := range evt.All(ev, spec.name) {
+			if len(t) < 2 || slices.Contains(*spec.dst, t[1]) {
+				return NSP{}, fail(ErrNSPTags, "%v", t)
+			}
+			*spec.dst = append(*spec.dst, t[1])
 		}
-		if !ok || v > MaxFeePPM {
-			return NSP{}, fail(ErrFee, "%v", fees[0])
-		}
-		n.FeePPM, n.HasFee = v, true
-	default:
-		return NSP{}, fail(ErrFee, "%d fee tags", len(fees))
+	}
+	c, g, m := tagSets(top)
+	knownModels := slices.DeleteFunc(slices.Clone(n.Models), func(s string) bool { return s != ModelFeeOnly && s != ModelHourly })
+	if !sameSet(n.Chains, c) || !sameSet(n.Algorithms, g) || !sameSet(knownModels, m) {
+		return NSP{}, fail(ErrNSPTags, "tags c%v g%v m%v, content gives c%v g%v m%v", n.Chains, n.Algorithms, n.Models, c, g, m)
 	}
 	return n, nil
+}
+
+// topKeys are NspTerms' fields: any other top-level key is an unknown in NspTerms itself.
+var topKeys = []string{"groups", "payment", "info", "required_capabilities", "capabilities"}
+
+func (n *NSP) readContent(top *obj) error {
+	for _, k := range top.keys {
+		if !slices.Contains(topKeys, k) {
+			return fail(ErrContent, "unknown field %q in NspTerms", k)
+		}
+	}
+	lists := &obj{vals: map[string]any{}}
+	for _, k := range []string{"required_capabilities", "capabilities"} {
+		if v, ok := top.vals[k]; ok {
+			lists.keys = append(lists.keys, k)
+			lists.vals[k] = v
+		}
+	}
+	var t snp03v1.NspTerms
+	if _, err := strictDecodeValue(lists, &t); err != nil {
+		return fail(ErrContent, "%v", err)
+	}
+	n.RequiredCapabilities, n.Capabilities = t.RequiredCapabilities, t.Capabilities
+	if v := top.vals["info"]; v != nil {
+		info := &snp03v1.Info{}
+		if _, err := strictDecodeValue(v, info); err != nil {
+			return fail(ErrContent, "info: %v", err)
+		}
+		n.Info = info
+	}
+	if v, ok := top.vals["payment"]; ok && v != nil {
+		entries, ok := v.([]any)
+		if !ok {
+			return fail(ErrContent, "payment is not a list")
+		}
+		for i, e := range entries {
+			p := Payment{Proto: &snp03v1.PaymentMethod{}, JSON: canonicalJSON(e)}
+			u, err := strictDecodeValue(e, p.Proto)
+			if err != nil {
+				return fail(ErrContent, "payment[%d]: %v", i, err)
+			}
+			p.Unknowns = u
+			n.Payment = append(n.Payment, p)
+		}
+	}
+	if v, ok := top.vals["groups"]; ok && v != nil {
+		gs, ok := v.([]any)
+		if !ok {
+			return fail(ErrContent, "groups is not a list")
+		}
+		for _, e := range gs {
+			g := Group{}
+			if o, ok := e.(*obj); ok {
+				g.ID, _ = o.vals["id"].(string)
+			}
+			pg := &snp03v1.Group{}
+			u, err := strictDecodeValue(e, pg)
+			if err != nil {
+				g.Err = err
+			} else {
+				g.Proto, g.Unknowns = pg, u
+			}
+			n.Groups = append(n.Groups, g)
+		}
+	}
+	return nil
+}
+
+// strictDecodeValue is strictDecode of an already parsed value.
+func strictDecodeValue(v any, m proto.Message) ([]Unknown, error) {
+	return strictDecode([]byte(canonicalJSON(v)), m)
+}
+
+// tagSets returns the c, g and m values a content gives, each sorted and once: every group's parent and aux chains
+// and its algorithm, read as strings wherever they are strings (a malformed group included), and the known pricing
+// cases of groups whose model is service.
+func tagSets(top *obj) (c, g, m []string) {
+	gs, _ := top.vals["groups"].([]any)
+	add := func(s *[]string, v any) {
+		if x, ok := v.(string); ok && !slices.Contains(*s, x) {
+			*s = append(*s, x)
+		}
+	}
+	for _, e := range gs {
+		o, ok := e.(*obj)
+		if !ok {
+			continue
+		}
+		add(&c, o.vals["parent"])
+		if aux, ok := o.vals["aux"].([]any); ok {
+			for _, a := range aux {
+				add(&c, a)
+			}
+		}
+		add(&g, o.vals["algorithm"])
+		if svc, ok := o.vals["service"].(*obj); ok {
+			if _, ok := svc.vals["fee_only"]; ok {
+				add(&m, ModelFeeOnly)
+			}
+			if _, ok := svc.vals["hourly"]; ok {
+				add(&m, ModelHourly)
+			}
+		}
+	}
+	sort.Strings(c)
+	sort.Strings(g)
+	sort.Strings(m)
+	return c, g, m
+}
+
+// sameSet compares two lists of distinct values as sets.
+func sameSet(a, b []string) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	sort.Strings(x)
+	sort.Strings(y)
+	return slices.Equal(x, y)
+}
+
+var marshalOpts = protojson.MarshalOptions{UseProtoNames: true}
+
+// MarshalTerms encodes terms as SNP-03 §Encoding prescribes: protojson with proto field names, enums by name,
+// 64-bit integers as decimal strings, bytes in standard base64. The output is compact; its key order is protojson's.
+func MarshalTerms(terms *snp03v1.NspTerms) (string, error) {
+	b, err := marshalOpts.Marshal(terms)
+	if err != nil {
+		return "", err
+	}
+	// protojson's output is not byte-stable across versions; re-encode through the JSON reader for a stable form.
+	v, err := parseJSON(b)
+	if err != nil {
+		return "", err
+	}
+	return canonicalJSON(v), nil
+}
+
+// IsGroupID reports whether s is a group id: 1 to 64 bytes of [a-z0-9._-].
+func IsGroupID(s string) bool {
+	if len(s) == 0 || len(s) > MaxGroupID {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// IsEndpointURL reports whether s is an endpoint url: https, a host, no user info, path, query or fragment.
+func IsEndpointURL(s string) bool {
+	if !evt.IsHTTPS(s) {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
+		u.Fragment == "" && !u.ForceQuery && u.Opaque == ""
 }

@@ -1046,10 +1046,10 @@
    "kind": "provider"
   },
   {
-   "case": "NSP fee 1000000",
+   "case": "NSP ppm 1000000, the most",
    "event": {
     "kind": 31725,
-    "id": "50626cd5c21f127e2fbd70d199a66a4308eb4de23e8cfcb3e72f4599bc2b202e",
+    "id": "64073448398ea308d9722835c9f059d32f9e26c94044d16aec111d21fbbecdb5",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1059,31 +1059,27 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "1000000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "a249fd9472bfbc20940faf6f49b41b8b0212a026d76165c57e372fef2e0af6beac29ef456028bec40bbec1e23f53fedf44e4b9beae6f1dd152da9a46de67dc7c"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":1000000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "6ef854ad378276a5caf4bb5a406b15cabc9cf5f481da49052b503d5e31a7d5f025ebb8235b9109a80e49e00cb604da61840e96d5de8037d64ca2a8c2340d57c1"
    },
    "kind": "nsp"
   },
   {
-   "case": "NSP fee 1000001",
+   "case": "NSP ppm 1000001: its group unusable",
    "event": {
     "kind": 31725,
-    "id": "d1019d38ee3303313f6174bfea3b349ac2d46be9afdf166fbed9ef9683839299",
+    "id": "2d29cccdecd478ea157c6bb71ba3d61b9d452f856bfd10bfc1d184a6351c79f1",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1093,23 +1089,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "1000001"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "2027c97228f6c514d89b5496d30eeb6123814d8d25ac531db4c45e18fbe17feded7ed9d2e20e2322ab73539e8245cea413209ef13ff14fb3598b86a749c8d340"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":1000001,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d3b35627663443a7d250a759127befbd7ba8396d2a33d25d42df8de2fc2493a46ab2ac878e91c8c88158ed576ff51f7e4420897505b1470ee201875a57d17016"
    },
    "kind": "nsp"
   },
@@ -1139,7 +1131,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1149,23 +1141,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: deletion with a bad signature",
    "deletions": [
@@ -1190,7 +1178,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1200,23 +1188,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: kind 1 naming the address",
    "deletions": [
@@ -1241,7 +1225,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1251,23 +1235,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: a tag with a relay hint",
    "deletions": [
@@ -1293,7 +1273,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1303,23 +1283,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: a tag with the pubkey in uppercase",
    "deletions": [
@@ -1344,7 +1320,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1354,23 +1330,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: a tag with the kind written 031725",
    "deletions": [
@@ -1395,7 +1367,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1405,23 +1377,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: a tag without a value",
    "deletions": [
@@ -1445,7 +1413,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1455,23 +1423,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: A tag (uppercase name)",
    "deletions": [
@@ -1496,7 +1460,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1506,23 +1470,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: deletion far in the future",
    "deletions": [
@@ -1547,7 +1507,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1557,23 +1517,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: deletion one second before the version",
    "deletions": [
@@ -1598,7 +1554,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8",
+    "id": "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1608,23 +1564,19 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "10000"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "b142379edae1da0d9c0ede0485dd01db8519de2d288431adae06365fd31bc2a489b2e3b6d6f3fdd61610db0307d2ad69f32ddbc82289dd14927ddc91342aba2f"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d304c51fc49a5aa99f4526f8c31bcc9631c83f0336b1a3f45b6c56e30409db4ecb0aecba3ae95e8270e4674a2a56b5f0d7f98fe2a9ee0462157d571d1093ad79"
    },
    "case": "withdrawal: another key's deletion, then the author's",
    "deletions": [
@@ -1707,7 +1659,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "87a9c65d9b4c4255d0b84ffc04d4754c68a16e5ae1dc16803f4b47e1ee1a45a0",
+    "id": "efe130671a2c2f9ca341f116fa01860f3a832a0492b5d7097745c0c2f458b6fb",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1717,23 +1669,23 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
+      "m",
+      "fee-only"
      ],
      [
       "expiration",
       "0"
      ]
     ],
-    "content": "",
-    "sig": "6d20bce229c2aaf08711f723d4d69f0b3e3f89dcbd6e3c1ae788404cec10b7be5b30fb61fe22b17a92d093dbd4054dc1d92c944d4ae21061a45a2f4b5be0f752"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "084113ea6ae80aabc6aaa970575066ddcbfaf82c20f627077b2ab51dc56ed977e49eea3f66ced6b7ffcc6bbba3d058b2b2376c92e8bab66f45e76daca6838d2e"
    },
    "case": "withdrawal: expiration 0",
    "deletions": null,
@@ -1743,7 +1695,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "84500e92c054a063c873d4d142f7b39a45990bb68b68be6c32c80a08572cdeac",
+    "id": "bfb2afd6c75df614fcf44592f89c8c3406a82775a9bc421e98f3d9308126800b",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1753,23 +1705,23 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
+      "m",
+      "fee-only"
      ],
      [
       "expiration",
       "9007199254740991"
      ]
     ],
-    "content": "",
-    "sig": "93140c00e5a760ff65cf001dc6cf3e349ef8f49e7bd39801e803940e1d97a82e54ba93c255b35ed34e3b3cc82000b2061ec837644affbafacc037255aad1ac97"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "f0db2f48172a6552ea3d7a95884bb50988cc39b70f114e2f88551f70e8b096585711cb24126aabb9d6e8e0cfcf2908c712582b7f9c6ba6d7147ac39840bf469e"
    },
    "case": "withdrawal: expiration 2^53 - 1, now 2^53 - 2",
    "deletions": null,
@@ -1779,7 +1731,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "ad2c19eec3c80481597951f26637ec2a7597933e91d99dc4472a2a246f9cf596",
+    "id": "fb0595d37448ea2dd5a36fb5c3cdc4f3f4b74018df3980cd3ee6e72106e16efb",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1789,23 +1741,23 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
+      "m",
+      "fee-only"
      ],
      [
       "expiration",
       "01731000100"
      ]
     ],
-    "content": "",
-    "sig": "c3fd635b43cb1fca03f5f7d1cdf3aec403979f1991981c9f533f739ad68506abd57692522e4a5b72eef7b226223681a6b616d015cb82e867f48ad16e80dcebac"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "c50cf6d8fb2fe91a244e866f2ac0c4416db6a3cad60b20bab9ddd5169c85a5563e3bfa33f0d0d18d413460b3ffb2b3b355110a109af029253403f2e28d67005f"
    },
    "case": "withdrawal: expiration with a leading zero: broken, not live",
    "deletions": null,
@@ -1815,7 +1767,7 @@
   {
    "announcement": {
     "kind": 31725,
-    "id": "0eb9c52cdc6ee898136f998f58545d4a65553e916560d718a05ae27fdf5534e1",
+    "id": "9f39ab509c327e1daa589b1ab22fe04b2f5677438905d494d32d8db8fbdda5d3",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -1825,23 +1777,23 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
+      "m",
+      "fee-only"
      ],
      [
       "expiration",
       "9007199254740992"
      ]
     ],
-    "content": "",
-    "sig": "ba41595eba40a72a1304824e35b762214f59d3be88eec87f2621da15dc68ae0376029aa1dc841296870e67b0d72eb9bf3e9d6234e334be534400a4768f6d8f01"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":10000,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "b6147d1d3f330874c02f2b46ee643606960f647d8a02d82992c235e281366d09144e4bc3438b532a9b90805d6d7bee369b9039ccbdd9cadab2b5162478c521fa"
    },
    "case": "withdrawal: expiration 2^53: broken, not live",
    "deletions": null,
@@ -1874,7 +1826,7 @@
    "case": "deletion: another key's address, another kind, a malformed one and an e tag",
    "event": {
     "kind": 5,
-    "id": "10ce04e41a6b4cb39940082fb9d3900c6c702f04de20973cac7908979a111ba1",
+    "id": "422d93dd9bdad20f0a8824a9907040ad5c65f77070bc712a7261302c2513a30c",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000010,
     "tags": [
@@ -1892,7 +1844,7 @@
      ],
      [
       "e",
-      "557dec0b075787659c5e28b374b1ffdb2743b531451d9c8b1e079435bc717de8"
+      "6fc0c0bcf356441ae1b86c8dc697267438de579a7e2abad52c7ac2a3ecf92a9d"
      ],
      [
       "a",
@@ -1904,7 +1856,7 @@
      ]
     ],
     "content": "",
-    "sig": "fec85182d465b77650d03078f2b2d37b12a6a1805cbc3067b106273514895d3acb93b793ca6632ed803f59fd11dc72bc6587fd9677d47bc17246f1ed21f932cf"
+    "sig": "db60716c61cc0692d24deaf96966e0a26d739ee0e1ea00c73bf01bf36affbbc16e11cd8139f5f9a122edfd60a1dd8505776b35d34f278a72ff76dca2c10d3876"
    },
    "kind": "deletion"
   },
@@ -4301,10 +4253,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: LNBC10N1 in upper case",
+   "case": "quote: 1000 msat, the cap",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -4350,7 +4301,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "52494c3cce093667f42df5f87b6974a0b410d456d888f7e04c4140fd758f820e",
+    "id": "e830e5be8f81120845e02f5dab7d3ec290b7d225eb3ca8b7298e554a466ee04b",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -4359,8 +4310,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "LNBC10N1PNJEAKQPP5QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQSP5QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQXQZJCQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ6SCHPR"
+      "amount",
+      "1000"
      ],
      [
       "expiration",
@@ -4401,10 +4352,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: lnbc10n1, 1 sat",
+   "case": "quote: 1001 msat, a msat over the cap",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -4450,7 +4400,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "e633820fa685d351fd309787d91cf40d5651658eb7100d00d993b97c4769cf91",
+    "id": "4f8deacb93691b013c36c057fbe777f2e1711b5fbe8c5a769f51aad7abb1aa7e",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -4459,8 +4409,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq6schpr"
+      "amount",
+      "1001"
      ],
      [
       "expiration",
@@ -4501,10 +4451,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: lnbc1u1, 100 sat: over the cap",
+   "case": "quote: 1 msat",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -4550,7 +4499,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "27537048cd1c049080053b716c965dd9cea71dee745cbdd8f6b45f09c4780d53",
+    "id": "9cefa0010da724f40932e95b45c0a6cffb8753182fed3e99da4371ad34c5cfb6",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -4559,8 +4508,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lnbc1u1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqw3ex3d"
+      "amount",
+      "1"
      ],
      [
       "expiration",
@@ -4601,10 +4550,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: lnbc10000p1, 1000 msat",
+   "case": "quote: 0 msat: not a quote",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -4650,7 +4598,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "d4fc44c4dbf16bb6ff8f45dd6cdd3d6111f666bdcb5089500d9de8dabaa80fd3",
+    "id": "44b3a45d36d5545164c1421fff447699191ee5a6c35439e3ac2c52548aaf82f5",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -4659,8 +4607,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lnbc10000p1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq5c5hdd"
+      "amount",
+      "0"
      ],
      [
       "expiration",
@@ -4701,10 +4649,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: lnbc10001p1, not a whole msat",
+   "case": "quote: an amount with a leading zero",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -4750,7 +4697,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "aa49967a1bd09848f8f0c08e0dce6f3375d7e4b7698401bdc7635a8d1b7fb8e8",
+    "id": "760d6ef1058578ef1a152d8dbf5999be6e1fbaa6ffaedcf47ea727f5d2aa7426",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -4759,8 +4706,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lnbc10001p1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqcmr2qr"
+      "amount",
+      "01000"
      ],
      [
       "expiration",
@@ -4801,10 +4748,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: lnbc0n1, a zero amount",
+   "case": "quote: an amount -0",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -4850,7 +4796,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "53bc22db968fd82f12340d340dd160b8a4aa00d73bddbca3ce73e4331cf07beb",
+    "id": "ec93bf4ac094a995d356c493f6951a5a032faf0121b86d15b3f44de71cf4508a",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -4859,8 +4805,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lnbc0n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqtpgkqt"
+      "amount",
+      "-0"
      ],
      [
       "expiration",
@@ -4901,10 +4847,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: lnbc1x1, an unknown multiplier",
+   "case": "quote: an amount in exponent form",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -4950,7 +4895,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "82b608eb3cf8ceac7fc769a86e74917d8646e06cd592c29fbbaa8d682d3327bf",
+    "id": "014d214201150638bcc67fe9907ba7b4f55584ad9b8d2ba5447e56d5295f7451",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -4959,8 +4904,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lnbc1x1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqjm3d02"
+      "amount",
+      "1e3"
      ],
      [
       "expiration",
@@ -5001,10 +4946,9 @@
     "content": "",
     "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
    },
-   "case": "quote: lntbs10n1 on signet",
+   "case": "quote: an amount of 30 digits: over the cap",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lntbs",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -5050,7 +4994,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "9acd14fe8086de33765473b6cadee6255a4ecbbb42bf13bab07946ebbd4b26ee",
+    "id": "8290270633f73ccc1cf1bf93ee3a96af3d2104a0780709b4a90978094a5c6b72",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -5059,908 +5003,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lntbs10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqrhyaxp"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: lntbs10n1 under lntb",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lntb",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "9acd14fe8086de33765473b6cadee6255a4ecbbb42bf13bab07946ebbd4b26ee",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lntbs10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqrhyaxp"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: an invoice expiring with the quote",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "e633820fa685d351fd309787d91cf40d5651658eb7100d00d993b97c4769cf91",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq6schpr"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: an invoice expiring a second after the quote",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "efd744ec405c5b30c151e36bf4c1d71c0d730893dad4b4338e0d485575d32efc",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjeqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc2cngs"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: an invoice without x: 3600 s, after the quote",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "c77d14c01b1730bc3197b1d930a70168d0fcf79e856982adcfca28220a7c31d5",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzzlcwf"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: an invoice without x, timestamped 3000 s earlier",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "43debf33a51f67e74e7fb02db2a35ed0a9af59cf2843b2605c082ad99fd9a6c3",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lnbc10n1pnje6cgpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqmtrd9d"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: an invoice with x 0, expiring at its timestamp",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "8c08859d5a1feabbc2436cf0abaa777390a7406084dc44d5edd19d2ea6ff7035",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq2t3j3c"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: an invoice with a 35-bit timestamp past 2^32",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "fae40fd9e223f2e86c0669df583dbab00feb76b368d59979270b93464cac0827",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lnbc10n1gqqqqqqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqeg96wk"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: an invoice cut before its signature",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "728a502445b6b0b2df587bcbd06fb68b87204ee7c10a61102ae8754e7c603a87",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
-     ],
-     [
-      "expiration",
-      "1731000600"
-     ]
-    ],
-    "content": ""
-   }
-  },
-  {
-   "announcement": {
-    "kind": 31724,
-    "id": "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "main"
-     ],
-     [
-      "g",
-      "sha256d",
-      "24z00"
-     ],
-     [
-      "max",
-      "100"
-     ],
-     [
-      "price",
-      "1",
-      "sat",
-      "sha256d",
-      "16z00"
-     ]
-    ],
-    "content": "",
-    "sig": "3646f571974d537577d929f4fb31b7ce7291eec82e19ea4ca34bf930deb4eca24f8a61634c947d36a229bf6a5d81d6d58c41d7d9b83e7bfaa79d410688e99ce1"
-   },
-   "case": "quote: a lightning: URI, not a BOLT11 invoice",
-   "kind": "order_quote",
-   "margin": 60,
-   "network": "lnbc",
-   "now": 1731000000,
-   "order": {
-    "kind": 1724,
-    "id": "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "a",
-      "31724:ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7:main"
-     ],
-     [
-      "e",
-      "9770faa5fcc4728b85b6345f2e2ecf0f238dc92b64c471e566b52b429f3f2e63"
-     ],
-     [
-      "g",
-      "sha256d"
-     ],
-     [
-      "z",
-      "12z00"
-     ],
-     [
-      "identity",
-      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
-     ],
-     [
-      "b",
-      "abababababababababababababababababababababababababababababababab"
-     ],
-     [
-      "count",
-      "3"
-     ],
-     [
-      "expiration",
-      "1731003600"
-     ]
-    ],
-    "content": ""
-   },
-   "paid_before": false,
-   "quote": {
-    "kind": 1725,
-    "id": "20d698a92a3fd4e0f5912aa483b17aa7adc1c628f1042c5bcf1005c105c96cc8",
-    "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "e",
-      "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
-     ],
-     [
-      "invoice",
-      "lightning:lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq6schpr"
+      "amount",
+      "999999999999999999999999999999"
      ],
      [
       "expiration",
@@ -6004,7 +5048,6 @@
    "case": "quote: expiration with a leading zero",
    "kind": "order_quote",
    "margin": 60,
-   "network": "lnbc",
    "now": 1731000000,
    "order": {
     "kind": 1724,
@@ -6050,7 +5093,7 @@
    "paid_before": false,
    "quote": {
     "kind": 1725,
-    "id": "4115bc505839d852fe6b628a889c9957a473aec816bee8650d92e61d530348f0",
+    "id": "558e7f3ccc6601d7eab47f5fb2ca4811b2d96858c3f1bf487678ef4a34a1959e",
     "pubkey": "ab9bff441ca232e62f6efea11d971b239b895e5c1b5c6fcb218552fdba7e17c7",
     "created_at": 1731000000,
     "tags": [
@@ -6059,8 +5102,8 @@
       "e072ac44922b4dacc37b7d2165dfad19c304e2022cbbda9ab68a785c07c907d7"
      ],
      [
-      "invoice",
-      "lnbc10n1pnjeakqpp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsp5qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq6schpr"
+      "amount",
+      "1000"
      ],
      [
       "expiration",
@@ -8778,62 +7821,6 @@
    }
   },
   {
-   "case": "invoice lnbc2220n on lnbc",
-   "hrp": "lnbc2220n",
-   "kind": "invoice",
-   "network": "lnbc",
-   "owed_msat": 222000
-  },
-  {
-   "case": "invoice lntb2220n on lntb",
-   "hrp": "lntb2220n",
-   "kind": "invoice",
-   "network": "lntb",
-   "owed_msat": 222000
-  },
-  {
-   "case": "invoice lntb2220n on lnbc",
-   "hrp": "lntb2220n",
-   "kind": "invoice",
-   "network": "lnbc",
-   "owed_msat": 222000
-  },
-  {
-   "case": "invoice lnbcrt2220n on lnbc",
-   "hrp": "lnbcrt2220n",
-   "kind": "invoice",
-   "network": "lnbc",
-   "owed_msat": 222000
-  },
-  {
-   "case": "invoice lnbcrt2220n on lnbcrt",
-   "hrp": "lnbcrt2220n",
-   "kind": "invoice",
-   "network": "lnbcrt",
-   "owed_msat": 222000
-  },
-  {
-   "case": "invoice lnbc2221n on lnbc",
-   "hrp": "lnbc2221n",
-   "kind": "invoice",
-   "network": "lnbc",
-   "owed_msat": 222000
-  },
-  {
-   "case": "invoice lnbc on lnbc",
-   "hrp": "lnbc",
-   "kind": "invoice",
-   "network": "lnbc",
-   "owed_msat": 222000
-  },
-  {
-   "case": "invoice lnbc22200000001p on lnbc",
-   "hrp": "lnbc22200000001p",
-   "kind": "invoice",
-   "network": "lnbc",
-   "owed_msat": 222000
-  },
-  {
    "bits": 545259519,
    "case": "block Z-bit for bits 207fffff, wanted 20z00",
    "kind": "block_zbit",
@@ -9721,10 +8708,10 @@
    "kind": "provider"
   },
   {
-   "case": "NSP fee 0",
+   "case": "NSP ppm 0",
    "event": {
     "kind": 31725,
-    "id": "f63340dc7534001cecec7b5efe6c73362118567926ba21b17415dda9047095f6",
+    "id": "16b21e3365f5461be889917fbd53cbe62105e5bbd787e4f9b7500bcc5ce5eabf",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -9734,31 +8721,27 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "0"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "27b1c8497129f34cb0a422007d4dfc9f162fb1ced324831e43eac52b186b6a94efabe4834dd254428c20f86ae8759dabad060bbab569a62b4e3164c8e57c6a70"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":0,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "a57c051dcd30692e1e8c72575dfb2b1ca2e03775a4fab0e6888706d966e29d847a64686f29773027d8293ff1b77b5319f8fa39f809aad3777a6e6bf0e4314a53"
    },
    "kind": "nsp"
   },
   {
-   "case": "NSP fee 010",
+   "case": "NSP ppm 1",
    "event": {
     "kind": 31725,
-    "id": "def4ed57d16239f0f5207b2d23ab482a126fc84f0da37a83b53fc544f7661abb",
+    "id": "2e35148b6530fbfb843436d494070b0859925a110f903898bc8bd8fe232ca678",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -9768,31 +8751,27 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "010"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "3b2b839645fb12e2e25cb3991f90a3508aa645a62bbaf6742fa4c3e3fd636e41128c6d96b0c74bcfaa6a10fc1f3c57840b79f4ba3fe870456b608ae316dc1aad"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":1,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "ae3ef8072f781d6a6c37b0bd2aa04f977d4ab6aaa4da78c7ae3cba20cc4b7bd18480d7c670d1169fd800ab5be14aa31324a5709585d0b1f51fc427c349f4dee2"
    },
    "kind": "nsp"
   },
   {
-   "case": "NSP fee -0",
+   "case": "NSP ppm 010",
    "event": {
     "kind": 31725,
-    "id": "d2bc228dd9530671fd91d20c2dc8307c97ef260790514b8dc22047fc89107421",
+    "id": "f33d5013b666bf29236376263e2ecbb875bd9a4f1bead326e4b8a0683b9268bc",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -9802,31 +8781,27 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "-0"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "ac5eb12f5e80eed47a4c9190ffe925c5743d8af8f07b8591817faf14a24ecf00d1daa84109eed5d94cf684e1eb1f9156fce33ee401c71884ded6337ef9c5c9fd"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":010,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "b2fa34e3faa6b5b95d30b0ec2d7b71c58a35627462ee5522be23e02da5d77e038c70db7b6ad21ba76f290ff816761df9b6e19be7f4003b3817d2413f6a251e5c"
    },
    "kind": "nsp"
   },
   {
-   "case": "NSP fee 18446744073709551616",
+   "case": "NSP ppm -0",
    "event": {
     "kind": 31725,
-    "id": "f08c5b6ad643a2a5bea179845a6b2f0381e8c2437534ae1eb4767cfab757bad3",
+    "id": "e0827b6b4327a15ec18de9690ffa226101aa68f2f51e884356877bf59eb6cd8e",
     "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
     "created_at": 1731000000,
     "tags": [
@@ -9836,23 +8811,49 @@
      ],
      [
       "c",
-      "12a765e31ffd4059bada1e25190f6e98c99d9714d334efa41a195a7e7e04bfe2"
+      "flokicoin"
      ],
      [
       "g",
       "scrypt-aux"
      ],
      [
-      "url",
-      "https://nsp.example"
-     ],
-     [
-      "fee",
-      "18446744073709551616"
+      "m",
+      "fee-only"
      ]
     ],
-    "content": "",
-    "sig": "e2e01d5a7675ba6b62f393022704eae8bcdc0680d47d5b5985d67a411de433a406266143ebdb6f93ffeeb39a5ed8bab06d1210c908e62b02b8deaade1062b796"
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":-0,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "d216900da3b5be8bf7603e15966e10c7010f7c2f4de650d5897cd004cf84ecb4fa2ed6b180369b1900aea93221403084dbf5026037509035d62a62865a32d23a"
+   },
+   "kind": "nsp"
+  },
+  {
+   "case": "NSP ppm 18446744073709551616",
+   "event": {
+    "kind": 31725,
+    "id": "39d828185a733f4399ccc6b5bbec9b5444cfb9ff19f48ea63cc6a749a1190215",
+    "pubkey": "9115966d60c763ad5f770efc931943bf702aa982f8e0e2fefb0bf96a2f6381ee",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "d",
+      "main"
+     ],
+     [
+      "c",
+      "flokicoin"
+     ],
+     [
+      "g",
+      "scrypt-aux"
+     ],
+     [
+      "m",
+      "fee-only"
+     ]
+    ],
+    "content": "{\"groups\":[{\"algorithm\":\"scrypt-aux\",\"endpoints\":[{\"receipt_pubkey\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"url\":\"https://nsp.example.com\"}],\"id\":\"main\",\"parent\":\"flokicoin\",\"service\":{\"fee_only\":{},\"fees\":[{\"chain\":\"flokicoin\",\"ppm_fee\":{\"ppm\":18446744073709551616,\"script\":\"dqkUERERERERERERERERERERERERERGIrA==\"}}]}}]}",
+    "sig": "dc7684b7e0bc688d5da82c361caa5fce0705c1894713a0d8279a70762cb1624b80be38c489011d87de8a1d89da835d13d55b9038e7b574f859814ead2c7f7d86"
    },
    "kind": "nsp"
   },
@@ -10664,7 +9665,7 @@
    "case": "offer as built",
    "event": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10677,9 +9678,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -10687,7 +9696,7 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "kind": "offer"
   },
@@ -10695,7 +9704,7 @@
    "case": "offer closes 2^53 - 1",
    "event": {
     "kind": 1726,
-    "id": "29c4c0172d89daeae73a22a667e071bdf5dd1721344121b2a1145871eb74b037",
+    "id": "ebdda1d1c975cfb4b763c021e1de9c4a37f88e2efaea37352d31ac77a963bee1",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10708,9 +9717,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -10722,7 +9739,7 @@
      ]
     ],
     "content": "count words",
-    "sig": "cd97e1d92c3838a8004d8fe5e6a1b29c8b243d10709c7c497ecf58dc8ee33daa36246d0754fdbf88112546351474a4404c8cd7fe2d93f7a688ea8122bb9ab60b"
+    "sig": "bb42e078db80b3cf6dce75cfe9e8dbcaa3848654c471b911f5b682bed39d4c063c844e4be626fac1c6f98619bec93ac1bdc2f1bb1dab28b2ed509ad162c8a545"
    },
    "kind": "offer"
   },
@@ -10730,7 +9747,7 @@
    "case": "offer closes 2^53",
    "event": {
     "kind": 1726,
-    "id": "f2d1269c86480455d7f4c77a19bb86407f48cb12423d46ce695172b9acd75c85",
+    "id": "8951a61ee53eaa3ac2b538e7218e9ec7059f1342c4228ae3bb65b351c331f8ca",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10743,9 +9760,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -10757,7 +9782,7 @@
      ]
     ],
     "content": "count words",
-    "sig": "e8114dace1b7810bf122b975a91d3811a2e2637d656503cd817a989e9637be15ac29e9fc212b931861a064f959e5417aa08d63755ff881b070b2dd4b79507aad"
+    "sig": "2f3cc39d515d2d269e67b012c50d1e5064723d1d7b722829a69a363c36ea313ce534bf011bd6bf4907f4a947449fd4e12f744035d081ca9931dde7f205777e16"
    },
    "kind": "offer"
   },
@@ -10765,7 +9790,7 @@
    "case": "offer closes 2^64",
    "event": {
     "kind": 1726,
-    "id": "5db5c7660ec7866281340b479d6b75203e40572585e46745053385dd0489887a",
+    "id": "488133eb02e345322c358ba8ef6bfd6cd5ef035b7667e4df6d9547f1031a85ee",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10778,9 +9803,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -10792,7 +9825,7 @@
      ]
     ],
     "content": "count words",
-    "sig": "2404a35141d8505794acb5afe92eeafebc9ba54703a7fb228c881040e4bc264fdd172e5db8f8c6e0510ed415dc4abd1084de9c1a3575cfb13baa83013c631308"
+    "sig": "85d70143c614c261c8da117265663279f86847f38329b991b272e78ff353e7895e2c20087a1ad93bfcf7c9f985cdfb364c10850ea19501b6b2277474f10a838b"
    },
    "kind": "offer"
   },
@@ -10800,7 +9833,7 @@
    "case": "offer closes -0",
    "event": {
     "kind": 1726,
-    "id": "afc69e830687dce2d2692d261080af28301d8f322f06ae58c3013d9feb433755",
+    "id": "2732d8094fdde17d8aa5a86c53487952dc0199b13e1ccfb0d944bbdf2a5d599e",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10813,9 +9846,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -10827,7 +9868,7 @@
      ]
     ],
     "content": "count words",
-    "sig": "ac9b14ea8ac42a0c001ceb131b0d6c85ee6eec4d0befdcb26ed08b4137224634ee8355d80a0c16263f41b503e19ba2df95c31e80c0f2ea0582dcad0257760c1f"
+    "sig": "7c734edb88ffc7c0cefec874220e9412111ae52633f7af7e91ef68e2c903cf25701e163d7ee73fdb517187874e63ef6523091436d3f1bd6cfa13cf5504ff7882"
    },
    "kind": "offer"
   },
@@ -10835,7 +9876,7 @@
    "case": "offer closes with a leading zero",
    "event": {
     "kind": 1726,
-    "id": "f247e9d09229bae1b0e267976346c89abffe51baad313b4009d87fb14f65fcc9",
+    "id": "68d38aa00f5ab8e0d45f997d83fb81443864184b6d3620ea123d4a93c2080c76",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10848,9 +9889,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -10862,7 +9911,7 @@
      ]
     ],
     "content": "count words",
-    "sig": "b4c578d5f1ea71146b9c048f299f22d7c41800aca5b75d1ffd19a000fec5961b0994ad8a3547e41036e4a9e779ff9a102a867b55c52da25a39a41b5ece0d18d4"
+    "sig": "6e51efe50a5914d9943666427233b6ea8670012061e46860873bec0e0a3c779e673ab357627cd85f668bdd9c4d763efa0f83ab3a64804bd8cfe6c15550f23a99"
    },
    "kind": "offer"
   },
@@ -10870,7 +9919,7 @@
    "case": "offer reward of 30 digits",
    "event": {
     "kind": 1726,
-    "id": "05b9c9d5d3190c9bc298672c35ee96b86e1605f1a816c260518d60eb217697f0",
+    "id": "355c37e6ecb1f07cd5b7d8577c8b75c7d9ea38aefd1e3416e6bc61421da43a88",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10881,6 +9930,10 @@
      [
       "z",
       "8z00"
+     ],
+     [
+      "pricing",
+      "pot"
      ],
      [
       "reward",
@@ -10888,12 +9941,16 @@
       "sat"
      ],
      [
+      "method",
+      "lightning"
+     ],
+     [
       "relay",
       "wss://relay.example"
      ]
     ],
     "content": "",
-    "sig": "2bc6431f97b47addd75cd3a8975b861aa48ac226890f978c5f4e50467ea151065817b62c0feaa68d3854bb52a60a9494fdc8a2de23dc8796ad41f50627887433"
+    "sig": "dbad822bb36d4bbe9a2b9cc703ebe7d4e77aa43193fa46a04c1ff07c2a17dabd7fb11d263841131ba08a72ec8227818aab7a2c3df71ffe1a7312901c538946fd"
    },
    "kind": "offer"
   },
@@ -10901,7 +9958,7 @@
    "case": "offer reward -0",
    "event": {
     "kind": 1726,
-    "id": "676fa9a9cc64319a66e70298547f56c25dbaf6e7bd213e928a93f6ea9bf8fbdb",
+    "id": "f34239fc0d86c176e46bb86bdd0e68537a6f1738a7c78b05f12936b05cd3bb23",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10914,9 +9971,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "-0",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -10924,16 +9989,15 @@
      ]
     ],
     "content": "",
-    "sig": "6bce5309eb37f67b8f13fab8635015d810d23c804a08a60f8fe78a2e96ddc7426ca44bfe964a5972ff2c7c0dea7ecf4107370dd153a7e7627ee811eeb53362dd"
+    "sig": "20540fa05a2db170cc1aac38fc0f6e0b04ca1b5b166e699678620852d1472a56e7258cc3f0c41ae3abe7cbdaa8a02e07e9a9de0ca46f71f7b3a6e795836e9923"
    },
    "kind": "offer"
   },
   {
-   "case": "receipt in form",
-   "kind": "receipt",
-   "offer": {
+   "case": "offer reward without pricing",
+   "event": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "6cb316ae250077a979a027a38bc2b2ebcaf49f31ecca9050f11c1bd2813a4520",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -10955,18 +10019,142 @@
       "wss://relay.example"
      ]
     ],
+    "content": "",
+    "sig": "13ee9607bfbf008fca8e49afd849218d2a55ab5b53fdb81b3707685895f73977dc783df48b5a733844f36ec091ab21e7b4e5ef1ecd0c6b67de94533c4a243d08"
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer per_note at its bounds",
+   "event": {
+    "kind": 1726,
+    "id": "59dbd43378abd0b1fea7c823bf9e333d19760f368c6c32f920c1a396bf148ec8",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1",
+      "999999999999999999999999999999",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "a7ad940211fe8e7479ec3f40ee98e7097e1ef28def46673b2e953a1aa200294c0d5f81e9e478f753cdad40919bb6b1e154e84354c1300387fca6dcbbb4c58950"
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer per_note period 3599",
+   "event": {
+    "kind": 1726,
+    "id": "73418d9f0715380b2d27fea7b882544a704ceaec71d744b6d040a1e0cc0aa200",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1",
+      "1",
+      "3599"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "519a8deda4d2356e33f5ce4f85fd5ffbbdc229b49a9b15f003b8f0aa85530f29d5fc4d4b7e62e3daebec923c02cff078640be67ca261304c35afd6c67e26529b"
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "receipt in form",
+   "kind": "receipt",
+   "offer": {
+    "kind": 1726,
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "1e4c43711df4ba8634f96e08188294e2a96caafa32da6f687de2508522e49271",
+    "id": "a85f6e2a2fb540c8b64ee94cc6a5c962907292009c6b6812aeb8e5ad169cc691",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -10986,7 +10174,7 @@
      ]
     ],
     "content": "",
-    "sig": "df496c0d3ba26a3a529a732c72d998ae8250db0d45e5281020ea04e9a15b698795ade8b33ce14516d33618982c739cce4b8e544fdf9c097d59720631d1687182"
+    "sig": "3af764d530c1b24d4a69ff96acf19cac7fc7dc46307b1ea5a85d391ec136f337046d84547251c1cfc1eb618d8d2851b43db604877cfe848b08e6d4043a6ac137"
    }
   },
   {
@@ -10994,7 +10182,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11007,9 +10195,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11017,17 +10213,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "db26e5d8d8157d26fd9efbeaf5268deb79fd681a54ec85d443b9de8c0554cf64",
+    "id": "804f0ba31ad81a3c0a2fb48065a8a6e0c17395dabc6f597468f9861aff0552b8",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11047,7 +10243,7 @@
      ]
     ],
     "content": "x",
-    "sig": "c7319bc616bc0fc9ea629bb64e82d51f3bcc9561b104df3a60383867431b3fda3befdc7ffa9848726f3aa14f458f4130e8ff3cd1b482044c42ac375e3af14161"
+    "sig": "d5771ce41608564a7f47b9638cb90ff4e58eba5f82e3387a69ed90559a99f313c72a3da104fe9629e9728ea06a4ddf34246d88107516779ab51b55c0c1762ce5"
    }
   },
   {
@@ -11055,7 +10251,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11068,9 +10264,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11078,17 +10282,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "f0fb219f9083815d645a8d91ba71000a9d5b09fc7b5605001fede0919180cdbf",
+    "id": "d2551bd043898bc3dbac6f599e31e0fd976d9114227b3fc591ae9b80f2dbb848",
     "pubkey": "777d2994da1f514a0800240e59b743cc748eb42f4572ac93a2e42e3701d3392a",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11108,7 +10312,7 @@
      ]
     ],
     "content": "",
-    "sig": "ffbc2a5d28659bf73b5b08488f5ce84237a8b901637556b67ef91653a63fe361280afeea46b68f78cbe539ceb5b637a44636c9a8fece84da9d97e494ea187875"
+    "sig": "14374f38f93a21b2b0d935149751c2bd032b9dc1c8cf4e48eac584d38f1074d973e2efd4b73eea2b43052a7092b8b88929a65f48649df5782dc8209e96ddb3a7"
    }
   },
   {
@@ -11116,7 +10320,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11129,9 +10333,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11139,17 +10351,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "e14383648b97bb297e66188a37bf601b16db6a2c33e3d082345cc23c14ed1709",
+    "id": "5fdf2fe3c6823ffc692d1ff5a7ce6207d05d4404da65735326f68cc4e4de13b8",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11169,11 +10381,11 @@
      ],
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ]
     ],
     "content": "",
-    "sig": "2e47436daa73d006c139f503411cde6eecf5c38f7f046a29dc5af056e96cfb140ccc392b7cc91b76ec609a38b27ee621d4156cfde4c524f0c76b381c1e1ffa2a"
+    "sig": "6b78707d2a5303973c4002ed8e32bfeaf1cea1e75f17b1cd302b32bdfb3cd3f2c49f1d7b3d495b0c7c7d6e2c928bf2d943d34b3241debfdbf68d813d8a4bd043"
    }
   },
   {
@@ -11181,7 +10393,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11194,9 +10406,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11204,17 +10424,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "093e202fc8cb1dc2b56f3d92d615f6e5a73b88a2e3f6cb7b3266e17f6ef7b8ac",
+    "id": "c90ef4a4047cd0fd4cbe10975bd45930ee253ff461fc8791e156e91b12d9e8e2",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11234,7 +10454,7 @@
      ]
     ],
     "content": "",
-    "sig": "c3e54ce63a759789fe8e4b8fdcd6ce26d15444688f9342767c4f055f904950ad94f032bb551f2bf1c4c07c7189cb305bfed20b3ad3f99f8d1154e82b0ce7fa07"
+    "sig": "10fd223c7868d10e4a50101334bca0fad92b929940c25649b1f6b66bb3998330f2b963362e2623e379e128c0d6d30bc001f23b256cc47a10d5997cb854a5dbb7"
    }
   },
   {
@@ -11242,7 +10462,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11255,9 +10475,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11265,17 +10493,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "7ecd25c03271007cfae231a9829684fdfa1c20c98fc9ed0e6fd131ab906a4b23",
+    "id": "5322106bb5bbf392aeca0e92386f0a1e73509a3216c253aefaa8689ebff3a87b",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11295,7 +10523,7 @@
      ]
     ],
     "content": "",
-    "sig": "525ed887928a94fa8eea14efec9bab876d9856e9b3907a951201408c50d3c73b5e0a51affc8f19e9805198cdce175c1a5c5f26d00546fe0ed526e590e812e5b4"
+    "sig": "9145905cc69077d96e36754dde5374c67c8be0f58fd34bcf87ffa93029ac19b776a2e764532ae3ab15ab2bb1d965201385da76d5bd619e90d35a0a78f3b379f4"
    }
   },
   {
@@ -11303,7 +10531,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11316,9 +10544,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11326,17 +10562,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "a5ec4e9122e737e43fe92a66b0cecfa98544f69adc5ed58b3e29cabd92cc757b",
+    "id": "cc62b6088059122e8033a5c49017e31fd36d51771e694c083c3415af77e3da2e",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11356,7 +10592,7 @@
      ]
     ],
     "content": "",
-    "sig": "1c5c7874e2a3a788db251fdd6690dcd4a26f4263655a25783d08afcf9bebf0a7d54d146912fd920598e190ed11048e00183c5724215b4810a421b982fd1ad6d5"
+    "sig": "df530679f781a9e1265bdf3a1d68aaf14806d8df86fbeff77825ec56c59d5f2342d1e4172083252d4d5780022992ccffcf4a3198f8cdfcac8287918366059fb6"
    }
   },
   {
@@ -11364,7 +10600,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11377,9 +10613,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11387,17 +10631,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "7ff5d58cb023678794cd7dff218ce3f553e2f3a4abd4b80c1996c0a06f6324d8",
+    "id": "425983d634f8bcf3a92651b4602b07a57a3ff793a6c306c1bbf6c51a19a228dd",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11417,7 +10661,7 @@
      ]
     ],
     "content": "",
-    "sig": "497aad3937a1c3e4d63bf37e3df751c6010476fcdb83f05cf87c036e701308653693a738a4e201a3b96119a7b21fe3fe6825c569adfc5bc0a8e272e96064dfb4"
+    "sig": "a224a7422f777152d11b538d99d018e7b777871ef16214403c97abfb9edce69eff65832e5f92eae3e28b353d7ed33e6cd61f52edd5bfcf688acab9a2546f23b2"
    }
   },
   {
@@ -11425,7 +10669,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11438,9 +10682,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11448,17 +10700,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "7887f7c946c0601e958672bbeeeab72506ecea3b76b13bfce2a3f94adc75c109",
+    "id": "9e7b8192a54db4c199a8897fa39a2be0b630cf32500fd078c0be9f1d4635126f",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11478,7 +10730,7 @@
      ]
     ],
     "content": "",
-    "sig": "96ebeed5c819190af17af0f9405b8f6d14b3eb5535eed479b942fb500c0987d0babd15e00a7e8d375dbbc6e57db2222d9b26f1fe11237d58e28cd240086f8fc8"
+    "sig": "798a8476a25a9af0417f6e33857367089be3b367efe31afa35912c30d7e7589d97a92bbcbcc808f8f3a05613c147ea14d7b659b20fb79475debbf8ba591d10ba"
    }
   },
   {
@@ -11486,7 +10738,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11499,9 +10751,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11509,17 +10769,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "48ed834afe4d41560af6221b696338a7b5bce9f737903dd9420e2cdee84870ed",
+    "id": "5664b4358dd07671c2edfa509d1d0495a314f20d9125ab28a37f6eee6e3234f3",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11546,7 +10806,7 @@
      ]
     ],
     "content": "",
-    "sig": "588a0a455bd2fefad569e17b161aaf3d65acfe8b8bc855293963043397cd77d58d047ae10f07fb42111b9f7168d5fe3642b2dfd08426e92b5b42c8b2078dd81a"
+    "sig": "48be466b9ece2db21619e318c31dd8019b3e4c29897c85dfb49bf02d1eb75daf375db4137dbdcd6ed910f76df3b3c7f160df914eb8d0bff013bbef815970f233"
    }
   },
   {
@@ -11554,7 +10814,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11567,9 +10827,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11577,17 +10845,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "2f2b658cfb9a2af760c303e241f550aeb445a381e240753885bdf8a92dca71d4",
+    "id": "df17be30f3c91ffd69cb8de446bfdffa56c1d58545bc8894c104f2d76c78818d",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11607,7 +10875,7 @@
      ]
     ],
     "content": "",
-    "sig": "c847597ad9f214bb97abe6c11e1687780ebb8f33bc3e747a95adea61afa5da500c3e26d2156f3553890da1e8230e1aaf62723badd6f76eb6e83379cc6a716872"
+    "sig": "9a0a5a563e7a2547bb3784d9d1c24c8e48e36dacc4c25e5a2e9e60c0a96ce0c80140c31516d2979b99a390f6102677538a4298c238d1ac08f42795e96c31cba5"
    }
   },
   {
@@ -11615,7 +10883,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11628,9 +10896,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11638,17 +10914,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "85019eb6a1fd608abe0b9c6d67d9d8a35d100cc96b6f2baa3e5176857b15ac7f",
+    "id": "747a411665db2b98c891f9ad68cd23a088e0389b267fc6a0515da592c4cb9c37",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11668,7 +10944,7 @@
      ]
     ],
     "content": "",
-    "sig": "e1918b1e0204f2afd2a46439004adaab5bb51a8c6e2e440e5df94cbaee050d7d428215d71004d9462bde003b10e88d42b920ce4367d8a9f0b3b1706c40b50f82"
+    "sig": "f3d1b514b4590de7ff72fbe9352c3ba3e8b3a14a88c199bd716ddf6e6df043e06bab87e093ce8179664cc4f6489cbc48278ec4677519cd5813dae3f4c28e9a40"
    }
   },
   {
@@ -11676,7 +10952,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11689,9 +10965,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11699,17 +10983,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "8e8b4db535626eff95c4d05b5effab35eab222ad80da13cb78c951f2f2bf5ff8",
+    "id": "119327292a52340a34b0d79a86776d8090c91e19512325b7c60b45ada5254db6",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11725,7 +11009,7 @@
      ]
     ],
     "content": "",
-    "sig": "030b692a5121d2b354c65223a0d94342cdbbe05520de6b6e8a10df18ec136bcc41aa45f5743968151b1fb062d03e5bac08b6696657a0877bc9b6d92a2524f858"
+    "sig": "174ed545e652618b0485738764696ab6d317a00568e22c2060abac1837705ce3a3800465908cfcc362c8b696efa1c42d1727b87f6f6e778abe57ef6ed60fd0e8"
    }
   },
   {
@@ -11733,7 +11017,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11746,9 +11030,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11756,17 +11048,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "fd73396104c3a667a7c332879b4a679159bd3e9021e3aa8177b63f95f8f6e0a3",
+    "id": "89b393ee65fad6c1178164d2f5c8245bf274371f4bed4dfb7a160a9c106c8be5",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11790,7 +11082,7 @@
      ]
     ],
     "content": "",
-    "sig": "daea6415287fc3c5f15d963a15d8ca2ac2af5769e9f7883b428bbfc82d77c31cce5db58865257c63d058f0a5011f8118643b927b4997a21303ceecd1d1ccea28"
+    "sig": "308930fd6f04da5f0d752231a26d8aed3e1f44ad6642ded07537cbd8bb8f29762287946be0cfbfeec5dc37c7f29fa6d58b27de0809d576ec8c93faeee03a062b"
    }
   },
   {
@@ -11798,7 +11090,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11811,9 +11103,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11821,17 +11121,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "4300c9870d13225e3ec1900bf1b4a48d106d885045db72fdc0c42650165dc8a3",
+    "id": "1e26a9d283fdf18f7984e24be75d2c11c11148527f0cd91d0d3795ae3c4de56d",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11855,7 +11155,7 @@
      ]
     ],
     "content": "",
-    "sig": "a4b92d274599e995848895bfd61428525963333805298c7fcabea4fb2035309b05cbfaf567b30969c8495ac5455d912b94046b03ae8a06a41c93a87ec2eaef9b"
+    "sig": "2936428de74ee03acc8fe41eb1752b0da20719cd5027b7f7ab4f435dc3cd8d69df500b44d9fba3592ac7b6a0a33426bc81c373e4f69d4981698f5a2dff5631fe"
    }
   },
   {
@@ -11863,7 +11163,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11876,9 +11176,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11886,17 +11194,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "2c75bcbe5bb1bf04e5242b71f2de9e1f9caab57dd820c731d63cf6dbb1b42e6d",
+    "id": "f627c7c51aa82df8b973dc88c3a3f63532adc5fac4eb20c513b304c6a4dfdeb3",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -11920,7 +11228,7 @@
      ]
     ],
     "content": "",
-    "sig": "b6ecbba218a4aa29886e0cd2545b9585fc7e50fcfba8c1cad9ea1f090813d3c9445dbe02a1055bb7c759fd0e1bb9a8046c3fdf06fb5dd06f381dc1104747e6e5"
+    "sig": "ef16d579864c8d9d94a6ea21fabc3c948016455a8b2d9a0c203a669530ce638ca10b420e8443ebef2b252fe21dd554722f20f88c9ac658ebe4f4afbdb02c8620"
    }
   },
   {
@@ -11928,7 +11236,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "0d5166deb4cec832fc0c2b37e31512325b49781f8732c9a62ca69dbc7e822f02",
+    "id": "2d32efdc49da83a859d93394f287dda764d0568b7c468a27753a73234b6f95a6",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -11941,9 +11249,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -11955,17 +11271,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "c091c08d0be560e0aaff69333b42bcecf8a7cb7b062f8844e62bb5af912cd6e905d0fa9ea11f632f2e9019c48d9dbd8ee9e07fdc7098e89e718a0f0e63ef1899"
+    "sig": "73a8eea11caa9f47805f9493bdff8f7bc5ebedb95144bb3d411157a02ef0055059150f3f1fae62b97f0ff064fa9c9cdc38d27a943f0867ac4c5fe1c44f2e7716"
    },
    "receipt": {
     "kind": 1727,
-    "id": "7fe8273d1ad60f5410787e7607e773bacd6c5085a977c29c5a580529f02849b3",
+    "id": "fb66a70bf8fb60c783ddbe28a90f5c8dda3dae358176e935b3111f12ceb06f6d",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "0d5166deb4cec832fc0c2b37e31512325b49781f8732c9a62ca69dbc7e822f02"
+      "2d32efdc49da83a859d93394f287dda764d0568b7c468a27753a73234b6f95a6"
      ],
      [
       "reward",
@@ -11989,7 +11305,7 @@
      ]
     ],
     "content": "",
-    "sig": "9ee5da224c8b199360018ed81e6ceaaa7d18f5c14bf32c4d6d2a424f6cd24a2d0af7ac86959341af77dc700e9f8e72df98d5fb51ef39bb8fa255a83eed46e9d2"
+    "sig": "5c92f2d9f14cadf15da2fe2b7b7c044c12abb14b9f275475d25b59f371e065a8be4abe1be8f6f795dc4ff28598b6be6a24056ca130947fcf1a2cbeb6d44b08c2"
    }
   },
   {
@@ -11997,7 +11313,7 @@
    "kind": "receipt",
    "offer": {
     "kind": 1726,
-    "id": "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3",
+    "id": "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731000000,
     "tags": [
@@ -12010,9 +11326,17 @@
       "8z00"
      ],
      [
+      "pricing",
+      "pot"
+     ],
+     [
       "reward",
       "1000",
       "sat"
+     ],
+     [
+      "method",
+      "lightning"
      ],
      [
       "relay",
@@ -12020,17 +11344,17 @@
      ]
     ],
     "content": "count words",
-    "sig": "3b56151aadb9eb954ecde7b7d04d49150b3ae2adabf48e73309f443ae91720535044427810f2629274ddf12fca0435ba0a4c599d2047592558734d90e2e3c29c"
+    "sig": "f54f62b0b88cbc651b0818d50a47f0ff72ae02053c6b639ddf1b0117c1dfa38f240857e3db515db3f05f0b8deb92554aef2af6ac7243da62fb609bf5b4ee9d37"
    },
    "receipt": {
     "kind": 1727,
-    "id": "c3a1d52b0c5901bd24fa2216b53f822e2423b5df7651ae204a06688ccdce5506",
+    "id": "cc1efc39ce464371c08e4282be260a15165d50481c407fa970c03b6a43509f73",
     "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
     "created_at": 1731003600,
     "tags": [
      [
       "e",
-      "6bc6e3fcd12c194a2c09132f8e78596faf89a62415f7b355f9e8ebbd5b0265b3"
+      "ca4c3b87fa3f90d5443dfb587ce5035f563275b4abb8300df47e8f61202d4899"
      ],
      [
       "reward",
@@ -12054,7 +11378,7 @@
      ]
     ],
     "content": "",
-    "sig": "a7697f067e4aeb86aed887e97321e4ae671d6fc100f16467cf7a9cd0b0597e89a9833f111e01745987e391015fb13eba22244cc5c96c95e394c47f70bb845e8d"
+    "sig": "e11e8d91b1c03852a9d18c967c47622e24909b0f016e6b185d1358401f246a01fa7e17b276ef9e2ac12a15cf13d2a11ccaddfd38dafc7c34c005b944f43209b7"
    }
   },
   {

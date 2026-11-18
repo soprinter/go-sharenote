@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -58,7 +60,8 @@ type vecFile struct {
 
 func load(t testing.TB) vecFile {
 	var v vecFile
-	vectors.Load(t, "snp04.json", &v)
+	vectors.LoadLegacy(t, "snp04.json", &v)
+	migrate(t, &v)
 	return v
 }
 
@@ -251,6 +254,10 @@ func offerWith(t testing.TB, tags ...[]string) nip01.Event {
 func TestRules(t *testing.T) {
 	g, z, rw, rl := []string{"g", "sha256d"}, []string{"z", "8z00"}, []string{"reward", "1000", "sat"}, []string{"relay", "wss://relay.example"}
 	target := []string{"target", fmt.Sprintf("%064x", 7)}
+	pot, ln := []string{"pricing", "pot"}, []string{"method", "lightning"}
+	rig := fmt.Sprintf("%x", snp01Key(t))
+	st := []string{"stratum", "stratum+tcp://pool.example.com:3333", rig}
+	pn := []string{"pricing", "per_note", "1000", "10000", "3600"}
 	cases := []struct {
 		name string
 		tags [][]string
@@ -266,8 +273,33 @@ func TestRules(t *testing.T) {
 		{"z above 255", [][]string{g, {"z", "256z00"}, rl}, RuleWellFormed},
 		{"z one-digit cc", [][]string{g, {"z", "8z0"}, rl}, RuleWellFormed},
 		{"z empty", [][]string{g, {"z"}, rl}, RuleWellFormed},
-		{"reward leading zero", [][]string{g, z, {"reward", "01", "sat"}, rl}, RuleWellFormed},
-		{"reward no unit", [][]string{g, z, {"reward", "1"}, rl}, RuleWellFormed},
+		{"reward leading zero", [][]string{g, z, pot, ln, {"reward", "01", "sat"}, rl}, RuleWellFormed},
+		{"reward no unit", [][]string{g, z, pot, ln, {"reward", "1"}, rl}, RuleWellFormed},
+		{"reward without pricing", [][]string{g, z, rw, rl}, RuleReward},
+		{"pricing pot without a reward", [][]string{g, z, pot, ln, rl}, RuleReward},
+		{"pricing pot without a method", [][]string{g, z, pot, rw, rl}, RuleMethod},
+		{"a method without pricing", [][]string{g, z, ln, rl}, RuleMethod},
+		{"two pricing tags", [][]string{g, z, pot, pot, rw, ln, rl}, RuleOnePricing},
+		{"pricing empty", [][]string{g, z, {"pricing"}, rw, ln, rl}, RuleWellFormed},
+		{"per_note with a reward", [][]string{g, z, pn, rw, ln, st, rl}, RuleReward},
+		{"per_note without a stratum", [][]string{g, z, pn, ln, rl}, RulePerNote},
+		{"per_note with two methods", [][]string{g, z, pn, ln, {"method", "bolt12"}, st, rl}, RulePerNote},
+		{"per_note rate 0", [][]string{g, z, {"pricing", "per_note", "0", "1", "3600"}, ln, st, rl}, RuleWellFormed},
+		{"per_note cap 0", [][]string{g, z, {"pricing", "per_note", "1", "0", "3600"}, ln, st, rl}, RuleWellFormed},
+		{"per_note rate a leading zero", [][]string{g, z, {"pricing", "per_note", "01", "1", "3600"}, ln, st, rl}, RuleWellFormed},
+		{"per_note period 3599", [][]string{g, z, {"pricing", "per_note", "1", "1", "3599"}, ln, st, rl}, RuleWellFormed},
+		{"per_note period 2^53", [][]string{g, z, {"pricing", "per_note", "1", "1", "9007199254740992"}, ln, st, rl}, RuleWellFormed},
+		{"per_note missing its period", [][]string{g, z, {"pricing", "per_note", "1", "1"}, ln, st, rl}, RuleWellFormed},
+		{"stratum with a target", [][]string{g, z, target, st, rl}, RuleStratumMode},
+		{"stratum ws scheme", [][]string{g, z, {"stratum", "ws://pool.example.com:3333", rig}, rl}, RuleWellFormed},
+		{"stratum without a port", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com", rig}, rl}, RuleWellFormed},
+		{"stratum port 0", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:0", rig}, rl}, RuleWellFormed},
+		{"stratum port 65536", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:65536", rig}, rl}, RuleWellFormed},
+		{"stratum with a path", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:3333/x", rig}, rl}, RuleWellFormed},
+		{"stratum rig key uppercase", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:3333", strings.ToUpper(rig)}, rl}, RuleWellFormed},
+		{"stratum rig key not on the curve", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:3333", strings.Repeat("f", 64)}, rl}, RuleWellFormed},
+		{"stratum without a rig key", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:3333"}, rl}, RuleWellFormed},
+		{"9 stratum tags", append([][]string{g, z, rl}, slices.Repeat([][]string{st}, 9)...), RuleMaxStratum},
 		{"closes leading zero", [][]string{g, z, {"closes", "01"}, rl}, RuleWellFormed},
 		{"closes empty", [][]string{g, z, {"closes"}, rl}, RuleWellFormed},
 		{"target uppercase", [][]string{g, z, {"target", fmt.Sprintf("%064X", 0xab)}, rl}, RuleWellFormed},
@@ -277,8 +309,8 @@ func TestRules(t *testing.T) {
 		{"via empty", [][]string{g, z, target, {"via"}, rl}, RuleWellFormed},
 		{"relay ws", [][]string{g, z, {"relay", "ws://relay.example"}}, RuleWellFormed},
 		{"relay empty", [][]string{g, z, {"relay"}}, RuleWellFormed},
-		{"method empty", [][]string{g, z, rw, {"method"}, rl}, RuleWellFormed},
-		{"method twice", [][]string{g, z, rw, {"method", "onchain"}, {"method", "onchain"}, rl}, RuleOnePerMethod},
+		{"method empty", [][]string{g, z, pot, rw, {"method"}, rl}, RuleWellFormed},
+		{"method twice", [][]string{g, z, pot, rw, {"method", "bolt12"}, {"method", "bolt12"}, rl}, RuleOnePerMethod},
 		{"via twice", [][]string{g, z, target, {"via", "7"}, {"via", "7"}, rl}, RuleOnePerVia},
 		{"via without target", [][]string{g, z, {"via", "7"}, rl}, RuleViaTarget},
 	}
@@ -289,7 +321,7 @@ func TestRules(t *testing.T) {
 		}
 	}
 	// Valid: every optional tag, an -aux algorithm, unknown tags ignored, empty template.
-	ok := offerWith(t, []string{"g", "scrypt-aux"}, z, rw, []string{"method", "lightning"}, []string{"method", "onchain"},
+	ok := offerWith(t, []string{"g", "scrypt-aux"}, z, pot, rw, []string{"method", "lightning"}, []string{"method", "onchain"},
 		[]string{"closes", "1731003600"}, target, []string{"via", "7"}, []string{"via", "65535"}, rl, []string{"t", "x"}, []string{})
 	o, err := ParseOffer(&ok)
 	if err != nil || *o.Closes != 1731003600 || len(o.Via) != 2 || len(o.Methods) != 2 {
@@ -299,6 +331,24 @@ func TestRules(t *testing.T) {
 	o.CreatedAt = ok.CreatedAt
 	if _, back, err := o.Build(sk(issuerSK)); err != nil || len(back.Via) != 2 {
 		t.Fatal(err)
+	}
+	// Valid edges of the new rules: an unknown pricing case (no rule of §Pricing checked, pays nothing), per_note at
+	// its bounds, 8 stratum tags, a stratum on a pot offer, an IPv6 and an ssl endpoint.
+	for name, tags := range map[string][][]string{
+		"unknown pricing case":       {g, z, {"pricing", "auction", "x"}, ln, rl},
+		"unknown pricing, a reward":  {g, z, {"pricing", "auction"}, rw, ln, rl},
+		"per_note period 3600":       {g, z, pn, ln, st, rl},
+		"per_note period 2^53 - 1":   {g, z, {"pricing", "per_note", "1", strings.Repeat("9", 60), "9007199254740991"}, ln, st, rl},
+		"per_note an unknown method": {g, z, pn, {"method", "bolt12"}, st, rl},
+		"8 stratum tags":             append([][]string{g, z, rl}, slices.Repeat([][]string{st}, 8)...),
+		"a stratum on a pot offer":   {g, z, pot, rw, ln, st, rl},
+		"stratum ssl and IPv6":       {g, z, {"stratum", "stratum+ssl://[2001:db8::1]:443", rig}, rl},
+		"stratum IPv4":               {g, z, {"stratum", "stratum+tcp://192.0.2.1:3333", rig}, rl},
+	} {
+		ev := offerWith(t, tags...)
+		if _, err := ParseOffer(&ev); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	if RuleOf(nil) != "" || CheckOf(nil) != "" || (&InvalidError{Rule: RuleOneG}).Error() == "" {
 		t.Fatal()
@@ -445,4 +495,14 @@ func TestR3A03OfferRelays(t *testing.T) {
 	if seen != 2 {
 		t.Fatal("relay cases missing")
 	}
+}
+
+// snp01Key is a valid x-only key: alice's.
+func snp01Key(t testing.TB) []byte {
+	ev := nip01.Event{Kind: 1}
+	if err := ev.Sign(sk(aliceSK)); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := hex.DecodeString(ev.PubKey)
+	return b
 }

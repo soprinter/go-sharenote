@@ -29,9 +29,31 @@ func ID(ev *nip01.Event) string {
 // CheckID reports whether ev's id is its NIP-01 hash, written in lowercase hex.
 func CheckID(ev *nip01.Event) bool { return IsHex64(ev.ID) && ev.ID == ID(ev) }
 
-// CheckSigned verifies that ev's id is its NIP-01 hash and that sig is a valid BIP-340 signature of it by pubkey,
-// written as 64 lowercase hex digits. A nonce tag is not taken for NIP-13 proof of work.
+// MaxCreatedAt is the largest created_at a Sharenote event may carry: 2^53 − 1, the SNP number bound every SDK
+// holds exactly (JS numbers among them).
+const MaxCreatedAt = 1<<53 - 1
+
+// CreatedAtRange is the stable name of the created_at bound, as the SDKs' refusals and the vectors write it.
+const CreatedAtRange = "created-at-range"
+
+// ErrCreatedAt is an event whose created_at is above MaxCreatedAt.
+var ErrCreatedAt = errors.New("evt: " + CreatedAtRange)
+
+// CheckCreatedAt returns ErrCreatedAt for an event whose created_at is above MaxCreatedAt.
+func CheckCreatedAt(ev *nip01.Event) error {
+	if ev.CreatedAt > MaxCreatedAt {
+		return ErrCreatedAt
+	}
+	return nil
+}
+
+// CheckSigned verifies that ev's created_at is at most MaxCreatedAt, its id is its NIP-01 hash and sig is a valid
+// BIP-340 signature of it by pubkey, written as 64 lowercase hex digits. A nonce tag is not taken for NIP-13 proof of
+// work.
 func CheckSigned(ev *nip01.Event) error {
+	if err := CheckCreatedAt(ev); err != nil {
+		return err
+	}
 	if !CheckID(ev) {
 		return ErrID
 	}

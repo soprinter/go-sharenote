@@ -1,0 +1,287 @@
+package snp03
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v3/types"
+)
+
+// Reader is what a reader of NSP terms knows: its chain registry and the capabilities it understands. v1 defines
+// no capability (SNP-03 §Capabilities).
+type Reader struct {
+	Registry     *types.Registry
+	Capabilities []string
+}
+
+// DefaultReader is a v1 reader: the built-in registry, no capability.
+func DefaultReader() *Reader { return &Reader{Registry: types.Default()} }
+
+func (r *Reader) knows(capability string) bool { return slices.Contains(r.Capabilities, capability) }
+
+func (r *Reader) knowsAll(caps []string) (string, bool) {
+	for _, c := range caps {
+		if !r.knows(c) {
+			return c, false
+		}
+	}
+	return "", true
+}
+
+// UnusableError is a group a reader does not use (SNP-03 §Usable groups), with the rule that made it so.
+type UnusableError struct {
+	Group  string
+	Reason string
+}
+
+func (e *UnusableError) Error() string {
+	return fmt.Sprintf("snp03: group %q unusable: %s", e.Group, e.Reason)
+}
+
+// Is matches any *UnusableError (errors.Is(err, ErrUnusable)).
+func (e *UnusableError) Is(target error) bool { _, ok := target.(*UnusableError); return ok }
+
+// ErrUnusable matches every *UnusableError.
+var ErrUnusable = &UnusableError{}
+
+// Why a group is unusable, as UnusableError.Reason.
+const (
+	WhyAbsent         = "no such group"
+	WhyMalformed      = "malformed"
+	WhyID             = "id is not 1 to 64 bytes of [a-z0-9._-]"
+	WhyIDRepeated     = "id repeated within the announcement"
+	WhyModel          = "model unset"
+	WhyPricing        = "pricing unset"
+	WhyParentFee      = "parent fee unset"
+	WhyFeeEntries     = "a ChainFee missing, repeated or for a chain outside the group"
+	WhyPPM            = "ppm outside 1 to 1000000"
+	WhyFeeScript      = "fee script not accepted"
+	WhyParent         = "parent not in the registry"
+	WhyAlgorithm      = "algorithm is not the registry's for parent"
+	WhyAux            = "aux chain repeated or the parent"
+	WhyPayment        = "hourly without a known payment method that pays the price's unit"
+	WhyPrice          = "price is not a positive Lightning msat amount, or min_hours is 0"
+	WhyCapability     = "a required capability is unknown"
+	WhyNoEndpoint     = "no usable endpoint"
+	WhyAnnouncementID = "id taken by another address of the announcer"
+)
+
+// Usable is a group as a reader uses it: the chains it is offered (the parent first, then the aux chains in the
+// registry with a set fee) and the endpoints it may try, in the announcement's order.
+type Usable struct {
+	Group     *snp03v1.Group
+	Parent    types.Chain
+	Aux       []types.Chain // offered aux chains, in the group's order
+	Endpoints []*snp03v1.Endpoint
+	// Price is the hourly price (Valid only for an hourly group).
+	Price types.Amount
+}
+
+// Usable decides whether r uses the group with id in this version (SNP-03 §Usable groups): it returns the group as
+// used, or an *UnusableError naming the first rule that fails. Unset means unknown: an absent model, pricing or
+// parent fee, or a case r does not know, is never read as free or fee-less.
+func (n *NSP) Usable(id string, r *Reader) (*Usable, error) {
+	bad := func(why string) (*Usable, error) { return nil, &UnusableError{Group: id, Reason: why} }
+	var g *Group
+	count := 0
+	for i := range n.Groups {
+		if n.Groups[i].ID == id {
+			g, count = &n.Groups[i], count+1
+		}
+	}
+	switch {
+	case g == nil:
+		return bad(WhyAbsent)
+	case count > 1:
+		return bad(WhyIDRepeated)
+	case g.Proto == nil:
+		return bad(WhyMalformed)
+	case !IsGroupID(id):
+		return bad(WhyID)
+	}
+	pg := g.Proto
+	if c, ok := r.knowsAll(n.RequiredCapabilities); !ok {
+		return bad(WhyCapability + ": " + c)
+	}
+	if c, ok := r.knowsAll(pg.RequiredCapabilities); !ok {
+		return bad(WhyCapability + ": " + c)
+	}
+	svc := pg.GetService()
+	if svc == nil {
+		return bad(WhyModel)
+	}
+	if svc.GetPricing() == nil {
+		return bad(WhyPricing)
+	}
+	parent, ok := r.Registry.Lookup(types.ChainID(pg.Parent))
+	if !ok || !parent.HasRole(types.RoleParent) {
+		return bad(WhyParent)
+	}
+	if pg.Algorithm != parent.Algorithm+"-aux" || !registered(pg.Algorithm) {
+		return bad(WhyAlgorithm)
+	}
+	chains := append([]string{pg.Parent}, pg.Aux...)
+	for i, a := range pg.Aux {
+		if a == pg.Parent || slices.Contains(pg.Aux[:i], a) {
+			return bad(WhyAux)
+		}
+	}
+	fees := map[string]*snp03v1.ChainFee{}
+	for _, f := range svc.Fees {
+		if _, dup := fees[f.Chain]; dup || !slices.Contains(chains, f.Chain) {
+			return bad(WhyFeeEntries)
+		}
+		fees[f.Chain] = f
+	}
+	if len(fees) != len(chains) {
+		return bad(WhyFeeEntries)
+	}
+	if fees[pg.Parent].GetFee() == nil {
+		return bad(WhyParentFee)
+	}
+	u := &Usable{Group: pg, Parent: parent}
+	for _, id := range chains {
+		f := fees[id]
+		c, known := r.Registry.Lookup(types.ChainID(id))
+		if id != pg.Parent && (!known || !c.HasRole(types.RoleAux) || c.Network != parent.Network || f.GetFee() == nil) {
+			continue // an aux chain the reader cannot take is not offered; the group stays usable
+		}
+		if p := f.GetPpmFee(); p != nil {
+			if p.Ppm < 1 || p.Ppm > MaxFeePPM {
+				return bad(WhyPPM)
+			}
+			if err := c.CheckPayoutScript(p.Script); err != nil {
+				return bad(WhyFeeScript + ": " + err.Error())
+			}
+		}
+		if id != pg.Parent {
+			u.Aux = append(u.Aux, c)
+		}
+	}
+	if h := svc.GetHourly(); h != nil {
+		price, err := types.ParseAmount(h.GetPrice())
+		if err != nil || price.Unit() != types.UnitLightningMsat || price.IsZero() || h.MinHours == 0 {
+			return bad(WhyPrice)
+		}
+		if !n.paysLightning() {
+			return bad(WhyPayment)
+		}
+		u.Price = price
+	}
+	for _, e := range pg.Endpoints {
+		if EndpointUsable(e, r) {
+			u.Endpoints = append(u.Endpoints, e)
+		}
+	}
+	if len(u.Endpoints) == 0 {
+		return bad(WhyNoEndpoint)
+	}
+	return u, nil
+}
+
+// paysLightning reports whether a payment entry has a case the reader knows that pays UNIT_LIGHTNING_MSAT (v1: a
+// zap with a Lightning address).
+func (n *NSP) paysLightning() bool {
+	_, ok := n.Zap()
+	return ok
+}
+
+// Zap returns the first payment entry whose case the reader knows (v1: zap) with a usable Lightning address and
+// relays: the method a client pays hourly access by. Entries with an unknown case are skipped.
+func (n *NSP) Zap() (*snp03v1.Zap, bool) {
+	for _, p := range n.Payment {
+		if z := p.Proto.GetZap(); z != nil && IsLightningAddress(z.LightningAddress) && CheckRelays(z.Relays) == nil {
+			return z, true
+		}
+	}
+	return nil, false
+}
+
+// EndpointUsable reports whether a client may try e: an https url with no path, a 32-byte receipt_pubkey, and
+// every required capability known to r. An endpoint that is not usable is skipped, never tried.
+func EndpointUsable(e *snp03v1.Endpoint, r *Reader) bool {
+	_, ok := r.knowsAll(e.RequiredCapabilities)
+	return ok && IsEndpointURL(e.Url) && len(e.ReceiptPubkey) == 32
+}
+
+// UsableGroups returns the ids of the version's groups r uses, in order.
+func (n *NSP) UsableGroups(r *Reader) []string {
+	var out []string
+	for _, g := range n.Groups {
+		if _, err := n.Usable(g.ID, r); err == nil && !slices.Contains(out, g.ID) {
+			out = append(out, g.ID)
+		}
+	}
+	return out
+}
+
+// Newer reports whether version a is newer than b (SNP-03 §Versions): the greater signed created_at, then on a tie
+// the lower event id. It never depends on when a reader saw either.
+func Newer(a, b *NSP) bool {
+	if a.CreatedAt != b.CreatedAt {
+		return a.CreatedAt > b.CreatedAt
+	}
+	return a.ID < b.ID
+}
+
+// SortVersions orders versions oldest first.
+func SortVersions(vs []NSP) {
+	slices.SortFunc(vs, func(a, b NSP) int {
+		switch {
+		case a.ID == b.ID:
+			return 0
+		case Newer(&b, &a):
+			return -1
+		}
+		return 1
+	})
+}
+
+// GroupNewest returns the newest of versions that contains a group with id (SNP-03 §Versions): a group's newest
+// version, whether or not the group is usable in it.
+func GroupNewest(versions []NSP, id string) (*NSP, bool) {
+	var best *NSP
+	for i := range versions {
+		v := &versions[i]
+		if _, ok := v.Group(id); ok && (best == nil || Newer(v, best)) {
+			best = v
+		}
+	}
+	return best, best != nil
+}
+
+// ErrGroupIDTaken is a version reusing a group id another address of its announcer holds.
+var ErrGroupIDTaken = errors.New("snp03: group id taken by another address of the announcer (group-id-taken)")
+
+// GroupHolder returns the address that holds group id among the versions of one announcer's NSP announcements
+// (every d): the address of the oldest version (Newer order) that contains the id. Group ids are unique per announcer
+// across all its addresses (SNP-03 §Terms), so a version at any other address reusing the id is not valid for that
+// group (CheckGroupID). ok is false when no version contains it.
+func GroupHolder(versions []NSP, pubkey, id string) (Address, bool) {
+	var oldest *NSP
+	for i := range versions {
+		v := &versions[i]
+		if v.PubKey != pubkey {
+			continue
+		}
+		if _, ok := v.Group(id); ok && (oldest == nil || Newer(oldest, v)) {
+			oldest = v
+		}
+	}
+	if oldest == nil {
+		return Address{}, false
+	}
+	return oldest.Address(), true
+}
+
+// CheckGroupID returns ErrGroupIDTaken when group id of version v is held by another address of v's author among
+// versions (GroupHolder): v is then not valid for that group.
+func CheckGroupID(v *NSP, versions []NSP, id string) error {
+	holder, ok := GroupHolder(append(slices.Clone(versions), *v), v.PubKey, id)
+	if ok && holder != v.Address() {
+		return fmt.Errorf("%w: %q is held by %s", ErrGroupIDTaken, id, holder)
+	}
+	return nil
+}

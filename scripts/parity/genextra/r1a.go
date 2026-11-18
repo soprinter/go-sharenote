@@ -46,8 +46,8 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, nsp 
 	} {
 		add("provider "+c.name, "provider", obj{"event": prov(c.tags...)})
 	}
-	for _, fee := range []string{"0", "010", "-0", two64} {
-		add("NSP fee "+fee, "nsp", obj{"event": nsp(fee)})
+	for _, ppm := range []string{"0", "1", "010", "-0", two64} {
+		add("NSP ppm "+ppm, "nsp", obj{"event": nspAnnouncement(0x5E4, ppm)})
 	}
 	for _, m := range []string{digit, "01", "-0"} {
 		add("Pay min "+m, "pay", obj{"event": signed(31726, 0xA11CE, [][]string{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}, {"min", m, "sat"}}, "")})
@@ -84,7 +84,7 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, nsp 
 
 	// SNP-04: closes counts seconds, reward is an amount.
 	offer := func(extra ...[]string) nip01.Event {
-		return signed(1726, 0x155E, append([][]string{{"g", "sha256d"}, {"z", "8z00"}, {"reward", "1000", "sat"}, {"relay", "wss://relay.example"}}, extra...), "count words")
+		return signed(1726, 0x155E, append([][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", "1000", "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, extra...), "count words")
 	}
 	for _, c := range []struct {
 		name string
@@ -96,8 +96,11 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, nsp 
 		{"closes 2^64", offer([]string{"closes", two64})},
 		{"closes -0", offer([]string{"closes", "-0"})},
 		{"closes with a leading zero", offer([]string{"closes", "01731003600"})},
-		{"reward of 30 digits", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"reward", digit, "sat"}, {"relay", "wss://relay.example"}}, "")},
-		{"reward -0", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"reward", "-0", "sat"}, {"relay", "wss://relay.example"}}, "")},
+		{"reward of 30 digits", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", digit, "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, "")},
+		{"reward -0", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", "-0", "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, "")},
+		{"reward without pricing", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"reward", "1000", "sat"}, {"relay", "wss://relay.example"}}, "")},
+		{"per_note at its bounds", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "per_note", "1", digit, "3600"}, {"method", "lightning"}, {"stratum", "stratum+tcp://pool.example.com:3333", pub(0x919)}, {"relay", "wss://relay.example"}}, "")},
+		{"per_note period 3599", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "per_note", "1", "1", "3599"}, {"method", "lightning"}, {"stratum", "stratum+tcp://pool.example.com:3333", pub(0x919)}, {"relay", "wss://relay.example"}}, "")},
 	} {
 		add("offer "+c.name, "offer", obj{"event": c.ev})
 	}

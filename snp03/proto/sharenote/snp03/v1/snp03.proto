@@ -1,0 +1,96 @@
+// SNP-03 NSP terms — the content of a kind:31725 announcement, in protojson (SNP-03 §NSP, §Encoding).
+//
+// The D-a rules of sharenote/types/v1/types.proto apply: no field, enum value or oneof case is ever renamed or
+// renumbered; a concept that grows is a oneof; an unset oneof — absent, or a case the reader does not know — is
+// never read as free or fee-less (SNP-03 §Usable groups). Content added after v1 lists its capability at the
+// narrowest scope that encloses it (SNP-03 §Capabilities).
+syntax = "proto3";
+
+package sharenote.snp03.v1;
+
+import "sharenote/types/v1/types.proto";
+
+message NspTerms {
+  repeated Group groups = 1;
+  repeated PaymentMethod payment = 2;
+  Info info = 3;
+  repeated string required_capabilities = 4;
+  repeated string capabilities = 5;
+}
+
+// For people; never compared, never cost-bearing.
+message Info {
+  string label = 1;
+  string contact = 2;
+}
+
+// How hourly access is paid. v1 has one case.
+message PaymentMethod {
+  oneof method {
+    Zap zap = 1;
+  }
+}
+
+// A NIP-57 zap to a NIP-57-capable Lightning address whose wallet the NSP credits access from.
+message Zap {
+  string lightning_address = 1;
+  repeated string relays = 2;  // wss:// URLs, at most 8
+}
+
+// One parent chain and the aux chains merged into its templates, in one algorithm.
+message Group {
+  string id = 1;                   // 1 to 64 bytes of [a-z0-9._-]; unique per announcer across all its addresses
+  string label = 2;                // for people; never compared
+  string algorithm = 3;            // an SNP-02 algorithm id, e.g. "scrypt-aux"
+  string parent = 4;               // ChainId
+  repeated string aux = 5;         // ChainId each, at most once, never the parent
+  repeated Endpoint endpoints = 6;
+  oneof model {
+    ServiceTerms service = 7;
+  }
+  repeated string required_capabilities = 8;
+  repeated string capabilities = 9;
+}
+
+message Endpoint {
+  string url = 1;                  // https, no path; one server per url
+  uint32 priority = 2;             // lower first
+  uint32 weight = 3;               // among equal priorities; 0 => 1
+  repeated string required_capabilities = 4;
+  repeated string capabilities = 5;
+  bytes receipt_pubkey = 6;        // 32 bytes, BIP-340 x-only: the key the server signs its receipts with
+}
+
+// Templates whose coinbases pay the client (SNP-07).
+message ServiceTerms {
+  repeated ChainFee fees = 1;      // exactly one per chain of the group, parent and aux
+  oneof pricing {
+    FeeOnly fee_only = 2;
+    Hourly hourly = 3;
+  }
+}
+
+message ChainFee {
+  string chain = 1;                // ChainId
+  oneof fee {
+    PpmFee ppm_fee = 2;
+    NoFee no_fee = 3;
+  }
+}
+
+// Each block of the chain mined on the NSP's templates pays `script` floor(value * ppm / 10^6) of its coinbase value.
+message PpmFee {
+  uint32 ppm = 1;                  // 1 to 1000000
+  bytes script = 2;                // P2PKH, or P2WPKH on a chain with segwit
+}
+
+message NoFee {}
+
+// Access is free; the NSP earns only its fees.
+message FeeOnly {}
+
+// Access is paid by the hour, bought by zap.
+message Hourly {
+  sharenote.types.v1.Amount price = 1;  // per hour, > 0
+  uint32 min_hours = 2;                 // >= 1: the smallest purchase
+}

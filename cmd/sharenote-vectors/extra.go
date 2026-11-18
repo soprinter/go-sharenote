@@ -187,8 +187,7 @@ func extraCaseOut(c extraCase) (obj, error) {
 		_, err := snp03.ParseProvider(c.Event)
 		return obj{"valid": err == nil}, nil
 	case "nsp":
-		_, err := snp03.ParseNSP(c.Event)
-		return obj{"valid": err == nil}, nil
+		return nspOut(c.Event), nil
 	case "pay":
 		_, err := snp03.ParsePay(c.Event)
 		return obj{"valid": err == nil}, nil
@@ -247,7 +246,7 @@ func extraCaseOut(c extraCase) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, qerr := snp06.CheckQuote(c.Quote, &o, t, int64(c.Now), c.Margin, c.Network, c.PaidBefore)
+		_, qerr := snp06.CheckQuote(c.Quote, &o, t, int64(c.Now), c.Margin, c.PaidBefore)
 		if errors.Is(qerr, snp06.ErrTermsVersion) {
 			return nil, qerr
 		}
@@ -274,9 +273,6 @@ func extraCaseOut(c extraCase) (obj, error) {
 			return nil, err
 		}
 		return obj{"steps": steps}, nil
-	case "invoice":
-		msat, ok := snp05.HRPMsat(c.HRP, c.Network)
-		return obj{"pay": ok && msat != nil && msat.IsInt64() && msat.Int64() == c.OwedMsat}, nil
 	case "block_zbit":
 		out := obj{"max": nil, "clamped": nil}
 		if m, err := snp07.MaxZBitForBits(c.Bits); err == nil {

@@ -1,0 +1,607 @@
+package main
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"sort"
+	"strconv"
+
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v3/snp06"
+)
+
+// The P3 vector files (snp03-nsp, snp04-pricing, snp05-zaps, snp06-zap) are {"snp", "about", "cases": [...]}, each
+// case {"case", "kind", …inputs, "expect": {…}}. The outcome is {"cases": [{"case", "kind", …outcome}]} in input
+// order, each outcome holding exactly the keys of its expect.
+
+type p3Case struct {
+	Case string `json:"case"`
+	Kind string `json:"kind"`
+
+	Event      *nip01.Event  `json:"event"`
+	Old        *nip01.Event  `json:"old"`
+	New        *nip01.Event  `json:"new"`
+	Group      string        `json:"group"`
+	Versions   []nip01.Event `json:"versions"`
+	Index      int           `json:"index"`
+	Offer      *nip01.Event  `json:"offer"`
+	At         uint64        `json:"at"`
+	Rate       string        `json:"rate"`
+	Cap        string        `json:"cap"`
+	Z          string        `json:"z"`
+	CapApplied string        `json:"cap_applied"`
+	Carry      string        `json:"carry"`
+	Notes      []struct {
+		Identity string `json:"identity"`
+		ZBit     string `json:"zbit"`
+	} `json:"notes"`
+	Shares   []string `json:"shares"`
+	Input    *string  `json:"input"`
+	Password string   `json:"password"`
+	Known    []string `json:"known"`
+
+	ZapRequest *nip01.Event `json:"zap_request"`
+	Server     *struct {
+		MinSendable string `json:"min_sendable"`
+		MaxSendable string `json:"max_sendable"`
+		AllowsNostr bool   `json:"allows_nostr"`
+		NostrPubkey string `json:"nostr_pubkey"`
+	} `json:"server"`
+	Invoice *struct {
+		Amount          *string `json:"amount"`
+		DescriptionHash string  `json:"description_hash"`
+		Network         string  `json:"network"`
+	} `json:"invoice"`
+	Network string        `json:"network"`
+	Receipt *nip01.Event  `json:"receipt"`
+	Parts   []nip01.Event `json:"parts"`
+	Found   []struct {
+		Record    string  `json:"record"`
+		CreatedAt *uint64 `json:"created_at"`
+		Minted    bool    `json:"minted"`
+		Shown     *uint64 `json:"shown"`
+	} `json:"found"`
+	Pair []nip01.Event `json:"pair"`
+	Owed []struct {
+		Receipt string `json:"receipt"`
+		Period  uint64 `json:"period"`
+		Msat    string `json:"msat"`
+	} `json:"owed"`
+	Amount   string     `json:"amount"`
+	Tags     [][]string `json:"tags"`
+	Receipts map[string]struct {
+		Offer  string `json:"offer"`
+		Pot    bool   `json:"pot"`
+		Period uint64 `json:"period"`
+		Final  bool   `json:"final"`
+	} `json:"receipts"`
+	PeriodOwed map[string]string `json:"period_owed"`
+	PotOwed    string            `json:"pot_owed"`
+	Paid       []uint64          `json:"paid"`
+
+	Order        *nip01.Event    `json:"order"`
+	Quote        *nip01.Event    `json:"quote"`
+	Announcement *nip01.Event    `json:"announcement"`
+	Pay          *nip01.Event    `json:"pay"`
+	Now          int64           `json:"now"`
+	Margin       int64           `json:"margin"`
+	PaidBefore   bool            `json:"paid_before"`
+	Price        string          `json:"price"`
+	Steps        json.RawMessage `json:"steps"`
+
+	Record        string          `json:"record"`
+	Records       []string        `json:"records"`
+	ViaEvent      *nip01.Event    `json:"via_event"`
+	Rumor         *nip01.Event    `json:"rumor"`
+	Announcements []nip01.Event   `json:"announcements"`
+	Earlier       *nip01.Event    `json:"earlier"`
+	Later         *nip01.Event    `json:"later"`
+	MaxBytes      *int            `json:"max_bytes"`
+	MaxOpen       int             `json:"max_open"`
+	QuoteTTL      int64           `json:"quote_ttl"`
+	Orders        json.RawMessage `json:"orders"`
+	Count         []*uint64       `json:"count"`
+	Deliveries    []struct {
+		Order  int    `json:"order"`
+		Record string `json:"record"`
+	} `json:"deliveries"`
+}
+
+type paymentStep struct {
+	ZapRequest nip01.Event `json:"zap_request"`
+	Amount     string      `json:"amount"`
+	Hash       *string     `json:"description_hash"`
+	SettledAt  uint64      `json:"settled_at"`
+	Now        int64       `json:"now"`
+}
+
+func p3File(b []byte) (obj, error) {
+	var v struct {
+		Cases []json.RawMessage `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	out := []any{}
+	for _, raw := range v.Cases {
+		var c p3Case
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return nil, err
+		}
+		o, err := p3Outcome(&c)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Case, err)
+		}
+		o["case"], o["kind"] = c.Case, c.Kind
+		out = append(out, o)
+	}
+	return obj{"cases": out}, nil
+}
+
+func bigOf(s string) (*big.Int, error) {
+	if s == "" {
+		return new(big.Int), nil
+	}
+	v, ok := new(big.Int).SetString(s, 10)
+	if !ok {
+		return nil, fmt.Errorf("not a decimal: %q", s)
+	}
+	return v, nil
+}
+
+func idOf(s string) ([32]byte, error) {
+	var k [32]byte
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		return k, fmt.Errorf("identity %q", s)
+	}
+	copy(k[:], b)
+	return k, nil
+}
+
+func strs(s []string) []any {
+	out := []any{}
+	for _, x := range s {
+		out = append(out, x)
+	}
+	return out
+}
+
+func p3Outcome(c *p3Case) (obj, error) {
+	reader := snp03.DefaultReader()
+	switch c.Kind {
+	// ---------------------------------------------------------------- SNP-03
+	case "nsp":
+		n, err := snp03.ParseNSP(c.Event)
+		if err != nil {
+			return obj{"valid": false, "usable": nil}, nil
+		}
+		return obj{"valid": true, "usable": strs(n.UsableGroups(reader))}, nil
+	case "nsp_group":
+		n, err := snp03.ParseNSP(c.Event)
+		if err != nil {
+			return nil, err
+		}
+		u, err := n.Usable(c.Group, reader)
+		if err != nil {
+			return obj{"usable": false, "aux": nil, "endpoints": nil}, nil
+		}
+		aux, eps := []any{}, []any{}
+		for _, a := range u.Aux {
+			aux = append(aux, string(a.ID))
+		}
+		for _, e := range u.Endpoints {
+			eps = append(eps, e.Url)
+		}
+		return obj{"usable": true, "aux": aux, "endpoints": eps}, nil
+	case "auto_accept":
+		o, err1 := snp03.ParseNSP(c.Old)
+		n, err2 := snp03.ParseNSP(c.New)
+		if err1 != nil || err2 != nil {
+			return nil, fmt.Errorf("versions: %v %v", err1, err2)
+		}
+		return obj{"auto_acceptable": snp03.AutoAcceptable(&o, &n, c.Group, reader)}, nil
+	case "group_id":
+		var vs []snp03.NSP
+		for i := range c.Versions {
+			v, err := snp03.ParseNSP(&c.Versions[i])
+			if err != nil {
+				return nil, err
+			}
+			vs = append(vs, v)
+		}
+		return obj{"taken": snp03.CheckGroupID(&vs[c.Index], vs, c.Group) != nil}, nil
+	case "group_newest":
+		var vs []snp03.NSP
+		for i := range c.Versions {
+			v, err := snp03.ParseNSP(&c.Versions[i])
+			if err != nil {
+				return nil, err
+			}
+			vs = append(vs, v)
+		}
+		if v, ok := snp03.GroupNewest(vs, c.Group); ok {
+			return obj{"newest": v.ID}, nil
+		}
+		return obj{"newest": nil}, nil
+	case "provider_payment":
+		p, err := snp03.ParseProvider(c.Event)
+		if err != nil {
+			return obj{"valid": false, "zap": nil}, nil
+		}
+		if z, ok := p.Zap(); ok {
+			return obj{"valid": true, "zap": z.Address}, nil
+		}
+		return obj{"valid": true, "zap": nil}, nil
+	case "pay":
+		p, err := snp03.ParsePay(c.Event)
+		if err != nil {
+			return obj{"valid": false, "lightning": nil}, nil
+		}
+		if d, ok := p.Lightning(); ok {
+			return obj{"valid": true, "lightning": d.Destination}, nil
+		}
+		return obj{"valid": true, "lightning": nil}, nil
+
+	// ---------------------------------------------------------------- SNP-04
+	case "offer":
+		o, err := snp04.ParseOffer(c.Event)
+		if err != nil {
+			return obj{"valid": false, "rule": string(snp04.RuleOf(err)), "pays": false, "per_note": false}, nil
+		}
+		return obj{"valid": true, "rule": nil, "pays": o.Pays(), "per_note": o.PerNote()}, nil
+	case "period_of":
+		o, err := snp04.ParseOffer(c.Offer)
+		if err != nil {
+			return nil, err
+		}
+		k, ok := o.PeriodOf(c.At)
+		if !ok {
+			return obj{"period": nil, "start": nil, "end": nil}, nil
+		}
+		s, e, _ := o.Period(k)
+		return obj{"period": k, "start": s, "end": e}, nil
+	case "part_amounts":
+		rate, err := bigOf(c.Rate)
+		if err != nil {
+			return nil, err
+		}
+		cp, err := bigOf(c.Cap)
+		if err != nil {
+			return nil, err
+		}
+		applied, err := bigOf(c.CapApplied)
+		if err != nil {
+			return nil, err
+		}
+		z, err := snp01.ParseZBit(c.Z)
+		if err != nil {
+			return nil, err
+		}
+		var dues []snp04.Due
+		for _, n := range c.Notes {
+			id, err := idOf(n.Identity)
+			if err != nil {
+				return nil, err
+			}
+			nz, err := snp01.ParseZBit(n.ZBit)
+			if err != nil {
+				return nil, err
+			}
+			dues = append(dues, snp04.Due{Identity: id, Weight: nz.Weight()})
+		}
+		paid, spent := snp04.SpendCap(rate, cp, z.Weight(), applied, dues)
+		owed, _ := snp04.PartAmounts(rate, cp, z.Weight(), applied, dues)
+		ps := []any{}
+		for _, p := range paid {
+			ps = append(ps, p.String())
+		}
+		amounts := []any{}
+		for _, o := range owed {
+			amounts = append(amounts, []any{hex.EncodeToString(o.Identity[:]), o.Amount.String()})
+		}
+		return obj{"paid": ps, "spent": spent.String(), "amounts": amounts}, nil
+	case "ln_guest":
+		rate, err := bigOf(c.Rate)
+		if err != nil {
+			return nil, err
+		}
+		carry, err := bigOf(c.Carry)
+		if err != nil {
+			return nil, err
+		}
+		z, err := snp01.ParseZBit(c.Z)
+		if err != nil {
+			return nil, err
+		}
+		var ws []*big.Int
+		for _, s := range c.Shares {
+			sz, err := snp01.ParseZBit(s)
+			if err != nil {
+				return nil, err
+			}
+			ws = append(ws, sz.Weight())
+		}
+		pay, rest := snp04.LnGuestPay(rate, z.Weight(), carry, ws)
+		return obj{"pay": pay.String(), "rest": rest.String()}, nil
+	case "username":
+		u, err := snp04.ParseUsername(*c.Input)
+		if err != nil {
+			return obj{"error": snp04.CodeBadUsername, "identity": nil, "key": nil, "name": nil, "worker": nil}, nil
+		}
+		kinds := map[snp04.IdentityKind]string{snp04.IdentityKey: "key", snp04.IdentityNIP05: "nip05", snp04.IdentityLightning: "ln",
+			snp04.IdentityRig: "rig"}
+		var key, name any
+		if u.Kind == snp04.IdentityKey {
+			key = u.Key
+		} else {
+			name = u.Name
+		}
+		return obj{"error": nil, "identity": kinds[u.Kind], "key": key, "name": name, "worker": u.Worker}, nil
+	case "options":
+		opts, err := snp04.ParseOptions(c.Password, c.Known...)
+		if err != nil {
+			return obj{"error": snp04.CodeBadOption, "options": nil}, nil
+		}
+		os := []any{}
+		for _, o := range opts {
+			os = append(os, []any{o.Key, o.Value, o.Critical})
+		}
+		return obj{"error": nil, "options": os}, nil
+
+	// ---------------------------------------------------------------- SNP-05
+	case "canonical":
+		b, err := snp05.CanonicalZapRequest(c.Event)
+		if err != nil {
+			return obj{"serialization": nil, "description_hash": nil}, nil
+		}
+		h, _ := snp05.DescriptionHash(c.Event)
+		return obj{"serialization": string(b), "description_hash": hex.EncodeToString(h[:])}, nil
+	case "zap_request":
+		_, err := snp05.ParseZapRequest(c.Event)
+		return obj{"valid": err == nil, "error": zapReason(err)}, nil
+	case "check_invoice":
+		mn, _ := bigOf(c.Server.MinSendable)
+		mx, _ := bigOf(c.Server.MaxSendable)
+		srv := &snp05.LNURLPay{MinSendable: mn, MaxSendable: mx, AllowsNostr: c.Server.AllowsNostr, NostrPubkey: c.Server.NostrPubkey}
+		inv := &snp05.Invoice{Network: c.Invoice.Network}
+		if c.Invoice.Amount != nil {
+			inv.AmountMsat, _ = bigOf(*c.Invoice.Amount)
+		}
+		h, err := hex.DecodeString(c.Invoice.DescriptionHash)
+		if err != nil || len(h) != 32 {
+			return nil, errors.New("description hash")
+		}
+		copy(inv.DescriptionHash[:], h)
+		err = snp05.CheckInvoice(c.ZapRequest, srv, inv, c.Network)
+		return obj{"pay": err == nil, "error": zapReason(err)}, nil
+	case "part":
+		o, err := snp04.ParseOffer(c.Offer)
+		if err != nil {
+			return nil, err
+		}
+		_, err = snp05.ParseReceipt(c.Receipt, o)
+		var me *snp05.MalformedError
+		if err != nil && !errors.As(err, &me) {
+			return nil, err
+		}
+		return obj{"malformed": err != nil}, nil
+	case "audit_period":
+		o, err := snp04.ParseOffer(c.Offer)
+		if err != nil {
+			return nil, err
+		}
+		var parts []*snp05.Receipt
+		for i := range c.Parts {
+			r, err := snp05.ParseReceipt(&c.Parts[i], o)
+			if err != nil {
+				return nil, err
+			}
+			parts = append(parts, r)
+		}
+		var found []snp05.Found
+		for _, f := range c.Found {
+			raw, err := unhex(f.Record)
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, snp05.Found{Record: raw, CreatedAt: f.CreatedAt, Minted: f.Minted})
+		}
+		fs := []any{}
+		for _, r := range snp05.AuditPeriod(o, parts, found) {
+			fs = append(fs, strs(r.Kinds()))
+		}
+		return obj{"findings": fs}, nil
+	case "equivocation":
+		o, err := snp04.ParseOffer(c.Offer)
+		if err != nil {
+			return nil, err
+		}
+		a, err := snp05.ParseReceipt(&c.Pair[0], o)
+		if err != nil {
+			return nil, err
+		}
+		b, err := snp05.ParseReceipt(&c.Pair[1], o)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"equivocates": snp05.Equivocates(o, a, b)}, nil
+	case "plan_settles":
+		var owed []snp05.Due
+		for _, d := range c.Owed {
+			m, err := bigOf(d.Msat)
+			if err != nil {
+				return nil, err
+			}
+			owed = append(owed, snp05.Due{Receipt: d.Receipt, Period: d.Period, Msat: m})
+		}
+		ss, err := snp05.PlanSettles(owed)
+		if err != nil {
+			return obj{"tags": nil}, nil
+		}
+		tags := []any{}
+		for _, s := range ss {
+			tags = append(tags, strs(s.Tag()))
+		}
+		return obj{"tags": tags}, nil
+	case "check_payout":
+		amount, err := bigOf(c.Amount)
+		if err != nil {
+			return nil, err
+		}
+		l := &p3Ledger{c: c}
+		spans, err := snp05.CheckPayout(&snp05.ZapRequest{AmountMsat: amount, Tags: c.Tags}, l)
+		if err != nil {
+			return obj{"ok": false, "spans": nil}, nil
+		}
+		ss := []any{}
+		for _, s := range spans {
+			ss = append(ss, []any{s.Pot, s.From, s.To})
+		}
+		return obj{"ok": true, "spans": ss}, nil
+
+	// ---------------------------------------------------------------- SNP-06
+	case "quote":
+		p, err := snp03.ParseProvider(c.Announcement)
+		if err != nil {
+			return nil, err
+		}
+		o, err := snp06.ParseOrder(c.Order)
+		if err != nil {
+			return nil, err
+		}
+		_, qerr := snp06.CheckQuote(c.Quote, &o, snp06.TermsOf(&p), c.Now, c.Margin, c.PaidBefore)
+		if errors.Is(qerr, snp06.ErrTermsVersion) {
+			return nil, qerr
+		}
+		return quoteOut(qerr), nil
+	case "where_to_pay":
+		p, err := snp03.ParseProvider(c.Announcement)
+		if err != nil {
+			return nil, err
+		}
+		var pay *snp03.Pay
+		if c.Pay != nil {
+			pp, err := snp03.ParsePay(c.Pay)
+			if err != nil {
+				return nil, err
+			}
+			pay = &pp
+		}
+		to, err := snp06.WhereToPay(&p, pay)
+		if err != nil {
+			return obj{"address": nil, "relays": nil}, nil
+		}
+		return obj{"address": to.Address, "relays": strs(to.Relays)}, nil
+	case "payment_script":
+		p, err := snp03.ParseProvider(c.Announcement)
+		if err != nil {
+			return nil, err
+		}
+		prov, err := snp06.NewProvider(snp06.Config{PubKey: p.PubKey, Services: map[string]snp06.Terms{p.D: snp06.TermsOf(&p)}, QuoteTTL: 600})
+		if err != nil {
+			return nil, err
+		}
+		price, err := bigOf(c.Price)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := prov.Receive(c.Order, c.Now, func(snp06.Decision) (*big.Int, error) { return price, nil }); err != nil {
+			return nil, err
+		}
+		outcomes := []any{}
+		var steps []paymentStep
+		if err := json.Unmarshal(c.Steps, &steps); err != nil {
+			return nil, err
+		}
+		for _, s := range steps {
+			amount, err := bigOf(s.Amount)
+			if err != nil {
+				return nil, err
+			}
+			settled := &snp05.Settled{AmountMsat: amount, SettledAt: s.SettledAt}
+			if s.Hash != nil {
+				h, err := hex.DecodeString(*s.Hash)
+				if err != nil || len(h) != 32 {
+					return nil, errors.New("hash")
+				}
+				copy(settled.DescriptionHash[:], h)
+			} else if h, err := snp05.DescriptionHash(&s.ZapRequest); err == nil {
+				settled.DescriptionHash = h
+			}
+			msgs, o, err := prov.Payment(&s.ZapRequest, settled, s.Now)
+			if err != nil {
+				return nil, err
+			}
+			state := any(nil)
+			if len(msgs) > 0 && msgs[0].Status != nil {
+				state = string(msgs[0].Status.State)
+			}
+			outcomes = append(outcomes, []any{o.String(), state})
+		}
+		id := c.Order.ID
+		e, _ := prov.Get(id)
+		return obj{"outcomes": outcomes, "held": len(e.Held), "paid": e.Paid}, nil
+	}
+	if o, ok, err := p3Legacy(c); ok {
+		return o, err
+	}
+	return nil, fmt.Errorf("unknown kind %q", c.Kind)
+}
+
+func zapReason(err error) any {
+	var ze *snp05.ZapError
+	if errors.As(err, &ze) {
+		return ze.Reason
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return nil
+}
+
+// p3Ledger is a check_payout case's ledger: receipts by id, msat owed per period of the one offer, the pot's, and
+// the periods already paid.
+type p3Ledger struct{ c *p3Case }
+
+func (l *p3Ledger) Receipt(id string) (snp05.ReceiptRef, bool) {
+	r, ok := l.c.Receipts[id]
+	return snp05.ReceiptRef{Offer: r.Offer, Pot: r.Pot, Period: r.Period, Final: r.Final}, ok
+}
+
+func (l *p3Ledger) Owed(s snp05.Span) *big.Int {
+	if s.Pot {
+		v, _ := bigOf(l.c.PotOwed)
+		return v
+	}
+	sum := new(big.Int)
+	keys := make([]string, 0, len(l.c.PeriodOwed))
+	for k := range l.c.PeriodOwed {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		p, _ := strconv.ParseUint(k, 10, 64)
+		if p >= s.From && p <= s.To {
+			v, _ := bigOf(l.c.PeriodOwed[k])
+			sum.Add(sum, v)
+		}
+	}
+	return sum
+}
+
+func (l *p3Ledger) Paid(s snp05.Span) bool {
+	for _, p := range l.c.Paid {
+		if !s.Pot && p >= s.From && p <= s.To {
+			return true
+		}
+	}
+	return false
+}

@@ -154,6 +154,9 @@ func ParseStatus(r *nip01.Event) (Status, error) {
 	if r.Kind != KindStatus {
 		return Status{}, ErrKind
 	}
+	if evt.CheckCreatedAt(r) != nil {
+		return Status{}, ErrCreatedAt
+	}
 	e, okE := oneValue(r, "e")
 	st, okS := oneValue(r, "state")
 	if !okE || !evt.IsHex64(e) || !okS || !State(st).valid() {

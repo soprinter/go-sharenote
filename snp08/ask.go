@@ -55,6 +55,9 @@ var ErrInvalidTag = errors.New("snp08: invalid-tag")
 // ErrKind is returned for a rumor of another kind.
 var ErrKind = errors.New("snp08: wrong rumor kind")
 
+// ErrCreatedAt is a rumor whose created_at is above 2^53 − 1 (created-at-range): not a valid rumor of any kind.
+var ErrCreatedAt = evt.ErrCreatedAt
+
 // ParseAsk reads a kind:1728 rumor. Every tag of the table must be well-formed: d 64 lowercase hex, expiration a
 // valid expiration (ParseExpiration), b lowercase hex, each relay a wss URL, want and z canonical Z-bits, g a lowercase ASCII id, identity a
 // valid x-only key, priority a number (a decimal without sign or leading zeros, at most 2^53 − 1; b at most 65535
@@ -63,6 +66,9 @@ var ErrKind = errors.New("snp08: wrong rumor kind")
 func ParseAsk(r *nip01.Event) (Ask, error) {
 	if r.Kind != KindAsk {
 		return Ask{}, ErrKind
+	}
+	if evt.CheckCreatedAt(r) != nil {
+		return Ask{}, ErrCreatedAt
 	}
 	a := Ask{Owner: r.PubKey, ID: evt.ID(r), CreatedAt: int64(r.CreatedAt)}
 	bad := func(format string, args ...any) (Ask, error) {

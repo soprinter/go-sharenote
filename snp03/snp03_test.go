@@ -29,6 +29,12 @@ func TestVectorTagEdges(t *testing.T) {
 		t.Fatal("no tag_edges")
 	}
 	for _, c := range v.TagEdges {
+		if legacyNSP(&c.Announcement) {
+			if _, err := ParseNSP(&c.Announcement); !errors.Is(err, ErrContent) {
+				t.Errorf("%s: a legacy NSP announcement: %v", c.Case, err)
+			}
+			continue
+		}
 		if _, err := parseAny(&c.Announcement); (err == nil) != c.Valid {
 			t.Errorf("%s: %v, want valid %v", c.Case, err, c.Valid)
 		}
@@ -71,12 +77,20 @@ func TestVectors(t *testing.T) {
 	if pr, ok := p.PriceIn("sha256d"); !ok || pr.Amount != "1" || pr.Unit != "sat" || pr.ZBit.String() != "16z00" {
 		t.Fatal(pr)
 	}
-	n, err := ParseNSP(&v.NSP)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !n.HasFee || n.FeePPM != 10000 || !n.Serves(genesis, "scrypt-aux") || n.Serves(genesis, "sha256d-aux") {
-		t.Fatal(n)
+	// The NSP announcement: NspTerms content (snps 96d071e on), both of its groups usable by a v1 reader; a file of
+	// snps main before that carries a legacy NSP announcement, not valid now.
+	if legacyNSP(&v.NSP) {
+		if _, err := ParseNSP(&v.NSP); !errors.Is(err, ErrContent) {
+			t.Fatal(err)
+		}
+	} else {
+		n, err := ParseNSP(&v.NSP)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := n.UsableGroups(DefaultReader()); len(g) != 2 || g[0] != "scrypt-main" || g[1] != "other" || n.Address().String() != v.Addresses["nsp"] {
+			t.Fatal(g, n.Address())
+		}
 	}
 	pay, err := ParsePay(&v.Pay)
 	if err != nil {
@@ -99,16 +113,12 @@ func TestVectors(t *testing.T) {
 			t.Errorf("%s: parse %v %v", key, back, err)
 		}
 	}
-	if n.Address().String() != v.Addresses["nsp"] {
-		t.Fatal("nsp address")
-	}
 }
 
 // TestBuildReproduces rebuilds every vector from its typed form: same id (the signature differs only by nonce).
 func TestBuildReproduces(t *testing.T) {
 	v := load(t)
 	p, _ := ParseProvider(&v.Provider)
-	n, _ := ParseNSP(&v.NSP)
 	pay, _ := ParsePay(&v.Pay)
 	pl, _ := ParsePay(&v.PayLightning)
 	for name, c := range map[string]struct {
@@ -116,7 +126,6 @@ func TestBuildReproduces(t *testing.T) {
 		want  nip01.Event
 	}{
 		"provider":      {func() (nip01.Event, error) { return p.Build(sk(provSK)) }, v.Provider},
-		"nsp":           {func() (nip01.Event, error) { return n.Build(sk(nspSK)) }, v.NSP},
 		"pay":           {func() (nip01.Event, error) { return pay.Build(sk(aliceSK)) }, v.Pay},
 		"pay_lightning": {func() (nip01.Event, error) { return pl.Build(sk(aliceSK)) }, v.PayLightning},
 	} {
@@ -128,11 +137,11 @@ func TestBuildReproduces(t *testing.T) {
 }
 
 func TestSelect(t *testing.T) {
-	p := Pay{Destinations: []Destination{{OnChain, "addr"}, {Lightning, "a@b.example"}}}
+	p := Pay{Destinations: []Destination{{"onchain", "addr"}, {Lightning, "a@b.example"}}}
 	if d, ok := p.Select(Lightning); !ok || d.Destination != "a@b.example" {
 		t.Fatal(d)
 	}
-	if d, _ := p.Select(Lightning, OnChain); d.Method != OnChain {
+	if d, _ := p.Select(Lightning, "onchain"); d.Method != "onchain" {
 		t.Fatal("preference is the payee's order")
 	}
 	if _, ok := p.Select("paypal"); ok {
@@ -216,42 +225,6 @@ func TestProviderRules(t *testing.T) {
 	}
 }
 
-func TestNSPRules(t *testing.T) {
-	v := load(t)
-	d, c, g, u, f := v.NSP.Tags[0], v.NSP.Tags[1], v.NSP.Tags[2], v.NSP.Tags[3], v.NSP.Tags[4]
-	cases := map[string]struct {
-		f    func(e *nip01.Event)
-		want *Error
-	}{
-		"no c":         {set(d, g, u), ErrChain},
-		"c uppercase":  {set(d, []string{"c", "12A765E31FFD4059BADA1E25190F6E98C99D9714D334EFA41A195A7E7E04BFE2"}, g, u), ErrChain},
-		"c short":      {set(d, []string{"c", "12a7"}, g, u), ErrChain},
-		"c twice":      {set(d, c, c, g, u), ErrChain},
-		"no g":         {set(d, c, u), ErrG},
-		"g not -aux":   {set(d, c, []string{"g", "sha256d"}, u), ErrG},
-		"g twice":      {set(d, c, g, g, u), ErrG},
-		"no url":       {set(d, c, g), ErrURL},
-		"two fees":     {set(d, c, g, u, f, f), ErrFee},
-		"fee too big":  {set(d, c, g, u, []string{"fee", "1000001"}), ErrFee},
-		"fee negative": {set(d, c, g, u, []string{"fee", "-1"}), ErrFee},
-		"fee empty":    {set(d, c, g, u, []string{"fee"}), ErrFee},
-		"no d":         {set(c, g, u), ErrD},
-	}
-	for name, cs := range cases {
-		e := mutate(t, v.NSP, nspSK, cs.f)
-		if _, err := ParseNSP(&e); !errors.Is(err, cs.want) {
-			t.Errorf("%s: %v, want %v", name, err, cs.want)
-		}
-	}
-	// No fee tag means no fee; a fee of the whole reward is still well-formed.
-	for _, tags := range [][][]string{{d, c, g, u}, {d, c, g, u, []string{"fee", "1000000"}}} {
-		e := mutate(t, v.NSP, nspSK, set(tags...))
-		if _, err := ParseNSP(&e); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func TestPayRules(t *testing.T) {
 	v := load(t)
 	d, p, m, r := v.Pay.Tags[0], v.Pay.Tags[1], v.Pay.Tags[2], v.Pay.Tags[3]
@@ -260,17 +233,16 @@ func TestPayRules(t *testing.T) {
 		f    func(e *nip01.Event)
 		want *Error
 	}{
-		"d neither":            {set([]string{"d", "bitcoin"}, p), ErrD},
-		"no pay":               {set(d, m), ErrPayTag},
-		"unknown method":       {set(d, []string{"pay", "paypal", "x"}), ErrPayTag},
-		"empty destination":    {set(d, []string{"pay", "onchain", ""}), ErrPayTag},
-		"short pay":            {set(d, []string{"pay", "onchain"}), ErrPayTag},
-		"onchain on lightning": {set(ln, p, []string{"pay", "onchain", "addr"}), ErrPayTag},
-		"wallet connection":    {set(d, []string{"pay", "lightning", "nostr+walletconnect://abc?relay=wss://r&secret=00"}), ErrPayTag},
-		"two mins":             {set(d, p, m, m), ErrMin},
-		"min not decimal":      {set(d, p, []string{"min", "1e3", "sat"}), ErrMin},
-		"min no unit":          {set(d, p, []string{"min", "100"}), ErrMin},
-		"relay ws":             {set(d, p, []string{"relay", "ws://alice.example"}), ErrRelay},
+		"d neither":         {set([]string{"d", "bitcoin"}, p), ErrD},
+		"no pay":            {set(d, m), ErrPayTag},
+		"empty destination": {set(d, []string{"pay", "onchain", ""}), ErrPayTag},
+		"empty method":      {set(d, []string{"pay", "", "x"}), ErrPayTag},
+		"short pay":         {set(d, []string{"pay", "onchain"}), ErrPayTag},
+		"wallet connection": {set(d, []string{"pay", "lightning", "nostr+walletconnect://abc?relay=wss://r&secret=00"}), ErrPayTag},
+		"two mins":          {set(d, p, m, m), ErrMin},
+		"min not decimal":   {set(d, p, []string{"min", "1e3", "sat"}), ErrMin},
+		"min no unit":       {set(d, p, []string{"min", "100"}), ErrMin},
+		"relay ws":          {set(d, p, []string{"relay", "ws://alice.example"}), ErrRelay},
 	}
 	for name, c := range cases {
 		e := mutate(t, v.Pay, aliceSK, c.f)
@@ -281,6 +253,18 @@ func TestPayRules(t *testing.T) {
 	e := mutate(t, v.Pay, aliceSK, set(d, []string{"pay", "onchain", "addr"}, p, r, r))
 	if pay, err := ParsePay(&e); err != nil || len(pay.Destinations) != 2 || len(pay.Relays) != 2 {
 		t.Fatal(err)
+	}
+	// G-4: a method other than lightning is skipped, not refused; with no lightning destination the announcement
+	// is valid and pays nothing.
+	for _, tags := range [][][]string{{d, []string{"pay", "paypal", "x"}}, {ln, []string{"pay", "onchain", "addr"}}} {
+		e := mutate(t, v.Pay, aliceSK, set(tags...))
+		pay, err := ParsePay(&e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := pay.Lightning(); ok {
+			t.Fatal("no lightning destination")
+		}
 	}
 	// Content may describe the payee, and round-trips.
 	e = mutate(t, v.Pay, aliceSK, func(e *nip01.Event) { e.Content = "pay me" })
