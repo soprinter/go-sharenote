@@ -45,6 +45,10 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   **Breaking**: `FoundBlock` literals need field names.
 - Vectors `snp08.json`: `report` `found` entries carry a 4th element when a reason is read; `rig_report` rig views
   take a found `reason`; new period-open, found-reason and two-rig cases.
+- **Breaking** `snp03.IsEndpointURL`: one exact grammar — `https://` ‖ lowercase LDH host (A-labels, labels 1–63, ≤ 253)
+  or bracketed RFC 5952 canonical IPv6 (no zone, no embedded IPv4) ‖ optional port 1–65535 without sign or leading
+  zero; no general URL parser (P3R2-ATT-08). Probes in `internal/urlprobes`; vectors `snp03-nsp.json` gain one
+  `nsp_group` case per probe (55).
 
 ### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
 

@@ -13,15 +13,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
 	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/urlprobes"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
 	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
@@ -312,6 +315,16 @@ func snp03File() *file {
 	}
 	grpCase("group: an endpoint url with a port: usable", func(m jm) { endpoint(m, 1)["url"] = "https://nsp2.example.com:8443" },
 		"scrypt-main", nil, []any{"dogecoin"}, []any{"https://nsp1.example.com", "https://nsp2.example.com:8443"})
+	// P3R2-ATT-08: one endpoint-url grammar; each spelling general URL parsers disagree on, as the second endpoint.
+	probes := urlprobes.Endpoint()
+	for _, u := range slices.Sorted(maps.Keys(probes)) {
+		eps := []any{"https://nsp1.example.com"}
+		if probes[u] {
+			eps = append(eps, u)
+		}
+		grpCase(fmt.Sprintf("group: endpoint url %+q (ATT-08)", u), func(m jm) { endpoint(m, 1)["url"] = u },
+			"scrypt-main", nil, []any{"dogecoin"}, eps)
+	}
 	grpCase("group: algorithm sha256d-aux, not flokicoin's scrypt + -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "sha256d-aux" },
 		"scrypt-main", "algorithm", nil, nil)
 	grpCase("group: algorithm scrypt, the PoW id without -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "scrypt" },
