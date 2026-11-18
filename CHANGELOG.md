@@ -49,6 +49,10 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   or bracketed RFC 5952 canonical IPv6 (no zone, no embedded IPv4) ‖ optional port 1–65535 without sign or leading
   zero; no general URL parser (P3R2-ATT-08). Probes in `internal/urlprobes`; vectors `snp03-nsp.json` gain one
   `nsp_group` case per probe (55).
+- `snp04`: leading/trailing Unicode `White_Space` is `whitespace` before `forbidden-char` (a pasted newline, P3R2-UX-L01);
+  `CheckRig` answers a rig secret written without `!` with `ErrRigNotCritical` (`rig-auth: not-critical`, UX-L02);
+  `AuthorizeError` maps an error it does not name to `internal` (`CodeInternal`), never `bad-username` (UX-L07).
+  Vectors `snp04.json`: new username cases and kind `rig_auth` (`password`, `rig_secret` → `error`).
 
 ### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
 

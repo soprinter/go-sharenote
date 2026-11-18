@@ -146,10 +146,16 @@ func TestRigAuthAndStratumError(t *testing.T) {
 	if err != nil || CheckRig(opts, "s3cret") != nil {
 		t.Fatal(opts, err)
 	}
-	for _, pw := range []string{"x", "!rig=wrong", "rig=s3cret", "!rig="} {
+	for _, pw := range []string{"x", "!rig=wrong", "rig=s3cret", "!rig=", "rig=s3cret,!rig=wrong"} {
 		o, _ := ParseOptions(pw, OptionRig)
 		if !errors.Is(CheckRig(o, "s3cret"), ErrRigAuth) {
 			t.Errorf("%q accepted", pw)
+		}
+	}
+	for pw, want := range map[string]error{"rig=s3cret": ErrRigNotCritical, "rig=wrong": ErrRigNotCritical, "!rig=wrong,rig=s3cret": ErrRigAuth} {
+		o, _ := ParseOptions(pw, OptionRig)
+		if err := CheckRig(o, "s3cret"); err != want {
+			t.Errorf("%q: %v", pw, err)
 		}
 	}
 	if !errors.Is(CheckRig(opts, ""), ErrRigAuth) {
@@ -160,7 +166,8 @@ func TestRigAuthAndStratumError(t *testing.T) {
 	}
 	_, err = ParseUsername("npub1nope")
 	for e, want := range map[error]string{err: "bad-username: key", ErrBadOption: "bad-option", ErrRigAuth: "rig-auth",
-		ErrNIP05Unresolved: "nip05-unresolved"} {
+		ErrNIP05Unresolved: "nip05-unresolved", ErrRigNotCritical: "rig-auth: not-critical", ErrBadUsername: "bad-username",
+		errors.New("resolver: timeout"): "internal"} {
 		if got := AuthorizeError(e); got[0] != StratumUnauthorized || got[1] != want || got[2] != nil {
 			t.Errorf("%v: %v", e, got)
 		}

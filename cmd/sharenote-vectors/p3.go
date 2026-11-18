@@ -44,10 +44,11 @@ type p3Case struct {
 		Identity string `json:"identity"`
 		ZBit     string `json:"zbit"`
 	} `json:"notes"`
-	Shares   []string `json:"shares"`
-	Input    *string  `json:"input"`
-	Password string   `json:"password"`
-	Known    []string `json:"known"`
+	Shares    []string `json:"shares"`
+	Input     *string  `json:"input"`
+	Password  string   `json:"password"`
+	Known     []string `json:"known"`
+	RigSecret string   `json:"rig_secret"`
 
 	ZapRequest *nip01.Event `json:"zap_request"`
 	Server     *struct {
@@ -422,6 +423,17 @@ func p3Outcome(c *p3Case) (obj, error) {
 			os = append(os, []any{o.Key, o.Value, o.Critical})
 		}
 		return obj{"error": nil, "options": os}, nil
+	case "rig_auth":
+		// A rig-name connection on a server that takes rig names (it knows the option rig) with rig secret
+		// rig_secret: the mining.authorize error message, or null when it connects (P3R2-UX-L02).
+		opts, err := snp04.ParseOptions(c.Password, snp04.OptionRig)
+		if err == nil {
+			err = snp04.CheckRig(opts, c.RigSecret)
+		}
+		if e := snp04.AuthorizeError(err); e != nil {
+			return obj{"error": e[1]}, nil
+		}
+		return obj{"error": nil}, nil
 
 	// ---------------------------------------------------------------- SNP-05
 	case "canonical":

@@ -728,9 +728,28 @@ func snp04File() *file {
 		{"alice@example.com\u00a0", snp04.WhyWhitespace}, {"npub1notakey", snp04.WhyKey}, {strings.ToUpper(npub), snp04.WhyKey},
 		{npub[:len(npub)-1] + "q", snp04.WhyKey}, {strings.Repeat("0", 64), snp04.WhyKey}, {"my rig 1", snp04.WhyRigName},
 		{"rig\u200b7", snp04.WhyRigName}, {strings.Repeat("r", 65), snp04.WhyRigName}, {"\ufb01", snp04.WhyRigName},
+		// P3R2-UX-L01: leading or trailing White_Space — a pasted newline or tab — is whitespace, before forbidden-char;
+		// a control character inside, or one that is not White_Space (U+001F), stays forbidden-char.
+		{"alice@example.com\n", snp04.WhyWhitespace}, {"\talice@example.com", snp04.WhyWhitespace},
+		{"alice@example.com\r\n", snp04.WhyWhitespace}, {"alice@example.com\u0085", snp04.WhyWhitespace},
+		{"alice\n@example.com", snp04.WhyForbiddenChar}, {"\u001falice@example.com", snp04.WhyForbiddenChar},
+		{"alice@example.com\u202e ", snp04.WhyWhitespace},
 	} {
 		user(c.in, badW(c.why))
 	}
+	// P3R2-UX-L02: the rig secret on a server that takes rig names: the mining.authorize error message.
+	rig := func(name, pw, secret string, msg any) {
+		f.add("rig auth: "+name, "rig_auth", obj{"password": pw, "rig_secret": secret}, obj{"error": msg})
+	}
+	rig("the secret, critical", "!rig=s3cret", "s3cret", nil)
+	rig("the secret beside other options", "x,d=1,!rig=s3cret", "s3cret", nil)
+	rig("a wrong secret", "!rig=s3cre7", "s3cret", "rig-auth")
+	rig("an empty secret", "!rig=", "s3cret", "rig-auth")
+	rig("no rig option", "x", "s3cret", "rig-auth")
+	rig("the secret without !: not-critical", "rig=s3cret", "s3cret", "rig-auth: not-critical")
+	rig("a wrong secret without !: not-critical (the value is never compared)", "rig=nope", "s3cret", "rig-auth: not-critical")
+	rig("a server with no secret set", "!rig=s3cret", "", "rig-auth")
+	rig("an unknown critical option", "!rig=s3cret,!mode=solo", "s3cret", "bad-option")
 	opt := func(name, pw string, known []string, expect obj) {
 		f.add("options: "+name, "options", obj{"password": pw, "known": known}, expect)
 	}
