@@ -273,7 +273,7 @@ fails the run.
 
 ## The P3 files (`testdata/vectors-p3/`)
 
-`snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json`, `snp08-reports.json` and `snp08-asks.json` hold the rules of plan-nspd P3 that
+`snp01-events.json`, `snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json`, `snp08-reports.json` and `snp08-asks.json` hold the rules of plan-nspd P3 that
 the snps vector files do not hold yet. go-sharenote generates them (`go run ./internal/vectors/p3gen
 testdata/vectors-p3`), each expected outcome written by hand from the spec; they are not copies of snps. They also
 carry the cases of the pre-P3 snps files for SNP-04, SNP-05 and SNP-06 (frozen in `internal/vectors/legacy`), ported
@@ -295,6 +295,7 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 
 | `kind` | inputs | outcome |
 |---|---|---|
+| `event_id` | `event_json` (an event as JSON text, read by the SDK's own JSON parser) | `id` (the NIP-01 id the SDK computes), `serialized` (its serialization, SNP-01 §Event ids: controls without a short escape as `\u00XX`, all else verbatim, an unpaired surrogate as U+FFFD), `valid` (id and signature verify; never an exception) |
 | `nsp` | `event` | `valid`, `usable` — the group ids a v1 reader (the go-sharenote registry, no capability) uses, in order; `null` when not valid |
 | `nsp_group` | `event`, `group` | `usable`, `aux` (the aux chains offered, in the group's order), `endpoints` (the urls a client may try, in order); `aux` and `endpoints` `null` when unusable |
 | `auto_accept` | `old`, `new` (NSP events), `group` | `auto_acceptable` — SNP-03 §Auto-accept |

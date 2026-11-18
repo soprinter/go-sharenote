@@ -10,6 +10,11 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Changed
 
+- `testdata/vectors-p3/snp01-events.json` (snps `vectors/snp01-events.json`): NIP-01 ids and verdicts over control
+  characters, U+007F, U+2028, non-ASCII, surrogate pairs and unpaired surrogates, plus events signed over another
+  serialization (SNP-01 §Event ids, P3 R1 PAR-01/02); the CLI's `event_id` kind. Go already follows the rule
+  (nmilat's serialization, `encoding/json` reading an unpaired surrogate as U+FFFD); JS (lone surrogates) and Python
+  (verbatim controls, the `UnicodeEncodeError` on a lone surrogate) port from the file.
 - `snp08` rig: an ask created after 2^53 − 1 is refused `created-at-range` (`ReasonCreatedAtRange`, also accepted by
   `ParseStatus`), naming its rumor and owner — a first version is a final entry kept and persisted under its owner
   until its expiration, a later version leaves the ask as it was (it was refused `invalid-tag` with `e = ""`, or

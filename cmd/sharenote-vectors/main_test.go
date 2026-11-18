@@ -311,7 +311,7 @@ func TestVectorOutcomes(t *testing.T) {
 		}
 	})
 	// The P3 files: every case's outcome is exactly its expect.
-	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports", "snp08-asks"} {
+	for _, name := range []string{"snp01-events", "snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports", "snp08-asks"} {
 		t.Run(name, func(t *testing.T) { p3Compare(t, filepath.Join(vectors.P3Dir(), name+".json")) })
 	}
 	t.Run("unknown file", func(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
 	"github.com/soprinter/go-sharenote/v3/snp04"
@@ -25,6 +26,7 @@ type p3Case struct {
 	Case string `json:"case"`
 	Kind string `json:"kind"`
 
+	EventJSON  string        `json:"event_json"`
 	Event      *nip01.Event  `json:"event"`
 	Old        *nip01.Event  `json:"old"`
 	New        *nip01.Event  `json:"new"`
@@ -187,6 +189,19 @@ func strs(s []string) []any {
 func p3Outcome(c *p3Case) (obj, error) {
 	reader := snp03.DefaultReader()
 	switch c.Kind {
+	// ---------------------------------------------------------------- SNP-01
+	case "event_id":
+		// The event as the SDK reads JSON text (an unpaired surrogate escape becomes U+FFFD), its NIP-01
+		// serialization and id, and whether it verifies (evt.CheckSigned).
+		var ev nip01.Event
+		if err := json.Unmarshal([]byte(c.EventJSON), &ev); err != nil {
+			return nil, err
+		}
+		ser, err := ev.Serialize()
+		if err != nil {
+			return nil, err
+		}
+		return obj{"id": evt.ID(&ev), "serialized": string(ser), "valid": evt.CheckSigned(&ev) == nil}, nil
 	// ---------------------------------------------------------------- SNP-03
 	case "nsp":
 		n, err := snp03.ParseNSP(c.Event)

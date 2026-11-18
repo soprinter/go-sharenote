@@ -83,6 +83,7 @@ func main() {
 	if len(os.Args) > 1 {
 		dir = os.Args[1]
 	}
+	snp01EventsFile().write(dir, "snp01-events.json")
 	snp03File().write(dir, "snp03-nsp.json")
 	snp04File().write(dir, "snp04-pricing.json")
 	snp05File().write(dir, "snp05-zaps.json")
