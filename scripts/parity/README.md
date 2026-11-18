@@ -31,6 +31,17 @@ scripts/parity/run.sh                 # JS_DIR and PY_DIR default to ../sharenot
 JS_DIR=… PY_DIR=… PYTHON=… scripts/parity/run.sh
 ```
 
+The P3 gate (P3R6-COR-10) runs it over the integration worktrees, with a fresh JS build first (`run.sh` refuses a
+`dist` older than any file of `src`):
+
+```
+set -o pipefail
+S=/path/to/soprinter W=.claude/worktrees/p3-int
+(cd $S/sharenotejs/$W && npm run build) &&
+(cd $S/go-sharenote/$W && JS_DIR=$S/sharenotejs/$W PY_DIR=$S/sharenotelib/$W PYTHON=$S/sharenotelib/.venv/bin/python \
+  scripts/parity/run.sh)           # the last line must read "parity: N files, go = js = py"
+```
+
 CI jobs check out the sibling repositories next to the one under test and run `scripts/parity/run.sh` from a
 go-sharenote checkout (see each SDK's `.github/workflows/ci.yml`).
 
@@ -326,7 +337,8 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 | `audit_period` | `offer`, `parts`, `found` (`record`, `created_at`, `minted`) | `findings` — per part, in part order, the finding kinds sorted (`["consistent"]` when none) |
 | `equivocation` | `offer`, `pair` | `equivocates` |
 | `plan_settles` | `owed` (`receipt`, `period`, `msat`, oldest first) | `tags` — the settles tags, `null` when nothing is owed |
-| `check_payout` | `amount`, `tags`, `receipts` (id → `offer`, `pot`, `period`, `final`), `period_owed`, `pot_owed`, `paid` | `ok`, `spans` — `[pot, from, to]` per settlement span, single tags first |
+| `judge_payouts` | `zaps` (`id`, `created_at`, `signer`, `amount`, `tags`, in any order), `issuer`, `payee`, `receipts` (id → `offer`, `pot`, `period`, `final`), `period_owed`, `pot_owed`, `not_final` | `verdicts` — one per zap in the judging order (`created_at`, then `id`; P3F6-4): `id`, `ok`, `spans` (`[pot, from, to]`, single tags first), `refused` (`[index, reason]`), `paid_msat`; `paid_msat` — their sum |
+| `judge_ln_payouts` | `zaps` (as above), `issuer`, `guest`, `ln_owed` (`[offer, start, end, msat]`) | `verdicts` — as above with `periods` (`[offer, start, end, msat]`) for `spans`; `paid_msat` |
 | `quote` | `order`, `quote`, `announcement`, `now`, `margin`, `paid_before` | `pay`, `reason` |
 | `where_to_pay` | `announcement`, `pay` (or `null`) | `address`, `relays` — `null` each when nowhere |
 | `answer` | `offer`, `record`, `via_event` (or `null`) | `answers`, `fails` — the first failing answer check in the spec's words, `null` when it answers |

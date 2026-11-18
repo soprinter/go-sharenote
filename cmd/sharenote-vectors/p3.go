@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/netip"
 	"sort"
 	"strconv"
 
@@ -79,8 +80,13 @@ type p3Case struct {
 		Period  uint64 `json:"period"`
 		Msat    string `json:"msat"`
 	} `json:"owed"`
-	Amount   string     `json:"amount"`
-	Tags     [][]string `json:"tags"`
+	Zaps []struct {
+		ID        string     `json:"id"`
+		CreatedAt uint64     `json:"created_at"`
+		Signer    string     `json:"signer"`
+		Amount    string     `json:"amount"`
+		Tags      [][]string `json:"tags"`
+	} `json:"zaps"`
 	Receipts map[string]struct {
 		Offer  string `json:"offer"`
 		Pot    bool   `json:"pot"`
@@ -89,7 +95,6 @@ type p3Case struct {
 	} `json:"receipts"`
 	PeriodOwed map[string]string `json:"period_owed"`
 	PotOwed    string            `json:"pot_owed"`
-	Paid       []uint64          `json:"paid"`
 
 	Order        *nip01.Event    `json:"order"`
 	Quote        *nip01.Event    `json:"quote"`
@@ -102,9 +107,8 @@ type p3Case struct {
 	Payee        string          `json:"payee"`
 	NotFinal     []uint64        `json:"not_final"`
 	Guest        string          `json:"guest"`
-	LnPaid       [][]any         `json:"ln_paid"`
+	IP           string          `json:"ip"`
 	LnOwed       [][]any         `json:"ln_owed"`
-	Signer       string          `json:"signer"`
 	Issuer       string          `json:"issuer"`
 	Price        string          `json:"price"`
 	Steps        json.RawMessage `json:"steps"`
@@ -338,6 +342,12 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return obj{"valid": true, "zap": z.Address}, nil
 		}
 		return obj{"valid": true, "zap": nil}, nil
+	case "public_addr":
+		ip, err := netip.ParseAddr(c.IP)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"public": snp03.PublicAddr(ip)}, nil
 	case "pay":
 		p, err := snp03.ParsePay(c.Event)
 		if err != nil {
@@ -577,35 +587,45 @@ func p3Outcome(c *p3Case) (obj, error) {
 			left = append(left, d.Period)
 		}
 		return obj{"tags": tags, "rest": left}, nil
-	case "check_payout":
-		amount, err := bigOf(c.Amount)
+	case "judge_payouts":
+		zaps, err := p3Zaps(c)
 		if err != nil {
 			return nil, err
 		}
 		l := &p3Ledger{c: c}
-		po, err := snp05.CheckPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, l)
-		if err != nil {
-			return obj{"ok": false, "spans": nil, "refused": nil, "paid_msat": "0"}, nil
+		out, paid := []any{}, new(big.Int)
+		for _, v := range snp05.JudgePayouts(zaps, l) {
+			e := obj{"id": v.Zap.ID, "ok": v.Err == nil, "spans": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
+			if v.Err == nil {
+				ss := []any{}
+				for _, s := range v.Spans {
+					ss = append(ss, []any{s.Pot, s.From, s.To})
+				}
+				e["spans"], e["refused"] = ss, tagRefusals(v.Refused)
+			}
+			paid.Add(paid, v.PaidMsat)
+			out = append(out, e)
 		}
-		ss := []any{}
-		for _, s := range po.Spans {
-			ss = append(ss, []any{s.Pot, s.From, s.To})
-		}
-		return obj{"ok": true, "spans": ss, "refused": tagRefusals(po.Refused), "paid_msat": snp05.PaidMsat(l, po.Spans).String()}, nil
-	case "ln_payout":
-		amount, err := bigOf(c.Amount)
+		return obj{"verdicts": out, "paid_msat": paid.String()}, nil
+	case "judge_ln_payouts":
+		zaps, err := p3Zaps(c)
 		if err != nil {
 			return nil, err
 		}
-		lp, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, c.Guest, &p3LnLedger{c: c})
-		if err != nil {
-			return obj{"ok": false, "periods": nil, "refused": nil, "paid_msat": "0"}, nil
+		out, paid := []any{}, new(big.Int)
+		for _, v := range snp05.JudgeLnPayouts(zaps, c.Guest, &p3LnLedger{c: c}) {
+			e := obj{"id": v.Zap.ID, "ok": v.Err == nil, "periods": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
+			if v.Err == nil {
+				ps := []any{}
+				for _, p := range v.Periods {
+					ps = append(ps, []any{p.Offer, p.Start, p.End, p.Msat.String()})
+				}
+				e["periods"], e["refused"] = ps, tagRefusals(v.Refused)
+			}
+			paid.Add(paid, v.PaidMsat)
+			out = append(out, e)
 		}
-		out := []any{}
-		for _, p := range lp.Periods {
-			out = append(out, []any{p.Offer, p.Start, p.End, p.Msat.String()})
-		}
-		return obj{"ok": true, "periods": out, "refused": tagRefusals(lp.Refused), "paid_msat": snp05.LnPaidMsat(lp.Periods).String()}, nil
+		return obj{"verdicts": out, "paid_msat": paid.String()}, nil
 
 	// ---------------------------------------------------------------- SNP-06
 	case "quote":
@@ -758,6 +778,20 @@ func zapReason(err error) any {
 	return nil
 }
 
+// p3Zaps reads a judge_payouts / judge_ln_payouts case's zaps (P3F6-4), in the order the file lists them (the order
+// a reader met them, which the judgement ignores).
+func p3Zaps(c *p3Case) ([]*snp05.ZapRequest, error) {
+	var out []*snp05.ZapRequest
+	for _, z := range c.Zaps {
+		amount, err := bigOf(z.Amount)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &snp05.ZapRequest{ID: z.ID, CreatedAt: z.CreatedAt, Signer: z.Signer, AmountMsat: amount, Tags: z.Tags})
+	}
+	return out, nil
+}
+
 // tagRefusals writes a payout's refused tags as [[index, reason], …] (P3F5-4): the index counts the zap's settles
 // (or period) tags from 0.
 func tagRefusals(rs []snp05.TagRefusal) []any {
@@ -768,16 +802,15 @@ func tagRefusals(rs []snp05.TagRefusal) []any {
 	return out
 }
 
-// p3Ledger is a check_payout case's ledger: receipts by id, msat owed per period of the one offer, the pot's, and
-// the periods already paid.
+// p3Ledger is a judge_payouts case's ledger: receipts by id, msat owed per period of the one offer, and the pot's.
 type p3Ledger struct{ c *p3Case }
 
 func (l *p3Ledger) Payee() string { return l.c.Payee }
 
 func (l *p3Ledger) Issuer() string { return l.c.Issuer }
 
-// p3LnLedger is an ln_payout case's ledger: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is
-// owed; ln_paid the (offer, start) already paid by the issuer's zaps.
+// p3LnLedger is a judge_ln_payouts case's ledger: ln_owed lists the issuer's periods [offer, start, end, msat] the
+// guest is owed.
 type p3LnLedger struct{ c *p3Case }
 
 func (l *p3LnLedger) Issuer() string { return l.c.Issuer }
@@ -791,15 +824,6 @@ func (l *p3LnLedger) Owed(offer string, start uint64) (uint64, *big.Int, bool) {
 		}
 	}
 	return 0, nil, false
-}
-
-func (l *p3LnLedger) Paid(offer string, start uint64) bool {
-	for _, p := range l.c.LnPaid {
-		if len(p) == 2 && p[0] == offer && fmt.Sprint(p[1]) == strconv.FormatUint(start, 10) {
-			return true
-		}
-	}
-	return false
 }
 
 // AllFinal: every period of the span has its final part, but those not_final lists.
@@ -836,15 +860,6 @@ func (l *p3Ledger) Owed(s snp05.Span) *big.Int {
 		}
 	}
 	return sum
-}
-
-func (l *p3Ledger) Paid(s snp05.Span) bool {
-	for _, p := range l.c.Paid {
-		if !s.Pot && p >= s.From && p <= s.To {
-			return true
-		}
-	}
-	return false
 }
 
 // maxMsatOf reads a quote case's max_msat, the customer's own limit: "" (absent) is none set; "0" refuses every quote.

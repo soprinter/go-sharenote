@@ -35,6 +35,30 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   `AuxCommit` field cases (a `Full` and an `AuxDelta` upsert) have twins without the field (P3F6-7, P3R6-EXT-01).
 - `MaxReportBranch` is 30, as a `CheckedTemplate`'s (P3R6-COR-06); types.proto rule 4 reworded (P3R6-EXT-04).
 
+### Changed — P3 R6 fixes: SNP-03/05/09 (p3/fix6-other, 2026-11-18)
+
+- **Breaking** payouts are judged as one pure function (P3F6-4; P3R6-COR-02, MON-02, AUD-02): `JudgePayouts(zaps,
+  ledger)` and `JudgeLnPayouts(zaps, guest, ledger)` replace `CheckPayout`, `CheckLnGuestPayout`, `PaidMsat`,
+  `LnPaidMsat` and the ledgers' `Paid`. They judge every zap in the zap requests' (created_at, id) order
+  (`ZapBefore`) and return one `PayoutVerdict` / `LnPayoutVerdict` per zap in that order, with `PaidMsat`.
+  `ZapRequest.ID` (set by `ParseZapRequest`).
+- **Breaking** a single `settles` tag names a period only through its final part: a non-final part is refused
+  `not-final`, never "named twice", never cut out of a range (COR-03, MON-03); a range end's period named by a single
+  tag makes the zap not in form (AUD-03); a range spanning a non-final period is `not-final` before `range-end`
+  (COR-05, MON-05, AUD-05). `PlanSettles` documents that the issuer leaves out every period a sent, not failed zap
+  names (MON-01).
+- **Breaking** an LNURL Pay destination's host is a DNS name (`IsDomain`), never an IP literal or `localhost`
+  (P3F6-2, P3R6-ATT-02); `snp03.PublicAddr` and `snp03.DialControl` (a `net.Dialer` Control) for payers, who dial only
+  public addresses (ATT-02, PAR-01). `secret=` is also found behind `%` escapes (ATT-04); `DecodeLNURL` refuses
+  non-ASCII data (PAR-04).
+- **Breaking** the SNP-09 caller proof has exactly one `u` and `method` and at most one `payload` (one with a body),
+  each of two elements, compared byte for byte (P3F6-1, P3R6-ATT-01): `ErrAuthTags`, check 9.
+- Vectors: `snp05.json` `judge_payouts` / `judge_ln_payouts` histories (each listed in both orders) replace
+  `check_payout` / `ln_payout`; `snp03-nsp.json` pay cases and the new kind `public_addr`; zap-request and order
+  relays under the host rule (PAR-02); `snp09.json` caller-proof tag rows (from snps).
+- `scripts/parity/run.sh` refuses a sharenotejs `dist` older than its `src`; the README gives the P3 gate invocation
+  (COR-10).
+
 ### Changed — P3 R5 fixes: SNP-07 (p3/fix5-snp07, 2026-11-18)
 
 - **Breaking** block-report counting (P3F5-2, P3F5-3; P3R5-ATT-01/03, AUD-01): `late` is judged like `withheld`;

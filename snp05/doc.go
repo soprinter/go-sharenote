@@ -5,5 +5,5 @@
 // payments: every payment is a NIP-57 zap whose request has one canonical serialization (CanonicalZapRequest), is
 // paid only against an invoice that matches it exactly (CheckInvoice) and counts only once the payee's own wallet
 // confirms it (Received); a payout names what it settles (settles tags, a range among them; PlanSettles,
-// CheckPayout). No message carries an invoice.
+// JudgePayouts, JudgeLnPayouts). No message carries an invoice.
 package snp05
