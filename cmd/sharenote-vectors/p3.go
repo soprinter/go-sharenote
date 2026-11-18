@@ -44,10 +44,11 @@ type p3Case struct {
 		Identity string `json:"identity"`
 		ZBit     string `json:"zbit"`
 	} `json:"notes"`
-	Shares   []string `json:"shares"`
-	Input    *string  `json:"input"`
-	Password string   `json:"password"`
-	Known    []string `json:"known"`
+	Shares    []string `json:"shares"`
+	Input     *string  `json:"input"`
+	Password  string   `json:"password"`
+	Known     []string `json:"known"`
+	RigSecret string   `json:"rig_secret"`
 
 	ZapRequest *nip01.Event `json:"zap_request"`
 	Server     *struct {
@@ -100,6 +101,9 @@ type p3Case struct {
 	NotFinal     []uint64        `json:"not_final"`
 	Guest        string          `json:"guest"`
 	LnPaid       [][]any         `json:"ln_paid"`
+	LnOwed       [][]any         `json:"ln_owed"`
+	Signer       string          `json:"signer"`
+	Issuer       string          `json:"issuer"`
 	Price        string          `json:"price"`
 	Steps        json.RawMessage `json:"steps"`
 
@@ -131,9 +135,15 @@ type p3Case struct {
 	GuestEvery int64           `json:"guest_every"`
 }
 
+// paymentStep is one step of a payment_script: op "" (absent) a payment the wallet confirms — amount the invoice's,
+// received what the wallet received (absent: the amount) —; "refund" the operator refunding payment_hash; "forget"
+// the provider forgetting what it may at now (outcome ["forget", whether the order is still held]); "unpaid" the
+// order's lookup finding no payment at now (outcome ["unpaid", the state sent or null]).
 type paymentStep struct {
+	Op         string      `json:"op"`
 	ZapRequest nip01.Event `json:"zap_request"`
 	Amount     string      `json:"amount"`
+	Received   string      `json:"received"`
 	Hash       *string     `json:"description_hash"`
 	PayHash    string      `json:"payment_hash"`
 	SettledAt  uint64      `json:"settled_at"`
@@ -421,6 +431,17 @@ func p3Outcome(c *p3Case) (obj, error) {
 			os = append(os, []any{o.Key, o.Value, o.Critical})
 		}
 		return obj{"error": nil, "options": os}, nil
+	case "rig_auth":
+		// A rig-name connection on a server that takes rig names (it knows the option rig) with rig secret
+		// rig_secret: the mining.authorize error message, or null when it connects (P3R2-UX-L02).
+		opts, err := snp04.ParseOptions(c.Password, snp04.OptionRig)
+		if err == nil {
+			err = snp04.CheckRig(opts, c.RigSecret)
+		}
+		if e := snp04.AuthorizeError(err); e != nil {
+			return obj{"error": e[1]}, nil
+		}
+		return obj{"error": nil}, nil
 
 	// ---------------------------------------------------------------- SNP-05
 	case "canonical":
@@ -536,7 +557,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		l := &p3Ledger{c: c}
-		spans, err := snp05.CheckPayout(&snp05.ZapRequest{AmountMsat: amount, Tags: c.Tags}, l)
+		spans, err := snp05.CheckPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, l)
 		if err != nil {
 			return obj{"ok": false, "spans": nil}, nil
 		}
@@ -550,15 +571,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		paid := func(offer string, start uint64) bool {
-			for _, p := range c.LnPaid {
-				if len(p) == 2 && p[0] == offer && fmt.Sprint(p[1]) == strconv.FormatUint(start, 10) {
-					return true
-				}
-			}
-			return false
-		}
-		ps, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{AmountMsat: amount, Tags: c.Tags}, c.Guest, paid)
+		ps, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, c.Guest, &p3LnLedger{c: c})
 		if err != nil {
 			return obj{"ok": false, "periods": nil}, nil
 		}
@@ -623,11 +636,53 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		for _, s := range steps {
+			switch s.Op {
+			case "refund":
+				var h [32]byte
+				if b, err := hex.DecodeString(s.PayHash); err == nil && len(b) == 32 {
+					copy(h[:], b)
+				}
+				res := any("refunded")
+				if err := prov.Refunded(h, s.Now); errors.Is(err, snp06.ErrNotHeld) {
+					res = "not-held"
+				} else if err != nil {
+					return nil, err
+				}
+				outcomes = append(outcomes, []any{res, nil})
+				continue
+			case "unpaid":
+				msgs, err := prov.Unpaid(c.Order.ID, s.Now)
+				if err != nil {
+					return nil, err
+				}
+				state := any(nil)
+				if len(msgs) > 0 {
+					state = string(msgs[0].Status.State)
+				}
+				outcomes = append(outcomes, []any{"unpaid", state})
+				continue
+			case "forget":
+				if err := prov.Forget(s.Now); err != nil {
+					return nil, err
+				}
+				_, kept := prov.Get(c.Order.ID)
+				outcomes = append(outcomes, []any{"forget", kept})
+				continue
+			case "":
+			default:
+				return nil, fmt.Errorf("payment step op %q", s.Op)
+			}
 			amount, err := bigOf(s.Amount)
 			if err != nil {
 				return nil, err
 			}
-			settled := &snp05.Settled{AmountMsat: amount, SettledAt: s.SettledAt}
+			received := new(big.Int).Set(amount)
+			if s.Received != "" {
+				if received, err = bigOf(s.Received); err != nil {
+					return nil, err
+				}
+			}
+			settled := &snp05.Settled{AmountMsat: amount, ReceivedMsat: received, SettledAt: s.SettledAt}
 			if ph, err := hex.DecodeString(s.PayHash); err == nil && len(ph) == 32 {
 				copy(settled.PaymentHash[:], ph)
 			}
@@ -650,9 +705,12 @@ func p3Outcome(c *p3Case) (obj, error) {
 			}
 			outcomes = append(outcomes, []any{o.String(), state})
 		}
-		id := c.Order.ID
-		e, _ := prov.Get(id)
-		return obj{"outcomes": outcomes, "held": len(e.Held), "paid": e.Paid}, nil
+		e, _ := prov.Get(c.Order.ID)
+		heldMsat := []any{}
+		for _, r := range prov.Held() {
+			heldMsat = append(heldMsat, []any{hex.EncodeToString(r.PaymentHash[:]), r.HeldMsat.String()})
+		}
+		return obj{"outcomes": outcomes, "held": len(prov.HeldFor(c.Order.ID)), "held_msat": heldMsat, "paid": e.Paid}, nil
 	}
 	if o, ok, err := p3Legacy(c); ok {
 		return o, err
@@ -679,6 +737,34 @@ func zapReason(err error) any {
 type p3Ledger struct{ c *p3Case }
 
 func (l *p3Ledger) Payee() string { return l.c.Payee }
+
+func (l *p3Ledger) Issuer() string { return l.c.Issuer }
+
+// p3LnLedger is an ln_payout case's ledger: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is
+// owed; ln_paid the (offer, start) already paid by the issuer's zaps.
+type p3LnLedger struct{ c *p3Case }
+
+func (l *p3LnLedger) Issuer() string { return l.c.Issuer }
+
+func (l *p3LnLedger) Owed(offer string, start uint64) (uint64, *big.Int, bool) {
+	for _, o := range l.c.LnOwed {
+		if len(o) == 4 && o[0] == offer && fmt.Sprint(o[1]) == strconv.FormatUint(start, 10) {
+			end, _ := strconv.ParseUint(fmt.Sprint(o[2]), 10, 64)
+			m, _ := new(big.Int).SetString(fmt.Sprint(o[3]), 10)
+			return end, m, true
+		}
+	}
+	return 0, nil, false
+}
+
+func (l *p3LnLedger) Paid(offer string, start uint64) bool {
+	for _, p := range l.c.LnPaid {
+		if len(p) == 2 && p[0] == offer && fmt.Sprint(p[1]) == strconv.FormatUint(start, 10) {
+			return true
+		}
+	}
+	return false
+}
 
 // AllFinal: every period of the span has its final part, but those not_final lists.
 func (l *p3Ledger) AllFinal(s snp05.Span) bool {
@@ -725,7 +811,7 @@ func (l *p3Ledger) Paid(s snp05.Span) bool {
 	return false
 }
 
-// maxMsatOf reads a quote case's max_msat, the customer's own limit: "" (absent) is none.
+// maxMsatOf reads a quote case's max_msat, the customer's own limit: "" (absent) is none set; "0" refuses every quote.
 func maxMsatOf(s string) *big.Int {
 	v, _ := new(big.Int).SetString(s, 10)
 	return v

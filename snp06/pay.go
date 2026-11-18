@@ -1,8 +1,12 @@
 package snp06
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"math/big"
+	"sort"
+	"time"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -74,9 +78,10 @@ type PaymentOutcome int
 // The outcomes of Provider.Payment.
 const (
 	// PaymentNone: not a payment the provider counts (not received by SNP-05 §Zaps, or naming no order in exactly
-	// one e): nothing changes.
+	// one e): nothing changes and nothing is recorded.
 	PaymentNone PaymentOutcome = iota
-	// PaymentTaken: the quote is paid — settled at or before its expiration — and the order queued.
+	// PaymentTaken: the quote is paid — settled at or before its expiration — and the order queued. An excess the
+	// payer sent above the quote is held for refund (PaymentRecord.HeldMsat).
 	PaymentTaken
 	// PaymentLate: settled after the quote's expiration: held for refund, the order not taken.
 	PaymentLate
@@ -84,7 +89,7 @@ const (
 	PaymentSecond
 	// PaymentAmount: naming the order with an amount other than its quote's: held for refund.
 	PaymentAmount
-	// PaymentUnknown: naming an order the provider does not hold: the caller holds it for refund.
+	// PaymentUnknown: naming an order the provider does not hold: held for refund.
 	PaymentUnknown
 )
 
@@ -93,30 +98,63 @@ func (o PaymentOutcome) String() string {
 	return [...]string{"none", "taken", "late", "second", "amount", "unknown"}[o]
 }
 
-// HeldPayment is a payment kept for the operator to refund: one per payment hash, so exactly that payment is
-// refunded.
-type HeldPayment struct {
+// PaymentRecord is the provider's memory of one payment, by its payment hash (SNP-06 §Paying, step 6; P3F2-5): what
+// it did, and what of it is held for the operator to refund. A provider keeps every record it made — taken, held or
+// refunded — while it holds the record's order and for at least HashKeep after the later of the record's last change
+// and the order being forgotten, so the same payment reported again (a wallet re-delivering it, a step-4 lookup, a
+// reconciliation after a restart) changes nothing, even once it was refunded or its order forgotten.
+type PaymentRecord struct {
 	PaymentHash [32]byte
-	Outcome     PaymentOutcome
-	AmountMsat  *big.Int
-	SettledAt   int64
+	// Order is the order the zap request named in its one e tag.
+	Order   string
+	Outcome PaymentOutcome
+	// AmountMsat is the zap request's amount: what the invoice was for.
+	AmountMsat *big.Int
+	// HeldMsat is what is held for refund: everything received for a payment that took no order, the excess above
+	// the quote for one that took it (0: nothing held).
+	HeldMsat *big.Int
+	// Refunded: the operator refunded HeldMsat (Provider.Refunded).
+	Refunded  bool
+	SettledAt int64
 	// ZapRequest is the event id of the zap request it paid.
 	ZapRequest string
+	// Until is the earliest time the record may be forgotten, once its order is forgotten and nothing of it is held
+	// unrefunded; each change moves it to at least HashKeep after the change.
+	Until int64
 }
 
+// Held reports whether the record holds money not yet refunded.
+func (r *PaymentRecord) Held() bool { return r.HeldMsat != nil && r.HeldMsat.Sign() > 0 && !r.Refunded }
+
+func cloneRecord(r PaymentRecord) PaymentRecord {
+	if r.AmountMsat != nil {
+		r.AmountMsat = new(big.Int).Set(r.AmountMsat)
+	}
+	if r.HeldMsat != nil {
+		r.HeldMsat = new(big.Int).Set(r.HeldMsat)
+	}
+	return r
+}
+
+// HashKeep is how long a provider keeps a payment hash after its last change, and after forgetting its order: the
+// order retention (Keep) plus 30 days, in all at least as long as a wallet reports a payment again (P3F2-5).
+const HashKeep = 30 * 24 * time.Hour
+
+const hashKeepSeconds = int64(HashKeep / time.Second)
+
 // Payment applies, at now, a payment the provider's own wallet confirmed settled (snp05.Settled) for zap request
-// zr (SNP-06 §Paying, steps 3 and 5): it counts only when snp05.Received holds and the request names one order in
+// zr (SNP-06 §Paying, steps 3, 5 and 6): it counts only when snp05.Received holds and the request names one order in
 // exactly one e tag. A payment with the quote's amount settled at or before the quote's expiration takes the order —
-// even when matched after it (a restart, a lookup in flight) — and queues it. A payment settled later, a second one,
-// or one of another amount is held on the order for refund (Entry.Held), never silently kept; one naming an order
-// the provider does not hold is PaymentUnknown for the caller to hold. A zap receipt alone credits nothing.
+// even when matched after it (a restart, a lookup in flight) — and queues it; anything received above the quote is
+// held for refund. A payment settled later, a second one, one of another amount, or one naming an order the
+// provider does not hold is held whole for refund, never silently kept. A zap receipt alone credits nothing.
 //
-// A payment is its payment hash (P3F-4, P3R1-MON-01): the same hash matched again — a wallet re-delivering a
-// notification, a lookup after a restart — returns the outcome it got the first time and changes nothing (no
-// message, no second held entry); a payment with another hash is another payment, even for the same zap request.
-// The hashes are kept on the entry (Entry.PaidHash, HeldPayment.PaymentHash), so this holds across a restart.
+// A payment is its payment hash (P3F-4, P3F2-5): it is looked up among the provider's payment records before the
+// order is, so the same hash matched again returns the outcome it got the first time and changes nothing (no
+// message, nothing held twice) — after a restart, after it was refunded, and after its order was forgotten; a
+// payment with another hash is another payment, even for the same zap request.
 func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Message, PaymentOutcome, error) {
-	z, err := snp05.Received(zr, s)
+	z, excess, err := snp05.Received(zr, s)
 	if err != nil {
 		return nil, PaymentNone, nil
 	}
@@ -133,25 +171,20 @@ func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Mess
 	if n != 1 || orderID == "" {
 		return nil, PaymentNone, nil
 	}
-	e, ok := p.orders[orderID]
-	if !ok {
-		return nil, PaymentUnknown, nil
-	}
-	if e.HasPaidHash && e.PaidHash == s.PaymentHash {
-		return nil, PaymentTaken, nil
-	}
-	for _, h := range e.Held {
-		if h.PaymentHash == s.PaymentHash {
-			return nil, h.Outcome, nil
-		}
+	if r, ok := p.payments[s.PaymentHash]; ok {
+		return nil, r.Outcome, nil
 	}
 	settled := int64(s.SettledAt)
+	rec := &PaymentRecord{PaymentHash: s.PaymentHash, Order: orderID, AmountMsat: new(big.Int).Set(z.AmountMsat),
+		SettledAt: settled, ZapRequest: zr.ID, Until: now + hashKeepSeconds}
 	hold := func(o PaymentOutcome) ([]Message, PaymentOutcome, error) {
-		e.Held = append(e.Held, HeldPayment{PaymentHash: s.PaymentHash, Outcome: o, AmountMsat: new(big.Int).Set(z.AmountMsat),
-			SettledAt: settled, ZapRequest: zr.ID})
-		return nil, o, p.save(e)
+		rec.Outcome, rec.HeldMsat = o, new(big.Int).Add(z.AmountMsat, excess)
+		return nil, o, p.savePayment(rec)
 	}
+	e, ok := p.orders[orderID]
 	switch {
+	case !ok:
+		return hold(PaymentUnknown)
 	case !e.quoted():
 		return hold(PaymentSecond)
 	case z.AmountMsat.Cmp(e.Quote.AmountMsat) != 0:
@@ -159,17 +192,76 @@ func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Mess
 	case settled > e.Quote.Expiration:
 		return hold(PaymentLate)
 	}
-	e.PaidHash, e.HasPaidHash = s.PaymentHash, true
+	rec.Outcome, rec.HeldMsat = PaymentTaken, excess
+	if err := p.savePayment(rec); err != nil {
+		return nil, PaymentTaken, err
+	}
 	msgs, err := p.Paid(orderID, settled, now)
 	return msgs, PaymentTaken, err
 }
 
-// Refunded clears the payments held on an order once its operator refunded them; the order may then be forgotten.
-func (p *Provider) Refunded(id string) error {
-	e, ok := p.orders[id]
-	if !ok || len(e.Held) == 0 {
+// ErrNotHeld is a refund of a payment hash the provider holds nothing for.
+var ErrNotHeld = errors.New("snp06: no payment held under this payment hash")
+
+// Refunded records, at now, that the operator refunded the payment with payment hash h — one payment, never every
+// payment of an order (SNP-06 §Paying, step 6): a payment held after the operator listed the others stays held.
+// The record is kept (HashKeep from now), so the same payment reported again is not held a second time. Refunding a
+// payment already refunded changes nothing; one the provider holds nothing for is ErrNotHeld.
+func (p *Provider) Refunded(h [32]byte, now int64) error {
+	r, ok := p.payments[h]
+	switch {
+	case ok && r.Refunded:
 		return nil
+	case !ok || !r.Held():
+		return ErrNotHeld
 	}
-	e.Held = nil
-	return p.save(e)
+	c := cloneRecord(*r)
+	c.Refunded, c.Until = true, max(r.Until, now+hashKeepSeconds)
+	return p.savePayment(&c)
+}
+
+// Held returns the payments held for refund and not yet refunded, oldest settled first (then by hash): what the
+// operator refunds, each by its payment hash.
+func (p *Provider) Held() []PaymentRecord {
+	var out []PaymentRecord
+	for _, r := range p.payments {
+		if r.Held() {
+			out = append(out, cloneRecord(*r))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SettledAt != out[j].SettledAt {
+			return out[i].SettledAt < out[j].SettledAt
+		}
+		return bytes.Compare(out[i].PaymentHash[:], out[j].PaymentHash[:]) < 0
+	})
+	return out
+}
+
+// HeldFor returns the payments held for an order and not yet refunded (Held, of that order).
+func (p *Provider) HeldFor(order string) []PaymentRecord {
+	var out []PaymentRecord
+	for _, r := range p.Held() {
+		if r.Order == order {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// PaymentOf returns the provider's record of a payment hash.
+func (p *Provider) PaymentOf(h [32]byte) (PaymentRecord, bool) {
+	r, ok := p.payments[h]
+	if !ok {
+		return PaymentRecord{}, false
+	}
+	return cloneRecord(*r), true
+}
+
+func (p *Provider) savePayment(r *PaymentRecord) error {
+	if err := p.store.SavePayment(cloneRecord(*r)); err != nil {
+		return fmt.Errorf("snp06: save payment %x: %w", r.PaymentHash, err)
+	}
+	p.payments[r.PaymentHash] = r
+	return nil
 }

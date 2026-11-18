@@ -3,6 +3,7 @@ package snp04
 import (
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -19,14 +20,20 @@ const (
 	CodeBadOption       = "bad-option"
 	CodeRigAuth         = "rig-auth"         // a rig name without the server's rig secret, or with another
 	CodeNIP05Unresolved = "nip05-unresolved" // a NIP-05 name that does not resolve to a key when the guest connects
+	// CodeInternal is a refusal the server cannot name: its own failure, never the guest's username (P3R2-UX-L07).
+	CodeInternal = "internal"
 )
+
+// WhyNotCritical is rig-auth's why for the rig secret written without "!" (rig=<secret>): the guest fixes the "!",
+// not the secret (P3R2-UX-L02).
+const WhyNotCritical = "not-critical"
 
 // Why a username is refused: the `why` of bad-username (SNP-04 §Username), checked in this order.
 const (
 	WhyWorker        = "worker"         // the part after "/" is not 1 to 64 of A-Z a-z 0-9 . _ -, or a second "/"
 	WhyLength        = "length"         // <identity> empty or longer than 320 bytes
+	WhyWhitespace    = "whitespace"     // <identity> starts or ends with white space (a paste: a trailing newline too)
 	WhyForbiddenChar = "forbidden-char" // invalid UTF-8, a control or a bidirectional-formatting character
-	WhyWhitespace    = "whitespace"     // <identity> starts or ends with white space (a paste)
 	WhyKey           = "key"            // looks like a key (npub1… in any case, or 64 hex in any case) but is not row 1
 	WhyNIP05Domain   = "nip05-domain"   // row 2 with a domain that is not a DNS name
 	WhyScheme        = "scheme"         // a scheme other than ln:, or a ":" outside a scheme (LN: included)
@@ -58,6 +65,10 @@ var ErrBadOption = errors.New("snp04: " + CodeBadOption)
 // ErrRigAuth is a rig name connecting without the server's rig secret, or with another (CheckRig).
 var ErrRigAuth = errors.New("snp04: " + CodeRigAuth)
 
+// ErrRigNotCritical is the rig secret written without "!" (rig=<secret>): rig-auth with why not-critical; it
+// matches ErrRigAuth.
+var ErrRigNotCritical = fmt.Errorf("%w: %s", ErrRigAuth, WhyNotCritical)
+
 // ErrNIP05Unresolved is a NIP-05 name the server could not resolve to a key when the guest connected.
 var ErrNIP05Unresolved = errors.New("snp04: " + CodeNIP05Unresolved)
 
@@ -74,13 +85,17 @@ func AuthorizeError(err error) []any {
 	if err == nil {
 		return nil
 	}
-	msg := CodeBadUsername
+	msg := CodeInternal // an error this package does not name is the server's, never a bad username (P3R2-UX-L07)
 	var ue *UsernameError
 	switch {
 	case errors.As(err, &ue):
-		msg += ": " + ue.Why
+		msg = CodeBadUsername + ": " + ue.Why
+	case errors.Is(err, ErrBadUsername):
+		msg = CodeBadUsername
 	case errors.Is(err, ErrBadOption):
 		msg = CodeBadOption
+	case errors.Is(err, ErrRigNotCritical):
+		msg = CodeRigAuth + ": " + WhyNotCritical
 	case errors.Is(err, ErrRigAuth):
 		msg = CodeRigAuth
 	case errors.Is(err, ErrNIP05Unresolved):
@@ -90,15 +105,28 @@ func AuthorizeError(err error) []any {
 }
 
 // CheckRig checks a rig-name connection's options against the server's rig secret (non-empty): exactly the option
-// rig, critical, equal to secret in constant time; else ErrRigAuth.
+// rig, critical, equal to secret in constant time; else ErrRigAuth — ErrRigNotCritical when the only rig option is
+// written without "!" (whatever its value: the secret is never compared there, so the answer tells nothing of it).
 func CheckRig(opts []Option, secret string) error {
 	if secret == "" {
 		return ErrRigAuth
 	}
+	plain := false
 	for _, o := range opts {
-		if o.Key == OptionRig && o.Critical && subtle.ConstantTimeCompare([]byte(o.Value), []byte(secret)) == 1 {
+		if o.Key != OptionRig {
+			continue
+		}
+		if !o.Critical {
+			plain = true
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(o.Value), []byte(secret)) == 1 {
 			return nil
 		}
+		return ErrRigAuth
+	}
+	if plain {
+		return ErrRigNotCritical
 	}
 	return ErrRigAuth
 }
@@ -154,14 +182,16 @@ func ParseUsername(s string) (Username, error) {
 		return bad(WhyWorker)
 	case id == "" || len(id) > MaxIdentity:
 		return bad(WhyLength)
-	case !utf8.ValidString(id) || hasForbidden(id):
+	}
+	// P3R2-UX-L01: leading or trailing White_Space (a pasted newline or tab included) before forbidden-char.
+	if first, _ := utf8.DecodeRuneInString(id); unicode.Is(unicode.White_Space, first) {
+		return bad(WhyWhitespace)
+	}
+	if last, _ := utf8.DecodeLastRuneInString(id); unicode.Is(unicode.White_Space, last) {
+		return bad(WhyWhitespace)
+	}
+	if !utf8.ValidString(id) || hasForbidden(id) {
 		return bad(WhyForbiddenChar)
-	}
-	if first, _ := utf8.DecodeRuneInString(id); unicode.IsSpace(first) {
-		return bad(WhyWhitespace)
-	}
-	if last, _ := utf8.DecodeLastRuneInString(id); unicode.IsSpace(last) {
-		return bad(WhyWhitespace)
 	}
 	u := Username{Worker: worker}
 	if k, ok := parseKey(id); ok {

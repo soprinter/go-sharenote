@@ -14,15 +14,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
 	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/urlprobes"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
 	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
@@ -353,6 +356,16 @@ func snp03File() *file {
 	}
 	grpCase("group: an endpoint url with a port: usable", func(m jm) { endpoint(m, 1)["url"] = "https://nsp2.example.com:8443" },
 		"scrypt-main", nil, []any{"dogecoin"}, []any{"https://nsp1.example.com", "https://nsp2.example.com:8443"})
+	// P3R2-ATT-08: one endpoint-url grammar; each spelling general URL parsers disagree on, as the second endpoint.
+	probes := urlprobes.Endpoint()
+	for _, u := range slices.Sorted(maps.Keys(probes)) {
+		eps := []any{"https://nsp1.example.com"}
+		if probes[u] {
+			eps = append(eps, u)
+		}
+		grpCase(fmt.Sprintf("group: endpoint url %+q (ATT-08)", u), func(m jm) { endpoint(m, 1)["url"] = u },
+			"scrypt-main", nil, []any{"dogecoin"}, eps)
+	}
 	grpCase("group: algorithm sha256d-aux, not flokicoin's scrypt + -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "sha256d-aux" },
 		"scrypt-main", "algorithm", nil, nil)
 	grpCase("group: algorithm scrypt, the PoW id without -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "scrypt" },
@@ -756,9 +769,28 @@ func snp04File() *file {
 		{"alice@example.com\u00a0", snp04.WhyWhitespace}, {"npub1notakey", snp04.WhyKey}, {strings.ToUpper(npub), snp04.WhyKey},
 		{npub[:len(npub)-1] + "q", snp04.WhyKey}, {strings.Repeat("0", 64), snp04.WhyKey}, {"my rig 1", snp04.WhyRigName},
 		{"rig\u200b7", snp04.WhyRigName}, {strings.Repeat("r", 65), snp04.WhyRigName}, {"\ufb01", snp04.WhyRigName},
+		// P3R2-UX-L01: leading or trailing White_Space — a pasted newline or tab — is whitespace, before forbidden-char;
+		// a control character inside, or one that is not White_Space (U+001F), stays forbidden-char.
+		{"alice@example.com\n", snp04.WhyWhitespace}, {"\talice@example.com", snp04.WhyWhitespace},
+		{"alice@example.com\r\n", snp04.WhyWhitespace}, {"alice@example.com\u0085", snp04.WhyWhitespace},
+		{"alice\n@example.com", snp04.WhyForbiddenChar}, {"\u001falice@example.com", snp04.WhyForbiddenChar},
+		{"alice@example.com\u202e ", snp04.WhyWhitespace},
 	} {
 		user(c.in, badW(c.why))
 	}
+	// P3R2-UX-L02: the rig secret on a server that takes rig names: the mining.authorize error message.
+	rig := func(name, pw, secret string, msg any) {
+		f.add("rig auth: "+name, "rig_auth", obj{"password": pw, "rig_secret": secret}, obj{"error": msg})
+	}
+	rig("the secret, critical", "!rig=s3cret", "s3cret", nil)
+	rig("the secret beside other options", "x,d=1,!rig=s3cret", "s3cret", nil)
+	rig("a wrong secret", "!rig=s3cre7", "s3cret", "rig-auth")
+	rig("an empty secret", "!rig=", "s3cret", "rig-auth")
+	rig("no rig option", "x", "s3cret", "rig-auth")
+	rig("the secret without !: not-critical", "rig=s3cret", "s3cret", "rig-auth: not-critical")
+	rig("a wrong secret without !: not-critical (the value is never compared)", "rig=nope", "s3cret", "rig-auth: not-critical")
+	rig("a server with no secret set", "!rig=s3cret", "", "rig-auth")
+	rig("an unknown critical option", "!rig=s3cret,!mode=solo", "s3cret", "bad-option")
 	opt := func(name, pw string, known []string, expect obj) {
 		f.add("options: "+name, "options", obj{"password": pw, "known": known}, expect)
 	}
@@ -978,45 +1010,80 @@ func snp05File() *file {
 	for k := uint64(0); k < 72; k++ {
 		owed72 = append(owed72, obj{"receipt": rid(k), "period": k, "msat": "100"})
 	}
-	tags72 := []any{[]any{"settles", rid(0), "4900", rid(48)}}
-	for k := uint64(49); k < 72; k++ {
-		tags72 = append(tags72, []any{"settles", rid(k), "100"})
-	}
-	f.add("72 hourly periods: 23 newest one each, the 49 before them in one range", "plan_settles", obj{"owed": owed72},
-		obj{"tags": tags72, "rest": []any{}})
-	// COR-03: a range folds only a contiguous run. Owed {3, 31…60} (4…30 paid): no run, so the 24 oldest one each and
-	// the 7 after them left for a later zap — never a range over the paid periods.
+	// P3R2-COR-01: past 24 periods owed, one range folds the run with the most periods (the oldest on a tie), the
+	// other periods follow one tag each, oldest first. 72 contiguous hourly periods: one range tag over all of them.
+	f.add("72 hourly periods: one range tag over all of them", "plan_settles", obj{"owed": owed72},
+		obj{"tags": []any{[]any{"settles", rid(0), "7200", rid(71)}}, "rest": []any{}})
+	// The range folds only a contiguous run. Owed {3, 31…60} (4…30 paid): the run 31…60 folds, 3 one tag: never a
+	// range over the paid periods, and nothing left.
 	owedGap := []any{obj{"receipt": rid(3), "period": 3, "msat": "100"}}
-	tagsGap := []any{[]any{"settles", rid(3), "100"}}
-	var restGap []any
 	for k := uint64(31); k <= 60; k++ {
 		owedGap = append(owedGap, obj{"receipt": rid(k), "period": k, "msat": "100"})
-		if k < 54 {
-			tagsGap = append(tagsGap, []any{"settles", rid(k), "100"})
-		} else {
-			restGap = append(restGap, k)
-		}
 	}
-	f.add("a gap after the oldest period: no range over it, 24 one each, the rest left", "plan_settles", obj{"owed": owedGap},
-		obj{"tags": tagsGap, "rest": restGap})
-	// A run of 30 (0…29), a gap (30…39 not owed: paid, or the final part not published), then 32 (40…71): the run
-	// folds, 23 one each from 40, the 9 newest left.
+	f.add("a gap after the oldest period: the run behind it folds, the oldest one tag", "plan_settles", obj{"owed": owedGap},
+		obj{"tags": []any{[]any{"settles", rid(31), "3000", rid(60)}, []any{"settles", rid(3), "100"}}, "rest": []any{}})
+	// COR-01's stall: owed {3, 31…102}, 1 msat each — 24 singles would carry 24 msat for ever; one zap carries all 73.
+	owedStall := []any{obj{"receipt": rid(3), "period": 3, "msat": "1"}}
+	for k := uint64(31); k <= 102; k++ {
+		owedStall = append(owedStall, obj{"receipt": rid(k), "period": k, "msat": "1"})
+	}
+	f.add("an isolated oldest period before a run of 72 at 1 msat: one zap carries all 73", "plan_settles", obj{"owed": owedStall},
+		obj{"tags": []any{[]any{"settles", rid(31), "72", rid(102)}, []any{"settles", rid(3), "1"}}, "rest": []any{}})
+	// A run of 30 (0…29), a gap (30…39 not owed: paid, or the final part not published), then a run of 32
+	// (40…71): the longer run folds, the 23 oldest of the other run one each, the 7 newest of it left.
 	var owedMix, tagsMix, restMix []any
-	tagsMix = append(tagsMix, []any{"settles", rid(0), "3000", rid(29)})
+	tagsMix = append(tagsMix, []any{"settles", rid(40), "3200", rid(71)})
 	for k := uint64(0); k < 72; k++ {
 		if k >= 30 && k < 40 {
 			continue
 		}
 		owedMix = append(owedMix, obj{"receipt": rid(k), "period": k, "msat": "100"})
 		switch {
-		case k >= 40 && k < 63:
+		case k < 23:
 			tagsMix = append(tagsMix, []any{"settles", rid(k), "100"})
-		case k >= 63:
+		case k < 30:
 			restMix = append(restMix, k)
 		}
 	}
-	f.add("a contiguous run, a gap, then more: the run folds, the gap is never spanned", "plan_settles", obj{"owed": owedMix},
+	f.add("two runs and a gap: the longer run folds, the gap is never spanned", "plan_settles", obj{"owed": owedMix},
 		obj{"tags": tagsMix, "rest": restMix})
+	// Two runs of 30: the oldest folds.
+	var owedTie, tagsTie, restTie []any
+	tagsTie = append(tagsTie, []any{"settles", rid(0), "3000", rid(29)})
+	for k := uint64(0); k < 70; k++ {
+		if k >= 30 && k < 40 {
+			continue
+		}
+		owedTie = append(owedTie, obj{"receipt": rid(k), "period": k, "msat": "100"})
+		switch {
+		case k >= 40 && k < 63:
+			tagsTie = append(tagsTie, []any{"settles", rid(k), "100"})
+		case k >= 63:
+			restTie = append(restTie, k)
+		}
+	}
+	f.add("two runs of equal length: the oldest folds", "plan_settles", obj{"owed": owedTie}, obj{"tags": tagsTie, "rest": restTie})
+	// P3R2-COR-03: periods owing the payee nothing join a run only inside the range: never a single tag, never a
+	// range end, never left over.
+	var owedZ []any
+	for k := uint64(0); k < 40; k++ {
+		m := "10"
+		if k%5 == 0 || k == 39 {
+			m = "0"
+		}
+		owedZ = append(owedZ, obj{"receipt": rid(k), "period": k, "msat": m})
+	}
+	f.add("periods owing nothing inside a run: inside the range only, never its ends", "plan_settles", obj{"owed": owedZ},
+		obj{"tags": []any{[]any{"settles", rid(1), "310", rid(38)}}, "rest": []any{}})
+	var tagsZ []any
+	for k := uint64(1); k < 10; k++ {
+		if k != 5 {
+			tagsZ = append(tagsZ, []any{"settles", rid(k), "10"})
+		}
+	}
+	f.add("24 or fewer owed something: one tag each, periods owing nothing dropped", "plan_settles", obj{"owed": owedZ[:10]},
+		obj{"tags": tagsZ, "rest": []any{}})
+	f.add("only periods owing nothing: nothing to pay", "plan_settles", obj{"owed": owedZ[:1]}, obj{"tags": nil, "rest": nil})
 	var owed3 []any
 	var tags3 []any
 	for k := uint64(0); k < 3; k++ {
@@ -1031,13 +1098,18 @@ func snp05File() *file {
 		receipts[rid(k)] = obj{"offer": "o", "pot": false, "period": k, "final": true}
 		periodOwed[fmt.Sprint(k)] = "100"
 	}
+	// P3R2-COR-03: periods 10 and 12 owe the payee 100, 11 nothing.
+	for k, m := range map[uint64]string{10: "100", 11: "0", 12: "100"} {
+		receipts[rid(k)] = obj{"offer": "o", "pot": false, "period": k, "final": true}
+		periodOwed[fmt.Sprint(k)] = m
+	}
 	receipts[rid(50)] = obj{"offer": "o", "pot": true, "period": 0, "final": false}
 	receipts[rid(60)] = obj{"offer": "o", "pot": false, "period": 9, "final": false}
 	payee := pub(aliceSK)
 	payeeTag := []string{"payee", payee}
 	// payoutF: a payout zap to alice (its payee tag first), against her ledger; notFinal are periods whose final part
 	// is not published.
-	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
+	payoutS := func(name, signer string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
 		if paid == nil {
 			paid = []uint64{}
 		}
@@ -1045,7 +1117,12 @@ func snp05File() *file {
 			notFinal = []uint64{}
 		}
 		f.add("payout: "+name, "check_payout", obj{"amount": amount, "tags": tags, "receipts": receipts, "period_owed": periodOwed,
-			"payee": payee, "not_final": notFinal, "pot_owed": "445000", "paid": paid}, obj{"ok": ok, "spans": spans})
+			"payee": payee, "not_final": notFinal, "pot_owed": "445000", "paid": paid, "signer": signer, "issuer": pub(issuerSK)},
+			obj{"ok": ok, "spans": spans})
+	}
+	// P3R2-AUD-04: signer is the zap request's key; only the receipts' issuer's pays (paid lists the issuer's zaps).
+	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
+		payoutS(name, pub(issuerSK), amount, tags, paid, notFinal, ok, spans)
 	}
 	payout := func(name string, amount string, tags [][]string, paid []uint64, ok bool, spans any) {
 		payoutF(name, amount, append([][]string{payeeTag}, tags...), paid, nil, ok, spans)
@@ -1076,14 +1153,35 @@ func snp05File() *file {
 	receipts[rid(70)] = obj{"offer": "o", "pot": false, "period": 1, "final": true}
 	payout("two ids of one final part in one zap", "200", [][]string{{"settles", rid(1), "100"}, {"settles", rid(70), "100"}}, nil, false, nil)
 	payout("the other id of a period already paid", "100", [][]string{{"settles", rid(70), "100"}}, []uint64{1}, false, nil)
+	// P3R2-AUD-04: a zap request a stranger signed is a gift: it settles nothing (and, never counted in paid, blocks
+	// nothing: the issuer's own zap for the period still settles it).
+	payoutS("signed by a stranger: settles nothing", pub(mallorySK), "100", [][]string{payeeTag, {"settles", rid(0), "100"}}, nil, nil, false, nil)
+	payout("the issuer's zap after a stranger's for the same period", "100", [][]string{{"settles", rid(0), "100"}}, nil, true, []any{[]any{false, 0, 0}})
+	// P3R2-COR-03: a single tag never names a period owing the payee nothing; a range never ends on one, but may hold one.
+	payout("a single tag of 0 msat", "100", [][]string{{"settles", rid(11), "0"}, {"settles", rid(10), "100"}}, nil, false, nil)
+	payout("a range holding a period owing nothing", "200", [][]string{{"settles", rid(10), "200", rid(12)}}, nil, true, []any{[]any{false, 10, 12}})
+	payout("a range ending on a period owing nothing", "100", [][]string{{"settles", rid(10), "100", rid(11)}}, nil, false, nil)
+	payout("a range starting on a period owing nothing", "100", [][]string{{"settles", rid(11), "100", rid(12)}}, nil, false, nil)
+	// P3R2-COR-06: a range's last period is later than its first.
+	payout("a range with equal ends", "100", [][]string{{"settles", rid(3), "100", rid(3)}}, nil, false, nil)
+	payout("a range with reversed ends", "500", [][]string{{"settles", rid(4), "500", rid(0)}}, nil, false, nil)
 	// MON-04: an ln: guest's payout names each period; a period paid before is never paid again.
 	off := rid(400)
+	// P3R2-MON-06, AUD-04: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is owed; a period
+	// tag pays one of them exactly; signer is the zap request's key (the issuer's pays).
+	lnOwed := []any{[]any{off, "1731000000", "1731003600", "1200"}, []any{off, "1731003600", "1731007200", "800"}}
+	lnpS := func(name, signer string, amount string, tags [][]string, paid []any, ok bool, periods any) {
+		if paid == nil {
+			paid = []any{}
+		}
+		f.add("ln payout: "+name, "ln_payout", obj{"guest": "alice@ln.example", "amount": amount, "tags": tags, "ln_paid": paid,
+			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, obj{"ok": ok, "periods": periods})
+	}
 	lnp := func(name string, amount string, tags [][]string, paid []any, ok bool, periods any) {
 		if paid == nil {
 			paid = []any{}
 		}
-		f.add("ln payout: "+name, "ln_payout", obj{"guest": "alice@ln.example", "amount": amount, "tags": tags, "ln_paid": paid},
-			obj{"ok": ok, "periods": periods})
+		lnpS(name, pub(issuerSK), amount, tags, paid, ok, periods)
 	}
 	lnTag := []string{"payee", "ln:alice@ln.example"}
 	two := [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1200"}, {"period", off, "1731003600", "1731007200", "800"}}
@@ -1095,6 +1193,14 @@ func snp05File() *file {
 	lnp("a period named twice", "2400", [][]string{lnTag, two[1], two[1]}, nil, false, nil)
 	lnp("a settles tag beside the periods", "1201", [][]string{lnTag, two[1], {"settles", rid(0), "1"}}, nil, false, nil)
 	lnp("a period ending at its start", "5", [][]string{lnTag, {"period", off, "1731000000", "1731000000", "5"}}, nil, false, nil)
+	lnpS("signed by a stranger: pays nothing", pub(mallorySK), "2000", two, nil, false, nil)
+	lnp("a period paid 1 msat short", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1199"}, two[2]}, nil, false, nil)
+	lnp("a period paid 1 msat over", "2001", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1201"}, two[2]}, nil, false, nil)
+	lnp("a period with a wrong end", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, nil, false, nil)
+	lnp("not one of the offer's periods", "1200", [][]string{lnTag, {"period", off, "1731000001", "1731003601", "1200"}}, nil, false, nil)
+	lnp("another offer's period", "1200", [][]string{lnTag, {"period", rid(401), "1731000000", "1731003600", "1200"}}, nil, false, nil)
+	lnp("a period of 0 msat", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "0"}, two[2]}, nil, false, nil)
+	lnp("one of the two periods", "800", [][]string{lnTag, two[2]}, nil, true, []any{[]any{off, 1731003600, 1731007200, "800"}})
 	legacySNP05(f)
 	return f
 }
@@ -1163,12 +1269,13 @@ func snp06File() *file {
 		reason    any
 	}{
 		{"priced: 1000 msat at a limit of 1000", "1000", &ann, quote("1000", created+600), orderRumor, true, nil},
-		{"priced: 1000 msat over a limit of 999", "999", &ann, quote("1000", created+600), orderRumor, false, "over-limit"},
+		{"priced: 1000 msat over a limit of 999", "999", &ann, quote("1000", created+600), orderRumor, false, "over-own-limit"},
 		{"priced: over the cap and the limit, the cap first", "5000", &ann, quote("1001", created+600), orderRumor, false, "over-cap"},
 		{"unpriced, no limit: never auto-paid", "", &unpricedAnn, uQuote("1000000000"), uRumor, false, "unpriced"},
-		{"unpriced, a limit of 0 is none", "0", &unpricedAnn, uQuote("1"), uRumor, false, "unpriced"},
+		{"unpriced, a limit of 0: no quote is paid automatically", "0", &unpricedAnn, uQuote("1"), uRumor, false, "over-own-limit"},
+		{"priced, a limit of 0: no quote is paid automatically", "0", &ann, quote("1", created+600), orderRumor, false, "over-own-limit"},
 		{"unpriced, at the limit", "50000", &unpricedAnn, uQuote("50000"), uRumor, true, nil},
-		{"unpriced, 1 msat over the limit", "50000", &unpricedAnn, uQuote("50001"), uRumor, false, "over-limit"},
+		{"unpriced, 1 msat over the limit", "50000", &unpricedAnn, uQuote("50001"), uRumor, false, "over-own-limit"},
 	} {
 		in := obj{"order": c.o, "quote": c.q, "announcement": *c.a, "now": created, "margin": 60, "paid_before": false}
 		if c.max != "" {
@@ -1217,15 +1324,15 @@ func snp06File() *file {
 			stepH(good, "1000", created+600, created+903, hashOf(0xa3)),
 			stepH(good, "1000", created+600, created+904, hashOf(0xa3)),
 		}}, obj{"outcomes": []any{[]any{"amount", nil}, []any{"taken", "queued"}, []any{"taken", nil}, []any{"amount", nil},
-			[]any{"second", nil}, []any{"second", nil}}, "held": 2, "paid": true})
+			[]any{"second", nil}, []any{"second", nil}}, "held": 2, "held_msat": []any{[]any{hashOf(0xa1), "1"}, []any{hashOf(0xa3), "1000"}}, "paid": true})
 	f.add("payments: a payment without its hash never counts", "payment_script",
 		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
 			stepH(good, "1000", created+5, created+5, strings.Repeat("00", 32)),
-		}}, obj{"outcomes": []any{[]any{"none", nil}}, "held": 0, "paid": false})
+		}}, obj{"outcomes": []any{[]any{"none", nil}}, "held": 0, "held_msat": []any{}, "paid": false})
 	f.add("payments: settled a second after the quote's expiration: held", "payment_script",
 		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
 			step(good, "1000", created+601, created+602),
-		}}, obj{"outcomes": []any{[]any{"late", nil}}, "held": 1, "paid": false})
+		}}, obj{"outcomes": []any{[]any{"late", nil}}, "held": 1, "held_msat": []any{[]any{hashOf(nextHash), "1000"}}, "paid": false})
 	forged := good
 	forged.Sig = strings.Repeat("0", 128)
 	f.add("payments: not counted — a forged request, no e, a wallet amount other than the request's; then any key's zap", "payment_script",
@@ -1234,7 +1341,47 @@ func snp06File() *file {
 			step(zapFor(1000, aliceSK, nil), "1000", created+5, created+5),
 			step(good, "999", created+5, created+5),
 			step(zapFor(1000, 0x1234, e), "1000", created+6, created+6),
-		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "paid": true})
+		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "held_msat": []any{}, "paid": true})
+	// P3R2-MON-05 (P3F2-5): what the wallet received above the invoice is held, under the payment's own hash; the
+	// order is taken at the quote's amount. Received below the invoice never counts.
+	withReceived := func(st obj, received string) obj { st["received"] = received; return st }
+	f.add("payments: an overpaid invoice takes the order, the excess held under its hash; one received short never counts", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			withReceived(stepH(good, "1000", created+5, created+5, hashOf(0xb0)), "999"),
+			withReceived(stepH(good, "1000", created+6, created+6, hashOf(0xb1)), "1500"),
+			withReceived(stepH(good, "1000", created+6, created+7, hashOf(0xb1)), "1500"),
+		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"taken", "queued"}, []any{"taken", nil}}, "held": 1,
+			"held_msat": []any{[]any{hashOf(0xb1), "500"}}, "paid": true})
+	refund := func(hash string, now int64) obj { return obj{"op": "refund", "payment_hash": hash, "now": now} }
+	// P3R2-MON-01 (P3F2-5): a refund is per payment hash: A listed and refunded, B held meanwhile stays held; A
+	// replayed after its refund is the outcome it had and is not held again; a hash nothing is held for is not-held.
+	f.add("payments: refunds per payment hash; a refunded payment replayed is not held again", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			stepH(good, "1000", created+601, created+602, hashOf(0xc1)),
+			stepH(zapFor(1000, bobSK, e), "1000", created+650, created+651, hashOf(0xc2)),
+			refund(hashOf(0xc1), created+700),
+			refund(hashOf(0xc1), created+701),
+			stepH(good, "1000", created+601, created+800, hashOf(0xc1)),
+			refund(hashOf(0xc9), created+801),
+		}}, obj{"outcomes": []any{[]any{"late", nil}, []any{"late", nil}, []any{"refunded", nil}, []any{"refunded", nil},
+			[]any{"late", nil}, []any{"not-held", nil}}, "held": 1, "held_msat": []any{[]any{hashOf(0xc2), "1000"}}, "paid": false})
+	// P3R2-MON-01: the order ends unpaid, its held payment refunded, the order forgotten (Keep after it ended): the
+	// payment hash is kept, so the payment reported again is the outcome it had, not an unknown order held anew.
+	far := int64(created + 700 + 30*86400 + 1)
+	f.add("payments: refunded, then the order forgotten: the payment replayed changes nothing", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			stepH(good, "1000", created+601, created+602, hashOf(0xd1)),
+			obj{"op": "unpaid", "now": created + 700},
+			obj{"op": "forget", "now": far},
+			refund(hashOf(0xd1), far),
+			obj{"op": "forget", "now": far + 1},
+			stepH(good, "1000", created+601, far+2, hashOf(0xd1)),
+		}}, obj{"outcomes": []any{[]any{"late", nil}, []any{"unpaid", "failed"}, []any{"forget", true}, []any{"refunded", nil},
+			[]any{"forget", false}, []any{"late", nil}}, "held": 0, "held_msat": []any{}, "paid": false})
+	f.add("payments: naming an order the provider does not hold: held by the provider, whole", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			withReceived(stepH(zapFor(1000, aliceSK, [][]string{{"e", strings.Repeat("cd", 32)}}), "1000", created+5, created+5, hashOf(0xe1)), "1200"),
+		}}, obj{"outcomes": []any{[]any{"unknown", nil}}, "held": 0, "held_msat": []any{[]any{hashOf(0xe1), "1200"}}, "paid": false})
 	legacySNP06(f)
 	return f
 }

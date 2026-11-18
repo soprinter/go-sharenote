@@ -1,9 +1,10 @@
 package snp03
 
 import (
-	"net/url"
+	"net/netip"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
@@ -377,12 +378,85 @@ func IsGroupID(s string) bool {
 	return true
 }
 
-// IsEndpointURL reports whether s is an endpoint url: https, a host, no user info, path, query or fragment.
+// IsEndpointURL reports whether s is an endpoint url (SNP-03 §NSP, P3R2-ATT-08): exactly "https://" ‖ host ‖ an
+// optional ":" port. The host is a lowercase LDH DNS name — labels of 1 to 63 of a-z 0-9 -, not starting or ending
+// with -, joined by single dots, at most 253 in all (A-labels only: no other character, no trailing dot) — or a
+// bracketed IPv6 address in its RFC 5952 canonical text (lowercase hex, the longest zero run compressed, no zone, no
+// embedded IPv4). The port is 1 to 65535 in decimal without sign or leading zero. Nothing else: no user info, path,
+// query, fragment, percent-escape, backslash, whitespace, control or non-ASCII character. Every SDK checks this
+// grammar itself; a general URL parser accepts spellings it does not.
 func IsEndpointURL(s string) bool {
-	if !evt.IsHTTPS(s) {
+	rest, ok := strings.CutPrefix(s, "https://")
+	if !ok {
 		return false
 	}
-	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
-		u.Fragment == "" && !u.ForceQuery && u.Opaque == ""
+	host, port, hasPort := rest, "", false
+	if strings.HasPrefix(rest, "[") {
+		i := strings.IndexByte(rest, ']')
+		if i < 0 {
+			return false
+		}
+		host, rest = rest[1:i], rest[i+1:]
+		if rest != "" {
+			if rest[0] != ':' {
+				return false
+			}
+			port, hasPort = rest[1:], true
+		}
+		if !isCanonicalIPv6(host) {
+			return false
+		}
+	} else {
+		if i := strings.IndexByte(rest, ':'); i >= 0 {
+			host, port, hasPort = rest[:i], rest[i+1:], true
+		}
+		if !isLDHName(host) {
+			return false
+		}
+	}
+	return !hasPort || isPort(port)
+}
+
+// isLDHName: a lowercase LDH DNS name of A-labels, at most 253 bytes.
+func isLDHName(h string) bool {
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	for _, l := range strings.Split(h, ".") {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(l); i++ {
+			if c := l[i]; (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isCanonicalIPv6: an IPv6 address written exactly as RFC 5952 writes it, without zone or embedded IPv4.
+func isCanonicalIPv6(h string) bool {
+	for i := 0; i < len(h); i++ {
+		if c := h[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') && c != ':' {
+			return false
+		}
+	}
+	a, err := netip.ParseAddr(h)
+	return err == nil && a.Is6() && !a.Is4In6() && a.Zone() == "" && a.String() == h
+}
+
+// isPort: 1 to 65535 in decimal, no sign or leading zero.
+func isPort(p string) bool {
+	if p == "" || len(p) > 5 || p[0] == '0' {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(p); i++ {
+		if p[i] < '0' || p[i] > '9' {
+			return false
+		}
+		n = n*10 + int(p[i]-'0')
+	}
+	return n <= 65535
 }

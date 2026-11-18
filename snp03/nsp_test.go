@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/urlprobes"
 	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
 	"github.com/soprinter/go-sharenote/v3/types/typesv1"
 )
@@ -682,4 +683,42 @@ func TestNSPDepth(t *testing.T) {
 	if _, err := parseJSON([]byte(strings.Repeat("[", 100000) + strings.Repeat("]", 100000))); err == nil {
 		t.Fatal("a 100 000-deep list")
 	}
+}
+
+// P3R2-ATT-08: one endpoint-url grammar. The table probes the spellings general URL parsers disagree on.
+func TestIsEndpointURL(t *testing.T) {
+	for u, ok := range urlprobes.Endpoint() {
+		if IsEndpointURL(u) != ok {
+			t.Errorf("%q: want %v", u, ok)
+		}
+	}
+	long := strings.Repeat("a", 63)
+	for u, ok := range map[string]bool{
+		"https://" + long + ".com":                                         true,
+		"https://" + long + "a.com":                                        false,
+		"https://" + strings.Repeat(long+".", 3) + strings.Repeat("a", 61): true,  // 253
+		"https://" + strings.Repeat(long+".", 3) + strings.Repeat("a", 62): false, // 254
+	} {
+		if IsEndpointURL(u) != ok {
+			t.Errorf("%d bytes: want %v", len(u), ok)
+		}
+	}
+}
+
+// FuzzIsEndpointURL: an accepted url is pure printable ASCII with no character outside the grammar's.
+func FuzzIsEndpointURL(f *testing.F) {
+	for u := range urlprobes.Endpoint() {
+		f.Add(u)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		if !IsEndpointURL(s) {
+			return
+		}
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && strings.IndexByte(".-:/[]", c) < 0 {
+				t.Fatalf("%q accepted with %q", s, c)
+			}
+		}
+	})
 }

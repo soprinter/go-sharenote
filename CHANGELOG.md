@@ -8,6 +8,52 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R2 money fixes: SNP-03…06/08 (p3/fix2-money, 2026-11-18)
+
+- **Breaking** `snp05.Settled` gains `ReceivedMsat` (what the wallet received, at least the invoice's amount);
+  `snp05.Received` returns `(request, excess, err)`: an overpaid invoice counts at the request's `amount` and the
+  excess is returned for refund; one received short, or with no received amount, is `ErrReceivedAmount`
+  (P3R2-MON-05, P3F2-5).
+- **Breaking** `snp06`: the provider keeps every payment hash in a provider-wide record (`PaymentRecord`, by hash,
+  looked up before the order): a hash seen again — after a restart, a refund, or the order being forgotten — keeps
+  its outcome and changes nothing; records outlive their order by `HashKeep` (30 d). `Refunded(hash, now)` refunds
+  one payment (`ErrNotHeld` for a hash nothing is held under); `Held()`, `HeldFor(order)`, `PaymentOf(hash)`
+  list them. A payment naming an unknown order is held by the provider (`PaymentUnknown`, whole); a taken payment's
+  excess is held under its hash. `Entry.Held`, `Entry.PaidHash`, `HeldPayment` are gone; `ProviderStore` gains
+  `LoadPayments` / `SavePayment` / `DeletePayment` (P3R2-MON-01, MON-05).
+- **Breaking** `snp06.CheckQuote`: a limit of 0 is met by no quote (only nil is "no limit"); the customer's refusal is
+  `over-own-limit` (`ErrOverOwnLimit`), apart from the provider's `over-limit` (P3R2-COR-07).
+- Vectors `snp06.json` `payment_script`: `held_msat` (every payment held, `[hash, msat]`), step `received`, steps
+  `{"op": "refund" | "unpaid" | "forget"}`; new cases for an overpaid invoice, refunds per hash, replay after
+  refund and after forgetting, an unknown order held; `quote` cases with a limit of 0.
+- **Breaking** `snp05`: a payout zap request is signed by the receipts' issuer — `ZapRequest.Signer` (set by
+  `ParseZapRequest`), `Ledger.Issuer()`, `ErrPayoutSigner`; `Ledger.Paid` counts only issuer-signed zaps (a
+  stranger's zap is a gift: settles nothing, blocks nothing) (P3R2-AUD-04, P3F2-8).
+- **Breaking** `snp05.CheckLnGuestPayout(z, guest, LnLedger)`: issuer-signed, each period one of the issuer's by its
+  exact bounds with exactly the guest's pay (`LnLedger.Owed`), never paid before; `ParseLnPeriods` and
+  `LnGuestZap` refuse a 0-msat period (P3R2-MON-06).
+- `snp05.PlanSettles`: past 24 periods owed, the range folds the run with the most periods owed something (the
+  oldest on a tie) — an isolated old period no longer stalls a payout —; 0-msat periods are named only inside the
+  range, never as a single tag, a range end or left over. `CheckPayout` refuses a 0-msat single tag and a range
+  ending on a period owing nothing (P3R2-COR-01, COR-03).
+- Vectors `snp05.json`: `check_payout` and `ln_payout` gain `signer` and `issuer`; `ln_payout` gains `ln_owed`
+  (`[offer, start, end, msat]`, strings); new plan, payout and ln cases (stalls, ties, zeros, strangers, short/long
+  msat, wrong end, equal/reversed range ends).
+- `snp08`: balances are issuer-wide per offer (every rig of the offer; doc, P3R2-UX-01); `FlagPeriodOpen`
+  (`period-open`, P3R2-UX-02); `FoundBlock.Reason` — the optional 5th `found` element, the block's SNP-07 reason
+  (`ReasonNotDelivered`, `FoundReasons`); a non-code reason is dropped on read, refused by `Check` (P3R2-UX-03).
+  **Breaking**: `FoundBlock` literals need field names.
+- Vectors `snp08.json`: `report` `found` entries carry a 4th element when a reason is read; `rig_report` rig views
+  take a found `reason`; new period-open, found-reason and two-rig cases.
+- **Breaking** `snp03.IsEndpointURL`: one exact grammar — `https://` ‖ lowercase LDH host (A-labels, labels 1–63, ≤ 253)
+  or bracketed RFC 5952 canonical IPv6 (no zone, no embedded IPv4) ‖ optional port 1–65535 without sign or leading
+  zero; no general URL parser (P3R2-ATT-08). Probes in `internal/urlprobes`; vectors `snp03-nsp.json` gain one
+  `nsp_group` case per probe (55).
+- `snp04`: leading/trailing Unicode `White_Space` is `whitespace` before `forbidden-char` (a pasted newline, P3R2-UX-L01);
+  `CheckRig` answers a rig secret written without `!` with `ErrRigNotCritical` (`rig-auth: not-critical`, UX-L02);
+  `AuthorizeError` maps an error it does not name to `internal` (`CodeInternal`), never `bad-username` (UX-L07).
+  Vectors `snp04.json`: new username cases and kind `rig_auth` (`password`, `rig_secret` → `error`).
+
 ### Changed — P3 R2 fixes: SNP-07 (p3/fix2-snp07, 2026-11-18)
 
 - **Breaking** `snp07.Check`: a coinbase (parent and aux) must have one input, a null prevout and lock time 0

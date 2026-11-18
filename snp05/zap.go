@@ -85,6 +85,9 @@ func DescriptionHash(ev *nip01.Event) ([32]byte, error) {
 // Lightning address, its server's nostrPubkey), the amount in msat, the relays (the payee's announced ones, then at
 // most 8 of the payer's), and the tags of what it pays for (settles, an order's e, access).
 type ZapRequest struct {
+	// Signer is the key that signed the zap request (set by ParseZapRequest; ignored by Event and Sign). Any key may
+	// sign a zap request that pays an order or access; a payout's is the issuer's (SNP-05 §Settling).
+	Signer     string
 	Payee      string
 	AmountMsat *big.Int
 	Relays     []string
@@ -200,7 +203,7 @@ func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
 		return nil, ErrZapCanonical
 	}
 	amount, _ := new(big.Int).SetString(as[0][1], 10)
-	z := &ZapRequest{Payee: ps[0][1], AmountMsat: amount, Relays: append([]string{}, rs[0][1:]...), Content: ev.Content, CreatedAt: ev.CreatedAt}
+	z := &ZapRequest{Signer: ev.PubKey, Payee: ps[0][1], AmountMsat: amount, Relays: append([]string{}, rs[0][1:]...), Content: ev.Content, CreatedAt: ev.CreatedAt}
 	for _, t := range ev.Tags {
 		if len(t) > 0 && t[0] != "p" && t[0] != "amount" && t[0] != "relays" {
 			z.Tags = append(z.Tags, append([]string{}, t...))
@@ -258,12 +261,14 @@ func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network strin
 }
 
 // Settled is what the payee's own wallet confirms of an incoming payment: PaymentHash settled, for an invoice of
-// AmountMsat with DescriptionHash, at SettledAt (Unix seconds). The payment hash is the payment's identity everywhere
-// (P3F-4): the same hash seen again — a re-delivered notification, a lookup after a restart — is the same payment and
-// changes nothing; a second payment is one with another hash, even for the same zap request.
+// AmountMsat with DescriptionHash, ReceivedMsat received for it (at least AmountMsat: a payer may overpay an
+// invoice), at SettledAt (Unix seconds). The payment hash is the payment's identity everywhere (P3F-4): the same hash
+// seen again — a re-delivered notification, a lookup after a restart — is the same payment and changes nothing; a
+// second payment is one with another hash, even for the same zap request.
 type Settled struct {
 	PaymentHash     [32]byte
 	AmountMsat      *big.Int
+	ReceivedMsat    *big.Int
 	DescriptionHash [32]byte
 	SettledAt       uint64
 }
@@ -272,26 +277,35 @@ type Settled struct {
 // another, so it never counts.
 var ErrPaymentHash = errors.New("snp05: a settled payment without its payment hash")
 
+// ErrReceivedAmount is a settled payment the wallet reports with no received amount, or less received than its
+// invoice's amount: it never counts.
+var ErrReceivedAmount = &ZapError{Reason: "received amount missing or below the invoice amount"}
+
 // Received checks that a settled payment counts as received for zap request zr (SNP-05 §Zaps, Received): a payment
-// hash, the request validly signed with exactly one amount equal to the invoice's, and the invoice's description hash the
-// SHA-256 of the request's canonical serialization. A zap receipt (kind:9735) is never proof; only the payee's
-// wallet confirms a payment. It returns the parsed request.
-func Received(zr *nip01.Event, s *Settled) (*ZapRequest, error) {
+// hash, the request validly signed with exactly one amount equal to the invoice's, at least that much received, and
+// the invoice's description hash the SHA-256 of the request's canonical serialization. A zap receipt (kind:9735) is
+// never proof; only the payee's wallet confirms a payment. It returns the parsed request and the excess — what the
+// payer sent above the request's amount (P3F2-5, P3R2-MON-05): the payment counts at the amount, and the payee holds
+// the excess for refund under the same payment hash.
+func Received(zr *nip01.Event, s *Settled) (*ZapRequest, *big.Int, error) {
 	if s.PaymentHash == ([32]byte{}) {
-		return nil, ErrPaymentHash
+		return nil, nil, ErrPaymentHash
 	}
 	z, err := ParseZapRequest(zr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if s.AmountMsat == nil || s.AmountMsat.Cmp(z.AmountMsat) != 0 {
-		return nil, ErrInvoiceAmount
+		return nil, nil, ErrInvoiceAmount
+	}
+	if s.ReceivedMsat == nil || s.ReceivedMsat.Cmp(s.AmountMsat) < 0 {
+		return nil, nil, ErrReceivedAmount
 	}
 	h, err := DescriptionHash(zr)
 	if err != nil || h != s.DescriptionHash {
-		return nil, ErrInvoiceHash
+		return nil, nil, ErrInvoiceHash
 	}
-	return z, nil
+	return z, new(big.Int).Sub(s.ReceivedMsat, s.AmountMsat), nil
 }
 
 // PayoutDestination returns where a payout to a payee is paid (SNP-05 §Zaps, Paying): the first pay destination of

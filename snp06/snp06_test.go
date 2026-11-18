@@ -641,7 +641,7 @@ func TestR3A09TermsOfTheOrdersVersion(t *testing.T) {
 	}
 }
 
-// maxOf reads a vector's max_msat: "" is no limit.
+// maxOf reads a vector's max_msat: "" is no limit set.
 func maxOf(s string) *big.Int {
 	v, _ := new(big.Int).SetString(s, 10)
 	return v

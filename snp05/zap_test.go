@@ -245,23 +245,34 @@ func TestCheckInvoiceAndReceived(t *testing.T) {
 	}
 	// Received: the payee's wallet confirms; a description hash over a non-canonical form never matches.
 	ph := sha256.Sum256([]byte("preimage"))
-	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: h}); !errors.Is(err, ErrPaymentHash) {
+	n := big.NewInt
+	if _, _, err := Received(&zr, &Settled{AmountMsat: n(21000), ReceivedMsat: n(21000), DescriptionHash: h}); !errors.Is(err, ErrPaymentHash) {
 		t.Fatal("P3F-4: a payment without its hash never counts", err)
 	}
-	if _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(21000), DescriptionHash: h}); err != nil {
-		t.Fatal(err)
+	if _, x, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: n(21000), ReceivedMsat: n(21000), DescriptionHash: h}); err != nil || x.Sign() != 0 {
+		t.Fatal(x, err)
 	}
 	pretty, _ := json.MarshalIndent(zr, "", " ")
-	if _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(21000), DescriptionHash: sha256.Sum256(pretty)}); !errors.Is(err, ErrInvoiceHash) {
+	if _, _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: n(21000), ReceivedMsat: n(21000), DescriptionHash: sha256.Sum256(pretty)}); !errors.Is(err, ErrInvoiceHash) {
 		t.Fatal(err)
 	}
-	if _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(1), DescriptionHash: h}); !errors.Is(err, ErrInvoiceAmount) {
+	if _, _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: n(1), ReceivedMsat: n(21000), DescriptionHash: h}); !errors.Is(err, ErrInvoiceAmount) {
 		t.Fatal(err)
 	}
 	forged := zr
 	forged.Sig = strings.Repeat("1", 128)
-	if _, err := Received(&forged, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(21000), DescriptionHash: h}); !errors.Is(err, ErrZapRequest) {
+	if _, _, err := Received(&forged, &Settled{PaymentHash: ph, AmountMsat: n(21000), ReceivedMsat: n(21000), DescriptionHash: h}); !errors.Is(err, ErrZapRequest) {
 		t.Fatal(err)
+	}
+	// P3R2-MON-05: an overpaid invoice counts at the request's amount, the excess returned for refund; one received
+	// short, or with no received amount, never counts (boundary ±1).
+	if _, x, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: n(21000), ReceivedMsat: n(21001), DescriptionHash: h}); err != nil || x.Int64() != 1 {
+		t.Fatal(x, err)
+	}
+	for _, r := range []*big.Int{n(20999), nil} {
+		if _, _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: n(21000), ReceivedMsat: r, DescriptionHash: h}); !errors.Is(err, ErrReceivedAmount) {
+			t.Fatal(r, err)
+		}
 	}
 }
 
