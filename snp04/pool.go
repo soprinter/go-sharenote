@@ -50,7 +50,16 @@ const bech32Charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 // isBech32: at most 90 characters, not mixed case, a human-readable part of 1 or more characters 33–126 before the
 // last "1", at least 6 data characters of the bech32 alphabet after it, and a bech32 or bech32m checksum.
 func isBech32(s string) bool {
-	if len(s) > 90 || (strings.ToLower(s) != s && strings.ToUpper(s) != s) {
+	if len(s) > 90 {
+		return false
+	}
+	// ASCII only, before any case mapping: strings.ToLower maps U+212A KELVIN SIGN to "k" (P3R4-UX-L02).
+	for i := 0; i < len(s); i++ {
+		if s[i] > 0x7f {
+			return false
+		}
+	}
+	if strings.ToLower(s) != s && strings.ToUpper(s) != s {
 		return false
 	}
 	s = strings.ToLower(s)

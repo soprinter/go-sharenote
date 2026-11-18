@@ -359,6 +359,27 @@ func CheckPayout(z *ZapRequest, l Ledger) ([]Span, error) {
 	return spans, nil
 }
 
+// PaidMsat is what a payout zap that CheckPayout accepted adds to the guest's SNP-08 `<paid>` (P3F4-7): the payee's
+// amounts over the spans it settles, each period and pot once — a range tag's msat once, never once per period it
+// covers. It equals the zap's amount, the sum of its tags' msat; a zap CheckPayout refuses adds nothing.
+func PaidMsat(l Ledger, spans []Span) *big.Int {
+	sum := new(big.Int)
+	for _, sp := range spans {
+		sum.Add(sum, l.Owed(sp))
+	}
+	return sum
+}
+
+// LnPaidMsat is what an ln: guest's payout zap that CheckLnGuestPayout accepted adds to its SNP-08 `<paid>`: the sum
+// of its period tags' msat, each tag once (P3F4-7).
+func LnPaidMsat(periods []LnPeriod) *big.Int {
+	sum := new(big.Int)
+	for _, p := range periods {
+		sum.Add(sum, p.Msat)
+	}
+	return sum
+}
+
 func checkSpan(l Ledger, sp Span, msat *big.Int) error {
 	if l.Paid(sp) {
 		return settlesErr("%+v already paid", sp)

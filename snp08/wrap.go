@@ -86,8 +86,9 @@ func Wrap(rumor nip01.Event, senderKey, recipient string, opt WrapOptions) (nip0
 // computed: the wrap must be a kind 1059, name recipient in a p tag and be signed; the seal signed and of kind 13; the
 // rumor's id, when it has one, its hash; and — SNP-08 §Transport — the seal's pubkey must equal the rumor's, else
 // ErrAuthorMismatch (the message is dropped). The seal's and the rumor's JSON are read under SNP-01 §Reading an
-// event (snp01.ReadEvent), so a text another SDK reads differently — keys in another case or twice, a non-integer
-// number, upper-case hex — is never a rumor here: a malformed seal is ErrSeal, a malformed rumor ErrRumor. A rumor
+// event (snp01.ReadPlaintext), so a text another SDK reads differently — keys in another case or twice, a non-integer
+// number, upper-case hex, invalid UTF-8, or U+FFFD in any string (which a remote signer's plaintext may hold for
+// bytes it replaced, P3F4-10) — is never a rumor here: a malformed seal is ErrSeal, a malformed rumor ErrRumor. A rumor
 // whose created_at is past 2^53 − 1 (up to and past 2^64) is returned without an id and with CreatedAt saturated, so
 // a rig can refuse it created-at-range naming no rumor; every other reader drops it. Other failures wrap ErrWrap,
 // ErrSeal or ErrRumor by the layer that failed, and recipient's error (such as a locked keyring) when it is the cause.
@@ -158,7 +159,8 @@ func (o *strictOpener) Decrypt(ctx context.Context, scheme, peer, ciphertext str
 		return "", err
 	}
 	o.opened++
-	ev, rerr := evt.Read([]byte(plain))
+	// P3F4-10: U+FFFD in a string is malformed too — a remote signer's plaintext may hold its replacement of bytes.
+	ev, rerr := evt.ReadPlaintext([]byte(plain))
 	switch {
 	case rerr == nil:
 	case o.opened == 2 && errors.Is(rerr, evt.ErrCreatedAt):

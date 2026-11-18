@@ -78,11 +78,11 @@ func flip(s string) string {
 // FuzzPoolUsername: never panics; a refusal always names a why of the closed list; an accepted rig name never holds
 // a "." and is never an address.
 func FuzzPoolUsername(f *testing.F) {
-	for _, s := range []string{"rig-7", "bob.rig1", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "ln:a@b.co", "a@b.co/w"} {
+	for _, s := range []string{"rig-7", "bob.rig1", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "ln:a@b.co", "a@b.co/w", "example.com", "a@1.2.3.4"} {
 		f.Add(s)
 	}
 	whys := map[string]bool{WhyWorker: true, WhyLength: true, WhyWhitespace: true, WhyForbiddenChar: true, WhyKey: true,
-		WhyNIP05Domain: true, WhyScheme: true, WhyNIP05Local: true, WhyLnAddress: true, WhyPoolUsername: true, WhyRigName: true}
+		WhyNIP05Domain: true, WhyScheme: true, WhyNIP05Local: true, WhyLnAddress: true, WhyNIP05Root: true, WhyPoolUsername: true, WhyRigName: true}
 	f.Fuzz(func(t *testing.T, s string) {
 		u, err := ParseUsername(s)
 		var ue *UsernameError

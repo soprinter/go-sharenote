@@ -10,6 +10,9 @@ import (
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
+// field is an event key and its raw JSON value.
+type field struct{ k, v string }
+
 // eventReadCases: how every SDK reads an event's JSON text (SNP-01 §Reading an event, P3 R2 PAR-01, ATT-03, PAR-02).
 // Each case is an event_json text and the outcome a reader computes: "malformed" (any rule broken), "created-at-range"
 // (well formed, created_at above 2^53 − 1: no id is computed), or "ok" with the id it computes, the content it reads
@@ -19,7 +22,6 @@ import (
 // Expectations are stated by hand from the rule; the SDKs compute them.
 func eventReadCases(f *file) {
 	pk := pub(aliceSK)
-	type field struct{ k, v string } // a key and its raw JSON value
 	q := strconv.Quote
 	render := func(fs []field, sep string) string {
 		parts := make([]string, len(fs))
@@ -227,7 +229,59 @@ func eventReadCases(f *file) {
 	overBudget := signed(created, 1, empties(65536-8+1), "")
 	malformed("65 537 values (65 529 empty tags, signed)", render(fields(overBudget, jnum(created)), ""))
 
+	plaintextCases(f, render, fields, signed)
 	eventObjectCases(f, a, b, signed)
+}
+
+// plaintextCases: a gift wrap's seal or rumor plaintext (SNP-01 §Reading JSON, P3F4-10, P3R4-PAR-01), given as its
+// bytes (event_hex), read as event_read reads an event text, and then U+FFFD in any string — raw, as an escape in
+// either case, or as an unpaired surrogate escape — makes it malformed, before the created_at bound: a remote signer
+// (NIP-46) hands back a plaintext it already decoded with its own replacement policy, so every reader drops what any
+// reader might have replaced. Each U+FFFD case is signed over the text as it reads (the id over U+FFFD), so only this
+// rule refuses it; event_read reads the same texts as valid events.
+func plaintextCases(f *file, render func([]field, string) string, fields func(nip01.Event, string) []field,
+	signed func(uint64, int, [][]string, string) nip01.Event) {
+	add := func(name, text string, expect obj) {
+		f.add("plaintext read: "+name, "plaintext_read", obj{"event_hex": hex.EncodeToString([]byte(text))}, expect)
+	}
+	okCase := func(name string, ev nip01.Event, text string) {
+		add(name, text, obj{"read": "ok", "id": evt.ID(&ev), "content": ev.Content, "valid": evt.CheckSigned(&ev) == nil})
+	}
+	clean := signed(created, 1728, [][]string{{"d", "ask"}}, "x")
+	okCase("a clean rumor text: ok", clean, render(fields(clean, jnum(created)), ""))
+	rumor := clean
+	rumor.Sig = ""
+	okCase("an unsigned rumor (no sig): ok, not signed", rumor, render(drop2(fields(clean, jnum(created)), "sig"), ""))
+	pair := signed(created, 1728, [][]string{{"d", "ask\U0001F600"}}, "x")
+	okCase("a surrogate pair escape: ok", pair, strings.Replace(render(fields(pair, jnum(created)), ""), "\U0001F600", `\ud83d\ude00`, 1))
+	other := signed(created, 1728, [][]string{{"d", "ask\uFFFE\uFFFC"}}, "\u00e9")
+	okCase("U+FFFE, U+FFFC and other non-ASCII text: ok", other, render(fields(other, jnum(created)), ""))
+	withD := signed(created, 1728, [][]string{{"d", "ask\uFFFD"}}, "x")
+	dText := render(fields(withD, jnum(created)), "")
+	add("U+FFFD in d, as bytes EF BF BD (signed over it): malformed", dText, obj{"read": evt.Malformed})
+	for _, esc := range []string{`\ufffd`, `\uFFFD`, `\ud800`, `\udbff`, `\udc00`, `\udfff`} {
+		add("d holding "+esc+" (signed over U+FFFD): malformed", strings.Replace(dText, "ask\uFFFD", "ask"+esc, 1), obj{"read": evt.Malformed})
+	}
+	withC := signed(created, 1728, [][]string{{"d", "ask"}}, "fee \uFFFD")
+	add("U+FFFD in content: malformed", render(fields(withC, jnum(created)), ""), obj{"read": evt.Malformed})
+	withN := signed(created, 1728, [][]string{{"d", "ask"}, {"\uFFFD"}}, "x")
+	add("U+FFFD as a tag's name: malformed", render(fields(withN, jnum(created)), ""), obj{"read": evt.Malformed})
+	add("invalid bytes FF in d: malformed", strings.Replace(dText, "ask\uFFFD", "ask\xff", 1), obj{"read": evt.Malformed})
+	far := fields(clean, "18446744073709551616")
+	add("created_at 2^64, no U+FFFD: created-at-range", render(far, ""), obj{"read": evt.CreatedAtRange})
+	add("created_at 2^64 with \\ufffd in d: malformed (before the created_at bound)",
+		strings.Replace(render(far, ""), `"ask"`, `"ask\ufffd"`, 1), obj{"read": evt.Malformed})
+}
+
+// drop2 is fields without key k.
+func drop2(fs []field, k string) []field {
+	var out []field
+	for _, x := range fs {
+		if x.k != k {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // eventObjectCases: an event given as an object to an SDK's verifier (P3R3-ATT-03, PAR-05; P3F3-4) — what a JS or

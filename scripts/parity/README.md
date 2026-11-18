@@ -283,7 +283,9 @@ fails the run.
 
 `snp01-events.json`, `snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json`, `snp08-reports.json` and `snp08-asks.json` hold the rules of plan-nspd P3 that
 the snps vector files do not hold yet. go-sharenote generates them (`go run ./internal/vectors/p3gen
-testdata/vectors-p3`), each expected outcome written by hand from the spec; they are not copies of snps. They also
+testdata/vectors-p3`), each expected outcome written by hand from the spec, and snps ships them as its own vector
+files (INT-2: `scripts/check-vectors.sh` lists which snps file each one becomes; copy them to snps, never the other
+way). They also
 carry the cases of the pre-P3 snps files for SNP-04, SNP-05 and SNP-06 (frozen in `internal/vectors/legacy`), ported
 to the current rules: offers re-signed with `["pricing", "pot"]`, their notes re-mined, receipts re-signed, invoices
 read as amounts; each expected outcome is the legacy file's (quote cases refused for the invoice itself are dropped).

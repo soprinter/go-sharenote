@@ -35,6 +35,10 @@ func TestParseUsername(t *testing.T) {
 		{"K@Example.com", IdentityNIP05, "k@example.com", ""}, // ASCII lowering only
 		{"x/" + strings.Repeat("w", 64), IdentityRig, "x", strings.Repeat("w", 64)},
 		{strings.Repeat("r", 64), IdentityRig, strings.Repeat("r", 64), ""},
+		// P3F4-6: the NIP-05 root name written as nip05-root's text says; a label that only starts like a number.
+		{"_@example.com/asic1", IdentityNIP05, "_@example.com", "asic1"},
+		{"alice@0xab.example.com", IdentityNIP05, "alice@0xab.example.com", ""},
+		{"ln:a@123.example.com", IdentityLightning, "a@123.example.com", ""},
 	}
 	for _, c := range cases {
 		u, err := ParseUsername(c.in)
@@ -61,7 +65,20 @@ func TestParseUsername(t *testing.T) {
 		"rig 7":                 WhyRigName, "\u212aelvin": WhyRigName, "rig\u200b7": WhyRigName, "r\u0131g": WhyRigName, "\ufb01": WhyRigName,
 		strings.Repeat("r", 65): WhyRigName, strings.Repeat("\u00e9", 160): WhyRigName,
 		// P3R3-UX-04 (P3F3-8): a pool's username — <user>.<worker>, or a coin address — is pool-username.
-		"bob.rig1": WhyPoolUsername, "bob.rig1/asic": WhyPoolUsername, "Rig_7.a/a.B_c-9": WhyPoolUsername, ".": WhyPoolUsername,
+		"Rig_7.a/a.B_c-9": WhyPoolUsername, ".": WhyPoolUsername, "rig.": WhyPoolUsername, "1.2.3.4": WhyPoolUsername,
+		"example.123": WhyPoolUsername, "0x7f.1": WhyPoolUsername, "a..b": WhyPoolUsername,
+		"bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq.rig1": WhyPoolUsername, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa.s19": WhyPoolUsername,
+		// P3F4-6 (P3R4-UX-01): a bare domain — a NIP-05 root name as clients show it — is nip05-root, before
+		// pool-username (a pool's user.worker that is a DNS name too gets it: its text names both).
+		"example.com": WhyNIP05Root, "example.com/asic1": WhyNIP05Root, "Example.COM": WhyNIP05Root, "bob.rig1": WhyNIP05Root,
+		"bob.rig1/asic": WhyNIP05Root, "xn--bcher-kva.example": WhyNIP05Root,
+		// P3F4-6 (P3R4-COR-02): a NIP-05 or Lightning-address domain is a name, never an IP address.
+		"alice@0x7f.1": WhyNIP05Domain, "alice@example.123": WhyNIP05Domain, "alice@1.2.3.4": WhyNIP05Domain,
+		"alice@169.254.169.254": WhyNIP05Domain, "alice@0x7f.0.0.1": WhyNIP05Domain, "alice@example.0xab": WhyNIP05Domain,
+		"ln:a@0x7f.0.0.1": WhyLnAddress, "ln:a@127.0.0.1": WhyLnAddress, "ln:a@example.99": WhyLnAddress,
+		// P3R4-UX-L02: an upper-case bech32 address with its K written as U+212A is no address (ASCII only): row 4's
+		// characters.
+		"BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4": WhyRigName,
 		"bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq": WhyPoolUsername, "BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ": WhyPoolUsername,
 		"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa": WhyPoolUsername, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa/s19": WhyPoolUsername,
 		"bob.rig 1": WhyPoolUsername,

@@ -770,11 +770,34 @@ func snp04File() *file {
 	must(err)
 	b32fc, err := bech32.Encode("fc", append([]byte{0}, prog[:32]...))
 	must(err)
-	for _, in := range []string{"bob.rig1", "bob.rig1/asic1", "Rig_7.b/a1", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+	for _, in := range []string{"Rig_7.b/a1", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
 		"BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ", b32m, b32fc, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
-		base58.CheckEncode(h20, 30), base58.CheckEncode(h20, 35) + "/s19", "bob.rig 1"} {
+		base58.CheckEncode(h20, 30), base58.CheckEncode(h20, 35) + "/s19", "bob.rig 1",
+		// P3F4-6: not a DNS name (a numeric last label, an empty label), or a <user> that is a coin address.
+		"1.2.3.4", "example.123", "0x7f.1", "rig.", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq.rig1",
+		"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa.s19/w1"} {
 		user(in, badW(snp04.WhyPoolUsername))
 	}
+	// P3F4-6 (P3R4-UX-01): a bare domain — a NIP-05 root name as Nostr clients show `_@example.com` — is nip05-root,
+	// checked before pool-username: a pool's user.worker that is a DNS name gets it too (its text names both).
+	for _, in := range []string{"example.com", "example.com/asic1", "Example.COM", "bob.rig1", "bob.rig1/asic1", "xn--bcher-kva.example"} {
+		user(in, badW(snp04.WhyNIP05Root))
+	}
+	user("_@example.com/asic1", obj{"identity": "nip05", "key": nil, "name": "_@example.com", "worker": "asic1"})
+	// P3F4-6 (P3R4-COR-02): a NIP-05 or Lightning-address domain is a name, never an IP address — SNP-03's host
+	// rule: no dotted quad, no shorthand a WHATWG URL parser or inet_aton reads as one.
+	for _, in := range []string{"alice@0x7f.1", "alice@example.123", "alice@1.2.3.4", "alice@169.254.169.254", "alice@0x7f.0.0.1",
+		"alice@example.0xab", "alice@2130706433.x.0"} {
+		user(in, badW(snp04.WhyNIP05Domain))
+	}
+	for _, in := range []string{"ln:a@0x7f.0.0.1", "ln:a@127.0.0.1", "ln:a@example.99"} {
+		user(in, badW(snp04.WhyLnAddress))
+	}
+	user("alice@0xab.example.com", obj{"identity": "nip05", "key": nil, "name": "alice@0xab.example.com", "worker": ""})
+	user("ln:a@123.example.com", obj{"identity": "ln", "key": nil, "name": "a@123.example.com", "worker": ""})
+	// P3R4-UX-L02: the BIP173 example upper-cased, its K written as U+212A KELVIN SIGN: no address (ASCII only, before
+	// any case mapping), so row 4's characters.
+	user("BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4", badW(snp04.WhyRigName))
 	// One character off: no checksum, so an ordinary rig name.
 	user("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", obj{"identity": "rig", "key": nil, "name": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", "worker": ""})
 	user("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdz", obj{"identity": "rig", "key": nil, "name": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdz", "worker": ""})
@@ -826,6 +849,15 @@ func snp04File() *file {
 }
 
 // ------------------------------------------------------------------------------------------------------- SNP-05
+
+// paidMsat: what an accepted payout adds to the guest's SNP-08 <paid> — the zap's amount, its tags each once
+// (P3F4-7); a refused one adds nothing.
+func paidMsat(ok bool, amount string) string {
+	if !ok {
+		return "0"
+	}
+	return amount
+}
 
 func zapReq(tags [][]string, content string, amount string) nip01.Event {
 	ev := nip01.Event{Kind: snp05.KindZapRequest, CreatedAt: 1700000000, Content: content,
@@ -1110,6 +1142,32 @@ func snp05File() *file {
 		tags3 = append(tags3, []any{"settles", rid(k), "250"})
 	}
 	f.add("3 periods: one tag each", "plan_settles", obj{"owed": owed3}, obj{"tags": tags3, "rest": []any{}})
+	// P3R4-COR-10: the run with the most periods owed something folds, not the longest: run A = 0…40 owes only at 0,
+	// 20 and 40 (41 periods, 3 owing), run B = 50…54 owes at each (5), and 22 isolated periods 60, 62, …, 102 follow.
+	// B folds; 0, 20 and 40 are singles, then the 20 oldest isolated ones; 100 and 102 wait.
+	var owedMost, tagsMost, restMost []any
+	tagsMost = append(tagsMost, []any{"settles", rid(50), "500", rid(54)})
+	for k := uint64(0); k <= 40; k++ {
+		m := "0"
+		if k%20 == 0 {
+			m = "100"
+			tagsMost = append(tagsMost, []any{"settles", rid(k), "100"})
+		}
+		owedMost = append(owedMost, obj{"receipt": rid(k), "period": k, "msat": m})
+	}
+	for k := uint64(50); k <= 54; k++ {
+		owedMost = append(owedMost, obj{"receipt": rid(k), "period": k, "msat": "100"})
+	}
+	for k := uint64(60); k <= 102; k += 2 {
+		owedMost = append(owedMost, obj{"receipt": rid(k), "period": k, "msat": "100"})
+		if k < 100 {
+			tagsMost = append(tagsMost, []any{"settles", rid(k), "100"})
+		} else {
+			restMost = append(restMost, k)
+		}
+	}
+	f.add("a long run owing little and a short run owing more: the run with the most periods owed folds", "plan_settles",
+		obj{"owed": owedMost}, obj{"tags": tagsMost, "rest": restMost})
 	f.add("nothing owed", "plan_settles", obj{"owed": []any{}}, obj{"tags": nil, "rest": nil})
 	receipts := obj{}
 	periodOwed := obj{}
@@ -1137,7 +1195,7 @@ func snp05File() *file {
 		}
 		f.add("payout: "+name, "check_payout", obj{"amount": amount, "tags": tags, "receipts": receipts, "period_owed": periodOwed,
 			"payee": payee, "not_final": notFinal, "pot_owed": "445000", "paid": paid, "signer": signer, "issuer": pub(issuerSK)},
-			obj{"ok": ok, "spans": spans})
+			obj{"ok": ok, "spans": spans, "paid_msat": paidMsat(ok, amount)})
 	}
 	// P3R2-AUD-04: signer is the zap request's key; only the receipts' issuer's pays (paid lists the issuer's zaps).
 	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
@@ -1182,6 +1240,11 @@ func snp05File() *file {
 	payout("a range ending on a period owing nothing", "100", [][]string{{"settles", rid(10), "100", rid(11)}}, nil, false, nil)
 	payout("a range starting on a period owing nothing", "100", [][]string{{"settles", rid(11), "100", rid(12)}}, nil, false, nil)
 	// P3R2-COR-06: a range's last period is later than its first.
+	// P3F4-7 (P3R4-COR-03, AUD-04): a range adds its msat to <paid> once — 300 for three periods of 100, never 900.
+	payout("a 3-period range: <paid> adds its msat once", "300", [][]string{{"settles", rid(0), "300", rid(2)}}, nil, true,
+		[]any{[]any{false, 0, 2}})
+	payout("a range whose sum is a period's amount short: settles none of its periods", "200",
+		[][]string{{"settles", rid(0), "200", rid(2)}}, nil, false, nil)
 	payout("a range with equal ends", "100", [][]string{{"settles", rid(3), "100", rid(3)}}, nil, false, nil)
 	payout("a range with reversed ends", "500", [][]string{{"settles", rid(4), "500", rid(0)}}, nil, false, nil)
 	// MON-04: an ln: guest's payout names each period; a period paid before is never paid again.
@@ -1194,7 +1257,7 @@ func snp05File() *file {
 			paid = []any{}
 		}
 		f.add("ln payout: "+name, "ln_payout", obj{"guest": "alice@ln.example", "amount": amount, "tags": tags, "ln_paid": paid,
-			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, obj{"ok": ok, "periods": periods})
+			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, obj{"ok": ok, "periods": periods, "paid_msat": paidMsat(ok, amount)})
 	}
 	lnp := func(name string, amount string, tags [][]string, paid []any, ok bool, periods any) {
 		if paid == nil {

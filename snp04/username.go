@@ -39,6 +39,10 @@ const (
 	WhyScheme        = "scheme"         // a scheme other than ln:, or a ":" outside a scheme (LN: included)
 	WhyNIP05Local    = "nip05-local"    // an "@" whose local part is not ASCII a-z 0-9 - _ . (lowercased)
 	WhyLnAddress     = "ln-address"     // ln: not followed by a Lightning address
+	// WhyNIP05Root: row 4 holding a bare domain — a NIP-05 root name as Nostr clients show `_@example.com` (P3F4-6,
+	// P3R4-UX-01): the miner is told to write it `_@example.com`. It is never taken as `_@<domain>`, since a pool's
+	// `user.worker` is a DNS name too; checked before pool-username, except for a `<user>` that is a coin address.
+	WhyNIP05Root = "nip05-root"
 	// WhyPoolUsername: a username of a pool, not of Sharenote — a <user>.<worker> (row 4 with a "."), or a coin
 	// address (base58check of 25 bytes, or bech32/bech32m with a valid checksum): the miner is pointed to its npub,
 	// NIP-05 name or ln: address (P3F3-8), never to a rig secret it has never heard of.
@@ -229,6 +233,8 @@ func ParseUsername(s string) (Username, error) {
 		return bad(WhyScheme)
 	case strings.Contains(id, "@"):
 		return bad(WhyNIP05Local)
+	case looksLikeNIP05Root(id):
+		return bad(WhyNIP05Root)
 	case looksLikePoolUsername(id):
 		return bad(WhyPoolUsername)
 	case len(id) > MaxRigName || !isRigName(id):
@@ -236,6 +242,14 @@ func ParseUsername(s string) (Username, error) {
 	}
 	u.Kind, u.Name = IdentityRig, id
 	return u, nil
+}
+
+// looksLikeNIP05Root reports a row-4 identity that, ASCII-lowercased, is a DNS name (snp03.IsDomain: no IP address)
+// and whose part before the first "." is not a coin address: the bare domain a Nostr client shows for `_@<domain>`
+// (SNP-04 §Username, nip05-root). A `<user>.<worker>` whose `<user>` is a coin address stays pool-username.
+func looksLikeNIP05Root(s string) bool {
+	user, _, _ := strings.Cut(s, ".")
+	return snp03.IsDomain(asciiLower(s)) && !isBase58Address(user) && !isBech32(user)
 }
 
 // looksLikeKey reports an identity a miner meant as a key: npub1… in any ASCII case, or 64 hex digits in any case.

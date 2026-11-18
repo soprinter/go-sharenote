@@ -600,6 +600,10 @@ func TestLightningAddress(t *testing.T) {
 		"": false, "alice": false, "@example.com": false, "alice@": false, "Alice@example.com": false, "alice@Example.com": false,
 		"alice@localhost": false, "alice@-x.com": false, "alice@x-.com": false, "alice@x..com": false, "a@b@c.com": false,
 		"alice@exa mple.com": false, "ali ce@example.com": false, strings.Repeat("a", 310) + "@example.com": false,
+		// P3F4-6 (P3R4-COR-02): a domain is a name, never an IP address — no dotted quad, no IPv4 shorthand.
+		"a@127.0.0.1": false, "a@0x7f.0.0.1": false, "a@0x7f.1": false, "a@example.123": false, "a@1.2.3.4": false,
+		"a@169.254.169.254": false, "a@example.0x": false, "a@example.0xab": false, "a@0xab.example.com": true,
+		"a@123.example.com": true, "a@example.x123": true, "a@example.0x1g": true,
 	} {
 		if IsLightningAddress(s) != ok {
 			t.Errorf("%q: want %v", s, ok)
