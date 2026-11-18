@@ -96,7 +96,8 @@ func AdjustmentBytes(b *snp07v1.AdjustmentBody) ([]byte, error) {
 	return Canonical(b)
 }
 
-// deltaFits reports whether seconds = until − prev exactly (on integers, no wrap) and its sign fits reason.
+// deltaFits reports whether seconds = until − prev exactly (on integers, no wrap) and its sign fits reason, one of
+// the closed set decrease | transfer.
 func deltaFits(until, prev uint64, seconds int64, reason string) bool {
 	var d int64
 	switch {
@@ -116,7 +117,7 @@ func deltaFits(until, prev uint64, seconds int64, reason string) bool {
 	case "transfer":
 		return seconds != 0
 	}
-	return true
+	return false // a reason outside the closed set {decrease, transfer} has no canonical form (P3R2-AUD-07)
 }
 
 // NewAdjustmentEvent returns the unsigned kind:27235 event of an adjustment: u = snp07-adjust:<announcer>, method

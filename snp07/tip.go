@@ -30,6 +30,7 @@ type TipTracker struct {
 }
 
 type tip struct {
+	// since: when the current tip, or the run of unchecked tips it ends, began.
 	block     [32]byte
 	height    uint64
 	hasHeight bool
@@ -97,7 +98,13 @@ func (k *TipTracker) Apply(ev *snp07v1.ChainEvent, now time.Time) error {
 		t.height, t.hasHeight = h-1, h > 0
 		return nil
 	}
-	t.block, t.prev, t.since = block, prev, now
+	// since is when the chain's view became unchecked: set when a tip replaces a checked one (or is the first), and
+	// not moved by later unchecked tips — so a churning stream of fabricated tips still ages into the lazy check, at
+	// most one proof-of-work hash per chain per UnconfirmedReopen (P3R2-LAT-06).
+	if t.checked || t.since.IsZero() {
+		t.since = now
+	}
+	t.block, t.prev = block, prev
 	t.height, t.hasHeight = h, true
 	t.header, t.checked, t.confirmed = append(t.header[:0], ev.GetHeader()...), false, false
 	return nil

@@ -89,54 +89,94 @@ func CheckOf(err error) int {
 
 // Client check failures.
 var (
-	ErrNoTarget     = errors.New("snp07: bits encode no target above zero")
-	ErrCoinbase     = errors.New("snp07: the assembled coinbase does not parse")
-	ErrCommitPlace  = errors.New("snp07: the commitment is not inside the first input's script")
-	ErrExtranonceIn = errors.New("snp07: the extra-nonce is not inside the first input's script")
-	ErrMarker       = errors.New("snp07: FA BE 6D 6D occurs in the parent coinbase outside the commitment")
-	ErrMarkerEdge   = errors.New("snp07: the bytes beside the extra-nonce begin or end FA BE 6D 6D, so some extra-nonces form a second marker")
-	ErrTreeSize     = errors.New("snp07: tree_size is not 2^len(aux_branch), or above 2^8")
-	ErrSlot         = errors.New("snp07: tree.slot is not the z-chain's slot for merkle_nonce")
-	ErrAuxSlot      = errors.New("snp07: an AuxCommit's slot is not its chain's slot, or two slots coincide")
-	ErrAuxBranch    = errors.New("snp07: aux_branch is not the z-chain leaf's siblings in the template's tree")
-	ErrVersion      = errors.New("snp07: the template's announcement is neither the accepted version nor one auto-acceptable from it")
-	ErrParentChain  = errors.New("snp07: the template's chain is not the group's parent")
-	ErrAuxChain     = errors.New("snp07: an AuxCommit is for a chain the group lacks, the client did not list, or the registry cannot place")
-	ErrFeeTerms     = errors.New("snp07: the version has no usable fee for a chain of the template")
-	ErrNoPayout     = errors.New("snp07: the client lists no payout for the parent")
-	ErrValue        = errors.New("snp07: a coinbase's output values sum past 2^64 - 1")
-	ErrNoOutputs    = errors.New("snp07: a coinbase has no output")
-	ErrPayee        = errors.New("snp07: a coinbase's first output does not pay the client's script V - f'")
-	ErrFee          = errors.New("snp07: a coinbase's fee is not the version's fee for its chain")
-	ErrFeeScript    = errors.New("snp07: a coinbase's fee output does not pay the version's fee script")
-	ErrExtraOutput  = errors.New("snp07: a coinbase has a non-zero output beyond the client's and the fee")
-	ErrAuxScheme    = errors.New("snp07: an AuxCommit's merge scheme is not known")
-	ErrAuxMerkle    = errors.New("snp07: an aux coinbase and its branch do not reach the aux header's merkle root")
-	ErrMask         = errors.New("snp07: version_mask sets a bit the registry does not allow for every chain of the group")
-	ErrStale        = errors.New("snp07: a prev_block is a block the client knows to be older than, or a sibling of, its viewed tip")
-	ErrHeight       = errors.New("snp07: a height is not the viewed tip's height + 1")
-	ErrUnderClaimed = errors.New("snp07: a coinbase's value is below the chain's block subsidy at its height")
-	ErrZeroOutput   = errors.New("snp07: a zero-value output other than one witness commitment on a segwit chain")
-	ErrScriptSig    = errors.New("snp07: the parent coinbase's first input script carries more than 16 bytes besides the height push, the commitment and the extra-nonce")
+	ErrNoTarget      = errors.New("snp07: bits encode no target above zero")
+	ErrCoinbase      = errors.New("snp07: the assembled coinbase does not parse")
+	ErrCommitPlace   = errors.New("snp07: the commitment is not inside the first input's script")
+	ErrExtranonceIn  = errors.New("snp07: the extra-nonce is not inside the first input's script")
+	ErrMarker        = errors.New("snp07: FA BE 6D 6D occurs in the parent coinbase outside the commitment")
+	ErrMarkerEdge    = errors.New("snp07: the bytes beside the extra-nonce begin or end FA BE 6D 6D, so some extra-nonces form a second marker")
+	ErrTreeSize      = errors.New("snp07: tree_size is not 2^len(aux_branch), or above 2^8")
+	ErrSlot          = errors.New("snp07: tree.slot is not the z-chain's slot for merkle_nonce")
+	ErrAuxSlot       = errors.New("snp07: an AuxCommit's slot is not its chain's slot, or two slots coincide")
+	ErrAuxBranch     = errors.New("snp07: aux_branch is not the z-chain leaf's siblings in the template's tree")
+	ErrVersion       = errors.New("snp07: the template's announcement is neither the accepted version nor one auto-acceptable from it")
+	ErrParentChain   = errors.New("snp07: the template's chain is not the group's parent")
+	ErrAuxChain      = errors.New("snp07: an AuxCommit is for a chain the group lacks, the client did not list, or the registry cannot place")
+	ErrFeeTerms      = errors.New("snp07: the version has no usable fee for a chain of the template")
+	ErrNoPayout      = errors.New("snp07: the client lists no payout for the parent")
+	ErrValue         = errors.New("snp07: a coinbase's output values sum past 2^64 - 1")
+	ErrNoOutputs     = errors.New("snp07: a coinbase has no output")
+	ErrPayee         = errors.New("snp07: a coinbase's first output does not pay the client's script V - f'")
+	ErrFee           = errors.New("snp07: a coinbase's fee is not the version's fee for its chain")
+	ErrFeeScript     = errors.New("snp07: a coinbase's fee output does not pay the version's fee script")
+	ErrExtraOutput   = errors.New("snp07: a coinbase has a non-zero output beyond the client's and the fee")
+	ErrAuxScheme     = errors.New("snp07: an AuxCommit's merge scheme is not known")
+	ErrAuxMerkle     = errors.New("snp07: an aux coinbase and its branch do not reach the aux header's merkle root")
+	ErrMask          = errors.New("snp07: version_mask sets a bit the registry does not allow for every chain of the group")
+	ErrStale         = errors.New("snp07: a prev_block is a block the client knows to be older than, or a sibling of, its viewed tip")
+	ErrHeight        = errors.New("snp07: a height is not the viewed tip's height + 1")
+	ErrUnderClaimed  = errors.New("snp07: a coinbase's value is below the chain's block subsidy at its height")
+	ErrZeroOutput    = errors.New("snp07: a zero-value output other than one witness commitment on a segwit chain")
+	ErrScriptSig     = errors.New("snp07: the parent coinbase's first input script carries more than 16 bytes besides the height push, the commitment and the extra-nonce")
+	ErrCoinbaseShape = errors.New("snp07: a coinbase has not exactly one input with a null prevout (32 zero bytes, index ffffffff) and lock time 0")
+	ErrHeightPush    = errors.New("snp07: a coinbase's first input script does not start with its template height as a minimal BIP34 push")
 )
 
 // MaxCoinbaseFree is how many bytes the NSP may add to the parent coinbase's first input script besides the height
 // push, the commitment and the extra-nonce (SNP-07 client check 1): too few to commit to another chain's block.
 const MaxCoinbaseFree = 16
 
-// heightPushLen is the length of a script's first push when it can be a BIP34 height (OP_0, OP_1…OP_16, or a push
-// of 1 to 8 bytes): the bytes check 1 does not count as the NSP's own. 0 for any other first opcode.
-func heightPushLen(script []byte) int {
-	if len(script) == 0 {
-		return 0
+// HeightPush is the BIP34 height push a coinbase's first input script starts with (SNP-07 client check 1), as a
+// node builds it (`CScript() << height`): OP_0 for 0, OP_1…OP_16 for 1…16, else one push of the height's minimal
+// little-endian script number (a 0x00 byte appended when the top bit is set), 1 to 8 bytes. A height of 2^63 or more
+// has no push: false.
+func HeightPush(height uint64) ([]byte, bool) {
+	switch {
+	case height >= 1<<63:
+		return nil, false
+	case height == 0:
+		return []byte{0x00}, true
+	case height <= 16:
+		return []byte{0x50 + byte(height)}, true
 	}
-	switch op := script[0]; {
-	case op == 0x00, op >= 0x51 && op <= 0x60:
-		return 1
-	case op >= 0x01 && op <= 0x08 && len(script) > int(op):
-		return 1 + int(op)
+	var num []byte
+	for h := height; h > 0; h >>= 8 {
+		num = append(num, byte(h))
 	}
-	return 0
+	if num[len(num)-1]&0x80 != 0 {
+		num = append(num, 0x00)
+	}
+	return append([]byte{byte(len(num))}, num...), true
+}
+
+// checkCoinbaseShape is client check 1's fixed coinbase structure (P3F2-2): exactly one input, its previous output
+// null (32 zero bytes, index ffffffff) and lock time 0 — a coinbase as consensus has it, so no second input's script
+// carries bytes past the 16-byte bound and no parent block is invalid by its shape. cb parsed as p.
+func checkCoinbaseShape(cb []byte, p *snp02.Coinbase) error {
+	if p.Inputs != 1 || p.LockTime != 0 {
+		return ErrCoinbaseShape
+	}
+	at := 4 + compactLen(cb[4])
+	for _, b := range cb[at : at+32] {
+		if b != 0 {
+			return ErrCoinbaseShape
+		}
+	}
+	if !bytes.Equal(cb[at+32:at+36], []byte{0xff, 0xff, 0xff, 0xff}) {
+		return ErrCoinbaseShape
+	}
+	return nil
+}
+
+// checkHeightPush checks that a coinbase's first input script starts with HeightPush(height) (P3F2-3): the push a
+// BIP34 node enforces, so the subsidy floor of check 4 reads a height the NSP cannot change without invalidating the
+// block. It returns the push's length.
+func checkHeightPush(script []byte, height uint64) (int, error) {
+	push, ok := HeightPush(height)
+	if !ok || !bytes.HasPrefix(script, push) {
+		return 0, ErrHeightPush
+	}
+	return len(push), nil
 }
 
 // Check runs the client checks 1–7 of SNP-07 §Client checks on a template a Stream produced, in order, and returns
@@ -165,6 +205,9 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 	if err != nil {
 		return VersionTerms{}, &CheckError{1, fmt.Errorf("%w: %v", ErrCoinbase, err)}
 	}
+	if err := checkCoinbaseShape(cb, &parsed); err != nil {
+		return VersionTerms{}, &CheckError{1, err}
+	}
 	start := firstScriptOffset(cb)
 	end := start + len(parsed.FirstScript)
 	commitAt, extraAt := t.commitAt(), t.extraAt()
@@ -174,14 +217,25 @@ func Check(t *Template, terms *Terms) (VersionTerms, error) {
 	if extraAt < start || extraAt+t.ExtranonceSize > end {
 		return VersionTerms{}, &CheckError{1, ErrExtranonceIn}
 	}
-	if len(parsed.FirstScript)-heightPushLen(parsed.FirstScript)-snp02.CommitmentSize-t.ExtranonceSize > MaxCoinbaseFree {
+	pushLen, err := checkHeightPush(parsed.FirstScript, t.Height)
+	if err != nil {
+		return VersionTerms{}, &CheckError{1, err}
+	}
+	if len(parsed.FirstScript)-pushLen-snp02.CommitmentSize-t.ExtranonceSize > MaxCoinbaseFree {
 		return VersionTerms{}, &CheckError{1, ErrScriptSig}
 	}
 	auxOuts := make([][]snp02.TxOut, len(t.Aux))
 	for i := range t.Aux {
-		p, err := snp02.ParseCoinbase(t.Aux[i].Coinbase)
+		a := &t.Aux[i]
+		p, err := snp02.ParseCoinbase(a.Coinbase)
 		if err != nil {
-			return VersionTerms{}, &CheckError{1, fmt.Errorf("%w (%s): %v", ErrCoinbase, t.Aux[i].Chain, err)}
+			return VersionTerms{}, &CheckError{1, fmt.Errorf("%w (%s): %v", ErrCoinbase, a.Chain, err)}
+		}
+		if err := checkCoinbaseShape(a.Coinbase, &p); err != nil {
+			return VersionTerms{}, &CheckError{1, fmt.Errorf("%w (%s)", err, a.Chain)}
+		}
+		if _, err := checkHeightPush(p.FirstScript, a.Height); err != nil {
+			return VersionTerms{}, &CheckError{1, fmt.Errorf("%w (%s)", err, a.Chain)}
 		}
 		auxOuts[i] = p.Outputs
 	}

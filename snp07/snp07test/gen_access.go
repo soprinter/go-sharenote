@@ -111,7 +111,7 @@ func ver(id string, created, eff, price U64) VersionJSON {
 
 func pay(msat, settled U64, v string, now U64) CreditStep {
 	h := fmt.Sprintf("%064x", msat^settled)
-	return CreditStep{Payment: PaymentJSON{Hash: h, Msat: msat, SettledAt: settled, Version: v}, Now: now, Cap: cap1}
+	return CreditStep{Payment: PaymentJSON{Hash: h, Msat: msat, ReceivedMsat: msat, SettledAt: settled, Version: v}, Now: now, Cap: cap1}
 }
 
 func ent(v string, pu U64, next *CreditNextJSON) *EntJSON {
@@ -263,6 +263,51 @@ func genCredits(b *builder) {
 	add("credit_seq at 2^64 − 1: refused overflow", CreditsInput{Versions: raise[:1],
 		Account: AccountJSON{Ent: ent(Version1, t0, nil), CreditSeq: top}, Steps: []CreditStep{pay(p1, t0, Version1, t0)}},
 		map[string]any{"credited": false, "error": "overflow"})
+	// A 0-s limit holds the payment whole, whatever its worth (P3F2-6, P3R2-MON-02).
+	add("the cap leaves 0 s, 13 msat (0 s by its price alone): held whole, carry unchanged", CreditsInput{Versions: raise[:1],
+		Account: gc(t0 + cap1), Steps: []CreditStep{pay(13, t0, Version1, t0)}},
+		map[string]any{"credited": false, "seconds": 0, "held": held("over-cap", map[string]any{"whole": true, "msat": 13, "listed": false}),
+			"account": map[string]any{"carry": 0, "credit_seq": 3}})
+	add("the cap leaves 0 s, 14 msat: held whole", CreditsInput{Versions: raise[:1],
+		Account: gc(t0 + cap1), Steps: []CreditStep{pay(14, t0, Version1, t0)}},
+		map[string]any{"credited": false, "held": held("over-cap", map[string]any{"whole": true, "msat": 14})})
+	// Once by payment hash (P3F2-5, P3R2-MON-04).
+	again := pay(p1, t0, Version1, t0)
+	again2 := again
+	again2.Now = t0 + 60
+	add("the same payment hash twice: credited once, the second refused duplicate with the account unchanged", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{again, again2}},
+		map[string]any{"credited": true, "seconds": 3600},
+		map[string]any{"credited": false, "error": "duplicate", "held": nil, "account": map[string]any{"credit_seq": 1}})
+	wholeAgain := pay(p1, t0, Version1, t0)
+	add("a whole-held payment re-delivered: held once, the second refused duplicate", CreditsInput{Versions: raise[:1],
+		Account: gc(t0 + cap1), Steps: []CreditStep{wholeAgain, wholeAgain}},
+		map[string]any{"credited": false, "held": held("over-cap", map[string]any{"whole": true})},
+		map[string]any{"credited": false, "error": "duplicate", "held": nil})
+	old := pay(p1, t0, Version1, t0+cap1)
+	add("settled a cap before the time of crediting: refused payment-horizon (it cannot be told from a replay)", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{old}}, map[string]any{"credited": false, "error": "payment-horizon", "held": nil})
+	late := pay(p1, t0, Version1, t0+cap1-1)
+	add("settled a cap less 1 s before: credited", CreditsInput{Versions: raise[:1], Steps: []CreditStep{late}},
+		map[string]any{"credited": true, "error": nil})
+	first, second := pay(p1, t0, Version1, t0), pay(2*p1, t0+cap1, Version1, t0+cap1)
+	add("a hash past the horizon is dropped from the account at the next credit", CreditsInput{Versions: raise[:1], Steps: []CreditStep{first, second}},
+		map[string]any{"credited": true, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0}}}},
+		map[string]any{"credited": true, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0 + cap1}}}})
+	// Received above the zap request's amount (P3F2-5, P3R2-MON-05).
+	over := pay(p1, t0, Version1, t0)
+	over.Payment.ReceivedMsat = 3 * p1
+	add("received 3 × the invoice: credited at the zap request's amount, 2 hours' worth held overpaid, listed", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{over}}, map[string]any{"credited": true, "seconds": 3600, "held": nil,
+		"excess": map[string]any{"reason": "overpaid", "msat": 2 * p1, "listed": true}})
+	tip := pay(p1, t0, Version1, t0)
+	tip.Payment.ReceivedMsat = p1 + 1
+	add("received 1 msat above the invoice: the 1 msat held overpaid, not listed", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{tip}}, map[string]any{"credited": true, "excess": map[string]any{"msat": 1, "listed": false}})
+	short := pay(p1, t0, Version1, t0)
+	short.Payment.ReceivedMsat = p1 - 1
+	add("received below the invoice: refused received, nothing taken", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{short}}, map[string]any{"credited": false, "error": "received", "account": map[string]any{"payments": []any{}}})
 	fo := ver(Version1, t0-1000, t0-1000, 0)
 	fo.Hourly = false
 	add("a payment naming a fee-only version: unmappable", CreditsInput{Versions: []VersionJSON{fo},
@@ -344,6 +389,10 @@ func genAdjust(b *builder) {
 		j.Reason, j.Previous, j.Seconds = "transfer", t0, 1000
 	}, "")
 	delta("a transfer of nothing", func(j *AdjustmentBodyJSON) { j.Reason, j.Previous, j.Seconds = "transfer", t0+1000, 0 }, "adjust-body")
+	delta("a reason outside decrease | transfer (\"correction\"), positive seconds: no canonical form", func(j *AdjustmentBodyJSON) {
+		j.Reason, j.Previous, j.Seconds = "correction", t0, 1000
+	}, "adjust-body")
+	delta("an empty reason: no canonical form", func(j *AdjustmentBodyJSON) { j.Reason, j.Previous, j.Seconds = "", t0, 1000 }, "adjust-body")
 	add("method GET", adjustEvent(body, ann, Hex(Operator), func(e *nip01.Event) {
 		for _, t := range e.Tags {
 			if t[0] == "method" {
@@ -469,6 +518,20 @@ func genRefusals(b *builder) {
 	react("SubmitBlock", snp07.CodeTemplateUnknown, nil, "fault", true, 0)
 	react("SubmitBlock", snp07.CodeRateLimited, map[string]string{"retry_after": "30"}, "fault", true, 0)
 	react("SubmitBlock", snp07.CodeUnavailableStorage, nil, "fault", true, 0)
+	// A refusal the client's own check of its submission (OwnCheck) does not reproduce is false: a fault (P3F2-4).
+	own := func(code, ownCode, class string, resubmit bool) {
+		o := ownCode
+		b.add("refusals", "SubmitBlock "+code+", own check "+map[bool]string{true: "passes", false: ownCode}[ownCode == ""],
+			RefusalInput{Code: code, Metadata: map[string]string{}, Method: "SubmitBlock", Own: &o},
+			map[string]any{"reaction": map[string]any{"class": class, "resubmit": resubmit, "retry_after": 0}})
+	}
+	own(snp07.CodeCoinbaseMismatch, "", "fault", true)
+	own(snp07.CodeCoinbaseMismatch, snp07.CodeCoinbaseMismatch, "request", false)
+	own(snp07.CodeBlockMalformed, snp07.CodeCoinbaseMismatch, "fault", true)
+	own(snp07.CodeBlockMalformed, snp07.CodeBlockMalformed, "request", false)
+	own(snp07.CodeTargetNotMet, "", "fault", true)
+	own(snp07.CodeTargetNotMet, snp07.CodeTargetNotMet, "request", false)
+	own(snp07.CodeTemplateUnknown, "", "fault", true)
 	react("BlockStatus", snp07.CodeBlockUnknown, nil, "request", false, 0)
 	react("BlockStatus", snp07.CodeBlockExpired, nil, "request", false, 0)
 	react("WorkStream", snp07.CodeRateLimited, map[string]string{"retry_after": "300"}, "fault", false, 60)

@@ -232,6 +232,60 @@ func genTemplates(b *builder) {
 	}), terms, want(1, "no-target"))
 	check("1: parent coinbase truncated", mutated(func(t *snp07.Template) { t.CoinbaseTail = t.CoinbaseTail[:len(t.CoinbaseTail)-1] }), terms, want(1, "coinbase"))
 	check("1: aux coinbase truncated", mutated(func(t *snp07.Template) { t.Aux[0].Coinbase = t.Aux[0].Coinbase[:10] }), terms, want(1, "coinbase"))
+	// The fixed coinbase structure (P3F2-2) and the BIP34 height push (P3F2-3).
+	rsk := append([]byte("RSKBLOCK:"), bytes.Repeat([]byte{0x7e}, 32)...)
+	secondInput := func(tail []byte) []byte {
+		in := append(make([]byte, 32), 0, 0, 0, 0)
+		in = append(in, byte(len(rsk)+1), byte(len(rsk)))
+		in = append(in, rsk...)
+		in = append(in, 0xff, 0xff, 0xff, 0xff)
+		return append(append(append([]byte{}, tail[:4]...), in...), tail[4:]...)
+	}
+	check("1: a second input carrying a foreign merged-mining tag: coinbase-shape", mutated(func(t *snp07.Template) {
+		t.CoinbaseHead[4] = 2
+		t.CoinbaseTail = secondInput(t.CoinbaseTail)
+	}), terms, want(1, "coinbase-shape"))
+	check("1: the prevout hash not null: coinbase-shape", mutated(func(t *snp07.Template) { t.CoinbaseHead[5] = 0xee }), terms, want(1, "coinbase-shape"))
+	check("1: the prevout index not ffffffff: coinbase-shape", mutated(func(t *snp07.Template) { t.CoinbaseHead[37] = 0 }), terms, want(1, "coinbase-shape"))
+	check("1: lock time not 0: coinbase-shape", mutated(func(t *snp07.Template) { t.CoinbaseTail[len(t.CoinbaseTail)-1] = 0x7f }), terms, want(1, "coinbase-shape"))
+	auxShape := func(f func(cb []byte) []byte) *snp07.Template {
+		return mutated(func(t *snp07.Template) {
+			setAuxCoinbase(reg, t, f(AuxCoinbase(300, Outputs(Default.AuxValue, 0, PayoutAux, FeeAux, false))))
+		})
+	}
+	check("1: the aux coinbase with a second input: coinbase-shape", auxShape(func(cb []byte) []byte {
+		cb[4] = 2
+		at := 4 + 1 + 36 + 1 + int(cb[41]) // the first input's sequence
+		return append(append([]byte{}, cb[:at]...), secondInput(cb[at:])...)
+	}), terms, want(1, "coinbase-shape"))
+	check("1: the aux coinbase's prevout hash not null: coinbase-shape", auxShape(func(cb []byte) []byte { cb[5] = 0xee; return cb }), terms, want(1, "coinbase-shape"))
+	check("1: the aux coinbase's lock time not 0: coinbase-shape", auxShape(func(cb []byte) []byte { cb[len(cb)-1] = 0x7f; return cb }), terms, want(1, "coinbase-shape"))
+	check("1: the template claims height 2^40, the coinbase pushes 120: height-push", mutated(func(t *snp07.Template) { t.Height = 1 << 40 }), terms, want(1, "height-push"))
+	check("1: height 2^40 claimed on a prev_block the client does not know, push 120: height-push", mutated(func(t *snp07.Template) {
+		t.Height = 1 << 40
+		t.PrevBlock[0] ^= 0xff
+	}), withTerms(func(c *TermsJSON) {
+		c.Tips = map[string]TipJSON{string(Parent): {Tip: hx(bytes.Repeat([]byte{0x77}, 32)), Known: []string{hx(bytes.Repeat([]byte{0x77}, 32))}}}
+	}), want(1, "height-push"))
+	check("1: the height pushed non-minimally (03 78 00 00): height-push", mutated(func(t *snp07.Template) {
+		t.CoinbaseHead = append(append(append([]byte{}, t.CoinbaseHead[:41]...), t.CoinbaseHead[41]+2, 0x03, 120, 0, 0), t.CoinbaseHead[44:]...)
+	}), terms, want(1, "height-push"))
+	check("1: no height push (the commitment first): height-push", mutated(func(t *snp07.Template) {
+		t.CoinbaseHead = append(append(append([]byte{}, t.CoinbaseHead[:41]...), t.CoinbaseHead[41]-2), t.CoinbaseHead[44:]...)
+	}), terms, want(1, "height-push"))
+	check("1: the aux AuxCommit claims height 301, its coinbase pushes 300: height-push", mutated(func(t *snp07.Template) { t.Aux[0].Height = 301 }), terms, want(1, "height-push"))
+	check("1: the template height 2^63 (no BIP34 push exists): height-push", mutated(func(t *snp07.Template) { t.Height = 1 << 63 }), terms, want(1, "height-push"))
+	lied := func(t *snp07.Template) {
+		_, _, tail := ParentParts(1<<23, Outputs(2_100_000_000, Default.PPMParent, PayoutParent, FeeParent, false))
+		head, _, _ := ParentParts(1<<23, nil)
+		t.Height, t.CoinbaseHead, t.CoinbaseTail = 1<<23, head, tail
+	}
+	check("1+4: push and height both lied to a tail era (2^23), V the tail subsidy: passes the client (a BIP34 node refuses the block)", mutated(lied), terms, want(nil, ""))
+	check("7: push and height both lied, the viewed tip at 119: height", mutated(lied), withTerms(func(c *TermsJSON) {
+		old := hx(fx.Template.PrevBlock[:])
+		h := uint64(119)
+		c.Tips = map[string]TipJSON{string(Parent): {Tip: old, Known: []string{old}, Height: &h}}
+	}), want(7, "height"))
 	check("1: commitment in an output script, not the first input's", commitInOutput(), terms, want(1, "commit-place"))
 	check("1: extra-nonce in an output script, not the first input's", extranonceInOutput(), terms, want(1, "extranonce-place"))
 
@@ -330,7 +384,7 @@ func genTemplates(b *builder) {
 	check("5: an unknown merge scheme", mutated(func(t *snp07.Template) { t.Aux[0].Scheme = types.MergeScheme(0) }), terms, want(5, "aux-scheme"))
 	check("5: the aux coinbase does not reach the aux header's merkle root", mutated(func(t *snp07.Template) {
 		cb := AuxCoinbase(300, Outputs(Default.AuxValue, 0, PayoutAux, FeeAux, false))
-		cb[len(cb)-1] = 1 // another lock time: another coinbase, the header's merkle root unchanged
+		cb[4+1+36+1+int(cb[41])] = 0xfe // another sequence: another coinbase, the header's merkle root unchanged
 		t.Aux[0].Coinbase = cb
 	}), terms, want(5, "aux-merkle"))
 
@@ -408,7 +462,7 @@ func commitInOutput() *snp07.Template {
 	t := clone(New(Default).Template)
 	head := []byte{1, 0, 0, 0, 1}
 	head = append(head, make([]byte, 32)...)
-	head = append(head, 0xff, 0xff, 0xff, 0xff, 4, 0x03, 120, 0, 0, 0xff, 0xff, 0xff, 0xff, 1)
+	head = append(head, 0xff, 0xff, 0xff, 0xff, 2, 0x01, 120, 0xff, 0xff, 0xff, 0xff, 1)
 	head = append(head, txOut(Default.ParentValue, nil)[:8]...)
 	head = append(head, byte(snp02.CommitmentSize+1+8))
 	t.CoinbaseHead, t.CoinbaseMiddle, t.CoinbaseTail = head, []byte{0x08}, []byte{0, 0, 0, 0}
@@ -421,7 +475,7 @@ func extranonceInOutput() *snp07.Template {
 	t := clone(New(Default).Template)
 	head := []byte{1, 0, 0, 0, 1}
 	head = append(head, make([]byte, 32)...)
-	head = append(head, 0xff, 0xff, 0xff, 0xff, byte(5+snp02.CommitmentSize), 0x03, 120, 0, 0, 0x2c)
+	head = append(head, 0xff, 0xff, 0xff, 0xff, byte(3+snp02.CommitmentSize), 0x01, 120, 0x2c)
 	middle := []byte{0xff, 0xff, 0xff, 0xff, 1}
 	middle = append(middle, txOut(Default.ParentValue, nil)[:8]...)
 	middle = append(middle, 8)

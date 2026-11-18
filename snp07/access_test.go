@@ -246,6 +246,12 @@ func TestCreditNearMax(t *testing.T) {
 		now, capS := near(), uint64(31*86400)+r.Uint64N(369*86400)
 		msat := near()
 		out, err := snp07.Credit(acc, snp07.Payment{Msat: msat, SettledAt: near(), Version: v1}, b, now, capS)
+		if errors.Is(err, snp07.ErrPaymentHorizon) {
+			if out.Credited || out.Held != nil || len(out.Account.Payments) != 0 {
+				t.Fatal("a payment past the hash horizon was taken")
+			}
+			continue
+		}
 		if errors.Is(err, snp07.ErrOverflow) {
 			if out.Account.Ent.PaidUntil != acc.Ent.PaidUntil || out.Account.CreditSeq != acc.CreditSeq || out.Credited {
 				t.Fatal("an overflow refusal changed the account")

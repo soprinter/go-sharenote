@@ -8,6 +8,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R2 fixes: SNP-07 (p3/fix2-snp07, 2026-11-18)
+
+- **Breaking** `snp07.Check`: a coinbase (parent and aux) must have one input, a null prevout and lock time 0
+  (`ErrCoinbaseShape`, P3F2-2) and start its first script with `HeightPush(height)` (`ErrHeightPush`, P3F2-3); the
+  16-byte bound excludes exactly that push.
+- **Breaking** receipts: `ReceiptBody.TemplateDigest` signed in the encoding (`TemplateDigest`, `TemplateParentOf`), `AnnouncedVersion.Groups` and `ReceiptKeyListed(..., group, ...)`
+  (P3R2-ATT-10); `Submitted.TemplateDigest` / `Refusal` and `ChainBlock.Height` / `Reason` from `OwnCheck`;
+  `ReceiptNames` checks heights, `tip_height` ≥ height − 1 and the template digest, and returns `ErrFalseRefusal`
+  for a refusal the client's check does not reproduce; `FalseRefusal`, `SubmitReactionOf`, `ParentPasses`.
+- **Breaking** block reports: claim `false-refusal` (`NewBlockReportOf` with `BlockReport.Template` / `Coinbase`);
+  `withheld` backed by any non-refusal answer; `ReportCounter` by (announcer, chain, block).
+- **Breaking** `ReplayGuard`: per-key sets with a time-bucketed expiry and a live count (no nmilat `SeenIDs`, no lock
+  across a sweep); `ErrMemoryNearlyFull` apart from `ErrKeyQuota`; `Capacity` 0 means `DefaultReplayCapacity`.
+- **Breaking** `Credit`: `Account.Payments` (hashes over the cap horizon), `ErrDuplicate`, `ErrPaymentHorizon`,
+  `ErrReceived`; `Payment.ReceivedMsat` and `CreditOutcome.Excess` (`HELD_REASON_OVERPAID`); a 0-s limit holds every
+  payment whole. `AdjustmentBytes` refuses a reason outside decrease | transfer.
+- `TipTracker` ages a churn of unchecked tips into its lazy check.
+- Vectors `snp07.json` regenerated; `descriptors.json` regenerated for the new fields.
+
 ### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
 
 - **Breaking** `snp03`: an unknown top-level key of `NspTerms` is ignored, kept in `NSP.Unknowns` for display, never

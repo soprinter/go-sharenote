@@ -135,7 +135,11 @@ func TestTipHeightRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	lie := *f.Template
-	lie.Height = 120 + 150 // a later halving era of flokicoin-regtest
+	lie.Height = 120 + 150 // a later halving era of flokicoin-regtest; the coinbase still pushes 120 (P3F2-3)
+	if _, err := snp07.Check(&lie, &terms); !errors.Is(err, snp07.ErrHeightPush) {
+		t.Fatal(err)
+	}
+	lie.CoinbaseHead, _, _ = snp07test.ParentParts(120+150, nil) // the push lied too: only the tip view catches it
 	if _, err := snp07.Check(&lie, &terms); !errors.Is(err, snp07.ErrHeight) {
 		t.Fatal(err)
 	}
@@ -177,7 +181,7 @@ func TestReplayFlood(t *testing.T) {
 	refused := 0
 	for i := range 2000 {
 		if err := g.Use(fmt.Sprintf("junk-%d", i), fmt.Sprintf("id-%d", i), forget, now); err != nil {
-			if !errors.Is(err, snp07.ErrKeyQuota) {
+			if !errors.Is(err, snp07.ErrMemoryNearlyFull) {
 				t.Fatal(err)
 			}
 			refused++

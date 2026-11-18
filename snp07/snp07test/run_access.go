@@ -77,11 +77,18 @@ type EntJSON struct {
 
 // AccountJSON is an Account.
 type AccountJSON struct {
-	Ent       *EntJSON       `json:"entitlement"`
-	CreditSeq U64            `json:"credit_seq"`
-	Carry     U64            `json:"carry"`
-	Zaps      []ZapJSON      `json:"zaps"`
-	GraceUsed map[string]U64 `json:"grace_used"`
+	Ent       *EntJSON            `json:"entitlement"`
+	CreditSeq U64                 `json:"credit_seq"`
+	Carry     U64                 `json:"carry"`
+	Zaps      []ZapJSON           `json:"zaps"`
+	GraceUsed map[string]U64      `json:"grace_used"`
+	Payments  []PaymentRecordJSON `json:"payments"`
+}
+
+// PaymentRecordJSON is a PaymentRecord: a payment hash the account took.
+type PaymentRecordJSON struct {
+	Hash      string `json:"hash"`
+	SettledAt U64    `json:"settled_at"`
 }
 
 func accountFromJSON(j AccountJSON) snp07.Account {
@@ -91,6 +98,11 @@ func accountFromJSON(j AccountJSON) snp07.Account {
 	}
 	for k, v := range j.GraceUsed {
 		a.GraceUsed[k] = uint64(v)
+	}
+	for _, r := range j.Payments {
+		pr := snp07.PaymentRecord{SettledAt: uint64(r.SettledAt)}
+		copy(pr.Hash[:], MustHex(r.Hash))
+		a.Payments = append(a.Payments, pr)
 	}
 	if j.Ent != nil {
 		a.Ent = &snp07.Entitlement{Announcement: j.Ent.Announcement, PaidUntil: uint64(j.Ent.PaidUntil)}
@@ -102,7 +114,10 @@ func accountFromJSON(j AccountJSON) snp07.Account {
 }
 
 func accountToJSON(a snp07.Account) AccountJSON {
-	j := AccountJSON{CreditSeq: U64(a.CreditSeq), Carry: U64(a.Carry), Zaps: []ZapJSON{}, GraceUsed: map[string]U64{}}
+	j := AccountJSON{CreditSeq: U64(a.CreditSeq), Carry: U64(a.Carry), Zaps: []ZapJSON{}, GraceUsed: map[string]U64{}, Payments: []PaymentRecordJSON{}}
+	for _, r := range a.Payments {
+		j.Payments = append(j.Payments, PaymentRecordJSON{Hash: hx(r.Hash[:]), SettledAt: U64(r.SettledAt)})
+	}
 	for _, z := range a.Zaps {
 		j.Zaps = append(j.Zaps, ZapJSON{SettledAt: U64(z.SettledAt), Seconds: U64(z.Seconds)})
 	}
@@ -120,10 +135,11 @@ func accountToJSON(a snp07.Account) AccountJSON {
 
 // PaymentJSON is a Payment.
 type PaymentJSON struct {
-	Hash      string `json:"hash"`
-	Msat      U64    `json:"msat"`
-	SettledAt U64    `json:"settled_at"`
-	Version   string `json:"version"`
+	Hash         string `json:"hash"`
+	Msat         U64    `json:"msat"`
+	ReceivedMsat U64    `json:"received_msat"`
+	SettledAt    U64    `json:"settled_at"`
+	Version      string `json:"version"`
 }
 
 // CreditStep is one payment credited at now under cap.
@@ -167,11 +183,14 @@ func evalCredits(raw json.RawMessage) (any, error) {
 	acc := accountFromJSON(in.Account)
 	out := []any{}
 	for _, s := range in.Steps {
-		p := snp07.Payment{Msat: uint64(s.Payment.Msat), SettledAt: uint64(s.Payment.SettledAt), Version: s.Payment.Version}
+		p := snp07.Payment{Msat: uint64(s.Payment.Msat), ReceivedMsat: uint64(s.Payment.ReceivedMsat), SettledAt: uint64(s.Payment.SettledAt), Version: s.Payment.Version}
 		copy(p.Hash[:], MustHex(s.Payment.Hash))
 		r, err := snp07.Credit(acc, p, book, uint64(s.Now), uint64(s.Cap))
 		o := obj{"credited": r.Credited, "seconds": U64(r.Seconds), "uncredited_msat": U64(r.UncreditedMsat),
-			"error": nullable(ErrName(err)), "held": nil, "account": accountToJSON(r.Account)}
+			"error": nullable(ErrName(err)), "held": nil, "excess": nil, "account": accountToJSON(r.Account)}
+		if x := r.Excess; x != nil {
+			o["excess"] = obj{"reason": HeldName(x.Reason), "msat": U64(x.Msat), "listed": x.Listed}
+		}
 		if h := r.Held; h != nil {
 			by := ""
 			if h.SupersededBy != nil {
@@ -427,6 +446,7 @@ type RefusalInput struct {
 	Metadata map[string]string `json:"metadata"`
 	Features []string          `json:"features"`
 	Method   string            `json:"method,omitempty"`
+	Own      *string           `json:"own,omitempty"` // SubmitBlock: the client's own check's refusal code ("" none)
 }
 
 func evalRefusal(raw json.RawMessage) (any, error) {
@@ -445,6 +465,9 @@ func evalRefusal(raw json.RawMessage) (any, error) {
 		"downgrade": snp07.Downgrade(in.Code, in.Features), "round_trip": back.Code == in.Code}
 	if in.Method != "" {
 		re := snp07.ReactionOf(in.Method, in.Code, in.Metadata)
+		if in.Own != nil {
+			re = snp07.SubmitReactionOf(in.Code, in.Metadata, *in.Own)
+		}
 		o["reaction"] = obj{"class": string(re.Class), "resubmit": re.Resubmit, "retry_after": re.RetryAfter}
 	}
 	return o, nil

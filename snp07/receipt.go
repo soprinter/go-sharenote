@@ -21,13 +21,17 @@ const ReceiptTag = "snp07-receipt-v1"
 // MaxInstanceID is the longest ReceiptBody.instance_id, in bytes.
 const MaxInstanceID = 64
 
+// TemplateTag opens a template digest's input (SNP-07 §Receipts): TemplateDigest.
+const TemplateTag = "snp07-template-v1"
+
 // Receipt errors.
 var (
 	ErrReceiptShape = errors.New("snp07: receipt body has no canonical encoding (a field of the wrong size, a chain twice, or an unknown field)")
 	ErrReceiptSig   = errors.New("snp07: receipt signature does not verify under receipt_pubkey")
-	ErrReceiptKey   = errors.New("snp07: the announcer's newest version at received_at (of any service) does not list receipt_pubkey")
+	ErrReceiptKey   = errors.New("snp07: no newest version at received_at of an announcer's service holding the receipt's group lists receipt_pubkey")
 	ErrReceiptOther = errors.New("snp07: the receipt names another submission")
 	ErrReceiptTime  = errors.New("snp07: the receipt's received_at lies outside the client's send-to-answer window")
+	ErrFalseRefusal = errors.New("snp07: the receipt signs a refusal the client's own check of its submission does not reproduce")
 )
 
 // ReceiptSlack is how far a receipt's received_at may lie outside the client's own send-to-answer window, in ms,
@@ -35,9 +39,9 @@ var (
 const ReceiptSlack = 2000
 
 // ReceiptBytes returns a receipt body's canonical encoding: the domain tag, then each field in number order —
-// strings and template_id as u16 length + bytes, keys and digests as 32 bytes, integers as big-endian u64, chains
-// as a u16 count then each chain, sorted by its chain bytes (SNP-07 §Receipts). A body without one (a field of the
-// wrong size or too long, a chain twice) gives ErrReceiptShape.
+// strings and template_id as u16 length + bytes, keys and digests (template_digest included) as 32 bytes, integers
+// as big-endian u64, chains as a u16 count then each chain, sorted by its chain bytes (SNP-07 §Receipts). A body
+// without one (a field of the wrong size or too long, a chain twice) gives ErrReceiptShape.
 //
 // The body never gains a field under ReceiptTag: one carrying an unknown field, at any depth, has no v1 encoding and
 // is refused (SNP-07 §Receipts). A chain's state is its enum number as an int32 sign-extended to 64 bits.
@@ -102,6 +106,7 @@ func ReceiptBytes(b *snp07v1.ReceiptBody) ([]byte, error) {
 		out = binary.BigEndian.AppendUint64(out, c.GetTipHeight())
 	}
 	out = binary.BigEndian.AppendUint64(out, b.GetJournalSeq())
+	fixed(b.GetTemplateDigest())
 	if err != nil {
 		return nil, err
 	}
@@ -157,13 +162,14 @@ func SignReceipt(body *snp07v1.ReceiptBody, sk *crypto.PrivateKey) (*snp07v1.Sub
 }
 
 // AnnouncedVersion is one kind:31725 version of an NSP's terms as a receipt reader needs it: its author (the
-// announcer), its service (d), its event id, its signed created_at (unix seconds) and every Endpoint.receipt_pubkey
-// it lists. A reader lists the versions it holds, those of ChainInfo with_events, and relays.
+// announcer), its service (d), its event id, its signed created_at (unix seconds), the ids of its groups and every
+// Endpoint.receipt_pubkey it lists. A reader lists the versions it holds, those of ChainInfo with_events, and relays.
 type AnnouncedVersion struct {
 	Announcer   [32]byte
 	Service     string
 	ID          string
 	CreatedAt   uint64
+	Groups      []string
 	ReceiptKeys [][32]byte
 }
 
@@ -172,10 +178,11 @@ func (a *AnnouncedVersion) newer(b *AnnouncedVersion) bool {
 	return a.CreatedAt > b.CreatedAt || (a.CreatedAt == b.CreatedAt && a.ID < b.ID)
 }
 
-// ReceiptKeyListed reports whether receipt key k counts for announcer at receivedAt (unix ms): for some service of
-// the announcer, the newest of its versions created at or before receivedAt (created_at × 1000 ≤ receivedAt) lists
-// k. A key an announcer dropped in a later version stops counting for receipts dated after that version (P3F-2).
-func ReceiptKeyListed(versions []AnnouncedVersion, announcer, k [32]byte, receivedAt uint64) bool {
+// ReceiptKeyListed reports whether receipt key k counts for a receipt of announcer's group at receivedAt (unix ms):
+// for some service of the announcer, the newest of its versions created at or before receivedAt (created_at × 1000
+// ≤ receivedAt) holds group and lists k. A key an announcer dropped in a later version stops counting for receipts
+// dated after that version (P3F-2) — whatever its other services list (P3R2-ATT-10).
+func ReceiptKeyListed(versions []AnnouncedVersion, announcer [32]byte, group string, k [32]byte, receivedAt uint64) bool {
 	newest := map[string]*AnnouncedVersion{}
 	for i := range versions {
 		v := &versions[i]
@@ -187,10 +194,8 @@ func ReceiptKeyListed(versions []AnnouncedVersion, announcer, k [32]byte, receiv
 		}
 	}
 	for _, v := range newest {
-		for _, rk := range v.ReceiptKeys {
-			if rk == k {
-				return true
-			}
+		if slices.Contains(v.Groups, group) && slices.Contains(v.ReceiptKeys, k) {
+			return true
 		}
 	}
 	return false
@@ -208,7 +213,7 @@ func VerifyReceipt(r *snp07v1.SubmitReceipt, versions []AnnouncedVersion) error 
 	var an, rk [32]byte
 	copy(an[:], b.GetAnnouncer())
 	copy(rk[:], b.GetReceiptPubkey())
-	if !ReceiptKeyListed(versions, an, rk, b.GetReceivedAt()) {
+	if !ReceiptKeyListed(versions, an, b.GetGroup(), rk, b.GetReceivedAt()) {
 		return ErrReceiptKey
 	}
 	pk, err := schnorr.ParsePubKey(b.GetReceiptPubkey())
@@ -223,42 +228,57 @@ func VerifyReceipt(r *snp07v1.SubmitReceipt, versions []AnnouncedVersion) error 
 }
 
 // Submitted is what a client sent in one SubmitBlock: the client key that signed the call, the announcer (the author
-// of the version the submission names) and the group, the template id and token, the block hash of every chain the
-// header clears, and when it sent the call and got the answer — unix ms on the NSP's clock (local time + the
-// endpoint's clock offset, SNP-07 §Auth).
+// of the version the submission names) and the group, the template id, its digest (TemplateDigest) and token, and
+// the client's own run of the NSP's check on it (OwnCheck) — every chain the header clears with its block hash,
+// height and reason, and the refusal code it gives ("" none) — and when it sent the call and got the answer, unix ms
+// on the NSP's clock (local time + the endpoint's clock offset, SNP-07 §Auth).
 type Submitted struct {
-	Submitter  [32]byte
-	Announcer  [32]byte
-	Group      string
-	TemplateID []byte
-	Token      []byte
-	Blocks     []ChainBlock
-	SentAt     uint64
-	AnsweredAt uint64
+	Submitter      [32]byte
+	Announcer      [32]byte
+	Group          string
+	TemplateID     []byte
+	TemplateDigest [32]byte
+	Token          []byte
+	Blocks         []ChainBlock
+	Refusal        string
+	SentAt         uint64
+	AnsweredAt     uint64
 }
 
 // ReceiptNames checks that a receipt counts for a submission (SNP-07 §Receipts): its submitter is the client key
-// that sent it, announcer and group are the submission's, template_id and token_digest match it, its chains are
-// exactly the chains the header clears, each with its block hash, and received_at lies in [SentAt − 2 s,
-// AnsweredAt + 2 s]. A receipt for another submission counts as missing (ErrReceiptOther, ErrReceiptTime).
+// that sent it, announcer and group are the submission's, template_id, template_digest and token_digest match it,
+// its chains are exactly the chains the header clears, each with its block hash and the template's height for that
+// chain, a tip_height of at least that height − 1, and received_at lies in [SentAt − 2 s, AnsweredAt + 2 s]. A
+// receipt for another submission counts as missing (ErrReceiptOther, ErrReceiptTime).
+//
+// Last, the signed reasons against the client's own check (P3F2-4): a chain answered with a refusal reason
+// (block-malformed, coinbase-mismatch, aux-root-mismatch) the client's check does not give is a false refusal —
+// ErrFalseRefusal: the receipt names the submission and is evidence (it backs a false-refusal claim), but the
+// submission is unanswered (the resubmit rule).
 func ReceiptNames(r *snp07v1.SubmitReceipt, s *Submitted) error {
 	b := r.GetBody()
 	td := sha256.Sum256(s.Token)
 	if !bytes.Equal(b.GetSubmitter(), s.Submitter[:]) || !bytes.Equal(b.GetAnnouncer(), s.Announcer[:]) ||
 		b.GetGroup() != s.Group || !bytes.Equal(b.GetTemplateId(), s.TemplateID) ||
+		!bytes.Equal(b.GetTemplateDigest(), s.TemplateDigest[:]) ||
 		!bytes.Equal(b.GetTokenDigest(), td[:]) || len(b.GetChains()) != len(s.Blocks) {
 		return ErrReceiptOther
 	}
-	want := make(map[types.ChainID][32]byte, len(s.Blocks))
-	for _, w := range s.Blocks {
-		want[w.Chain] = w.Block
+	want := make(map[types.ChainID]*ChainBlock, len(s.Blocks))
+	for i := range s.Blocks {
+		want[s.Blocks[i].Chain] = &s.Blocks[i]
 	}
+	falseRefusal := false
 	for _, c := range b.GetChains() {
-		blk, ok := want[types.ChainID(c.GetChain())]
-		if !ok || !bytes.Equal(c.GetBlock(), blk[:]) {
+		w, ok := want[types.ChainID(c.GetChain())]
+		if !ok || !bytes.Equal(c.GetBlock(), w.Block[:]) || c.GetHeight() != w.Height ||
+			(w.Height > 0 && c.GetTipHeight() < w.Height-1) {
 			return ErrReceiptOther
 		}
 		delete(want, types.ChainID(c.GetChain()))
+		if RefusalReason(c.GetReason()) && c.GetReason() != s.Refusal && c.GetReason() != w.Reason {
+			falseRefusal = true
+		}
 	}
 	lo, hi := uint64(0), s.AnsweredAt+ReceiptSlack
 	if s.SentAt > ReceiptSlack {
@@ -269,6 +289,9 @@ func ReceiptNames(r *snp07v1.SubmitReceipt, s *Submitted) error {
 	}
 	if at := b.GetReceivedAt(); at < lo || at > hi {
 		return ErrReceiptTime
+	}
+	if falseRefusal {
+		return ErrFalseRefusal
 	}
 	return nil
 }

@@ -166,26 +166,9 @@ func CheckBlock(t *Template, reg *types.Registry, alg string, m *snp07v1.BlockSu
 		r.afterPoW = true
 		return bc, r
 	}
-	switch {
-	case uint32(hdr.Version()^t.Version)&^t.VersionMask != 0:
-		return after(CodeBlockMalformed, "header version outside version_mask")
-	case t.CheckTime(hdr.Time()) != nil:
-		return after(CodeBlockMalformed, "header time outside the rolling range")
-	case hdr.PrevBlock() != t.PrevBlock:
-		return after(CodeBlockMalformed, "header prev_block is not the template's")
-	}
-	br, err := branch(m.GetCoinbaseBranch())
-	if err != nil {
-		return after(CodeBlockMalformed, err.Error())
-	}
 	cb := m.GetCoinbase()
-	var id [32]byte
-	pow.Sha256d(&id, cb)
-	if br.Root(id, 0) != hdr.MerkleRoot() {
-		return after(CodeBlockMalformed, "coinbase and branch do not reach the header's merkle root")
-	}
-	if !bytes.Equal(br, t.CoinbaseBranch) || !coinbaseMatches(t, cb) {
-		return after(CodeCoinbaseMismatch, "coinbase differs from the template's")
+	if code, msg := checkParent(t, &hdr, m.GetCoinbaseBranch(), cb); code != "" {
+		return after(code, msg)
 	}
 	// Each aux chain.
 	var leaf [32]byte
@@ -207,6 +190,34 @@ func CheckBlock(t *Template, reg *types.Registry, alg string, m *snp07v1.BlockSu
 		}
 	}
 	return bc, nil
+}
+
+// checkParent is step 4's parent part (SNP-07 §Blocks): the header's version within version_mask of t's, its time
+// within the rolling range, its prev_block t's, the coinbase and branch reaching the header's merkle root
+// (block-malformed); the branch t's and the coinbase t's byte for byte except the aux root and the extra-nonce
+// (coinbase-mismatch). It returns the refusal code and message, "" when the parent part passes.
+func checkParent(t *Template, hdr *snp02.Header, branchHashes [][]byte, cb []byte) (string, string) {
+	switch {
+	case uint32(hdr.Version()^t.Version)&^t.VersionMask != 0:
+		return CodeBlockMalformed, "header version outside version_mask"
+	case t.CheckTime(hdr.Time()) != nil:
+		return CodeBlockMalformed, "header time outside the rolling range"
+	case hdr.PrevBlock() != t.PrevBlock:
+		return CodeBlockMalformed, "header prev_block is not the template's"
+	}
+	br, err := branch(branchHashes)
+	if err != nil {
+		return CodeBlockMalformed, err.Error()
+	}
+	var id [32]byte
+	pow.Sha256d(&id, cb)
+	if br.Root(id, 0) != hdr.MerkleRoot() {
+		return CodeBlockMalformed, "coinbase and branch do not reach the header's merkle root"
+	}
+	if !bytes.Equal(br, t.CoinbaseBranch) || !coinbaseMatches(t, cb) {
+		return CodeCoinbaseMismatch, "coinbase differs from the template's"
+	}
+	return "", ""
 }
 
 // coinbaseMatches reports whether cb is t's coinbase byte for byte except the 32-byte aux root inside the commitment

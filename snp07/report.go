@@ -26,16 +26,19 @@ const MaxReportContent = 1 << 20
 
 // The claims of a block report.
 const (
-	ClaimWithheld = "withheld"
-	ClaimLate     = "late"
+	ClaimWithheld     = "withheld"
+	ClaimLate         = "late"
+	ClaimFalseRefusal = "false-refusal"
 )
+
+func knownClaim(c string) bool { return c == ClaimWithheld || c == ClaimLate || c == ClaimFalseRefusal }
 
 // ErrReport is wrapped by every reason a block report is not valid.
 var ErrReport = errors.New("snp07: block report not valid")
 
-// ErrReportClaim is wrapped (with ErrReport) when the receipt does not back a claim: a refused chain, a withheld
-// claim on a chain the receipt never said was delivered or accepted, a late claim on a block that was not on the
-// NSP's tip when the request arrived.
+// ErrReportClaim is wrapped (with ErrReport) when the receipt does not back a claim: withheld or late on a refused
+// chain, a late claim on a block that was not on the NSP's tip when the request arrived, a false-refusal claim on a
+// chain not refused or whose refusal the report's evidence reproduces.
 var ErrReportClaim = fmt.Errorf("%w: the receipt does not back the claim", ErrReport)
 
 // ReportClaim is one chain a block report accuses: its block and the claim.
@@ -61,13 +64,22 @@ func protoContent(m *snp07v1.BlockReport) (string, error) {
 
 // NewBlockReport returns the unsigned kind:1736 block report for a receipt: tags p = the receipt's announcer, one x
 // per chain of the receipt (its block hash in display order) and one claim per accused chain ({"claim", chain,
-// withheld|late}); content the BlockReport with the submitted parent header and each aux chain's header and AuxPoW
-// proof (Job.AuxPoW). The miner signs it (ev.Sign) — with the submitter key for the report to name the miner.
+// withheld|late|false-refusal}); content the BlockReport with the submitted parent header and each aux chain's header
+// and AuxPoW proof (Job.AuxPoW). The miner signs it (ev.Sign) — with the submitter key for the report to name the
+// miner. A false-refusal claim on a parent refusal also needs the template's parent part and the submitted coinbase:
+// NewBlockReportOf.
 func NewBlockReport(receipt *snp07v1.SubmitReceipt, parent *snp07v1.ChainHeader, aux []*snp07v1.ChainHeader, claims map[types.ChainID]string, createdAt time.Time) (*nip01.Event, error) {
+	return NewBlockReportOf(&snp07v1.BlockReport{Receipt: receipt, Parent: parent, Aux: aux}, claims, createdAt)
+}
+
+// NewBlockReportOf is NewBlockReport over a whole BlockReport content: with template (TemplateParentOf) and the
+// submitted parent coinbase set for a false-refusal claim on a block-malformed or coinbase-mismatch refusal.
+func NewBlockReportOf(rep *snp07v1.BlockReport, claims map[types.ChainID]string, createdAt time.Time) (*nip01.Event, error) {
 	if len(claims) == 0 {
 		return nil, fmt.Errorf("%w: no claim", ErrReport)
 	}
-	content, err := protoContent(&snp07v1.BlockReport{Receipt: receipt, Parent: parent, Aux: aux})
+	receipt := rep.GetReceipt()
+	content, err := protoContent(rep)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +101,7 @@ func NewBlockReport(receipt *snp07v1.SubmitReceipt, parent *snp07v1.ChainHeader,
 	}
 	slices.Sort(chains)
 	for _, c := range chains {
-		if !in[c] || (claims[c] != ClaimWithheld && claims[c] != ClaimLate) {
+		if !in[c] || !knownClaim(claims[c]) {
 			return nil, fmt.Errorf("%w: claim %q on %s", ErrReport, claims[c], c)
 		}
 		tags = append(tags, []string{"claim", string(c), claims[c]})
@@ -97,8 +109,9 @@ func NewBlockReport(receipt *snp07v1.SubmitReceipt, parent *snp07v1.ChainHeader,
 	return &nip01.Event{Kind: KindBlockReport, CreatedAt: uint64(createdAt.Unix()), Tags: tags, Content: content}, nil
 }
 
-// VerifiedReport is a valid block report: its claims, the digest of its receipt (ReceiptDigest), the receipt's
-// announcer, and the event's author — the miner only when AuthorIsSubmitter (pubkey = the receipt's submitter).
+// VerifiedReport is a valid block report: its claims, the digest of its receipt (ReceiptDigest, which evidence a
+// reader shows), the receipt's announcer, and the event's author — the miner only when AuthorIsSubmitter (pubkey =
+// the receipt's submitter).
 type VerifiedReport struct {
 	Claims            []ReportClaim // sorted by chain
 	ReceiptDigest     [32]byte
@@ -107,25 +120,40 @@ type VerifiedReport struct {
 	AuthorIsSubmitter bool
 }
 
-// refusalReason reports whether a ChainResult reason is a refusal of the submission itself: the NSP's check found
-// the block not submittable, so the receipt backs no claim on that chain.
-func refusalReason(r string) bool {
-	return r == CodeBlockMalformed || r == CodeCoinbaseMismatch || r == ReasonAuxRootMismatch
-}
-
-// backs reports whether the receipt's answer for one chain backs a claim: never a refused chain; withheld only on a
-// chain answered delivered or STATE_ACCEPTED; late only on a block at the NSP's tip + 1 when the request arrived.
+// backs reports whether the receipt's answer for one chain backs a claim (P3F2-4): withheld on any chain not answered
+// with a refusal (pending, delivered or accepted alike: the reader shows the receipt's own answer); late only on a
+// chain not refused whose block was at the NSP's tip + 1 when the request arrived; false-refusal only on a refused
+// chain, whose disproof the caller checks apart (falseRefusalBacked).
 func backs(c *snp07v1.ChainResult, claim string) bool {
-	if refusalReason(c.GetReason()) {
-		return false
-	}
+	refused := RefusalReason(c.GetReason())
 	switch claim {
 	case ClaimWithheld:
-		return c.GetDelivered() || c.GetState() == snp07v1.State_STATE_ACCEPTED
+		return !refused
 	case ClaimLate:
-		return c.GetHeight() == c.GetTipHeight()+1 && c.GetTipHeight() < c.GetHeight()
+		return !refused && c.GetHeight() == c.GetTipHeight()+1 && c.GetTipHeight() < c.GetHeight()
+	case ClaimFalseRefusal:
+		return refused
 	}
 	return false
+}
+
+// falseRefusalBacked reports whether a report disproves the refusal its receipt signed for chain c: for
+// aux-root-mismatch, the chain's AuxPoW (checked with the headers) links the aux block to the report's parent header,
+// so the aux root was committed — true here, the link is checked later; for a parent refusal (block-malformed,
+// coinbase-mismatch), the report's template hashes to the receipt's template_digest and step 4's parent part re-run
+// on it, the parent header and the submitted coinbase passes.
+func falseRefusalBacked(rep *snp07v1.BlockReport, c *snp07v1.ChainResult, parent *snp07v1.ChainHeader) bool {
+	if c.GetReason() == ReasonAuxRootMismatch {
+		return c.GetChain() != parent.GetChain()
+	}
+	d, err := TemplateDigest(rep.GetTemplate())
+	if err != nil || !bytes.Equal(d[:], rep.GetReceipt().GetBody().GetTemplateDigest()) || len(parent.GetHeader()) != snp02.HeaderSize {
+		return false
+	}
+	var hdr snp02.Header
+	copy(hdr[:], parent.GetHeader())
+	passes, err := ParentPasses(rep.GetTemplate(), hdr, rep.GetCoinbase())
+	return err == nil && passes
 }
 
 // VerifyBlockReport checks a block report (SNP-07 §Block report), cheapest first — tags, content, the announcer and
@@ -133,16 +161,17 @@ func backs(c *snp07v1.ChainResult, claim string) bool {
 //
 //   - a kind:1736 with content of at most 1 MiB, exactly one p (the receipt's announcer), x tags listing exactly the
 //     receipt's chains, and one or more claims, at most one per chain, each on a chain of the receipt;
-//   - the receipt valid (VerifyReceipt) and backing each claim (a refused chain backs none; withheld needs delivered
-//     or STATE_ACCEPTED; late needs the block at tip_height + 1);
+//   - the receipt valid (VerifyReceipt) and backing each claim (backs: withheld and late never on a refused chain,
+//     late needs the block at tip_height + 1; false-refusal only on a refused chain the report disproves —
+//     falseRefusalBacked);
 //   - the event signed;
 //   - each header hashing to its chain's block: the parent header when the parent is a chain of the receipt, its own
 //     work meeting its bits; and each aux chain of the receipt carrying its header and an AuxPoW proof whose parent
 //     header is the report's parent, linking the aux block to it (snp08.AuxPoW.Link), the parent's work meeting the
 //     aux header's bits.
 //
-// Readers count reports by distinct (receipt digest, chain, block) — ReportCounter — never by event: anyone can
-// re-sign a published report.
+// Readers count reports by distinct (announcer, chain, block) — ReportCounter — never by event or receipt: anyone
+// can re-sign a published report, and one block resubmitted earns many receipts.
 func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.Registry) (VerifiedReport, error) {
 	var out VerifiedReport
 	if ev.Kind != KindBlockReport {
@@ -165,7 +194,7 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 			}
 			p = append(p, t[1])
 		case "claim":
-			if len(t) < 3 || (t[2] != ClaimWithheld && t[2] != ClaimLate) {
+			if len(t) < 3 || !knownClaim(t[2]) {
 				return out, fmt.Errorf("%w: claim tag", ErrReport)
 			}
 			if _, dup := claims[t[1]]; dup {
@@ -214,7 +243,7 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 		if !ok {
 			return out, fmt.Errorf("%w: a claim on %s, not a chain of the receipt", ErrReport, chain)
 		}
-		if !backs(c, claim) {
+		if !backs(c, claim) || (claim == ClaimFalseRefusal && !falseRefusalBacked(&rep, c, rep.GetParent())) {
 			return out, fmt.Errorf("%w: %s %s", ErrReportClaim, claim, chain)
 		}
 	}
@@ -309,15 +338,16 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	return out, nil
 }
 
-// reportKey is what readers count a report by: (receipt digest, chain, block).
+// reportKey is what readers count a report by: (announcer, chain, block).
 type reportKey struct {
-	digest [32]byte
-	chain  types.ChainID
-	block  [32]byte
+	announcer [32]byte
+	chain     types.ChainID
+	block     [32]byte
 }
 
-// ReportCounter counts valid block reports against NSPs by distinct (receipt digest, chain, block), never by event
-// (SNP-07 §Block report): the same receipt re-published under other keys counts once.
+// ReportCounter counts valid block reports against NSPs by distinct (announcer, chain, block), never by event or
+// receipt (SNP-07 §Block report, P3F2-4): the same receipt re-published under other keys counts once, and so do the
+// many receipts one block earns by resubmission, a joined duplicate or another endpoint.
 type ReportCounter struct {
 	seen map[reportKey]struct{}
 	by   map[[32]byte]int
@@ -330,7 +360,7 @@ func (c *ReportCounter) Add(r VerifiedReport) int {
 	}
 	n := 0
 	for _, cl := range r.Claims {
-		k := reportKey{r.ReceiptDigest, cl.Chain, cl.Block}
+		k := reportKey{r.Announcer, cl.Chain, cl.Block}
 		if _, ok := c.seen[k]; ok {
 			continue
 		}

@@ -114,7 +114,7 @@ func AuxCoinbase(height uint32, outs []byte) []byte {
 	b := []byte{1, 0, 0, 0, 1}
 	b = append(b, make([]byte, 32)...)
 	b = append(b, 0xff, 0xff, 0xff, 0xff)
-	script := []byte{0x03, byte(height), byte(height >> 8), byte(height >> 16)}
+	script, _ := snp07.HeightPush(uint64(height))
 	b = snp02.AppendCompactSize(b, uint64(len(script)))
 	b = append(b, script...)
 	b = append(b, 0xff, 0xff, 0xff, 0xff)
@@ -123,13 +123,16 @@ func AuxCoinbase(height uint32, outs []byte) []byte {
 }
 
 // ParentParts splits a parent coinbase into head, middle and tail around the commitment and an 8-byte extra-nonce,
-// both pushed in the first input's script.
+// both pushed in the first input's script after the BIP34 height push.
 func ParentParts(height uint32, outs []byte) (head, middle, tail []byte) {
 	head = []byte{1, 0, 0, 0, 1}
 	head = append(head, make([]byte, 32)...)
 	head = append(head, 0xff, 0xff, 0xff, 0xff)
-	scriptLen := 4 + 1 + snp02.CommitmentSize + 1 + 8
-	head = append(head, byte(scriptLen), 0x03, byte(height), byte(height>>8), byte(height>>16), 0x2c)
+	push, _ := snp07.HeightPush(uint64(height))
+	scriptLen := len(push) + 1 + snp02.CommitmentSize + 1 + 8
+	head = append(head, byte(scriptLen))
+	head = append(head, push...)
+	head = append(head, 0x2c)
 	middle = []byte{0x08}
 	tail = append([]byte{0xff, 0xff, 0xff, 0xff}, outs...)
 	tail = append(tail, 0, 0, 0, 0)

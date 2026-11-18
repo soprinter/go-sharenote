@@ -157,8 +157,13 @@ func HonestReceipt(blk *Block, fx *Fixture) *snp07v1.SubmitReceipt {
 	bc, _ := snp07.CheckBlock(fx.Template, fx.Registry, Algorithm, blk.Submission)
 	rk, an, cl := XOnly(ReceiptKey), XOnly(Announcer), XOnly(Client)
 	td := sha256.Sum256(fx.Template.Token)
+	tdig, err := snp07.TemplateDigestOf(fx.Template)
+	if err != nil {
+		panic(err)
+	}
 	body := &snp07v1.ReceiptBody{InstanceId: "nsp1-a", ReceiptPubkey: rk[:], Announcer: an[:], Group: Group,
-		Submitter: cl[:], TemplateId: fx.Template.ID, TokenDigest: td[:], ReceivedAt: ReceivedAt, JournalSeq: 42}
+		Submitter: cl[:], TemplateId: fx.Template.ID, TokenDigest: td[:], ReceivedAt: ReceivedAt, JournalSeq: 42,
+		TemplateDigest: tdig[:]}
 	for _, c := range bc.Chains {
 		body.Chains = append(body.Chains, &snp07v1.ChainResult{Chain: string(c.Chain), Block: bytes.Clone(c.Block[:]),
 			Height: c.Height, State: snp07v1.State_STATE_ACCEPTED, Delivered: true, TipHeight: c.Height - 1})
@@ -168,6 +173,19 @@ func HonestReceipt(blk *Block, fx *Fixture) *snp07v1.SubmitReceipt {
 		panic(err)
 	}
 	return r
+}
+
+// SubmittedOf is what the client sent for blk on the fixture's template and its own check of it (OwnCheck).
+func SubmittedOf(fx *Fixture, blk *Block) SubmittedJSON {
+	cl, an := XOnly(Client), XOnly(Announcer)
+	tdig, _ := snp07.TemplateDigestOf(fx.Template)
+	blocks, refusal := snp07.OwnCheck(fx.Template, fx.Registry, Algorithm, blk.Submission)
+	s := SubmittedJSON{Submitter: hx(cl[:]), Announcer: hx(an[:]), Group: Group, TemplateID: hx(fx.Template.ID),
+		TemplateDigest: hx(tdig[:]), Token: hx(fx.Template.Token), Refusal: refusal, SentAt: SentAt, AnsweredAt: AnsweredAt}
+	for _, c := range blocks {
+		s.Blocks = append(s.Blocks, SubmittedBlock{Chain: string(c.Chain), Block: hx(c.Block[:]), Height: c.Height, Reason: c.Reason})
+	}
+	return s
 }
 
 // ReceivedAt is the honest receipt's received_at (unix ms); the client sent at SentAt and got the answer at
@@ -182,7 +200,7 @@ const (
 const Service = "nsp1"
 
 func version(an *[32]byte, service, id string, at uint64, keys ...[32]byte) AnnouncedJSON {
-	v := AnnouncedJSON{Announcer: hx(an[:]), Service: service, ID: id, CreatedAt: at, ReceiptKeys: []string{}}
+	v := AnnouncedJSON{Announcer: hx(an[:]), Service: service, ID: id, CreatedAt: at, Groups: []string{Group}, ReceiptKeys: []string{}}
 	for _, k := range keys {
 		v.ReceiptKeys = append(v.ReceiptKeys, hx(k[:]))
 	}
@@ -201,15 +219,8 @@ func genReceipts(b *builder) {
 	blk := fx.Mine()
 	honest := HonestReceipt(blk, fx)
 	keys := AnnouncedVersions()
-	cl, an, rk := XOnly(Client), XOnly(Announcer), XOnly(ReceiptKey)
-	submitted := SubmittedJSON{Submitter: hx(cl[:]), Announcer: hx(an[:]), Group: Group, TemplateID: hx(fx.Template.ID),
-		Token: hx(fx.Template.Token), SentAt: SentAt, AnsweredAt: AnsweredAt}
-	for _, c := range honest.Body.Chains {
-		submitted.Blocks = append(submitted.Blocks, struct {
-			Chain string `json:"chain"`
-			Block string `json:"block"`
-		}{c.Chain, hx(c.Block)})
-	}
+	an, rk := XOnly(Announcer), XOnly(ReceiptKey)
+	submitted := SubmittedOf(fx, blk)
 	add := func(name string, r *snp07v1.SubmitReceipt, k []AnnouncedJSON, s SubmittedJSON, valid, names string) {
 		w := map[string]any{"valid": nil, "names": nil}
 		if valid != "" {
@@ -231,15 +242,26 @@ func genReceipts(b *builder) {
 	alter("journal_seq altered", func(b *snp07v1.ReceiptBody) { b.JournalSeq++ })
 	alter("a chain's state altered (pending → accepted claim forged)", func(b *snp07v1.ReceiptBody) { b.Chains[0].State = snp07v1.State_STATE_PENDING })
 	alter("a chain's delivered flag altered", func(b *snp07v1.ReceiptBody) { b.Chains[1].Delivered = false })
-	alter("a chain's height altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].Height++ })
 	alter("a chain's reason altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].Reason = "x" })
 	alter("a chain's tip_height altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].TipHeight++ })
+	sigAlterShape := func(name string, f func(r *snp07v1.SubmitReceipt), valid, names string) {
+		r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+		f(r)
+		add(name, r, keys, submitted, valid, names)
+	}
+	sigAlterShape("template_digest altered: invalid, and names another template", func(r *snp07v1.SubmitReceipt) { r.Body.TemplateDigest[0] ^= 1 }, "receipt-sig", "receipt-other")
+	sigAlterShape("template_digest of 31 bytes: no canonical encoding", func(r *snp07v1.SubmitReceipt) { r.Body.TemplateDigest = r.Body.TemplateDigest[:31] }, "receipt-shape", "receipt-other")
 	sigAlter := func(name string, f func(b *snp07v1.ReceiptBody), names string) {
 		r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
 		f(r.Body)
 		add(name, r, keys, submitted, "receipt-sig", names)
 	}
-	sigAlter("group altered: invalid, and names another submission", func(b *snp07v1.ReceiptBody) { b.Group = "other" }, "receipt-other")
+	sigAlter("a chain's height altered: invalid, and not the template's height", func(b *snp07v1.ReceiptBody) { b.Chains[0].Height++ }, "receipt-other")
+	{
+		r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+		r.Body.Group = "other"
+		add("group altered: no version of the announcer holds it (the key unlisted for it), and names another submission", r, keys, submitted, "receipt-key", "receipt-other")
+	}
 	sigAlter("submitter altered: invalid, and names another submission", func(b *snp07v1.ReceiptBody) { b.Submitter = bytes.Repeat([]byte{1}, 32) }, "receipt-other")
 	sigAlter("template_id altered", func(b *snp07v1.ReceiptBody) { b.TemplateId = []byte("tpl-0002") }, "receipt-other")
 	sigAlter("token_digest altered", func(b *snp07v1.ReceiptBody) { b.TokenDigest = make([]byte, 32) }, "receipt-other")
@@ -287,9 +309,13 @@ func genReceipts(b *builder) {
 	bs := submitted
 	bs.SentAt, bs.AnsweredAt = 1_799_999_399_990, 1_799_999_400_010
 	add("the key dropped later: a receipt dated before the drop stays valid", backdated, dropped, bs, "", "")
-	add("the key listed by the newest version of another service of the announcer: valid", honest,
+	add("the key listed by the newest version of another service of the announcer holding the group: valid", honest,
 		append(dropped, version(&an, "nsp2", "3333333333333333333333333333333333333333333333333333333333333333", 1_799_999_000, rk)),
 		submitted, "", "")
+	otherService := version(&an, "nsp2", "3333333333333333333333333333333333333333333333333333333333333333", 1_799_999_000, rk)
+	otherService.Groups = []string{"scrypt-other"}
+	add("the key dropped from the group's service, still listed by another service without the group: not valid (P3R2-ATT-10)", honest,
+		append(dropped, otherService), submitted, "receipt-key", "")
 	add("two versions at one created_at: the lower event id is the newer", honest,
 		[]AnnouncedJSON{version(&an, Service, Version2, 1_799_999_000, rk), version(&an, Service, Version1, 1_799_999_000)},
 		submitted, "receipt-key", "")
@@ -300,7 +326,26 @@ func genReceipts(b *builder) {
 			c.State, c.Reason, c.Delivered = snp07v1.State_STATE_REJECTED, snp07.CodeCoinbaseMismatch, false
 		}
 	}, ReceiptKey)
-	add("a refusal receipt (coinbase-mismatch): valid", ref, keys, submitted, "", "")
+	add("a refusal receipt (coinbase-mismatch) the client's own check does not reproduce: valid, a false refusal", ref, keys, submitted, "", "false-refusal")
+	genuine := submitted
+	genuine.Refusal = snp07.CodeCoinbaseMismatch
+	add("a refusal receipt (coinbase-mismatch) the client's own check reproduces: valid, names the submission", ref, keys, genuine, "", "")
+	auxRef := signed(func(b *snp07v1.ReceiptBody) {
+		b.Chains[1].State, b.Chains[1].Reason, b.Chains[1].Delivered = snp07v1.State_STATE_REJECTED, snp07.ReasonAuxRootMismatch, false
+	}, ReceiptKey)
+	add("aux-root-mismatch on the aux chain, the client's own check passes it: a false refusal", auxRef, keys, submitted, "", "false-refusal")
+	auxGenuine := submitted
+	auxGenuine.Blocks = append([]SubmittedBlock(nil), submitted.Blocks...)
+	auxGenuine.Blocks[1].Reason = snp07.ReasonAuxRootMismatch
+	add("aux-root-mismatch on the aux chain, the client's own check agrees: names the submission", auxRef, keys, auxGenuine, "", "")
+	// The signed heights against the template (P3R2-AUD-05).
+	hgt := func(name string, f func(c *snp07v1.ChainResult), names string) {
+		add(name, signed(func(b *snp07v1.ReceiptBody) { f(b.Chains[0]) }, ReceiptKey), keys, submitted, "", names)
+	}
+	hgt("the parent's height signed + 1: counts as missing", func(c *snp07v1.ChainResult) { c.Height++; c.TipHeight++ }, "receipt-other")
+	hgt("the parent's height signed − 1: counts as missing", func(c *snp07v1.ChainResult) { c.Height--; c.TipHeight-- }, "receipt-other")
+	hgt("tip_height = height − 2 (below the template's parent): counts as missing", func(c *snp07v1.ChainResult) { c.TipHeight = c.Height - 2 }, "receipt-other")
+	hgt("tip_height = height (the tip moved before the block arrived): names the submission", func(c *snp07v1.ChainResult) { c.TipHeight = c.Height }, "")
 	unknown := proto.Clone(honest).(*snp07v1.SubmitReceipt)
 	unknown.Body.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1))
 	add("a body carrying an unknown field (99): no v1 encoding, not valid", unknown, keys, submitted, "receipt-shape", "")
@@ -343,7 +388,11 @@ func genReceipts(b *builder) {
 }
 
 func reportEvent(r *snp07v1.SubmitReceipt, parent []byte, aux []*snp07v1.ChainHeader, claims map[types.ChainID]string, signer *crypto.PrivateKey, f func(*nip01.Event)) json.RawMessage {
-	ev, err := snp07.NewBlockReport(r, &snp07v1.ChainHeader{Chain: string(Parent), Header: parent}, aux, claims, time.Unix(1_800_100_000, 0))
+	return reportEventOf(&snp07v1.BlockReport{Receipt: r, Parent: &snp07v1.ChainHeader{Chain: string(Parent), Header: parent}, Aux: aux}, claims, signer, f)
+}
+
+func reportEventOf(rep *snp07v1.BlockReport, claims map[types.ChainID]string, signer *crypto.PrivateKey, f func(*nip01.Event)) json.RawMessage {
+	ev, err := snp07.NewBlockReportOf(rep, claims, time.Unix(1_800_100_000, 0))
 	if err != nil {
 		ev = &nip01.Event{Kind: snp07.KindBlockReport, CreatedAt: 1_800_100_000, Tags: [][]string{{"claim", string(Parent), "lost"}}}
 	}
@@ -449,11 +498,61 @@ func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitRecei
 	pending := resign(func(b *snp07v1.ReceiptBody) {
 		b.Chains[0].State, b.Chains[0].Delivered = snp07v1.State_STATE_PENDING, false
 	})
-	add("withheld on a chain pending and not delivered: not valid", reportEvent(pending, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil), keys, false,
-		map[string]any{"claim_backed": false})
+	add("withheld on a chain pending and not delivered (the withholding case, P3F2-4): valid", reportEvent(pending, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil), keys, true, nil)
 	add("late on a chain pending and not delivered, at its tip + 1: valid", reportEvent(pending, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), Client, nil), keys, true, nil)
 	behind := resign(func(b *snp07v1.ReceiptBody) { b.Chains[0].TipHeight = b.Chains[0].Height })
 	add("late on a block already behind the NSP's tip when it arrived: not valid", reportEvent(behind, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), Client, nil), keys, false,
+		map[string]any{"claim_backed": false})
+
+	// False refusals (P3F2-4): a signed refusal the report disproves.
+	tp := snp07.TemplateParentOf(fx.Template)
+	withTpl := func(r *snp07v1.SubmitReceipt, tpl *snp07v1.TemplateParent, cb []byte, hdr snp02.Header, aux []*snp07v1.ChainHeader) *snp07v1.BlockReport {
+		return &snp07v1.BlockReport{Receipt: r, Parent: &snp07v1.ChainHeader{Chain: string(Parent), Header: bytes.Clone(hdr[:])}, Aux: aux,
+			Template: tpl, Coinbase: cb}
+	}
+	add("false-refusal on the parent over a coinbase-mismatch the template re-check disproves: valid", reportEventOf(withTpl(refused, tp, blk.Coinbase, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, nil), keys, true, map[string]any{"claims": []any{map[string]any{"chain": string(Parent), "claim": "false-refusal"}}})
+	add("false-refusal on both chains of a parent refusal: valid", reportEventOf(withTpl(refused, tp, blk.Coinbase, blk.Header, auxH),
+		both(snp07.ClaimFalseRefusal), Client, nil), keys, true, nil)
+	add("false-refusal over a parent refusal without the template: not backed", reportEvent(refused, blk.Header[:], auxH, one(Parent, snp07.ClaimFalseRefusal), Client, nil), keys, false,
+		map[string]any{"claim_backed": false})
+	add("false-refusal with the template but no coinbase: not backed", reportEventOf(withTpl(refused, tp, nil, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, nil), keys, false, map[string]any{"claim_backed": false})
+	otherTpl := proto.Clone(tp).(*snp07v1.TemplateParent)
+	otherTpl.CoinbaseTail = append(bytes.Clone(otherTpl.CoinbaseTail[:len(otherTpl.CoinbaseTail)-4]), 0, 0, 0, 1)
+	add("false-refusal with a template not the receipt's template_digest: not backed", reportEventOf(withTpl(refused, otherTpl, blk.Coinbase, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, nil), keys, false, map[string]any{"claim_backed": false})
+	add("false-refusal on a chain not refused (accepted, delivered): not backed", reportEventOf(withTpl(honest, tp, blk.Coinbase, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, nil), keys, false, map[string]any{"claim_backed": false})
+	add("false-refusal on an aux-root-mismatch chain whose AuxPoW links: valid", reportEvent(auxRefused, blk.Header[:], auxH, one(Aux, snp07.ClaimFalseRefusal), Client, nil), keys, true, nil)
+	// A genuine coinbase-mismatch: the client stripped the fee output and re-mined.
+	stripped := proto.Clone(blk.Submission).(*snp07v1.BlockSubmission)
+	{
+		_, _, tail := ParentParts(120, Outputs(Default.ParentValue, 0, PayoutParent, nil, false))
+		cut := len(fx.Template.CoinbaseTail)
+		stripped.Coinbase = append(bytes.Clone(stripped.Coinbase[:len(stripped.Coinbase)-cut]), tail...)
+		remine(fx.Template, stripped, fx.Template.Version, fx.Template.Time, fx.Template.PrevBlock)
+	}
+	var sh snp02.Header
+	copy(sh[:], stripped.Header)
+	bc, ref2 := snp07.CheckBlock(fx.Template, fx.Registry, Algorithm, stripped)
+	if ref2 == nil || ref2.Code != snp07.CodeCoinbaseMismatch {
+		panic("snp07test: the stripped submission is not a coinbase-mismatch")
+	}
+	trueRef := resign(func(b *snp07v1.ReceiptBody) {
+		b.Chains = nil
+		for _, c := range bc.Chains {
+			b.Chains = append(b.Chains, &snp07v1.ChainResult{Chain: string(c.Chain), Block: bytes.Clone(c.Block[:]), Height: c.Height,
+				State: snp07v1.State_STATE_REJECTED, Reason: snp07.CodeCoinbaseMismatch, TipHeight: c.Height - 1})
+		}
+	})
+	sproof, err := blk.Job.AuxPoW(fx.Registry, Aux, stripped.Coinbase, sh)
+	if err != nil {
+		panic(err)
+	}
+	sAux := []*snp07v1.ChainHeader{{Chain: string(Aux), Header: bytes.Clone(fx.Template.Aux[0].Header[:]), Auxpow: sproof}}
+	add("false-refusal over a coinbase-mismatch the template re-check reproduces (fee output stripped): not backed",
+		reportEventOf(withTpl(trueRef, tp, stripped.Coinbase, sh, sAux), one(Parent, snp07.ClaimFalseRefusal), Client, nil), keys, false,
 		map[string]any{"claim_backed": false})
 
 	// A receipt the NSP signed claiming a chain whose bits the parent proof of work does not meet.
@@ -465,8 +564,15 @@ func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitRecei
 	add("an aux header whose bits the parent proof of work does not meet", reportEvent(r, blk.Header[:],
 		[]*snp07v1.ChainHeader{{Chain: string(Aux), Header: hardHdr[:], Auxpow: proof}}, one(Aux, snp07.ClaimWithheld), Client, nil), keys, false, nil)
 
-	// Counting (P3R1-ATT-02, P3R1-AUD-06): by distinct (receipt digest, chain, block), never by event.
+	// Counting (P3F2-4): by distinct (announcer, chain, block), never by event or receipt.
 	an := XOnly(Announcer)
+	later := resign(func(b *snp07v1.ReceiptBody) { b.ReceivedAt += 300; b.JournalSeq++ })
+	b.add("reports", "one block, resubmitted: two receipts (another received_at), counted once per block", ReportInput{
+		Events: []json.RawMessage{
+			reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
+			reportEvent(later, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
+			reportEvent(later, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
+		}, Versions: keys, Against: hx(an[:])}, map[string]any{"counted": []any{1, 0, 1}, "against": 2})
 	b.add("reports", "one receipt re-published under three keys: counted once per accused block", ReportInput{
 		Events: []json.RawMessage{
 			reportEvent(honest, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
