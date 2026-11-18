@@ -65,7 +65,7 @@ func Read(text []byte) (nip01.Event, error) {
 	if ev.ID, ok = optionalString(o, "id"); !ok || ev.ID != "" && !IsHex64(ev.ID) {
 		return bad("id")
 	}
-	if ev.Sig, ok = optionalString(o, "sig"); !ok || ev.Sig != "" && (len(ev.Sig) != 128 || !IsLowerHex(ev.Sig)) {
+	if ev.Sig, ok = optionalString(o, "sig"); !ok || ev.Sig != "" && !IsHex128(ev.Sig) {
 		return bad("sig")
 	}
 	if ev.Content, ok = o.Vals["content"].(string); !ok {

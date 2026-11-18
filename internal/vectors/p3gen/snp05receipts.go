@@ -95,4 +95,13 @@ func zapReceiptCases(f *file) {
 	kind := base.Event()
 	kind.Kind = snp05.KindZapRequest
 	bad("kind 9734", kind)
+	// P3F10-3: sig is 128 lowercase hex at every entry point. sig is outside the id, so anyone (a relay) can re-case a
+	// genuine receipt, or a genuine request inside a description the invoice then hashes; both stay valid BIP-340.
+	upper := base.Event()
+	upper.Sig = strings.ToUpper(upper.Sig)
+	bad("the server's receipt with its sig in upper case (P3F10-3)", upper)
+	upperReq := zr
+	upperReq.Sig = strings.ToUpper(zr.Sig)
+	upperCanon, _ := snp05.CanonicalZapRequest(&upperReq)
+	bad("the zap request inside the description with its sig in upper case (P3F10-3)", edited(func(r *snp05test.Receipt) { r.Description = string(upperCanon) }))
 }

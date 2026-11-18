@@ -47,6 +47,20 @@ func TestCheckSigned(t *testing.T) {
 	if CheckSigned(&bad) == nil {
 		t.Fatal("uppercase pubkey")
 	}
+	// P3F10-3: sig is outside the id, so anyone can re-case it; the signature still verifies, the form does not.
+	for _, s := range []string{strings.ToUpper(ev.Sig), strings.ToUpper(ev.Sig[:1]) + ev.Sig[1:], ev.Sig[:126], ev.Sig + "00", ""} {
+		bad = ev
+		bad.Sig = s
+		if s == strings.ToUpper(ev.Sig) && bad.Verify(nip01.WithoutPowCheck()) != nil {
+			t.Fatal("nmilat refuses an upper-case sig: the case check is no longer the only guard")
+		}
+		if CheckSigned(&bad) != ErrSig {
+			t.Fatalf("sig %q accepted", s)
+		}
+	}
+	if !IsHex128(ev.Sig) || IsHex128(strings.ToUpper(ev.Sig)) || IsHex128(ev.Sig[:126]) {
+		t.Fatal("IsHex128")
+	}
 	// A nonce tag is an SNP field here (SNP-06 orders, SNP-09 proofs), never NIP-13 proof of work.
 	pow := nip01.Event{Kind: 1, CreatedAt: 1, Tags: [][]string{{"nonce", "abc", "40"}}}
 	if err := pow.Sign(sk); err != nil {

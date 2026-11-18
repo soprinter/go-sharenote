@@ -1097,6 +1097,7 @@ func snp05File() *file {
 	}{
 		{"in form", zr, true, nil},
 		{"a forged signature", func() nip01.Event { e := zr; e.Sig = strings.Repeat("0", 128); return e }(), false, snp05.ErrZapRequest.Reason},
+		{"its sig in upper case (P3F10-3: still a valid BIP-340 signature, not SNP-01's form)", func() nip01.Event { e := zr; e.Sig = strings.ToUpper(e.Sig); return e }(), false, snp05.ErrZapRequest.Reason},
 		{"two amount tags", zapReq([][]string{{"amount", "1"}}, "", "21000"), false, snp05.ErrZapAmount.Reason},
 		{"amount 0", zapReq(nil, "", "0"), false, snp05.ErrZapAmount.Reason},
 		{"amount with a leading zero", zapReq(nil, "", "021000"), false, snp05.ErrZapAmount.Reason},

@@ -331,4 +331,8 @@ func eventObjectCases(f *file, a, b nip01.Event, signed func(uint64, int, [][]st
 	add("created_at 2^53 - 1 (signed): valid", asObj(signed(1<<53-1, 1, nil, "x")), true)
 	add("an empty tag (signed): valid", asObj(signed(created, 1, [][]string{{}, {"t", "terms"}}, "fee 0%")), true)
 	add("pubkey in upper case", with(base, "pubkey", strings.ToUpper(a.PubKey)), false)
+	// P3F10-3: sig is outside the id, so anyone can re-case a signed event; the signature still verifies (BIP-340
+	// decodes either case), the object is not SNP-01's.
+	add("sig in upper case (still a valid BIP-340 signature)", with(base, "sig", strings.ToUpper(a.Sig)), false)
+	add("id in upper case", with(base, "id", strings.ToUpper(a.ID)), false)
 }
