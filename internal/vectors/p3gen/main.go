@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/flokiorg/go-flokicoin/chainutil/bech32"
@@ -1030,7 +1031,8 @@ func mineNote(o string, who uint64, zb string, start uint64) snp01.Note {
 func snp05File() *file {
 	f := &file{snp: "SNP-05 (P3)", about: "The canonical zap-request serialization and its description hash; zap requests as a payee counts " +
 		"them; the payer's invoice check; per_note parts (malformed rules, equivocation, the period audit with every finding); settles " +
-		"tags planned for a payout (72 hourly periods ⇒ 24 tags, one a range) and payout histories judged in the judging order (created_at, then id; P3F6-4)."}
+		"tags planned for a payout from the issuer's own wallet payments (72 hourly periods ⇒ 24 tags, one a range; settled, pending, failed; P3F8-1) and " +
+		"payout histories judged in the payment order (each payment's one counting zap receipt: created_at, then id; P3F7-4, P3F8-2)."}
 	zr := zapReq(nil, "", "21000")
 	canon, _ := snp05.CanonicalZapRequest(&zr)
 	h, _ := snp05.DescriptionHash(&zr)
@@ -1235,13 +1237,27 @@ func snp05File() *file {
 
 	// Settles.
 	rid := func(k uint64) string { return fmt.Sprintf("%064x", k+1) }
+	// P3F8-1: a plan_settles case is the issuer's next payout: owed (the payee's due periods, ascending), sent (every
+	// payout payment to the payee its own wallet made: the zap request, payment_hash, state settled / pending / failed,
+	// settled_at — the wallet's settlement order), and the ledger the sent zaps are judged against (as judge_payouts').
+	// planIn is a case with nothing sent, its ledger the owed periods' final parts of offer o.
+	planIn := func(owed []any) obj {
+		rs, po := obj{}, obj{}
+		for _, d := range owed {
+			d := d.(obj)
+			rs[d["receipt"].(string)] = obj{"offer": "o", "pot": false, "period": d["period"], "final": true}
+			po[fmt.Sprint(d["period"])] = d["msat"]
+		}
+		return obj{"owed": owed, "sent": []any{}, "receipts": rs, "period_owed": po, "payee": pub(aliceSK), "not_final": []any{},
+			"pot_owed": "0", "issuer": pub(issuerSK)}
+	}
 	var owed72 []any
 	for k := uint64(0); k < 72; k++ {
 		owed72 = append(owed72, obj{"receipt": rid(k), "period": k, "msat": "100"})
 	}
 	// P3R2-COR-01: past 24 periods owed, one range folds the run with the most periods (the oldest on a tie), the
 	// other periods follow one tag each, oldest first. 72 contiguous hourly periods: one range tag over all of them.
-	f.add("72 hourly periods: one range tag over all of them", "plan_settles", obj{"owed": owed72},
+	f.add("72 hourly periods: one range tag over all of them", "plan_settles", planIn(owed72),
 		obj{"tags": []any{[]any{"settles", rid(0), "7200", rid(71)}}, "rest": []any{}})
 	// The range folds only a contiguous run. Owed {3, 31…60} (4…30 paid): the run 31…60 folds, 3 one tag: never a
 	// range over the paid periods, and nothing left.
@@ -1249,14 +1265,14 @@ func snp05File() *file {
 	for k := uint64(31); k <= 60; k++ {
 		owedGap = append(owedGap, obj{"receipt": rid(k), "period": k, "msat": "100"})
 	}
-	f.add("a gap after the oldest period: the run behind it folds, the oldest one tag", "plan_settles", obj{"owed": owedGap},
+	f.add("a gap after the oldest period: the run behind it folds, the oldest one tag", "plan_settles", planIn(owedGap),
 		obj{"tags": []any{[]any{"settles", rid(31), "3000", rid(60)}, []any{"settles", rid(3), "100"}}, "rest": []any{}})
 	// COR-01's stall: owed {3, 31…102}, 1 msat each — 24 singles would carry 24 msat for ever; one zap carries all 73.
 	owedStall := []any{obj{"receipt": rid(3), "period": 3, "msat": "1"}}
 	for k := uint64(31); k <= 102; k++ {
 		owedStall = append(owedStall, obj{"receipt": rid(k), "period": k, "msat": "1"})
 	}
-	f.add("an isolated oldest period before a run of 72 at 1 msat: one zap carries all 73", "plan_settles", obj{"owed": owedStall},
+	f.add("an isolated oldest period before a run of 72 at 1 msat: one zap carries all 73", "plan_settles", planIn(owedStall),
 		obj{"tags": []any{[]any{"settles", rid(31), "72", rid(102)}, []any{"settles", rid(3), "1"}}, "rest": []any{}})
 	// A run of 30 (0…29), a gap (30…39 not owed: paid, or the final part not published), then a run of 32
 	// (40…71): the longer run folds, the 23 oldest of the other run one each, the 7 newest of it left.
@@ -1274,7 +1290,7 @@ func snp05File() *file {
 			restMix = append(restMix, k)
 		}
 	}
-	f.add("two runs and a gap: the longer run folds, the gap is never spanned", "plan_settles", obj{"owed": owedMix},
+	f.add("two runs and a gap: the longer run folds, the gap is never spanned", "plan_settles", planIn(owedMix),
 		obj{"tags": tagsMix, "rest": restMix})
 	// Two runs of 30: the oldest folds.
 	var owedTie, tagsTie, restTie []any
@@ -1291,7 +1307,7 @@ func snp05File() *file {
 			restTie = append(restTie, k)
 		}
 	}
-	f.add("two runs of equal length: the oldest folds", "plan_settles", obj{"owed": owedTie}, obj{"tags": tagsTie, "rest": restTie})
+	f.add("two runs of equal length: the oldest folds", "plan_settles", planIn(owedTie), obj{"tags": tagsTie, "rest": restTie})
 	// P3R2-COR-03: periods owing the payee nothing join a run only inside the range: never a single tag, never a
 	// range end, never left over.
 	var owedZ []any
@@ -1302,7 +1318,7 @@ func snp05File() *file {
 		}
 		owedZ = append(owedZ, obj{"receipt": rid(k), "period": k, "msat": m})
 	}
-	f.add("periods owing nothing inside a run: inside the range only, never its ends", "plan_settles", obj{"owed": owedZ},
+	f.add("periods owing nothing inside a run: inside the range only, never its ends", "plan_settles", planIn(owedZ),
 		obj{"tags": []any{[]any{"settles", rid(1), "310", rid(38)}}, "rest": []any{}})
 	var tagsZ []any
 	for k := uint64(1); k < 10; k++ {
@@ -1310,16 +1326,16 @@ func snp05File() *file {
 			tagsZ = append(tagsZ, []any{"settles", rid(k), "10"})
 		}
 	}
-	f.add("24 or fewer owed something: one tag each, periods owing nothing dropped", "plan_settles", obj{"owed": owedZ[:10]},
+	f.add("24 or fewer owed something: one tag each, periods owing nothing dropped", "plan_settles", planIn(owedZ[:10]),
 		obj{"tags": tagsZ, "rest": []any{}})
-	f.add("only periods owing nothing: nothing to pay", "plan_settles", obj{"owed": owedZ[:1]}, obj{"tags": nil, "rest": nil})
+	f.add("only periods owing nothing: nothing to pay", "plan_settles", planIn(owedZ[:1]), obj{"tags": nil, "rest": nil})
 	var owed3 []any
 	var tags3 []any
 	for k := uint64(0); k < 3; k++ {
 		owed3 = append(owed3, obj{"receipt": rid(k), "period": k, "msat": "250"})
 		tags3 = append(tags3, []any{"settles", rid(k), "250"})
 	}
-	f.add("3 periods: one tag each", "plan_settles", obj{"owed": owed3}, obj{"tags": tags3, "rest": []any{}})
+	f.add("3 periods: one tag each", "plan_settles", planIn(owed3), obj{"tags": tags3, "rest": []any{}})
 	// P3R4-COR-10: the run with the most periods owed something folds, not the longest: run A = 0…40 owes only at 0,
 	// 20 and 40 (41 periods, 3 owing), run B = 50…54 owes at each (5), and 22 isolated periods 60, 62, …, 102 follow.
 	// B folds; 0, 20 and 40 are singles, then the 20 oldest isolated ones; 100 and 102 wait.
@@ -1345,8 +1361,8 @@ func snp05File() *file {
 		}
 	}
 	f.add("a long run owing little and a short run owing more: the run with the most periods owed folds", "plan_settles",
-		obj{"owed": owedMost}, obj{"tags": tagsMost, "rest": restMost})
-	f.add("nothing owed", "plan_settles", obj{"owed": []any{}}, obj{"tags": nil, "rest": nil})
+		planIn(owedMost), obj{"tags": tagsMost, "rest": restMost})
+	f.add("nothing owed", "plan_settles", planIn([]any{}), obj{"tags": nil, "rest": nil})
 	receipts := obj{}
 	periodOwed := obj{}
 	for k := uint64(0); k < 10; k++ {
@@ -1375,12 +1391,19 @@ func snp05File() *file {
 	// P3F6-4, P3F7-4: a judge_payouts case is a history: the payments of the issuer's (and others') zaps to alice as a
 	// reader holds them, each {id, created_at, signer, amount, tags} of its zap request and {receipt_id,
 	// receipt_created_at} of its zap receipt, judged in the payment order (receipt_created_at, then receipt_id)
-	// whatever order the file lists them; expect.verdicts one per payment in that order ({id, receipt_id, ok, spans,
-	// refused, paid_msat}, P3F5-4's form), expect.paid_msat their sum — alice's SNP-08 <paid>. A case of two or more
-	// payments is written twice: in the judging order and reversed. Unless a case says otherwise, a zap's receipt is
-	// published 5 s after its request, under the id rcptOf(the request's id).
+	// whatever order the file lists them; expect.verdicts one per payment in that order ({id, receipt_id, receipt, ok,
+	// spans, refused, paid_msat}, P3F5-4's form), expect.paid_msat their sum — alice's SNP-08 <paid>. A case of two or
+	// more payments is written twice: in the judging order and reversed. Unless a case says otherwise, a zap's receipt
+	// is published 5 s after its request, under the id rcptOf(the request's id), signed by the LNURL server (bob, the
+	// zap request's p), its bolt11's payment hash hashOf(the receipt id). P3F8-2: a payment counts only through its one
+	// zap receipt — signed by the zap request's p, with a payment hash, created_at at most 2^53 − 1, the first of its
+	// hash in (created_at, id); "receipt" is null for a counting receipt, else why not (created-at-range, payment-hash,
+	// receipt-signer, receipt-duplicate), the payment then not judged; such payments with created_at past 2^53 − 1 come
+	// last, by receipt id.
 	zapID := func(n int) string { return fmt.Sprintf("%064x", 0xa000+n) }
 	rcptOf := func(zid string) string { return zid[:60] + "b" + zid[61:] }
+	hashOf := func(rid string) string { return "c" + rid[1:] }
+	server := pub(bobSK)
 	type vz struct {
 		id      string
 		at      uint64
@@ -1392,6 +1415,9 @@ func snp05File() *file {
 		refused [][]any
 		rcpt    string // the receipt id ("": rcptOf(id))
 		paid    uint64 // the receipt's created_at (0: at + 5)
+		hash    string // the payment hash ("": hashOf(the receipt id))
+		rpub    string // the receipt's signer ("": the server)
+		why     string // the expected receipt outcome ("": it counts)
 	}
 	payment := func(z vz) (string, uint64) {
 		r, p := z.rcpt, z.paid
@@ -1405,17 +1431,29 @@ func snp05File() *file {
 	}
 	zapOf := func(z vz) obj {
 		r, p := payment(z)
-		return obj{"id": z.id, "created_at": z.at, "signer": z.signer, "amount": z.amount, "tags": z.tags, "receipt_id": r, "receipt_created_at": p}
+		h, rp := z.hash, z.rpub
+		if h == "" {
+			h = hashOf(r)
+		}
+		if rp == "" {
+			rp = server
+		}
+		return obj{"id": z.id, "created_at": z.at, "signer": z.signer, "p": server, "amount": z.amount, "tags": z.tags,
+			"payment_hash": h, "receipt_id": r, "receipt_pubkey": rp, "receipt_created_at": p}
 	}
 	history := func(name, kind string, in obj, zaps []vz, name2 string, msatAt int, spansKey string) {
 		var verdicts, listed []any
 		total := new(big.Int)
 		for _, z := range zaps {
-			e := payoutExpect(z.ok, z.spans, z.amount, z.tags, name2, msatAt, z.refused)
+			e := payoutExpect(z.ok && z.why == "", z.spans, z.amount, z.tags, name2, msatAt, z.refused)
+			e["receipt"] = nil
+			if z.why != "" {
+				e["receipt"] = z.why
+			}
 			if spansKey != "spans" {
 				delete(e, "spans")
 				e[spansKey] = z.spans
-				if !z.ok {
+				if !z.ok || z.why != "" {
 					e[spansKey] = nil
 				}
 			}
@@ -1573,13 +1611,13 @@ func snp05File() *file {
 	payout("a range end that is the pot: not in form", "500", [][]string{{"settles", rid(50), "500", rid(4)}}, nil, false, nil)
 	// P3F6-4, P3F7-4 (P3R6-COR-02, MON-02, AUD-02; P3R7-MON-01): payments are judged in the payment order
 	// (receipt_created_at, receipt_id), never in the order a reader met them, so every reader gives one <paid>.
-	hist("a crash retry replanned as a longer range: the earlier zap settles, the retry is refused paid",
+	hist("a crash retry replanned as a longer range: the earlier zap settles, the retry is refused already-paid",
 		vz{id: zapID(1), at: 1700000000, amount: "300", tags: [][]string{{"settles", rid(5), "300", rid(7)}}, ok: true, spans: []any{[]any{false, 5, 7}}},
 		vz{id: zapID(2), at: 1700003600, amount: "400", tags: [][]string{{"settles", rid(5), "400", rid(8)}}, ok: true, spans: []any{}, refused: [][]any{{0, "already-paid"}}})
-	hist("a single, then a range over its period: the range is refused paid",
+	hist("a single, then a range over its period: the range is refused already-paid",
 		vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, ok: true, spans: []any{[]any{false, 1, 1}}},
 		vz{id: zapID(2), at: 1700000100, amount: "300", tags: [][]string{{"settles", rid(0), "300", rid(2)}}, ok: true, spans: []any{}, refused: [][]any{{0, "already-paid"}}})
-	hist("a range, then a single inside it: the single is refused paid",
+	hist("a range, then a single inside it: the single is refused already-paid",
 		vz{id: zapID(1), at: 1700000000, amount: "300", tags: [][]string{{"settles", rid(0), "300", rid(2)}}, ok: true, spans: []any{[]any{false, 0, 2}}},
 		vz{id: zapID(2), at: 1700000100, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, ok: true, spans: []any{}, refused: [][]any{{0, "already-paid"}}})
 	hist("one receipt created_at: the lower receipt id first",
@@ -1616,11 +1654,133 @@ func snp05File() *file {
 		vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(0), "100"}}, ok: true, spans: []any{[]any{false, 0, 0}}},
 		vz{id: zapID(2), at: 1700000100, amount: "100", tags: [][]string{{"settles", rid(90), "100"}}, ok: true, spans: []any{[]any{false, 0, 0}}})
 	// P3R6-MON-01: an issuer that replans from the settled periods only, after a crash, folds a period it already paid
-	// into its retry's range: the whole range is refused paid (its msat a gift). The issuer treats every period named
-	// by a zap request it sent and has not seen fail as paid, so it never sends this.
-	hist("a retry folding a period paid before into its range: the whole range refused",
+	// into its retry's range: the whole range is refused already-paid (its msat a gift). The issuer keeps every period a
+	// pending payment names out of its plan (P3F8-1), so it never sends this.
+	hist("a retry folding a period paid before into its range: the whole range refused already-paid",
 		vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(3), "100"}}, ok: true, spans: []any{[]any{false, 3, 3}}},
 		vz{id: zapID(2), at: 1700003600, amount: "500", tags: [][]string{{"settles", rid(0), "500", rid(4)}}, ok: true, spans: []any{}, refused: [][]any{{0, "already-paid"}}})
+	// P3F8-2 (P3R8-AUD-01, ATT-03, PAR-01, MON-04, COR-03): a payment counts only through its one zap receipt. The
+	// history "a crash retry replanned as a longer range" with one more receipt each time.
+	z57 := vz{id: zapID(1), at: 1700000000, amount: "300", tags: [][]string{{"settles", rid(5), "300", rid(7)}}, ok: true, spans: []any{[]any{false, 5, 7}}}
+	z58 := vz{id: zapID(2), at: 1700003600, amount: "400", tags: [][]string{{"settles", rid(5), "400", rid(8)}}, ok: true, spans: []any{}, refused: [][]any{{0, "already-paid"}}}
+	h58 := hashOf(rcptOf(zapID(2)))
+	other := func(z vz, receipt int, paid uint64, rpub, why string) vz {
+		z.rcpt, z.paid, z.hash, z.rpub, z.why = fmt.Sprintf("%064x", 0xc000+receipt), paid, h58, rpub, why
+		return z
+	}
+	hist("a stranger's earlier receipt of the retry's payment hash: not counted (receipt-signer)",
+		other(z58, 3, 1700000001, pub(mallorySK), "receipt-signer"), z57, z58)
+	hist("the server's second, later receipt of one payment hash: not counted (receipt-duplicate)",
+		z57, z58, other(z58, 4, 1700009000, "", "receipt-duplicate"))
+	early := other(z58, 5, 1700000001, "", "")
+	early.spans, early.refused = []any{[]any{false, 5, 8}}, nil
+	late57 := z57
+	late57.spans, late57.refused = []any{}, [][]any{{0, "already-paid"}}
+	dup58 := z58
+	dup58.why = "receipt-duplicate"
+	hist("the server's earlier second receipt of the retry's hash: it counts, so only the payee's LNURL key can reorder",
+		early, late57, dup58)
+	badHash := other(z58, 6, 1700000001, "", "payment-hash")
+	badHash.hash = "C" + h58[1:]
+	hist("a receipt whose payment hash is not 64 lowercase hex: not counted (payment-hash)", badHash, z57, z58)
+	big1 := vz{id: zapID(3), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, rcpt: fmt.Sprintf("%064x", 0xc0a0),
+		paid: 1<<53 + 1, why: "created-at-range"}
+	big2 := vz{id: zapID(4), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, rcpt: fmt.Sprintf("%064x", 0xc0b0),
+		paid: 1 << 53, why: "created-at-range"}
+	edge := vz{id: zapID(5), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(2), "100"}}, ok: true, spans: []any{[]any{false, 2, 2}},
+		paid: 1<<53 - 1}
+	hist("receipts created at 2^53 + 1 and 2^53: not judged, listed last by receipt id; one at 2^53 − 1 judged",
+		z57, edge, big1, big2)
+	// P3F8-3 (P3R8-UX-01, MON-03): one zap request paid twice with a retry between: the second payment is judged in
+	// its own place — already-paid, never "the first's reason again".
+	short1 := vz{id: zapID(1), at: 1700000000, amount: "99", tags: [][]string{{"settles", rid(1), "99"}}, ok: true, spans: []any{}, refused: [][]any{{0, "amount"}}}
+	again1 := short1
+	again1.rcpt, again1.paid, again1.refused = fmt.Sprintf("%064x", 0xc001), 1700000600, [][]any{{0, "already-paid"}}
+	hist("one zap request paid twice, a retry between: refused amount, the retry settles, the second payment refused already-paid",
+		short1, vz{id: zapID(2), at: 1700000100, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, ok: true, spans: []any{[]any{false, 1, 1}}, paid: 1700000200},
+		again1)
+	// P3F8-1 (P3R8-ATT-01, MON-01): the payee's LNURL server back-dates the receipt of the zap request whose invoice
+	// the issuer saw fail (or pays it to itself), one second before the paid retry's. Every reader judges it first:
+	// <paid> 100. The issuer's books are its wallet, so it never pays 1..5 again (the plan_settles cases below).
+	backDated := vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(3), "100"}}, ok: true, spans: []any{[]any{false, 3, 3}},
+		paid: 1700003604}
+	retry15 := vz{id: zapID(2), at: 1700003600, amount: "500", tags: [][]string{{"settles", rid(1), "500", rid(5)}}, ok: true, spans: []any{}, refused: [][]any{{0, "already-paid"}}}
+	hist("a back-dated receipt of a failed zap request: every reader judges it first, <paid> 100", backDated, retry15)
+
+	// P3F8-1: the issuer's own books. due: periods 0..9 of offer o at 100 msat; sent: its wallet's payments to alice.
+	var due10 []any
+	for k := uint64(0); k < 10; k++ {
+		due10 = append(due10, obj{"receipt": rid(k), "period": k, "msat": "100"})
+	}
+	sentOf := func(z vz, state string, at uint64) obj {
+		if z.signer == "" {
+			z.signer = issuer
+		}
+		h := z.hash
+		if h == "" {
+			h = hashOf(rcptOf(z.id))
+		}
+		return obj{"id": z.id, "created_at": z.at, "signer": z.signer, "p": server, "amount": z.amount, "tags": append([][]string{payeeTag}, z.tags...),
+			"payment_hash": h, "state": state, "settled_at": at}
+	}
+	books := func(name string, sent []any, periods ...uint64) {
+		c := ledgerIn(nil)
+		c["owed"], c["sent"] = due10, sent
+		var tags []any
+		for _, k := range periods {
+			tags = append(tags, []any{"settles", rid(k), "100"})
+		}
+		x := obj{"tags": tags, "rest": []any{}}
+		if periods == nil {
+			x = obj{"tags": nil, "rest": nil}
+		}
+		f.add("issuer books: "+name, "plan_settles", c, x)
+	}
+	single3 := vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(3), "100"}}}
+	range15 := vz{id: zapID(2), at: 1700003600, amount: "500", tags: [][]string{{"settles", rid(1), "500", rid(5)}}}
+	books("the single failed, its receipt back-dated: the retry's range stays settled, 1..5 never paid again",
+		[]any{sentOf(single3, "failed", 0), sentOf(range15, "settled", 1700003610)}, 0, 6, 7, 8, 9)
+	books("a zap request the payee paid itself is not in the wallet: 1..5 never paid again",
+		[]any{sentOf(range15, "settled", 1700003610)}, 0, 6, 7, 8, 9)
+	r57 := vz{id: zapID(1), at: 1700000000, amount: "300", tags: [][]string{{"settles", rid(5), "300", rid(7)}}}
+	r58 := vz{id: zapID(2), at: 1700003600, amount: "400", tags: [][]string{{"settles", rid(5), "400", rid(8)}}}
+	books("a crash retry's longer range settled first: 5..8 settled, the shorter refused already-paid",
+		[]any{sentOf(r57, "settled", 1700003700), sentOf(r58, "settled", 1700003650)}, 0, 1, 2, 3, 4, 9)
+	books("the shorter range settled first: the longer refused already-paid, period 8 not paid again (its msat reached the payee)",
+		[]any{sentOf(r57, "settled", 1700000010), sentOf(r58, "settled", 1700003650)}, 0, 1, 2, 3, 4, 9)
+	books("one settle time: the lower payment hash first",
+		[]any{sentOf(r58, "settled", 1700003650), sentOf(r57, "settled", 1700003650)}, 0, 1, 2, 3, 4, 9)
+	books("a range refused for its amount: its periods owed again in full",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "250", tags: [][]string{{"settles", rid(0), "250", rid(2)}}}, "settled", 1700000010)},
+		0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	books("a tag refused not-final or unknown beside a good one: only the good one's period settled",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "205", tags: [][]string{{"settles", rid(4), "100"}, {"settles", rid(62), "100"}, {"settles", rid(300), "5"}}}, "settled", 1700000010)},
+		0, 1, 2, 3, 5, 6, 7, 8, 9)
+	books("pending payments: every period they name stays out until the wallet shows the outcome",
+		[]any{sentOf(single3, "pending", 0), sentOf(vz{id: zapID(3), at: 1700000000, amount: "200", tags: [][]string{{"settles", rid(8), "200", rid(9)}}}, "pending", 0)},
+		0, 1, 2, 4, 5, 6, 7)
+	books("a failed payment names nothing", []any{sentOf(single3, "failed", 0)}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	books("a zap refused whole (another payee) names nothing",
+		[]any{func() obj {
+			o := sentOf(single3, "settled", 1700000010)
+			o["tags"] = [][]string{{"payee", pub(bobSK)}, {"settles", rid(3), "100"}}
+			return o
+		}()}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	books("everything paid: nothing owed",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "1000", tags: [][]string{{"settles", rid(0), "1000", rid(9)}}}, "settled", 1700000010)})
+	books("one payment hash listed twice: not a wallet's books",
+		[]any{sentOf(single3, "settled", 1700000010), sentOf(single3, "failed", 0)})
+	books("a payment hash not 64 lowercase hex: not a wallet's books",
+		[]any{func() obj {
+			o := sentOf(single3, "settled", 1)
+			o["payment_hash"] = "C" + hashOf(rcptOf(zapID(1)))[1:]
+			return o
+		}()})
+	books("a settle time past 2^53 − 1: not a wallet's books", []any{sentOf(single3, "settled", 1<<53)})
+	books("an unknown state: not a wallet's books", []any{sentOf(single3, "sent", 0)})
+	nf := ledgerIn(nil)
+	nf["owed"], nf["sent"] = []any{obj{"receipt": rid(60), "period": 9, "msat": "100"}}, []any{}
+	f.add("issuer books: a due receipt that is not its period's final part: nothing planned", "plan_settles", nf, obj{"tags": nil, "rest": nil})
 	// MON-04: an ln: guest's payout names each period; a period paid before is never paid again.
 	off := rid(400)
 	// P3R2-MON-06, AUD-04: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is owed; a period
@@ -1674,6 +1834,53 @@ func snp05File() *file {
 		{id: zapID(2), at: 1700000100, signer: issuer, amount: "1200", tags: [][]string{lnTag, two[1]}, ok: true,
 			spans: []any{[]any{off, 1731000000, 1731003600, "1200"}}},
 	}, "period", 4, "periods")
+	// P3F8-1: an ln: guest's plan from the issuer's own wallet (plan_ln_periods): ln_due the periods owed
+	// [offer, start, end, msat] ascending, sent its wallet's payments; expect the periods of the next zap (the 24
+	// oldest open) and the rest, null when nothing is open or the books are not a wallet's.
+	lp1, lp2 := []any{off, "1731000000", "1731003600", "1200"}, []any{off, "1731003600", "1731007200", "800"}
+	lnBooks := func(name string, owedList, due, sent []any, periods, rest []any) {
+		c := obj{"guest": "alice@ln.example", "ln_owed": owedList, "issuer": issuer, "ln_due": due, "sent": sent}
+		nums := func(ps []any) any { // the outcome writes start and end as numbers, as judge_ln_payouts does
+			if ps == nil {
+				return nil
+			}
+			out := []any{}
+			for _, p := range ps {
+				q := p.([]any)
+				st, _ := strconv.ParseUint(q[1].(string), 10, 64)
+				en, _ := strconv.ParseUint(q[2].(string), 10, 64)
+				out = append(out, []any{q[0], st, en, q[3]})
+			}
+			return out
+		}
+		f.add("ln issuer books: "+name, "plan_ln_periods", c, obj{"periods": nums(periods), "rest": nums(rest)})
+	}
+	lnSent := func(id int, tags [][]string, amount, state string, at uint64) obj {
+		return obj{"id": zapID(id), "created_at": 1700000000, "signer": issuer, "p": server, "amount": amount,
+			"tags": append([][]string{lnTag}, tags...), "payment_hash": hashOf(rcptOf(zapID(id))), "state": state, "settled_at": at}
+	}
+	both := []any{lp1, lp2}
+	lnBooks("nothing sent: both periods", lnOwed, both, []any{}, both, []any{})
+	lnBooks("the first period settled: the second", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "settled", 10)}, []any{lp2}, []any{})
+	lnBooks("the first period paid 1 msat short: owed again", lnOwed, both,
+		[]any{lnSent(1, [][]string{{"period", off, "1731000000", "1731003600", "1199"}}, "1199", "settled", 10)}, both, []any{})
+	lnBooks("the first period pending: stays out", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "pending", 0)}, []any{lp2}, []any{})
+	lnBooks("the first period's payment failed: names nothing", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}, both, []any{})
+	lnBooks("both paid: nothing owed", lnOwed, both, []any{lnSent(1, two[1:], "2000", "settled", 10)}, nil, nil)
+	lnBooks("a due period with another pay: nothing planned", lnOwed, []any{[]any{off, "1731000000", "1731003600", "1199"}}, []any{}, nil, nil)
+	lnBooks("one payment hash listed twice: not a wallet's books", lnOwed, both,
+		[]any{lnSent(1, [][]string{two[1]}, "1200", "settled", 10), lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}, nil, nil)
+	var owed26, open24, rest2 []any
+	for k := uint64(0); k < 26; k++ {
+		p := []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), "100"}
+		owed26 = append(owed26, p)
+		if k < 24 {
+			open24 = append(open24, p)
+		} else {
+			rest2 = append(rest2, p)
+		}
+	}
+	lnBooks("26 open periods: the 24 oldest in one zap, 2 wait", owed26, owed26, []any{}, open24, rest2)
 	legacySNP05(f)
 	return f
 }
