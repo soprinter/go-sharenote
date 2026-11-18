@@ -28,8 +28,12 @@ func receiptSetup(_ testing.TB) (*snp07v1.SubmitReceipt, []snp07.AnnouncedVersio
 	if err != nil {
 		panic(err)
 	}
+	sd, err := snp07.SubmissionDigest(b.Submission)
+	if err != nil {
+		panic(err)
+	}
 	s := &snp07.Submitted{Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
-		Group: snp07test.Group, TemplateID: f.Template.ID, TemplateDigest: td, Token: f.Template.Token, Blocks: blocks,
+		Group: snp07test.Group, TemplateID: f.Template.ID, TemplateDigest: td, SubmissionDigest: sd, Token: f.Template.Token, Blocks: blocks,
 		Refusal: refusal, SentAt: snp07test.SentAt, AnsweredAt: snp07test.AnsweredAt}
 	return r, keys, s, f, b
 }

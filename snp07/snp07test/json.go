@@ -268,19 +268,20 @@ type ChainResultJSON struct {
 
 // ReceiptJSON is a SubmitReceipt.
 type ReceiptJSON struct {
-	InstanceID     string            `json:"instance_id"`
-	ReceiptPubkey  string            `json:"receipt_pubkey"`
-	Announcer      string            `json:"announcer"`
-	Group          string            `json:"group"`
-	Submitter      string            `json:"submitter"`
-	TemplateID     string            `json:"template_id"`
-	TokenDigest    string            `json:"token_digest"`
-	ReceivedAt     uint64            `json:"received_at"`
-	Chains         []ChainResultJSON `json:"chains"`
-	JournalSeq     uint64            `json:"journal_seq"`
-	TemplateDigest string            `json:"template_digest"`
-	Sig            string            `json:"sig"`
-	Unknown        string            `json:"unknown,omitempty"` // unknown fields' wire bytes, appended to the body
+	InstanceID       string            `json:"instance_id"`
+	ReceiptPubkey    string            `json:"receipt_pubkey"`
+	Announcer        string            `json:"announcer"`
+	Group            string            `json:"group"`
+	Submitter        string            `json:"submitter"`
+	TemplateID       string            `json:"template_id"`
+	TokenDigest      string            `json:"token_digest"`
+	ReceivedAt       uint64            `json:"received_at"`
+	Chains           []ChainResultJSON `json:"chains"`
+	JournalSeq       uint64            `json:"journal_seq"`
+	TemplateDigest   string            `json:"template_digest"`
+	SubmissionDigest string            `json:"submission_digest"`
+	Sig              string            `json:"sig"`
+	Unknown          string            `json:"unknown,omitempty"` // unknown fields' wire bytes, appended to the body
 }
 
 // ReceiptToJSON converts a receipt.
@@ -289,7 +290,7 @@ func ReceiptToJSON(r *snp07v1.SubmitReceipt) ReceiptJSON {
 	j := ReceiptJSON{InstanceID: b.GetInstanceId(), ReceiptPubkey: hx(b.GetReceiptPubkey()), Announcer: hx(b.GetAnnouncer()),
 		Group: b.GetGroup(), Submitter: hx(b.GetSubmitter()), TemplateID: hx(b.GetTemplateId()),
 		TokenDigest: hx(b.GetTokenDigest()), ReceivedAt: b.GetReceivedAt(), JournalSeq: b.GetJournalSeq(),
-		TemplateDigest: hx(b.GetTemplateDigest()), Sig: hx(r.GetSig()), Chains: []ChainResultJSON{}, Unknown: hx(b.ProtoReflect().GetUnknown())}
+		TemplateDigest: hx(b.GetTemplateDigest()), SubmissionDigest: hx(b.GetSubmissionDigest()), Sig: hx(r.GetSig()), Chains: []ChainResultJSON{}, Unknown: hx(b.ProtoReflect().GetUnknown())}
 	for _, c := range b.GetChains() {
 		j.Chains = append(j.Chains, ChainResultJSON{Chain: c.GetChain(), Block: hx(c.GetBlock()), Height: c.GetHeight(),
 			State: int32(c.GetState()), Reason: c.GetReason(), Delivered: c.GetDelivered(), TipHeight: c.GetTipHeight(),
@@ -302,7 +303,8 @@ func ReceiptToJSON(r *snp07v1.SubmitReceipt) ReceiptJSON {
 func ReceiptFromJSON(j ReceiptJSON) *snp07v1.SubmitReceipt {
 	b := &snp07v1.ReceiptBody{InstanceId: j.InstanceID, ReceiptPubkey: MustHex(j.ReceiptPubkey), Announcer: MustHex(j.Announcer),
 		Group: j.Group, Submitter: MustHex(j.Submitter), TemplateId: MustHex(j.TemplateID), TokenDigest: MustHex(j.TokenDigest),
-		ReceivedAt: j.ReceivedAt, JournalSeq: j.JournalSeq, TemplateDigest: MustHex(j.TemplateDigest)}
+		ReceivedAt: j.ReceivedAt, JournalSeq: j.JournalSeq, TemplateDigest: MustHex(j.TemplateDigest),
+		SubmissionDigest: MustHex(j.SubmissionDigest)}
 	for _, c := range j.Chains {
 		cr := &snp07v1.ChainResult{Chain: c.Chain, Block: MustHex(c.Block), Height: c.Height,
 			State: snp07v1.State(c.State), Reason: c.Reason, Delivered: c.Delivered, TipHeight: c.TipHeight}

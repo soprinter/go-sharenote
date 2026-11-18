@@ -18,48 +18,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// errNames names every error a vector expects, by a stable string an SDK in any language reports.
-var errNames = []struct {
-	name string
-	err  error
-}{
-	{"id", snp07.ErrID}, {"token", snp07.ErrToken}, {"prev-block", snp07.ErrPrevBlock},
-	{"branch-hash", snp07.ErrBranchHash}, {"branch-length", snp07.ErrBranchLength},
-	{"extranonce-size", snp07.ErrExtranonce}, {"aux-header", snp07.ErrAuxHeader}, {"no-tree", snp07.ErrNoTree},
-	{"chain-name", snp07.ErrChainName}, {"aux-duplicate", snp07.ErrAuxDuplicate},
-	{"unknown-case", snp07.ErrUnknownCase}, {"unknown-base", snp07.ErrUnknownBase},
-	{"unknown-ref", snp07.ErrUnknownRef}, {"first-not-full", snp07.ErrFirstNotFull},
-	{"delta-chain", snp07.ErrDeltaChain},
-	{"no-target", snp07.ErrNoTarget}, {"coinbase", snp07.ErrCoinbase}, {"commit-place", snp07.ErrCommitPlace},
-	{"extranonce-place", snp07.ErrExtranonceIn}, {"marker", snp07.ErrMarker}, {"marker-edge", snp07.ErrMarkerEdge},
-	{"tree-size", snp07.ErrTreeSize}, {"slot", snp07.ErrSlot}, {"aux-slot", snp07.ErrAuxSlot},
-	{"aux-branch", snp07.ErrAuxBranch}, {"version", snp07.ErrVersion}, {"parent-chain", snp07.ErrParentChain},
-	{"aux-chain", snp07.ErrAuxChain}, {"fee-terms", snp07.ErrFeeTerms}, {"no-payout", snp07.ErrNoPayout},
-	{"value", snp07.ErrValue}, {"no-outputs", snp07.ErrNoOutputs}, {"payee", snp07.ErrPayee}, {"fee", snp07.ErrFee},
-	{"fee-script", snp07.ErrFeeScript}, {"extra-output", snp07.ErrExtraOutput}, {"aux-scheme", snp07.ErrAuxScheme},
-	{"aux-merkle", snp07.ErrAuxMerkle}, {"mask", snp07.ErrMask}, {"stale", snp07.ErrStale},
-	{"height", snp07.ErrHeight}, {"under-claimed", snp07.ErrUnderClaimed}, {"zero-output", snp07.ErrZeroOutput},
-	{"script-sig", snp07.ErrScriptSig}, {"coinbase-shape", snp07.ErrCoinbaseShape}, {"height-push", snp07.ErrHeightPush}, {"too-many", snp07.ErrTooMany}, {"stream-chains", snp07.ErrStreamChains},
-	{"receipt-shape", snp07.ErrReceiptShape}, {"receipt-sig", snp07.ErrReceiptSig},
-	{"receipt-key", snp07.ErrReceiptKey}, {"receipt-other", snp07.ErrReceiptOther},
-	{"receipt-time", snp07.ErrReceiptTime}, {"receipt-version", snp07.ErrReceiptVersion},
-	{"false-refusal", snp07.ErrFalseRefusal}, {"features", snp07.ErrFeatures},
-	{"adjust-body", snp07.ErrAdjustBody}, {"adjust-event", snp07.ErrAdjustEvent},
-	{"adjust-signer", snp07.ErrAdjustSigner}, {"access-zap", snp07.ErrAccessZap},
-	{"unmappable", snp07.ErrUnmappable}, {"overflow", snp07.ErrOverflow}, {"duplicate", snp07.ErrDuplicate},
-	{"payment-horizon", snp07.ErrPaymentHorizon}, {"received", snp07.ErrReceived}, {"report", snp07.ErrReport},
-	{"group", types.ErrGroupAlgorithm},
-}
-
-// ErrName is err's vector name; "" for nil; "other" for an error the table lacks.
+// ErrName is err's vector name — its stable code (snp07.ErrorCode); "" for nil; "other" for an error snp07 did not
+// return.
 func ErrName(err error) string {
 	if err == nil {
 		return ""
 	}
-	for _, e := range errNames {
-		if errors.Is(err, e.err) {
-			return e.name
-		}
+	if c := snp07.ErrorCode(err); c != "" {
+		return c
 	}
 	return "other"
 }
@@ -541,16 +507,17 @@ func evalBlockCheck(raw json.RawMessage) (any, error) {
 // SubmittedJSON is what a client sent and its own check of it (OwnCheck): times in unix ms on the NSP's clock;
 // refusal "" when its own check refuses nothing.
 type SubmittedJSON struct {
-	Submitter      string           `json:"submitter"`
-	Announcer      string           `json:"announcer"`
-	Group          string           `json:"group"`
-	TemplateID     string           `json:"template_id"`
-	TemplateDigest string           `json:"template_digest"`
-	Token          string           `json:"token"`
-	Blocks         []SubmittedBlock `json:"blocks"`
-	Refusal        string           `json:"refusal"`
-	SentAt         uint64           `json:"sent_at"`
-	AnsweredAt     uint64           `json:"answered_at"`
+	Submitter        string           `json:"submitter"`
+	Announcer        string           `json:"announcer"`
+	Group            string           `json:"group"`
+	TemplateID       string           `json:"template_id"`
+	TemplateDigest   string           `json:"template_digest"`
+	SubmissionDigest string           `json:"submission_digest"`
+	Token            string           `json:"token"`
+	Blocks           []SubmittedBlock `json:"blocks"`
+	Refusal          string           `json:"refusal"`
+	SentAt           uint64           `json:"sent_at"`
+	AnsweredAt       uint64           `json:"answered_at"`
 }
 
 // SubmittedBlock is one chain the header clears, with its height and its reason under the client's own check.
@@ -580,6 +547,7 @@ func evalReceipt(raw json.RawMessage) (any, error) {
 	copy(s.Submitter[:], MustHex(in.Submitted.Submitter))
 	copy(s.Announcer[:], MustHex(in.Submitted.Announcer))
 	copy(s.TemplateDigest[:], MustHex(in.Submitted.TemplateDigest))
+	copy(s.SubmissionDigest[:], MustHex(in.Submitted.SubmissionDigest))
 	for _, b := range in.Submitted.Blocks {
 		c := snp07.ChainBlock{Chain: types.ChainID(b.Chain), Height: b.Height, Reason: b.Reason}
 		copy(c.Block[:], MustHex(b.Block))
@@ -608,16 +576,20 @@ func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion) (obj,
 		return nil, nil, err
 	}
 	r, err := snp07.VerifyBlockReport(&ev, versions, types.Default())
-	o := obj{"valid": err == nil, "claim_backed": !errors.Is(err, snp07.ErrReportClaim), "claims": nil,
-		"receipt_digest": nil, "author_is_submitter": nil, "unknown_version": errors.Is(err, snp07.ErrReceiptVersion)}
+	o := obj{"valid": err == nil, "why": nullable(ErrName(err)), "claim_backed": !errors.Is(err, snp07.ErrReportClaim), "claims": nil,
+		"unknown_claims": nil, "receipt_digest": nil, "author_is_submitter": nil,
+		"unknown_version": errors.Is(err, snp07.ErrReceiptVersion) || errors.Is(err, snp07.ErrClaimVersion)}
 	if err != nil {
 		return o, nil, nil
 	}
-	cl := []any{}
+	cl, uc := []any{}, []any{}
 	for _, c := range r.Claims {
 		cl = append(cl, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim})
 	}
-	o["claims"], o["receipt_digest"], o["author_is_submitter"] = cl, hx(r.ReceiptDigest[:]), r.AuthorIsSubmitter
+	for _, c := range r.Unknown {
+		uc = append(uc, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim})
+	}
+	o["claims"], o["unknown_claims"], o["receipt_digest"], o["author_is_submitter"] = cl, uc, hx(r.ReceiptDigest[:]), r.AuthorIsSubmitter
 	return o, &r, nil
 }
 

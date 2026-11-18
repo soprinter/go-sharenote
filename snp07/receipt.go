@@ -42,7 +42,8 @@ var (
 const ReceiptSlack = 2000
 
 // ReceiptBytes returns a receipt body's canonical encoding: the domain tag, then each field in number order —
-// strings and template_id as u16 length + bytes, keys and digests (template_digest included) as 32 bytes, integers
+// strings and template_id as u16 length + bytes, keys and digests (template_digest and submission_digest included)
+// as 32 bytes, integers
 // as big-endian u64, chains as a u16 count then each chain, sorted by its chain bytes (SNP-07 §Receipts). A body
 // without one (a field of the wrong size or too long, a chain twice) gives ErrReceiptShape.
 //
@@ -110,6 +111,7 @@ func ReceiptBytes(b *snp07v1.ReceiptBody) ([]byte, error) {
 	}
 	out = binary.BigEndian.AppendUint64(out, b.GetJournalSeq())
 	fixed(b.GetTemplateDigest())
+	fixed(b.GetSubmissionDigest())
 	if err != nil {
 		return nil, err
 	}
@@ -238,22 +240,26 @@ func VerifyReceipt(r *snp07v1.SubmitReceipt, versions []AnnouncedVersion) error 
 // of the version the submission names) and the group, the template id, its digest (TemplateDigest) and token, and
 // the client's own run of the NSP's check on it (OwnCheck) — every chain the header clears with its block hash,
 // height and reason, and the refusal code it gives ("" none) — and when it sent the call and got the answer, unix ms
-// on the NSP's clock (local time + the endpoint's clock offset, SNP-07 §Auth).
+// on the NSP's clock (local time + the endpoint's clock offset, SNP-07 §Auth). SubmissionDigest is SHA-256 of the
+// bytes the client sent (SubmissionDigestOf; SubmissionDigest for a client that sends the deterministic encoding):
+// the client keeps those bytes, a block report's false-refusal claim carries them.
 type Submitted struct {
-	Submitter      [32]byte
-	Announcer      [32]byte
-	Group          string
-	TemplateID     []byte
-	TemplateDigest [32]byte
-	Token          []byte
-	Blocks         []ChainBlock
-	Refusal        string
-	SentAt         uint64
-	AnsweredAt     uint64
+	Submitter        [32]byte
+	Announcer        [32]byte
+	Group            string
+	TemplateID       []byte
+	TemplateDigest   [32]byte
+	SubmissionDigest [32]byte
+	Token            []byte
+	Blocks           []ChainBlock
+	Refusal          string
+	SentAt           uint64
+	AnsweredAt       uint64
 }
 
 // ReceiptNames checks that a receipt counts for a submission (SNP-07 §Receipts): its submitter is the client key
-// that sent it, announcer and group are the submission's, template_id, template_digest and token_digest match it,
+// that sent it, announcer and group are the submission's, template_id, template_digest, token_digest and
+// submission_digest match it,
 // its chains are exactly the chains the header clears, each with its block hash and the template's height for that
 // chain, a tip_height of at least that height − 1, and received_at lies in [SentAt − 2 s, AnsweredAt + 2 s]. A
 // receipt for another submission counts as missing (ErrReceiptOther, ErrReceiptTime).
@@ -267,7 +273,7 @@ func ReceiptNames(r *snp07v1.SubmitReceipt, s *Submitted) error {
 	td := sha256.Sum256(s.Token)
 	if !bytes.Equal(b.GetSubmitter(), s.Submitter[:]) || !bytes.Equal(b.GetAnnouncer(), s.Announcer[:]) ||
 		b.GetGroup() != s.Group || !bytes.Equal(b.GetTemplateId(), s.TemplateID) ||
-		!bytes.Equal(b.GetTemplateDigest(), s.TemplateDigest[:]) ||
+		!bytes.Equal(b.GetTemplateDigest(), s.TemplateDigest[:]) || !bytes.Equal(b.GetSubmissionDigest(), s.SubmissionDigest[:]) ||
 		!bytes.Equal(b.GetTokenDigest(), td[:]) || len(b.GetChains()) != len(s.Blocks) {
 		return ErrReceiptOther
 	}

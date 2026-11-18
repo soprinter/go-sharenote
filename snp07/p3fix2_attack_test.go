@@ -164,8 +164,12 @@ func submittedFor(t testing.TB, f *snp07test.Fixture, m *snp07v1.BlockSubmission
 	if err != nil {
 		t.Fatal(err)
 	}
+	sd, err := snp07.SubmissionDigest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &snp07.Submitted{Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
-		Group: snp07test.Group, TemplateID: f.Template.ID, TemplateDigest: td, Token: f.Template.Token, Blocks: blocks,
+		Group: snp07test.Group, TemplateID: f.Template.ID, TemplateDigest: td, SubmissionDigest: sd, Token: f.Template.Token, Blocks: blocks,
 		Refusal: refusal, SentAt: snp07test.SentAt, AnsweredAt: snp07test.AnsweredAt}
 }
 
@@ -258,9 +262,10 @@ func signedReport(t testing.TB, rep *snp07v1.BlockReport, claims map[types.Chain
 	return ev
 }
 
-// TestFalseRefusalReport: a false-refusal claim is valid only over a refused chain the report disproves — the
-// template hashing to the signed template_digest and step 4 passing on it, or the aux chain's AuxPoW — never with a
-// forged template, a missing coinbase or a refusal the evidence reproduces (P3F2-4).
+// TestFalseRefusalReport: a false-refusal claim is valid only over a refused chain the report disproves on the bytes
+// the receipt binds — the template hashing to template_digest, the submission to submission_digest, and the NSP's
+// check re-run on them passing — never with a forged template or submission, a missing one, or a refusal the
+// evidence reproduces (P3F2-4, P3F3-1).
 func TestFalseRefusalReport(t *testing.T) {
 	r, keys, _, f, b := receiptSetup(t)
 	aux := []*snp07v1.ChainHeader{reportFor(t, f, b)}
@@ -270,22 +275,20 @@ func TestFalseRefusalReport(t *testing.T) {
 			c.State, c.Reason, c.Delivered = snp07v1.State_STATE_REJECTED, snp07.CodeCoinbaseMismatch, false
 		}
 	})
-	tp := snp07.TemplateParentOf(f.Template)
+	ct := snp07.CheckedTemplateOf(f.Template)
+	sub := subBytes(t, b.Submission)
 	claim := map[types.ChainID]string{snp07test.Parent: snp07.ClaimFalseRefusal}
-	ok := &snp07v1.BlockReport{Receipt: refused, Parent: parent, Aux: aux, Template: tp, Coinbase: b.Coinbase}
+	ok := &snp07v1.BlockReport{Receipt: refused, Parent: parent, Aux: aux, Template: ct, Submission: sub}
 	if _, err := snp07.VerifyBlockReport(signedReport(t, ok, claim, nil), keys, f.Registry); err != nil {
 		t.Fatal(err)
 	}
-	// Every single-byte change of the template part breaks the digest.
-	raw, _ := proto.Marshal(tp)
+	// Every single-byte change of the checked template — its aux part included — breaks the digest.
+	raw, _ := proto.Marshal(ct)
 	for i := range raw {
-		var x snp07v1.TemplateParent
+		var x snp07v1.CheckedTemplate
 		mut := bytes.Clone(raw)
 		mut[i] ^= 0x01
-		if proto.Unmarshal(mut, &x) != nil {
-			continue
-		}
-		if proto.Equal(&x, tp) {
+		if proto.Unmarshal(mut, &x) != nil || proto.Equal(&x, ct) {
 			continue
 		}
 		rep := proto.Clone(ok).(*snp07v1.BlockReport)
@@ -294,11 +297,19 @@ func TestFalseRefusalReport(t *testing.T) {
 			t.Fatalf("template byte %d changed: %v", i, err)
 		}
 	}
+	// Every single-byte change of the submission breaks its digest.
+	for i := range sub {
+		rep := proto.Clone(ok).(*snp07v1.BlockReport)
+		rep.Submission = bytes.Clone(sub)
+		rep.Submission[i] ^= 0x01
+		if _, err := snp07.VerifyBlockReport(signedReport(t, rep, claim, nil), keys, f.Registry); !errors.Is(err, snp07.ErrReportClaim) {
+			t.Fatalf("submission byte %d changed: %v", i, err)
+		}
+	}
 	for name, rep := range map[string]*snp07v1.BlockReport{
-		"no coinbase":      {Receipt: refused, Parent: parent, Aux: aux, Template: tp},
-		"no template":      {Receipt: refused, Parent: parent, Aux: aux, Coinbase: b.Coinbase},
-		"another coinbase": {Receipt: refused, Parent: parent, Aux: aux, Template: tp, Coinbase: append(bytes.Clone(b.Coinbase[:len(b.Coinbase)-1]), 1)},
-		"not refused":      {Receipt: r, Parent: parent, Aux: aux, Template: tp, Coinbase: b.Coinbase},
+		"no submission": {Receipt: refused, Parent: parent, Aux: aux, Template: ct},
+		"no template":   {Receipt: refused, Parent: parent, Aux: aux, Submission: sub},
+		"not refused":   {Receipt: r, Parent: parent, Aux: aux, Template: ct, Submission: sub},
 	} {
 		if _, err := snp07.VerifyBlockReport(signedReport(t, rep, claim, nil), keys, f.Registry); !errors.Is(err, snp07.ErrReportClaim) {
 			t.Errorf("%s: %v", name, err)
@@ -319,6 +330,15 @@ func TestFalseRefusalReport(t *testing.T) {
 		map[types.ChainID]string{snp07test.Parent: snp07.ClaimWithheld}, nil), keys, f.Registry); err != nil {
 		t.Fatal("withheld on a pending, undelivered block:", err)
 	}
+}
+
+func subBytes(t testing.TB, m *snp07v1.BlockSubmission) []byte {
+	t.Helper()
+	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 // TestReportCountedByBlock: one block counts once against its NSP whatever the receipts it earned by resubmission

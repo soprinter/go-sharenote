@@ -11,7 +11,8 @@ import (
 // DecodeReportContent reads a block report's content (SNP-07 §Block report) the one way every SDK reads it: SNP-01
 // §Reading JSON (strict JSON, each key once and compared exactly, nesting at most 64, every number an integer
 // literal) and SNP-03 §Encoding's protojson form (proto field names only, integers canonical, bytes canonical standard
-// base64, enums by name or number). A key or enum value the BlockReport descriptor lacks is ignored — except inside
+// base64, enums by name only). A key or enum value the BlockReport descriptor lacks is ignored — in template too,
+// where it is dropped before the template digest (P3R3-EXT-03) — except inside
 // receipt, whose subtree is signed: a receipt whose tag this reader does not know is ErrReceiptVersion (a newer
 // version: its fields are not this reader's to judge); under a known tag an unknown inside the receipt (a lowerCamel
 // spelling of a receipt field included) makes the content invalid, so no unsigned value rides beside a valid signature.
