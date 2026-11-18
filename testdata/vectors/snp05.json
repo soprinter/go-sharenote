@@ -434,6 +434,66 @@
    "kind": "zap_request"
   },
   {
+   "case": "zap request: a relay at an IPv4 shorthand (0x7f.1)",
+   "event": {
+    "id": "93760e4baabbee726fa24b0d7e089d6d030d09046a0f279b17a2618d6f885a8e",
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1700000000,
+    "kind": 9734,
+    "tags": [
+     [
+      "p",
+      "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5"
+     ],
+     [
+      "amount",
+      "21000"
+     ],
+     [
+      "relays",
+      "wss://0x7f.1"
+     ]
+    ],
+    "content": "",
+    "sig": "2b973fdee0360d3f5291505c810c78df9eab275bad86f1e531f526c22f038ed5c11c77ea66bdabb78242205aec88b63f7e7e37a26767bf996081cd2cd9534b85"
+   },
+   "expect": {
+    "error": "relays tag missing or out of bounds",
+    "valid": false
+   },
+   "kind": "zap_request"
+  },
+  {
+   "case": "zap request: a relay at a dotted quad",
+   "event": {
+    "id": "ede68713c33d153d86a4748cd1dc38cda34810f91dead4250b11784ab72d1cdb",
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1700000000,
+    "kind": 9734,
+    "tags": [
+     [
+      "p",
+      "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5"
+     ],
+     [
+      "amount",
+      "21000"
+     ],
+     [
+      "relays",
+      "wss://192.0.2.1"
+     ]
+    ],
+    "content": "",
+    "sig": "1225c99ea7dee643f349b90b0f71d61e0b1a42fc3c43c519a256e72f818535869956a24c24bb7318e11e16a14d42bacfba6db49d163a649cd7463938ae798d20"
+   },
+   "expect": {
+    "error": null,
+    "valid": true
+   },
+   "kind": "zap_request"
+  },
+  {
    "case": "invoice: every check holds",
    "expect": {
     "error": null,

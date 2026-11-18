@@ -617,9 +617,16 @@ func snp03File() *file {
 	pay := func(d string, tags ...[]string) nip01.Event {
 		return sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: append([][]string{{"d", d}}, tags...)}, aliceSK)
 	}
+	// P3F6-2 (P3R6-ATT-02): an LNURL's host follows the Lightning address's rule — a DNS name, never an IP literal
+	// or a single label — so no payer's lookup is aimed at an address written as an internal one. P3R6-PAR-04: an
+	// LNURL's data is ASCII. P3R6-COR-08: a Lightning address is at most 320 bytes.
+	long := strings.Repeat("a", 320-len("@ln.example")+1) + "@ln.example"
 	for _, d := range []string{"alice@127.0.0.1", "alice@0x7f.1", "alice@1.2.3", "alice@4294967295", "alice@[::1]", "alice@localhost",
 		"alice@example.123", "alice@-a.com", "@example.com", "a b@example.com", "a@b@example.com", "alice@EXAMPLE.com", "Alice@example.com",
-		"alice@169.254.169.254", "https://ln.example/lnurlp/alice", "lightning:alice@ln.example"} {
+		"alice@169.254.169.254", "https://ln.example/lnurlp/alice", "lightning:alice@ln.example", long,
+		lnurlOf("https://192.0.2.1/lnurlp/alice"), lnurlOf("https://127.0.0.1/p"), lnurlOf("https://localhost/p"), lnurlOf("https://[::1]/p"),
+		lnurlOf("https://[::]/p"), lnurlOf("https://169.254.169.254/latest"), lnurlOf("https://10.0.0.1:8080/a"), lnurlOf("https://a.0x/p"),
+		strings.ToUpper(lnbech32.Encode("lnurl", []byte("https://a.example/\xc3\xa9"))), strings.ToUpper(lnbech32.Encode("lnurl", []byte("https://a.example/\xff")))} {
 		f.add("pay: the lightning destination "+d+": invalid", "pay", obj{"event": pay("lightning", []string{"pay", "lightning", d})},
 			obj{"valid": false, "lightning": nil})
 	}
@@ -645,19 +652,59 @@ func snp03File() *file {
 		// not valid, so no payer's LNURL lookup reaches a host another reader reads apart.
 		{"an LNURL (LUD-01's example)", pay("lightning", []string{"pay", "lightning", lud01}), true, lud01},
 		{"an LNURL in lower case", pay("lightning", []string{"pay", "lightning", strings.ToLower(lud01)}), true, strings.ToLower(lud01)},
-		{"an LNURL to a dotted quad", pay("lightning", []string{"pay", "lightning", lnurlOf("https://192.0.2.1/lnurlp/alice")}), true, lnurlOf("https://192.0.2.1/lnurlp/alice")},
+		{"an LNURL with a port", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example:8443/lnurlp/alice")}), true, lnurlOf("https://ln.example:8443/lnurlp/alice")},
 		{"an LNURL to 0x7f.1: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://0x7f.1/lnurlp/alice")}), false, nil},
 		{"an LNURL to http: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("http://ln.example/lnurlp/alice")}), false, nil},
 		{"an LNURL with user info: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://u@ln.example/p")}), false, nil},
 		{"an LNURL with a fragment: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p#x")}), false, nil},
 		{"an LNURL carrying secret=: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p?secret=00")}), false, nil},
+		// P3R6-ATT-04: secret= is found once %HH escapes are decoded (repeatedly), as a server decodes them.
+		{"an LNURL carrying %73ecret=: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/?%73ecret=1")}), false, nil},
+		{"an LNURL carrying secret%3D: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p?secret%3D1")}), false, nil},
+		{"an LNURL carrying %2573ecret=: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p?%2573ecret=1")}), false, nil},
+		{"an LNURL with another escape", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p?%41=1")}), true, lnurlOf("https://ln.example/p?%41=1")},
+		// P3R6-COR-09: secret= anywhere, in any case — a path segment too.
+		{"an LNURL with secret= in its path: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/SECRET=x")}), false, nil},
 		{"an LNURL in mixed case: invalid", pay("lightning", []string{"pay", "lightning", "LNURL1" + strings.ToLower(lud01[6:])}), false, nil},
 		{"an LNURL with a wrong checksum: invalid", pay("lightning", []string{"pay", "lightning", lud01[:len(lud01)-1] + "T"}), false, nil},
 		{"a bech32 string of another hrp: invalid", pay("lightning", []string{"pay", "lightning", lnbech32.Encode("lnbc", []byte("https://ln.example/p"))}), false, nil},
 		{"a relay at a dotted quad", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}, []string{"relay", "wss://192.0.2.1"}), true, "alice@ln.example"},
+		// P3R6-PAR-05: a last label of 0x alone is numeric too.
+		{"a relay at a.0x: invalid", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}, []string{"relay", "wss://a.0x"}), false, nil},
+		// P3F6-2 (P3R6-EXT-03): lightning is closed to the two forms; a new destination form comes under a new method
+		// name, which a v1 payer skips — the announcement stays valid and pays the Lightning address.
+		{"a bolt12 offer under its own method, then a Lightning address", pay("lightning", []string{"pay", "bolt12", "lno1qcp4256ypq"},
+			[]string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
+		{"a bolt12 offer under lightning: invalid", pay("lightning", []string{"pay", "lightning", "lno1qcp4256ypq"},
+			[]string{"pay", "lightning", "alice@ln.example"}), false, nil},
+		{"an LUD-17 lnurlp:// URL under lightning: invalid", pay("lightning", []string{"pay", "lightning", "lnurlp://ln.example/p"}), false, nil},
+		// P3R6-PAR-06: a method is compared byte for byte: LIGHTNING is another method, skipped, its destination never
+		// checked or resolved.
+		{"LIGHTNING in upper case is another method: skipped", pay("lightning", []string{"pay", "LIGHTNING", "alice@127.0.0.1"}), true, nil},
+		{"Lightning is another method: skipped", pay("lightning", []string{"pay", "Lightning", "alice@ln.example"}), true, nil},
 		{"a relay at an IPv4 shorthand: invalid", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}, []string{"relay", "wss://0x7f.1"}), false, nil},
 	} {
 		f.add("pay: "+c.name, "pay", obj{"event": c.ev}, obj{"valid": c.valid, "lightning": c.ln})
+	}
+	// P3R6-COR-08: the longest Lightning address, 320 bytes.
+	at320 := strings.Repeat("a", 320-len("@ln.example")) + "@ln.example"
+	f.add("pay: a Lightning address of 320 bytes", "pay", obj{"event": pay("lightning", []string{"pay", "lightning", at320})}, obj{"valid": true, "lightning": at320})
+	// P3F6-2 (P3R6-ATT-02): the addresses a payer dials (snp03.PublicAddr), as the resolver gives them: never an
+	// internal one, in any IPv6 spelling of it.
+	for _, c := range []struct {
+		ip     string
+		public bool
+	}{
+		{"127.0.0.1", false}, {"::1", false}, {"0.0.0.0", false}, {"::", false}, {"10.0.0.1", false}, {"172.16.0.1", false},
+		{"192.168.1.1", false}, {"169.254.169.254", false}, {"fe80::1", false}, {"fc00::1", false}, {"fd12:3456::1", false},
+		{"100.64.0.1", false}, {"224.0.0.1", false}, {"ff02::1", false}, {"255.255.255.255", false}, {"240.0.0.1", false},
+		{"0.1.2.3", false}, {"192.0.0.8", false}, {"198.18.0.1", false}, {"::ffff:127.0.0.1", false}, {"::127.0.0.1", false},
+		{"64:ff9b::7f00:1", false}, {"64:ff9b:1::1", false}, {"2002:7f00:1::", false}, {"2001:0:4136:e378:8000:63bf:3fff:fdd2", false},
+		{"fec0::1", false},
+		{"1.1.1.1", true}, {"93.184.216.34", true}, {"100.63.255.255", true}, {"100.128.0.0", true}, {"172.32.0.0", true},
+		{"192.0.2.1", true}, {"2606:4700:4700::1111", true}, {"::ffff:8.8.8.8", true}, {"64:ff9b::808:808", true},
+	} {
+		f.add("public address: "+c.ip, "public_addr", obj{"ip": c.ip}, obj{"public": c.public})
 	}
 	return f
 }
@@ -994,6 +1041,17 @@ func snp05File() *file {
 		{"two p tags", zapReq([][]string{{"p", pub(carolSK)}}, "", "21000"), false, snp05.ErrZapPayee.Reason},
 		{"created_at 2^53", func() nip01.Event { e := zr; e.CreatedAt = 1 << 53; return sign(e, aliceSK) }(), false, snp05.ErrZapCreatedAt.Reason},
 		{"created_at 2^53 - 1", func() nip01.Event { e := zr; e.CreatedAt = 1<<53 - 1; return sign(e, aliceSK) }(), true, nil},
+		// P3R6-PAR-02 (P3F4-11): a zap request's relays follow the host rule too.
+		{"a relay at an IPv4 shorthand (0x7f.1)", func() nip01.Event {
+			e := zr
+			e.Tags = [][]string{{"p", pub(bobSK)}, {"amount", "21000"}, {"relays", "wss://0x7f.1"}}
+			return sign(e, aliceSK)
+		}(), false, snp05.ErrZapRelaysTag.Reason},
+		{"a relay at a dotted quad", func() nip01.Event {
+			e := zr
+			e.Tags = [][]string{{"p", pub(bobSK)}, {"amount", "21000"}, {"relays", "wss://192.0.2.1"}}
+			return sign(e, aliceSK)
+		}(), true, nil},
 	} {
 		f.add("zap request: "+c.name, "zap_request", obj{"event": c.ev}, obj{"valid": c.valid, "error": c.reason})
 	}

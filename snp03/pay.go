@@ -148,7 +148,9 @@ func Filter(identity, chain string) nip01.SubscriptionFilter {
 
 // ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
 // pay tags (["pay", <method>, <destination>]; v1 has lightning — a Lightning address or LNURL under
-// IsLightningDestination (P3F5-10), never a destination carrying a secret such as a wallet connection —; a tag of another method is kept and skipped by payers, so an
+// IsLightningDestination (P3F5-10, P3F6-2), never a destination carrying a secret such as a wallet connection; the
+// method compared byte for byte, so "LIGHTNING" is another method; a new destination form such as a BOLT12 offer
+// comes under a new method name, never under lightning —; a tag of another method is kept and skipped by payers, so an
 // announcement without a lightning destination is valid and pays nothing), at most one min (decimal amount and a
 // unit), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
 func ParsePay(ev *nip01.Event) (Pay, error) {
@@ -196,11 +198,52 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 	return p, nil
 }
 
-// isSecret reports a destination that carries a secret, in any form: a Nostr Wallet Connect URI (in any case), or a
-// secret= parameter anywhere in it.
+// isSecret reports a destination that carries a secret, in any form (SNP-03 §Pay): one starting with a Nostr Wallet
+// Connect URI scheme, or containing secret= anywhere, in any case — also once its %HH escapes are decoded
+// (P3R6-ATT-04: a server decodes %73ecret= as secret=).
 func isSecret(dest string) bool {
-	l := strings.ToLower(dest)
-	return strings.HasPrefix(l, "nostr+walletconnect:") || strings.Contains(l, "secret=")
+	for _, d := range []string{dest, percentDecoded(dest)} {
+		l := strings.ToLower(d)
+		if strings.HasPrefix(l, "nostr+walletconnect:") || strings.Contains(l, "secret=") {
+			return true
+		}
+	}
+	return false
+}
+
+// percentDecoded replaces every %HH escape of s by its byte, repeatedly until none is left (a double escape such as
+// %2573 decodes to s as well); anything else is kept.
+func percentDecoded(s string) string {
+	for strings.IndexByte(s, '%') >= 0 {
+		var b strings.Builder
+		changed := false
+		for i := 0; i < len(s); i++ {
+			if s[i] == '%' && i+2 < len(s) && unhex(s[i+1]) >= 0 && unhex(s[i+2]) >= 0 {
+				b.WriteByte(byte(unhex(s[i+1])<<4 | unhex(s[i+2])))
+				i += 2
+				changed = true
+				continue
+			}
+			b.WriteByte(s[i])
+		}
+		if !changed {
+			break
+		}
+		s = b.String()
+	}
+	return s
+}
+
+func unhex(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
 }
 
 func formatUint(v uint64) string { return strconv.FormatUint(v, 10) }

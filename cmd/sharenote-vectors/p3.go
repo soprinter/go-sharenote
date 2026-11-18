@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/netip"
 	"sort"
 	"strconv"
 
@@ -106,6 +107,7 @@ type p3Case struct {
 	Payee        string          `json:"payee"`
 	NotFinal     []uint64        `json:"not_final"`
 	Guest        string          `json:"guest"`
+	IP           string          `json:"ip"`
 	LnOwed       [][]any         `json:"ln_owed"`
 	Issuer       string          `json:"issuer"`
 	Price        string          `json:"price"`
@@ -340,6 +342,12 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return obj{"valid": true, "zap": z.Address}, nil
 		}
 		return obj{"valid": true, "zap": nil}, nil
+	case "public_addr":
+		ip, err := netip.ParseAddr(c.IP)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"public": snp03.PublicAddr(ip)}, nil
 	case "pay":
 		p, err := snp03.ParsePay(c.Event)
 		if err != nil {

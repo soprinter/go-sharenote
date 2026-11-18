@@ -519,6 +519,26 @@ func legacySNP06(f *file) {
 	for _, c := range v.Decisions {
 		f.add("order: "+c.Case, "order_decision", obj{"rumor": c.Rumor, "announcements": anns, "now": c.Now},
 			obj{"action": c.Expect["action"], "reason": c.Expect["reason"]})
+		if c.Case != "a relay not wss: invalid-relays" {
+			continue
+		}
+		// P3R6-PAR-02 (P3F4-11): an order's relays follow the host rule: a shorthand or upper-case host is refused
+		// invalid-relays like a URL that is not wss.
+		for _, r := range []string{"wss://0x7f.1", "wss://R.example"} {
+			ev := c.Rumor
+			ev.Tags = nil
+			for _, t := range c.Rumor.Tags {
+				if len(t) == 2 && t[0] == "relay" && t[1] == "https://r.example" {
+					t = []string{"relay", r}
+				}
+				ev.Tags = append(ev.Tags, append([]string{}, t...))
+			}
+			id, err := ev.HashID()
+			must(err)
+			ev.ID = hex.EncodeToString(id)
+			f.add("order: a relay at "+r+": invalid-relays", "order_decision", obj{"rumor": ev, "announcements": anns, "now": c.Now},
+				obj{"action": c.Expect["action"], "reason": c.Expect["reason"]})
+		}
 	}
 	for _, c := range v.Quotes {
 		if c.Expect.Reason != nil && *c.Expect.Reason == "invoice" {

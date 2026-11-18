@@ -200,26 +200,47 @@ func IsLightningAddress(s string) bool {
 const MaxLNURL = 2048
 
 // DecodeLNURL reads a LUD-01 LNURL: bech32 (not mixed case, a valid bech32 checksum, at most MaxLNURL characters) with
-// the human-readable part "lnurl", whose data is the URL's bytes. ok is false for anything else.
+// the human-readable part "lnurl", whose data is the URL's bytes, all ASCII (P3R6-PAR-04: a byte past 0x7F is no URL
+// any reader takes alike). ok is false for anything else.
 func DecodeLNURL(s string) (string, bool) {
 	hrp, data, ok := bech32.Decode(s, MaxLNURL)
 	if !ok || hrp != "lnurl" {
 		return "", false
 	}
+	for _, c := range data {
+		if c >= 0x80 {
+			return "", false
+		}
+	}
 	return string(data), true
 }
 
-// IsLightningDestination reports whether s is a Pay announcement's lightning destination (SNP-03 §Pay, P3F5-10): a
-// Lightning address (IsLightningAddress: its domain a DNS name, never an IP address), or an LNURL (DecodeLNURL) whose
-// URL is "https://", a host[:port] under §NSP's host rule (no IPv4 shorthand), then nothing, a path, or a path and a
-// query — no user info, fragment, whitespace or non-ASCII character. So a payer's LNURL lookup never resolves a host
-// another reader takes for another address.
+// IsLightningDestination reports whether s is a Pay announcement's lightning destination (SNP-03 §Pay, P3F5-10,
+// P3F6-2): a Lightning address (IsLightningAddress: its domain a DNS name, never an IP address), or an LNURL
+// (DecodeLNURL) whose URL is "https://", a host under the same rule — a DNS name (IsDomain), never an IP literal or a
+// single label such as localhost — with an optional port, then nothing, a path, or a path and a query: no user info,
+// fragment, whitespace or non-ASCII character. So a payer's LNURL lookup never resolves a host another reader takes
+// for another address, nor one written as an internal address; what a name resolves to is checked when dialling
+// (PublicAddr).
 func IsLightningDestination(s string) bool {
 	if IsLightningAddress(s) {
 		return true
 	}
 	u, ok := DecodeLNURL(s)
-	return ok && hostrule.URL(u, "https", false, true) && !isSecret(u)
+	return ok && hostrule.URL(u, "https", false, true) && IsDomain(lnurlHost(u)) && !isSecret(u)
+}
+
+// lnurlHost is the host of an https URL hostrule.URL accepted: the authority up to the path or query, its port cut.
+func lnurlHost(u string) string {
+	a := strings.TrimPrefix(u, "https://")
+	if i := strings.IndexAny(a, "/?"); i >= 0 {
+		a = a[:i]
+	}
+	if strings.HasPrefix(a, "[") {
+		return a // an IPv6 literal: never a DNS name
+	}
+	h, _, _ := strings.Cut(a, ":")
+	return h
 }
 
 // IsDomain reports whether s is a lowercase DNS name of at least two dot-joined labels, each 1 to 63 bytes of
