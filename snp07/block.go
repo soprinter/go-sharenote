@@ -146,9 +146,10 @@ func (r *Refusal) Signable() bool {
 // CheckBlock is the NSP's block check (SNP-07 §Blocks steps 3–4, B-5) of a submission m for the template t it holds,
 // under the group's SNP-02 algorithm alg, after the size check and the template lookup. It is a pure function:
 //
-//   - the header must be 80 bytes and zchain_leaf 32 (else block-malformed, before the proof of work — not
-//     signable); token and announcement must be t's (else template-unknown), and aux at most t's AuxCommits (else
-//     block-malformed, not signable) — step 2's part on t (Admits);
+//   - step 2's part on t first, in the spec's order (Admits, P3R7-COR-06): template_id, token and announcement must
+//     be t's (else template-unknown), and aux at most t's AuxCommits (else block-malformed, not signable); then
+//     step 3's sizes: the header must be 80 bytes and zchain_leaf 32 (else block-malformed, before the proof of
+//     work — not signable);
 //   - proof of work against the targets of t's chains from t alone: the header's bits must be t's, and no target
 //     cleared ⇒ target-not-met;
 //   - then (signable refusals) the header's version within version_mask of t's, its time within the rolling range,
@@ -158,11 +159,11 @@ func (r *Refusal) Signable() bool {
 //   - each aux chain cleared: the aux root from zchain_leaf and t's aux leaves equals the commitment's, and the
 //     submitted AuxCommit equals t's; else that chain alone gets ReasonAuxRootMismatch.
 func CheckBlock(t *Template, reg *types.Registry, alg string, m *snp07v1.BlockSubmission) (BlockCheck, *Refusal) {
-	if len(m.GetHeader()) != snp02.HeaderSize || len(m.GetZchainLeaf()) != 32 {
-		return BlockCheck{}, NewRefusal(CodeBlockMalformed, "header or zchain_leaf of the wrong size")
-	}
 	if r := t.admits(m.GetTemplateId(), m.GetToken(), m.GetAnnouncement(), len(m.GetAux())); r != nil {
 		return BlockCheck{}, r
+	}
+	if len(m.GetHeader()) != snp02.HeaderSize || len(m.GetZchainLeaf()) != 32 {
+		return BlockCheck{}, NewRefusal(CodeBlockMalformed, "header or zchain_leaf of the wrong size")
 	}
 	var hdr snp02.Header
 	copy(hdr[:], m.GetHeader())

@@ -32,7 +32,7 @@ func receiptSetup(_ testing.TB) (*snp07v1.SubmitReceipt, []snp07.AnnouncedVersio
 	if err != nil {
 		panic(err)
 	}
-	s := &snp07.Submitted{Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
+	s := &snp07.Submitted{ReceiptPubkey: snp07test.XOnly(snp07test.ReceiptKey), Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
 		Group: snp07test.Group, TemplateID: f.Template.ID, TemplateDigest: td, SubmissionDigest: sd, Token: f.Template.Token, Blocks: blocks,
 		Refusal: refusal, SentAt: snp07test.SentAt, AnsweredAt: snp07test.AnsweredAt}
 	return r, keys, s, f, b
@@ -170,6 +170,7 @@ func TestReceiptNamesAttacks(t *testing.T) {
 		t.Fatal("honest receipt does not name its submission")
 	}
 	for i, f := range []func(*snp07.Submitted){
+		func(s *snp07.Submitted) { s.ReceiptPubkey[0] ^= 1 }, // another endpoint called (P3F7-7)
 		func(s *snp07.Submitted) { s.Submitter[0] ^= 1 },
 		func(s *snp07.Submitted) { s.Announcer[0] ^= 1 },
 		func(s *snp07.Submitted) { s.Group = "other" },
@@ -244,8 +245,8 @@ func TestBlockReport(t *testing.T) {
 	if err != nil || other.AuthorIsSubmitter {
 		t.Fatal("a report by another key:", err)
 	}
-	// withheld and late over an accepted answer did not land (P3F4-3, P3F5-2): two blocks, whatever the events
-	if j := snp07.Judge([]snp07.VerifiedReport{v, other, v}, nil); j.Against(v.Announcer) != 0 || j.Count(v.Announcer, snp07.StandingNotLanded) != 2 {
+	// withheld and late over an accepted answer are handed on (P3F4-3, P3F5-2): two blocks, whatever the events
+	if j := snp07.Judge([]snp07.VerifiedReport{v, other, v}, nil); j.Against(v.Announcer) != 0 || j.Count(v.Announcer, snp07.StandingHandedOn) != 2 {
 		t.Fatal("reports counted by event, not by receipt and block")
 	}
 	if _, err := snp07.NewBlockReport(r, nil, nil, map[types.ChainID]string{snp07test.Parent: "lost"}, time.Now()); err == nil {

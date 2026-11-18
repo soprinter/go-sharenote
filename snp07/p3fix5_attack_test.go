@@ -92,9 +92,9 @@ func TestLateFollowsWithheld(t *testing.T) {
 			view  snp07.ChainView
 			want  snp07.Standing
 		}{
-			{"accepted, delivered", r, nil, viewNo, snp07.StandingNotLanded},
-			{"accepted, delivered, a later pending one", r, answered(t, r, 5000, pending, false, ""), viewNo, snp07.StandingNotLanded},
-			{"pending, said delivered", answered(t, r, 0, pending, true, ""), nil, viewNo, snp07.StandingNotLanded},
+			{"accepted, delivered", r, nil, viewNo, snp07.StandingHandedOn},
+			{"accepted, delivered, a later pending one", r, answered(t, r, 5000, pending, false, ""), viewNo, snp07.StandingHandedOn},
+			{"pending, said delivered", answered(t, r, 0, pending, true, ""), nil, viewNo, snp07.StandingHandedOn},
 			{"pending, undelivered, alone", answered(t, r, 0, pending, false, ""), nil, viewNo, snp07.StandingUnconfirmed},
 			{"pending twice 5 s apart, lost", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewNo, snp07.StandingAccusation},
 			{"pending twice, view unknown", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewUnknown, snp07.StandingUnverified},

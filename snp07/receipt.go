@@ -244,8 +244,11 @@ func VerifyReceipt(r *snp07v1.SubmitReceipt, versions []AnnouncedVersion) error 
 // height and reason, and the refusal code it gives ("" none) — and when it sent the call and got the answer, unix ms
 // on the NSP's clock (local time + the endpoint's clock offset, SNP-07 §Auth). SubmissionDigest is SHA-256 of the
 // bytes the client sent (SubmissionDigestOf; SubmissionDigest for a client that sends the deterministic encoding):
-// the client keeps those bytes, a block report's false-refusal claim carries them.
+// the client keeps those bytes, a block report's false-refusal claim carries them. ReceiptPubkey is the
+// receipt_pubkey the version lists for the endpoint called (SNP-03 Endpoint.receipt_pubkey, P3F7-7): a receipt
+// signed with any other key — another endpoint's of the same version included — counts as missing.
 type Submitted struct {
+	ReceiptPubkey    [32]byte
 	Submitter        [32]byte
 	Announcer        [32]byte
 	Group            string
@@ -259,8 +262,8 @@ type Submitted struct {
 	AnsweredAt       uint64
 }
 
-// ReceiptNames checks that a receipt counts for a submission (SNP-07 §Receipts): its submitter is the client key
-// that sent it, announcer and group are the submission's, template_id, template_digest, token_digest and
+// ReceiptNames checks that a receipt counts for a submission (SNP-07 §Receipts): its receipt_pubkey is the called
+// endpoint's (P3F7-7), its submitter is the client key that sent it, announcer and group are the submission's, template_id, template_digest, token_digest and
 // submission_digest match it,
 // its chains are exactly the chains the header clears, each with its block hash and the template's height for that
 // chain, a tip_height of at least that height − 1, and received_at lies in [SentAt − 2 s, AnsweredAt + 2 s]. A
@@ -273,7 +276,8 @@ type Submitted struct {
 func ReceiptNames(r *snp07v1.SubmitReceipt, s *Submitted) error {
 	b := r.GetBody()
 	td := sha256.Sum256(s.Token)
-	if !bytes.Equal(b.GetSubmitter(), s.Submitter[:]) || !bytes.Equal(b.GetAnnouncer(), s.Announcer[:]) ||
+	if !bytes.Equal(b.GetReceiptPubkey(), s.ReceiptPubkey[:]) ||
+		!bytes.Equal(b.GetSubmitter(), s.Submitter[:]) || !bytes.Equal(b.GetAnnouncer(), s.Announcer[:]) ||
 		b.GetGroup() != s.Group || !bytes.Equal(b.GetTemplateId(), s.TemplateID) ||
 		!bytes.Equal(b.GetTemplateDigest(), s.TemplateDigest[:]) || !bytes.Equal(b.GetSubmissionDigest(), s.SubmissionDigest[:]) ||
 		!bytes.Equal(b.GetTokenDigest(), td[:]) || len(b.GetChains()) != len(s.Blocks) {

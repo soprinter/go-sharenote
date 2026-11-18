@@ -8,6 +8,7 @@ import (
 	"net"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +48,7 @@ func randomReports(rng *rand.Rand, n int) []snp07.VerifiedReport {
 // judges each block from scratch). So a view change is a call with the new view: nothing is kept from the old one.
 func TestJudgePure(t *testing.T) {
 	rng := rand.New(rand.NewPCG(6, 3))
-	rank := map[snp07.Standing]int{snp07.StandingLanded: 1, snp07.StandingNotLanded: 2, snp07.StandingUnconfirmed: 3,
+	rank := map[snp07.Standing]int{snp07.StandingLanded: 1, snp07.StandingHandedOn: 2, snp07.StandingUnconfirmed: 3,
 		snp07.StandingUnverified: 4, snp07.StandingAccusation: 5}
 	views := []snp07.ChainView{nil, viewNo, viewYes, func(_ types.ChainID, b [32]byte) snp07.Landed { return snp07.Landed(b[0] % 3) }}
 	for range 300 {
@@ -107,7 +108,7 @@ func TestJudgeAfterViewChange(t *testing.T) {
 	}
 }
 
-// P3R6-UX-02 (P3F6-3): one text per standing — by the claim for an accusation, by the answer for not-landed.
+// P3R6-UX-02 (P3F6-3): one text per standing — by the claim for an accusation, by the answer for handed-on.
 func TestStandingTexts(t *testing.T) {
 	P, A := snp07v1.State_STATE_PENDING, snp07v1.State_STATE_ACCEPTED
 	for _, c := range []struct {
@@ -165,8 +166,9 @@ func TestLateBackedLikeWithheld(t *testing.T) {
 	}
 }
 
-// P3R6-AUD-01 (P3F6-3): the later receipt is the same server's — the same instance_id and receipt_pubkey. Another
-// endpoint got the block fresh, on its own clock: its pending answer makes the report invalid, never an accusation.
+// P3R7-AUD-01 (P3F7-7): the later receipt is the same server's — the same receipt_pubkey, the called endpoint's key.
+// instance_id is opaque and the server's to write, so it is not matched: a withholding server that writes a new one
+// in each answer is still accused. A receipt under another endpoint's key makes the report invalid.
 func TestLaterReceiptSameServer(t *testing.T) {
 	r, _, _, _, _ := receiptSetup(t)
 	pending := snp07v1.State_STATE_PENDING
@@ -175,9 +177,12 @@ func TestLaterReceiptSameServer(t *testing.T) {
 	if _, err := claimReport(t, first, ok, snp07.ClaimWithheld); err != nil {
 		t.Fatal(err)
 	}
-	other := resign(t, ok, func(b *snp07v1.ReceiptBody) { b.InstanceId = "nsp1-b" })
-	if _, err := claimReport(t, first, other, snp07.ClaimWithheld); !errors.Is(err, snp07.ErrReport) || errors.Is(err, snp07.ErrReportClaim) {
-		t.Fatalf("another instance: %v", err)
+	for _, id := range []string{"nsp1-b", "", strings.Repeat("z", 64)} {
+		other := resign(t, ok, func(b *snp07v1.ReceiptBody) { b.InstanceId = id })
+		v, err := claimReport(t, first, other, snp07.ClaimWithheld)
+		if err != nil || len(v.Claims) != 1 || !v.Claims[0].StillHeld || v.Claims[0].Standing(viewNo) != snp07.StandingAccusation {
+			t.Fatalf("another instance_id %q: %+v %v", id, v, err)
+		}
 	}
 	ck := snp07test.XOnly(snp07test.OtherKey)
 	b := proto.Clone(ok.Body).(*snp07v1.ReceiptBody)
@@ -204,7 +209,6 @@ func TestWillCountIsJudge(t *testing.T) {
 	}
 	for name, e := range map[string]*nip01.Event{
 		"later receipt 2 s on":                  ev(first, answered(t, r, 2000, pending, false, ""), snp07.ClaimWithheld),
-		"later receipt from another instance":   ev(first, resign(t, answered(t, r, 5000, pending, false, ""), func(b *snp07v1.ReceiptBody) { b.InstanceId = "x" }), snp07.ClaimWithheld),
 		"behind the NSP's tip":                  ev(resign(t, first, func(b *snp07v1.ReceiptBody) { b.Chains[0].TipHeight = b.Chains[0].Height }), nil, snp07.ClaimWithheld),
 		"late over a stale, undelivered answer": ev(answered(t, r, 0, snp07v1.State_STATE_STALE, false, snp07.ReasonNotDelivered), nil, snp07.ClaimLate),
 	} {
