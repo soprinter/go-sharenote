@@ -541,6 +541,7 @@ func snp04File() *file {
 	opt("an unknown critical key: bad-option", "d=1,!mode=solo", []string{"d"}, obj{"error": snp04.CodeBadOption, "options": nil})
 	opt("v1 knows no key: any critical key refused", "!d=1", nil, obj{"error": snp04.CodeBadOption, "options": nil})
 	opt("split at the first =", "d=a=b", []string{"d"}, obj{"error": nil, "options": []any{[]any{"d", "a=b", false}}})
+	legacySNP04(f)
 	return f
 }
 
@@ -785,6 +786,7 @@ func snp05File() *file {
 	payout("a pot receipt", "445000", [][]string{{"settles", rid(50), "445000"}}, nil, true, []any{[]any{true, 0, 0}})
 	payout("settles not adding up to the amount", "101", [][]string{{"settles", rid(0), "100"}}, nil, false, nil)
 	payout("two range tags", "300", [][]string{{"settles", rid(0), "200", rid(1)}, {"settles", rid(2), "100", rid(3)}}, nil, false, nil)
+	legacySNP05(f)
 	return f
 }
 
@@ -872,5 +874,6 @@ func snp06File() *file {
 			step(good, "999", created+5, created+5),
 			step(zapFor(1000, 0x1234, e), "1000", created+6, created+6),
 		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "paid": true})
+	legacySNP06(f)
 	return f
 }

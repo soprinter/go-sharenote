@@ -109,18 +109,27 @@ func TestVectorOutcomes(t *testing.T) {
 	// The files' offers predate the pricing tag: the CLI reports them not valid and computes nothing over them (the
 	// packages' tests read the files migrated; the P3 vector files cover the current rules).
 	t.Run("snp04", func(t *testing.T) {
+		if p3Layout(t, filepath.Join(dir, "snp04.json")) {
+			return
+		}
 		got := outcomes(t, filepath.Join(dir, "snp04.json"))
 		if o := got["offer"].(map[string]any); o["valid"] != false || o["rule"] != "method with pricing only, one or more" {
 			t.Fatal(o)
 		}
 	})
 	t.Run("snp05", func(t *testing.T) {
+		if p3Layout(t, filepath.Join(dir, "snp05.json")) {
+			return
+		}
 		got := outcomes(t, filepath.Join(dir, "snp05.json"))
 		if got["offer_valid"] != false || got["receipts"] != nil {
 			t.Fatal(got)
 		}
 	})
 	t.Run("snp06", func(t *testing.T) {
+		if p3Layout(t, filepath.Join(dir, "snp06.json")) {
+			return
+		}
 		got, want := outcomes(t, filepath.Join(dir, "snp06.json")), expected(t, "snp06.json")
 		for i, r := range list(want, "rejected") {
 			if g := list(got, "rejected")[i].(map[string]any); g["check"] != r.(map[string]any)["check"] {
@@ -294,37 +303,7 @@ func TestVectorOutcomes(t *testing.T) {
 	})
 	// The P3 files: every case's outcome is exactly its expect.
 	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap"} {
-		t.Run(name, func(t *testing.T) {
-			var want map[string]any
-			b, err := os.ReadFile(filepath.Join(vectors.P3Dir(), name+".json"))
-			if err != nil || json.Unmarshal(b, &want) != nil {
-				t.Fatal(err)
-			}
-			got := outcomes(t, filepath.Join(vectors.P3Dir(), name+".json"))
-			ws, gs := list(want, "cases"), list(got, "cases")
-			if len(ws) < 10 || len(gs) != len(ws) {
-				t.Fatalf("%d outcomes for %d cases", len(gs), len(ws))
-			}
-			for i, w := range ws {
-				g, w := gs[i].(map[string]any), w.(map[string]any)
-				exp := w["expect"].(map[string]any)
-				out := map[string]any{}
-				for k, v := range g {
-					if k != "case" && k != "kind" {
-						out[k] = v
-					}
-				}
-				// Numbers decode as json.Number from the CLI and float64 from the file: compare their JSON.
-				a, _ := json.Marshal(out)
-				b, _ := json.Marshal(exp)
-				var x, y any
-				_ = json.Unmarshal(a, &x)
-				_ = json.Unmarshal(b, &y)
-				if g["case"] != w["case"] || !reflect.DeepEqual(x, y) {
-					t.Errorf("%v:\n got %s\nwant %s", w["case"], a, b)
-				}
-			}
-		})
+		t.Run(name, func(t *testing.T) { p3Compare(t, filepath.Join(vectors.P3Dir(), name+".json")) })
 	}
 	t.Run("unknown file", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "other.json")
@@ -342,4 +321,51 @@ func legacyNSP(w map[string]any) bool {
 	a, _ := w["announcement"].(map[string]any)
 	c, _ := a["content"].(string)
 	return a["kind"] == float64(31725) && !strings.HasPrefix(strings.TrimSpace(c), "{")
+}
+
+// p3Layout compares a snps file already in the P3 layout (snps ships the P3 files as its vectors) case by case and
+// reports true; false for a file in its older layout.
+func p3Layout(t *testing.T, path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isP3(b) {
+		return false
+	}
+	p3Compare(t, path)
+	return true
+}
+
+// p3Compare checks every case's outcome against its expect.
+func p3Compare(t *testing.T, path string) {
+	t.Helper()
+	var want map[string]any
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &want) != nil {
+		t.Fatal(err)
+	}
+	got := outcomes(t, path)
+	ws, gs := list(want, "cases"), list(got, "cases")
+	if len(ws) < 10 || len(gs) != len(ws) {
+		t.Fatalf("%d outcomes for %d cases", len(gs), len(ws))
+	}
+	for i, w := range ws {
+		g, w := gs[i].(map[string]any), w.(map[string]any)
+		out := map[string]any{}
+		for k, v := range g {
+			if k != "case" && k != "kind" {
+				out[k] = v
+			}
+		}
+		// Numbers decode as json.Number from the CLI and float64 from the file: compare their JSON.
+		a, _ := json.Marshal(out)
+		e, _ := json.Marshal(w["expect"])
+		var x, y any
+		_ = json.Unmarshal(a, &x)
+		_ = json.Unmarshal(e, &y)
+		if g["case"] != w["case"] || !reflect.DeepEqual(x, y) {
+			t.Errorf("%v:\n got %s\nwant %s", w["case"], a, e)
+		}
+	}
 }

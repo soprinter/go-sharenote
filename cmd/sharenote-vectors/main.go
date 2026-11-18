@@ -42,6 +42,10 @@ func run(path string) (obj, error) {
 		return nil, err
 	}
 	name := strings.TrimSuffix(filepath.Base(path), ".json")
+	if isP3(b) {
+		// A file of cases with expectations (the P3 layout), whatever its name: snps may ship it as snpNN.json.
+		return p3File(b)
+	}
 	f, ok := files[name]
 	if !ok {
 		return nil, fmt.Errorf("no outcomes defined for %s", filepath.Base(path))
@@ -93,4 +97,16 @@ func marshal(v any) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// isP3 reports a vector file in the P3 layout: {"cases": [{"case", "kind", …, "expect"}]} with a kind on its first
+// case.
+func isP3(b []byte) bool {
+	var v struct {
+		Cases []struct {
+			Kind   string          `json:"kind"`
+			Expect json.RawMessage `json:"expect"`
+		} `json:"cases"`
+	}
+	return json.Unmarshal(b, &v) == nil && len(v.Cases) > 0 && v.Cases[0].Kind != "" && len(v.Cases[0].Expect) > 0
 }

@@ -66,6 +66,7 @@ type p3Case struct {
 		Record    string  `json:"record"`
 		CreatedAt *uint64 `json:"created_at"`
 		Minted    bool    `json:"minted"`
+		Shown     *uint64 `json:"shown"`
 	} `json:"found"`
 	Pair []nip01.Event `json:"pair"`
 	Owed []struct {
@@ -85,21 +86,40 @@ type p3Case struct {
 	PotOwed    string            `json:"pot_owed"`
 	Paid       []uint64          `json:"paid"`
 
-	Order        *nip01.Event `json:"order"`
-	Quote        *nip01.Event `json:"quote"`
-	Announcement *nip01.Event `json:"announcement"`
-	Pay          *nip01.Event `json:"pay"`
-	Now          int64        `json:"now"`
-	Margin       int64        `json:"margin"`
-	PaidBefore   bool         `json:"paid_before"`
-	Price        string       `json:"price"`
-	Steps        []struct {
-		ZapRequest nip01.Event `json:"zap_request"`
-		Amount     string      `json:"amount"`
-		Hash       *string     `json:"description_hash"`
-		SettledAt  uint64      `json:"settled_at"`
-		Now        int64       `json:"now"`
-	} `json:"steps"`
+	Order        *nip01.Event    `json:"order"`
+	Quote        *nip01.Event    `json:"quote"`
+	Announcement *nip01.Event    `json:"announcement"`
+	Pay          *nip01.Event    `json:"pay"`
+	Now          int64           `json:"now"`
+	Margin       int64           `json:"margin"`
+	PaidBefore   bool            `json:"paid_before"`
+	Price        string          `json:"price"`
+	Steps        json.RawMessage `json:"steps"`
+
+	Record        string          `json:"record"`
+	Records       []string        `json:"records"`
+	ViaEvent      *nip01.Event    `json:"via_event"`
+	Rumor         *nip01.Event    `json:"rumor"`
+	Announcements []nip01.Event   `json:"announcements"`
+	Earlier       *nip01.Event    `json:"earlier"`
+	Later         *nip01.Event    `json:"later"`
+	MaxBytes      *int            `json:"max_bytes"`
+	MaxOpen       int             `json:"max_open"`
+	QuoteTTL      int64           `json:"quote_ttl"`
+	Orders        json.RawMessage `json:"orders"`
+	Count         []*uint64       `json:"count"`
+	Deliveries    []struct {
+		Order  int    `json:"order"`
+		Record string `json:"record"`
+	} `json:"deliveries"`
+}
+
+type paymentStep struct {
+	ZapRequest nip01.Event `json:"zap_request"`
+	Amount     string      `json:"amount"`
+	Hash       *string     `json:"description_hash"`
+	SettledAt  uint64      `json:"settled_at"`
+	Now        int64       `json:"now"`
 }
 
 func p3File(b []byte) (obj, error) {
@@ -480,7 +500,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		outcomes := []any{}
-		for _, s := range c.Steps {
+		var steps []paymentStep
+		if err := json.Unmarshal(c.Steps, &steps); err != nil {
+			return nil, err
+		}
+		for _, s := range steps {
 			amount, err := bigOf(s.Amount)
 			if err != nil {
 				return nil, err
@@ -508,6 +532,9 @@ func p3Outcome(c *p3Case) (obj, error) {
 		id := c.Order.ID
 		e, _ := prov.Get(id)
 		return obj{"outcomes": outcomes, "held": len(e.Held), "paid": e.Paid}, nil
+	}
+	if o, ok, err := p3Legacy(c); ok {
+		return o, err
 	}
 	return nil, fmt.Errorf("unknown kind %q", c.Kind)
 }

@@ -56,7 +56,7 @@ type vecFile struct {
 
 func load(t testing.TB) vecFile {
 	var v vecFile
-	vectors.Load(t, "snp05.json", &v)
+	vectors.LoadLegacy(t, "snp05.json", &v)
 	migrate(t, &v)
 	return v
 }

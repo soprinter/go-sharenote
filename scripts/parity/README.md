@@ -237,7 +237,11 @@ migrated. The current rules are in `snp06-zap.json`.
 
 `snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json` and `snp06-zap.json` hold the rules of plan-nspd P3 that
 the snps vector files do not hold yet. go-sharenote generates them (`go run ./internal/vectors/p3gen
-testdata/vectors-p3`), each expected outcome written by hand from the spec; they are not copies of snps. Each file
+testdata/vectors-p3`), each expected outcome written by hand from the spec; they are not copies of snps. They also
+carry the cases of the pre-P3 snps files for SNP-04, SNP-05 and SNP-06 (frozen in `internal/vectors/legacy`), ported
+to the current rules: offers re-signed with `["pricing", "pot"]`, their notes re-mined, receipts re-signed, invoices
+read as amounts; each expected outcome is the legacy file's (quote cases refused for the invoice itself are dropped).
+The CLI reads any file in this layout by its content, whatever its name (snps ships them as its `snpNN.json`). Each file
 is `{"snp", "about", "cases": [{"case", "kind", …inputs, "expect": {…}}]}`; the output is
 `{"cases": [{"case", "kind", …outcome}]}` in input order, each outcome holding exactly the keys of its `expect`.
 Hashes, ids and keys are lowercase hex; amounts, weights and units decimal strings.
@@ -266,4 +270,18 @@ Hashes, ids and keys are lowercase hex; amounts, weights and units decimal strin
 | `check_payout` | `amount`, `tags`, `receipts` (id → `offer`, `pot`, `period`, `final`), `period_owed`, `pot_owed`, `paid` | `ok`, `spans` — `[pot, from, to]` per settlement span, single tags first |
 | `quote` | `order`, `quote`, `announcement`, `now`, `margin`, `paid_before` | `pay`, `reason` |
 | `where_to_pay` | `announcement`, `pay` (or `null`) | `address`, `relays` — `null` each when nowhere |
+| `answer` | `offer`, `record`, `via_event` (or `null`) | `answers`, `fails` — the first failing answer check in the spec's words, `null` when it answers |
+| `contributions` | `offer`, `records` (a duplicate counted once) | `workers` — `[identity, weight, zbit, count]` sorted by identity; `split` — `[identity, amount]` of the reward |
+| `receipt` | `offer`, `receipt` | `malformed` — a pot receipt (or any receipt) parsed against the offer |
+| `pot_audit` | `offer`, `receipt`, `found` (`record`, `shown` or `null`) | `cutoff`, `findings` — the receipt's cutoff and its audit's finding kinds sorted (`["consistent"]` when none) |
+| `pot_pair` | `offer`, `pair`, `found` | `equivocates`, `cutoff` (the latest of the two), `findings` — each receipt audited at that cutoff |
+| `pot_equivocation` | `offer`, `pair`, `found` | `equivocates`, `second_alone` — the second receipt audited alone at its own cutoff |
+| `cost` | `order`, `announcement` | `cost` (decimal), `unit` — the order's cost cap, `null` each when unpriced |
+| `order_decision` | `rumor`, `announcements` (one service per `d`, one author), `now` | `action` (`drop`, `refuse`, `quote`, `take`), `reason` — holding nothing, no bound on open orders |
+| `status` | `rumor` | `valid` |
+| `status_merge` | `earlier`, `later` | `merged` — `{state, reason, from, notes}` or `null` |
+| `status_split` | `rumor`, `max_bytes` (or `null`) | `parts` — per rumor `{from, part, notes}`, `null` when one note does not fit |
+| `provider_script` | `announcements`, `max_open`, `quote_ttl`, `steps` (`case`, `input` as in `snp06.json`; an `order` step's price is its `amount`) | `messages` — per step, as `provider_script` of `snp06.json` (a quote `{kind, e, amount, expiration}`; an `expired` step the order ids) |
+| `customer_script` | `announcement`, `orders` (name → rumor), `margin`, `steps` (`case`, `order`, `input`) | `results` — per step, as `customer_script` of `snp06.json` |
+| `delivery` | `orders`, `count` (per order a count override or `null`), `deliveries` (`order` index, `record`) — one checker per order, one received store | `checks` — per delivery the failing check (1–4), `"filled"`, or `null` |
 | `payment_script` | `announcement`, `order`, `price`, `now`, `steps` (`zap_request`, `amount` the wallet settled, `settled_at`, `now`) | `outcomes` — `[outcome, state]` per step (`none`, `taken`, `late`, `second`, `amount`, `unknown`; the status state sent or `null`), `held`, `paid` |

@@ -1857,6 +1857,2171 @@
     "d"
    ],
    "password": "d=a=b"
+  },
+  {
+   "case": "offer: signature does not verify",
+   "event": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "00e1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "a signed kind:1726 event",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: not kind 1726",
+   "event": {
+    "id": "8617f783149b1e63767478da0640812438dbdd6c717008f505e6a4f2a55bf460",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "39060d9cc331da1bc5f425b0dbe194f1f5f4567abea8a051b521e41531395a43bc9451d34d146b621c8e52e06fadcf8dc9de3610af9def2202c37454264d7db9"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "a signed kind:1726 event",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: no g tag",
+   "event": {
+    "id": "a319f960a574da3767c187c8b741b6978d544a288d59a58c947ea3a82b16af9e",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "a12e84e2dfe1c6eeab40afa8e752990fc5682bf1bf38d23ed1caf4e395fb15137da71081e494bf144fdc95fa85328984fc3a2736d1935a0090bbd63553e25d65"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "exactly one g",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: two z tags",
+   "event": {
+    "id": "80dd2130d52552f45b0a84460d5fc6aecb55401750aba5d501d0397c6a3fedeb",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "z",
+      "9z00"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "29dde52383fc4a87e0e94ccec5d9f6501cf272c3e5202d093873cf3ad5ad1953fc9a40084127e4149799f0c1c92a0117130d95fcb60f2923969f69927141a15e"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "exactly one z",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: no relay",
+   "event": {
+    "id": "32bbc47e5a202583710e2cfa41d8ba57cf09abc05814c6539b692f1b49a4d02a",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "7aefb7277178a385d6b61174f0df6bf2844278846d99b9583967abb6d52acd4ba5ad0a1c3043b14e958f00c02beb52524aba7ebd6aa3c5822c3de9cadd947b96"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "at least one relay",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: 9 relays",
+   "event": {
+    "id": "6bcc22d640c4947cb7e3d331e6504dc49bdf9c5baf27fec9c69c0e1bad7cfa43",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://r0.example"
+     ],
+     [
+      "relay",
+      "wss://r1.example"
+     ],
+     [
+      "relay",
+      "wss://r2.example"
+     ],
+     [
+      "relay",
+      "wss://r3.example"
+     ],
+     [
+      "relay",
+      "wss://r4.example"
+     ],
+     [
+      "relay",
+      "wss://r5.example"
+     ],
+     [
+      "relay",
+      "wss://r6.example"
+     ],
+     [
+      "relay",
+      "wss://r7.example"
+     ],
+     [
+      "relay",
+      "wss://r8.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "93083155b835acf5c3c4ad3fc80ef621390457354ebf23c2f82694de35d923e96128e47e0283e5f08559db66730a2706736d757a0963147afa9315abbf3f68db"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "at most 8 relays",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: two rewards",
+   "event": {
+    "id": "f89ecaa417d0a17fe59224d52aa2e603903a4f585ad8ea1f4f86e266991de64c",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "reward",
+      "5",
+      "sat"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "4f7105231f2b95ef69deb260bd93a86477362c350137fb1353264ed25a6e2cfde0d25f493f7639e77b0795e9e65dcca999fcb6b5c7ea6ddd6ba59c301b91a04a"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "at most one reward",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: two closes",
+   "event": {
+    "id": "55870c98121d575446873514e9dd2528dba03c7411de1773d4013c76f26f62fe",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "1731003600"
+     ],
+     [
+      "closes",
+      "1731007200"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "4ac1652e95622e27c247ec7e89aebd895ec982691d0898a77d1a39f5e6fc2bf4961405de6e3e5dd25147f1d663c0da47a98c6e7ef1622e5f436b5020df6c412f"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "at most one closes",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: reward not a positive integer",
+   "event": {
+    "id": "7b95a564da6322afd583b88c0cd7363bc8ec71c8d840d979d38d43036c2b70f7",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "0",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "1ae11b9685244d82a8494c142c75ec90e143c93c5ca0ba8ff91a81274140940691af15723ed725fd1398c0baad94acc9cd7157dafed7e9d835328bf5c1eed11e"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: method not lightning or onchain",
+   "event": {
+    "id": "858c3735669cc5ea30f083a91be77387a91480696568127a27cf8ade9719fa29",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "paypal"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "8f0060ddba2cdf56aab685b868d69811f6594c732d9cec996ccc80a096fd107530ff70ac07f2296440b83853bcb793e82eb39b9ba0dcbd3d54e758d42a0b1b0d"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: method without reward",
+   "event": {
+    "id": "45a46bf52e5e01191db84c13519871c0f6788f15d3b0a6d5f8b89358d8aeaa16",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "83b01f23be6ee2dc4401623b8a5621fbc18428afce516abefd979a6dc30a4f5e2e6da3c42d164a8b51773a86e5f3874917c7a4a54e872fabcd871fa050ddf506"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "method with pricing only, one or more",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes 0",
+   "event": {
+    "id": "36fb866dde107053a33f40362a4ad73badec8fe70dbd8a59747c7699d73ce3ba",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "0"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "5a4c69303cdec8ba071d2e266afb7c00302b34dacef74b0b54286d5ae9826de3564563e62afbbda7c69af7454553ef23b5022e1c7763b8a16bdd2a222e62b7f8"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes 2^53 - 1, the largest",
+   "event": {
+    "id": "13a66ee478664db5299f7ac718af2207d64aecc7d447062b8e0cfcedfa7356c8",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "9007199254740991"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "b52e09067a94bf57d99fe302e5676af45a56362632db4c36e7ab44985bf8c07d0a4de8fc707f34922b48a2cd133f154f85732a9a505759d8c9a123351fe97b42"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes 2^53",
+   "event": {
+    "id": "f456828e215baff750aa3d1ad023e7b4efe8c8ec9603cbd3efc21bc04997898a",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "9007199254740992"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "c4b18a1695b9a327ae11941931e3cd24a13d690cf74ce1b78732323c77c2f9b5b11c23563f33008c8e65785dc1d991d290fc2beff834319446c01e8c59c0047f"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes 2^64",
+   "event": {
+    "id": "6350ff2c53d445dce5eab2e1295c436914fadadca0dcd9f5f6aea7532f8eae1d",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "18446744073709551616"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "db4fdf23ea156d6eaa9e5c1bd44d231f28c46ff88dc1fd3786519bd870368422636468f2244c7180c1290c442f5cea3f21bc91cd14e4d68b72a5c1557c8a2dba"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes a leading zero",
+   "event": {
+    "id": "6b7fcd06ca2440c33473d49c524a1a5298f54d0c72a05b297a984b48d8c56b20",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "01731003600"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "c7ccfeed3a7446b430f12d27419bc9e0c5799c8f978566de6b95de2bc07907d5b3dff9b48eb2d1edd1ea05b6f89a592ad2938f6b68134741e01e72f99668bd22"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes -0",
+   "event": {
+    "id": "5f8adb81e3838c192a4fa26da9bd9fef2cacbf67487ea522e955d92531e09a8e",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "-0"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "08dd156dc1e621ed270b2718a91d78b98e3d63d6454993e9fbc9813ad43630cc42ea95d6a7df7c7ab664204e802deeae538fa3de2396c0272836cff317c314fd"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes negative",
+   "event": {
+    "id": "4d6c876dd7be3aa8f2dd1f49f5bcc61e50af87b7c901d3ead24da8d5914f04e4",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "-1"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "846f1772e7d6bd5e19555bcd12ed5bbe28aa54f9cf4c4968fd8a56a9011ebbed12ea67205d6dfc50f6e86883cd6d4936480a68be3e6a4b72ea4e1a27735feeea"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes an exponent",
+   "event": {
+    "id": "fc08ec4b4a5d0ee917cc0c64b7d9c8716e21f34ae70240ab83c808ea28ad528f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "1.731e9"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "f41df8861639296f9411f7c5a027b647867903396eecc9c254b4d5e0c7242b883c69b7a88caea837ec8831bae7217774e2de578d28e562314d839bbac2b0b3d9"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes a fraction",
+   "event": {
+    "id": "5df68c18d235a7b1f3943726f70ac729246f08fd794cc65e570643059bcf2787",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      "1731003600.0"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "456e5b39aecef0742980ec88b1d239574ce91d991afa19f36b0d8bee460f1cb5935108dd8085b21f365df5fcc75a208f3f79db0c4731706b3c62b0fdf69b156f"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: closes empty",
+   "event": {
+    "id": "1c8fec13701356aec084f53a8d8a1ce8c11dae33261446649290ffa1e7cbe35f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "closes",
+      ""
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "8457c4c6387ba13bf87e80bea5922551c6f2bdd77980ccefd6f74b6d60665444f558e060c710c05c52916193524318e81a07e787572f1174aad4d004525ac1c2"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: 8 relays, the most",
+   "event": {
+    "id": "1c91747f09c51f494b92effbb8fa1ac5d6b99c50c1132a234084a44fba8b34a4",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://r0.example"
+     ],
+     [
+      "relay",
+      "wss://r1.example"
+     ],
+     [
+      "relay",
+      "wss://r2.example"
+     ],
+     [
+      "relay",
+      "wss://r3.example"
+     ],
+     [
+      "relay",
+      "wss://r4.example"
+     ],
+     [
+      "relay",
+      "wss://r5.example"
+     ],
+     [
+      "relay",
+      "wss://r6.example"
+     ],
+     [
+      "relay",
+      "wss://r7.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "9f30b68b2d039912b4d6d449b83d7e9f0c8e4956c79170d7e55b4a4c289497e83685a6ba733384460c59152ed6dbeaf9e10e41a7e9104f2653bdaf3d6a90064b"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: reward of 30 digits (amounts are unbounded)",
+   "event": {
+    "id": "e2ff13c3ef210628495759dec2013f5a773f17f7576bad6b4708099793794372",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "999999999999999999999999999999",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "4ca9d9cdf0a8e54c4db323196acb27da77fc12e56aea48dbdde77ac29ff91d1a60b015da3a53a7251213d2ebce2799ff0aa6f6c3cd1bd53c6077dc5e5a26942a"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: reward a leading zero",
+   "event": {
+    "id": "99c8feba7a2f75943c2ed824cf58b8e03aa1ed8b473e37d443554073352eeaf9",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "01000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "b9acd13f482a2efe6d6e8711c6bbdfba036e18ac9e12f041164b7aa2545c814aa8c8e8a7774cbe41ef4405bf38a8621f1bc41fa95c9a426c36f39594e230c194"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: reward -0",
+   "event": {
+    "id": "55b69a27cb3831aad21b4c8db7732d2bbf88eaf786f3e43b81fff9c38f4e23ad",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "-0",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "05c469ebbec6b023263b8c74f9f021d624cfc4b14d5c57e513156e874545d3dcbe0fc49995a66f56f1fdc7330bfbdb53107585f62f103c51cc6be1736e719580"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: reward negative",
+   "event": {
+    "id": "f4cea7a2534e299f4ab5d0833ee56039f455965f8edc335932ddb7b28915785d",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "-1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "c80d645a2c924e1a4c7eef4b1332447ca6408dadf9ace296596f521d1fb7111a2099ee0c6bfddd6af927e9afebf5e37554dc81ec4e997e9fa18640ce28922919"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: reward an exponent",
+   "event": {
+    "id": "a0e5d998946a975a3aa7e232f76758a27ad1afc2e30e81d4188546c24b426af8",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1e3",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "e6cddebfcce30bc0c84c4520b6ba22c2d01fae2af46306018dba3656403c217a7b6fae792a1942c3375af7a27527663d63ced4de452a13dba3e3f0bdec4fcddb"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: reward empty",
+   "event": {
+    "id": "ed5d78c6c650ccff251a858e963fc91e7f7d6b927ecccc681e69cde8c58d2e57",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "a3304f1118e1638e01f322f13793ce1cb448e0e55946a62b21f871750eefe19c1bf3df4a9cc87a4b0f7889a7de36bb971df4e52c483803a4137f4bd7ea1be3fc"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "answer: alice's note",
+   "expect": {
+    "answers": true,
+    "fails": null
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "record": "534e345501000773686132353664a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa910208000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f00080000000000000125",
+   "via_event": null
+  },
+  {
+   "case": "answer: alice's note",
+   "expect": {
+    "answers": true,
+    "fails": null
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "record": "534e345501000773686132353664a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa910209000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f0008000000000000044d",
+   "via_event": null
+  },
+  {
+   "case": "answer: bob's note",
+   "expect": {
+    "answers": true,
+    "fails": null
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae50a000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f0008000000000000010e",
+   "via_event": null
+  },
+  {
+   "case": "answer: not real work (forged 30z00 claim)",
+   "expect": {
+    "answers": false,
+    "fails": "verifies ATTRIBUTED"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae51e00002056d85ea9ce6d0db11e5de86fd677c9245bd0255e90041defa3c29456099f7114000100",
+   "via_event": null
+  },
+  {
+   "case": "answer: wrong algorithm (scrypt)",
+   "expect": {
+    "answers": false,
+    "fails": "algorithm equals g"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "record": "534e34550100067363727970745d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae50800002056d85ea9ce6d0db11e5de86fd677c9245bd0255e90041defa3c29456099f7114000400000352",
+   "via_event": null
+  },
+  {
+   "case": "answer: bound to another offer",
+   "expect": {
+    "answers": false,
+    "fails": "binding is the offer id"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5080000200101010101010101010101010101010101010101010101010101010101010101000400000003",
+   "via_event": null
+  },
+  {
+   "case": "answer: below the offer's z (7z00 < 8z00)",
+   "expect": {
+    "answers": false,
+    "fails": "target at most the z target"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae507000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f0008000000000000001b",
+   "via_event": null
+  },
+  {
+   "case": "contributions and the split (429 / 571), a duplicate counted once",
+   "expect": {
+    "split": [
+     [
+      "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+      "571"
+     ],
+     [
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+      "429"
+     ]
+    ],
+    "workers": [
+     [
+      "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+      "348449143727040986586495598010130648530944",
+      "10z00",
+      1
+     ],
+     [
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+      "261336857795280739939871698507597986398208",
+      "9z58",
+      2
+     ]
+    ]
+   },
+   "kind": "contributions",
+   "offer": {
+    "id": "d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "count words in a text",
+    "sig": "bbe1d2f98ded91803a0bd0182156978dbe00f87ce341b08c482b554e49c27cfbaf13236063e9972fc4178dac9867c2808bd4ccd4f727df999e5bc6acba717497"
+   },
+   "records": [
+    "534e345501000773686132353664a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa910208000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f00080000000000000125",
+    "534e345501000773686132353664a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa910209000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f0008000000000000044d",
+    "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae50a000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f0008000000000000010e",
+    "534e345501000773686132353664a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa910208000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f00080000000000000125"
+   ]
+  },
+  {
+   "case": "answer: on a target, note 1",
+   "expect": {
+    "answers": true,
+    "fails": null
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "8a4bd5df0992bd0fdbeb45d985db76cc9133407cf385b80218dc0be613124754",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000010,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "target",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "the description",
+    "sig": "ee1e71107f18cc13e258441dd26900f2a158b33148eab7409c804539f72bd2f489121cfa18516dc888a377ceff3fe226dafce3827311cc8b39a34cef05221192"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae508000020708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c0004005b8ed5",
+   "via_event": null
+  },
+  {
+   "case": "answer: a note bound to another offer's id, on a target",
+   "expect": {
+    "answers": false,
+    "fails": "binding is the target id"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "8a4bd5df0992bd0fdbeb45d985db76cc9133407cf385b80218dc0be613124754",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000010,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "target",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "the description",
+    "sig": "ee1e71107f18cc13e258441dd26900f2a158b33148eab7409c804539f72bd2f489121cfa18516dc888a377ceff3fe226dafce3827311cc8b39a34cef05221192"
+   },
+   "record": "534e345501000773686132353664a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa910208000020d5b0b97f4e18a055c879ed48b6c0f3c5067ed749aef3357c765d6b202cc6c84f00080000000000000125",
+   "via_event": null
+  },
+  {
+   "case": "answer: through a via event, note 1",
+   "expect": {
+    "answers": true,
+    "fails": null
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "8cf1323298d0b8001544522b3d3dcb7c7c462810956e5eb1d204c4c5db4ec394",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000020,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "via",
+      "7"
+     ],
+     [
+      "target",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "the description",
+    "sig": "f67d60b5078184daa080855f247f61ade99a575cd941c7e6297259901b5678c386a156ca4b0ab4db6f31e9e97373264645fb46fa7143351b04bc6eb61c59e12d"
+   },
+   "record": "534e345501000773686132353664a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa910208000020c1e2c2c3e80d44a39e6f2ae1d7af98c1f4319be04344c5360d72d6417c691b4c0004006acfea",
+   "via_event": {
+    "id": "c1e2c2c3e80d44a39e6f2ae1d7af98c1f4319be04344c5360d72d6417c691b4c",
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1731000060,
+    "kind": 7,
+    "tags": [
+     [
+      "e",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "p",
+      "c3bb02673c15e350c1a10d91a9a78f63ee0b4b3f3e4611e06d40c245308bd613"
+     ]
+    ],
+    "content": "",
+    "sig": "e051c0b748e42fa938317e6faa8ba54504552217f5fae654754e738bccda543fb34c2ece7a9841ffbe8586771ddf17ae91806a16ada16f924cf08f836ffccb75"
+   }
+  },
+  {
+   "case": "answer: via — event signed by another key than the note's identity",
+   "expect": {
+    "answers": false,
+    "fails": "event signed by the note's identity"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "8cf1323298d0b8001544522b3d3dcb7c7c462810956e5eb1d204c4c5db4ec394",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000020,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "via",
+      "7"
+     ],
+     [
+      "target",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "the description",
+    "sig": "f67d60b5078184daa080855f247f61ade99a575cd941c7e6297259901b5678c386a156ca4b0ab4db6f31e9e97373264645fb46fa7143351b04bc6eb61c59e12d"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae508000020ac2cc15064da0eeef42fdb99038153db62f80805627145323dbaec1bfe7292dc0004007a12b3",
+   "via_event": {
+    "id": "ac2cc15064da0eeef42fdb99038153db62f80805627145323dbaec1bfe7292dc",
+    "pubkey": "777d2994da1f514a0800240e59b743cc748eb42f4572ac93a2e42e3701d3392a",
+    "created_at": 1731000060,
+    "kind": 7,
+    "tags": [
+     [
+      "e",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ]
+    ],
+    "content": "",
+    "sig": "d82790b3224450f4c7536ea02e72b9f69b9013676d206942cb8bebc28380ce5b0faa5f6b2ba75012bc2cad14ffc5b7250b50520cfe482fd303b3ee0274c3277c"
+   }
+  },
+  {
+   "case": "answer: via — event kind not in via (kind 1)",
+   "expect": {
+    "answers": false,
+    "fails": "event kind in via"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "8cf1323298d0b8001544522b3d3dcb7c7c462810956e5eb1d204c4c5db4ec394",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000020,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "via",
+      "7"
+     ],
+     [
+      "target",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "the description",
+    "sig": "f67d60b5078184daa080855f247f61ade99a575cd941c7e6297259901b5678c386a156ca4b0ab4db6f31e9e97373264645fb46fa7143351b04bc6eb61c59e12d"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5080000208b01c05eac5f5bb4649dfe310e8825f1ebe53a0e20758c3f9e70d8eec271d38d0004008954b3",
+   "via_event": {
+    "id": "8b01c05eac5f5bb4649dfe310e8825f1ebe53a0e20758c3f9e70d8eec271d38d",
+    "pubkey": "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+    "created_at": 1731000060,
+    "kind": 1,
+    "tags": [
+     [
+      "e",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ]
+    ],
+    "content": "",
+    "sig": "86618d8fb43a9c4078762f71fed1d060520daa098b8295d817169ad3839faad8240f897e41663f3ebfea6eee0b5b51ffc68dc6e058665676c24ff1340091f891"
+   }
+  },
+  {
+   "case": "answer: via — event without an e tag to the target",
+   "expect": {
+    "answers": false,
+    "fails": "event references the target"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "8cf1323298d0b8001544522b3d3dcb7c7c462810956e5eb1d204c4c5db4ec394",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000020,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "via",
+      "7"
+     ],
+     [
+      "target",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "the description",
+    "sig": "f67d60b5078184daa080855f247f61ade99a575cd941c7e6297259901b5678c386a156ca4b0ab4db6f31e9e97373264645fb46fa7143351b04bc6eb61c59e12d"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5080000202a79cc67a94889699556ba9502174f2fa1527e3b95b3783288017701d2cfbfab000400989690",
+   "via_event": {
+    "id": "2a79cc67a94889699556ba9502174f2fa1527e3b95b3783288017701d2cfbfab",
+    "pubkey": "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+    "created_at": 1731000060,
+    "kind": 7,
+    "tags": [
+     [
+      "e",
+      "0000000000000000000000000000000000000000000000000000000000000000"
+     ]
+    ],
+    "content": "",
+    "sig": "c9fdd19850ef91609d5dbaaffbe38423b6cb4baf99b61f17aa22401ff87f67be0d7ff97a0090d0ce63071adde7f2b76a8764e5424593c92fb7c49c13621fc890"
+   }
+  },
+  {
+   "case": "answer: via — a note bound to the offer's id, for an offer with via",
+   "expect": {
+    "answers": false,
+    "fails": "binding is an event of a via kind"
+   },
+   "kind": "answer",
+   "offer": {
+    "id": "8cf1323298d0b8001544522b3d3dcb7c7c462810956e5eb1d204c4c5db4ec394",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000020,
+    "kind": 1726,
+    "tags": [
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "8z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "via",
+      "7"
+     ],
+     [
+      "target",
+      "708d34ccd81c9b445d8f17ed420ae71291a0ecb6f13ad655a6fc2660e3b11a2c"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "method",
+      "lightning"
+     ]
+    ],
+    "content": "the description",
+    "sig": "f67d60b5078184daa080855f247f61ade99a575cd941c7e6297259901b5678c386a156ca4b0ab4db6f31e9e97373264645fb46fa7143351b04bc6eb61c59e12d"
+   },
+   "record": "534e3455010007736861323536645d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae508000020b08a6ff381374ff8ad131bfc3688ec1a42c8144db074ad538c1126ce37d1820c000400a7d91c",
+   "via_event": null
   }
  ],
  "snp": "SNP-04 (P3)"
