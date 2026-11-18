@@ -16,6 +16,9 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   longer refuses two main-net chains sharing a P2PKH version or segwit prefix (an address is read for a named
   chain). `types.RegistryRecords` gives the protojson of every record; `types.json` gains the `registry` section that
   every SDK's built-in registry must equal. `types.proto` and `snp03.proto` carry `option go_package`.
+- `cmd/sharenote-vectors` defines outcomes for `types.json` (every section, the registry from the SDK itself), and
+  `scripts/parity/run.sh` runs every file whatever an earlier one gave, reporting a failing CLI as a mismatch of that
+  file (P3 R1 COR-01 / PAR-04).
 - `testdata/vectors` holds exactly snps' `vectors/` set (INT-2): the pre-P3 copies of `snp04`–`snp06` and `snp08`
   (still frozen in `internal/vectors/legacy`) replaced by the generated `snp04-pricing`, `snp05-zaps`, `snp06-zap`
   and `snp08-reports` under snps' names, plus `snp03-nsp.json`, `snp08-asks.json` and `types.json`; `snp03.json`

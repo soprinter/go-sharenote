@@ -10,7 +10,10 @@
 
 Each CLI reads one JSON file — an `snps` vector file (`testdata/vectors/*.json`) or [`extra.json`](./extra.json) —
 runs its own code on the inputs (never echoing an expected value) and prints one **canonical JSON** document of its
-outcomes. `run.sh` compares the three byte for byte and prints a diff on a mismatch.
+outcomes. `run.sh` compares the three byte for byte and prints a diff on a mismatch. It runs **every** file whatever
+an earlier one gave: a CLI that exits non-zero on a file (no outcomes defined for it, a crash on an input) is reported
+as `FAILED: <file> (<sdk>)` and counts as a mismatch of that file; the last line names every mismatched file. A CLI
+never skips a vector file: each one defines outcomes for every file of `testdata/vectors` and `testdata/vectors-p3`.
 
 ## Running
 
@@ -210,6 +213,27 @@ no leading zero). Templates, terms, receipts, prepaid entries are in the JSON sh
   (`json`): `no_price` when it is the 503 of a service with no price; for a 402 with a usable price,
   `price_header` its offer re-serialized and `error` its `data.error` (else both `null`). Numbers, `code` included,
   count only as JSON integers in digits, through the header's number rule as written.
+
+### `types.json`
+
+`sharenote.types.v1` (SNP-03 §Shared types), computed against the SDK's built-in registry. Per section, in input
+order:
+
+- `chain_ids`: `{"id", "valid"}`.
+- `addresses`: `{"chain", "address", "script", "error"}` — the payout script as hex, or `null` with the error class.
+- `payout_scripts`: `{"chain", "script", "address", "error"}` — the address of an accepted script, or `null`.
+- `amounts`: `{"error"}` — `null` for a valid `Amount`.
+- `amount_ops`: `{"op", "result", "remainder", "cmp", "error"}` — amounts as `{"unit", "chain", "value"}` (`unit`
+  the enum number), `null` where the op gives none (`remainder` only for `floor_sat`, `cmp` only for `cmp`).
+- `groups`: `{"aux_height", "version_mask", "error"}`.
+- `registry`: the SDK's **own** built-in registry, every record in registration order, as the protojson of its
+  `Chain` message (proto field names, enum value names, unpopulated fields left out, 64-bit numbers as decimal
+  strings) — never read from the file, so a chain copied wrongly into one SDK differs here.
+
+An error class is the name of the refusal in `types.json`'s `error` (`address`, `address_type`, `marker_payload`,
+`payout_script`, `amount`, `amount_mixed`, `amount_range`, `chain_id`, `unknown_chain`, `group_role`, `parent_gate`,
+`group_duplicate`, `group_network`, `group_algorithm`, `chain_id_alias`, `aux_separation`); an error outside the list
+fails the run.
 
 ### `extra.json`
 

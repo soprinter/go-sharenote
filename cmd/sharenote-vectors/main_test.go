@@ -391,3 +391,35 @@ func p3Compare(t *testing.T, path string) {
 		}
 	}
 }
+
+// TestTypesOutcomes: the CLI's types.json outcomes are the file's expectations (an absent key is null), and its
+// registry section is the SDK's registry exactly.
+func TestTypesOutcomes(t *testing.T) {
+	got, want := outcomes(t, filepath.Join(vectors.Dir(), "types.json")), expected(t, "types.json")
+	keys := map[string][]string{
+		"chain_ids": {"id", "valid"}, "addresses": {"chain", "address", "script", "error"},
+		"payout_scripts": {"chain", "script", "address", "error"}, "amounts": {"error"},
+		"amount_ops": {"op", "result", "remainder", "cmp", "error"}, "groups": {"aux_height", "version_mask", "error"},
+	}
+	for sec, ks := range keys {
+		w, g := list(want, sec), list(got, sec)
+		if len(w) == 0 || len(w) != len(g) {
+			t.Fatalf("%s: %d cases, %d outcomes", sec, len(w), len(g))
+		}
+		for i := range w {
+			wc, gc := w[i].(map[string]any), g[i].(map[string]any)
+			for _, k := range ks {
+				wv, ok := wc[k]
+				if !ok {
+					wv = nil
+				}
+				if !reflect.DeepEqual(wv, gc[k]) {
+					t.Errorf("%s %d %s: want %v, got %v", sec, i, k, wv, gc[k])
+				}
+			}
+		}
+	}
+	if !reflect.DeepEqual(want["registry"], got["registry"]) || len(list(got, "registry")) != 13 {
+		t.Error("registry section differs from the SDK's registry")
+	}
+}
