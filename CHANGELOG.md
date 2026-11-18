@@ -10,6 +10,9 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Changed
 
+- **Breaking** `snp08` balance: `Balance.Offer` (the SNP-04 offer's event id) leads the tag
+  (`["balance", <offer id>, <unit>, <chain>, …]`), one per (offer, unit, chain), cumulative over the offer's periods;
+  `FlagHeld` is `FlagNoPayAddress` (`no-pay-address`), and `FlagBelowMin` (`below-min`) is new (P3 R1 UX-05/13).
 - `testdata/vectors-p3/snp01-events.json` (snps `vectors/snp01-events.json`): NIP-01 ids and verdicts over control
   characters, U+007F, U+2028, non-ASCII, surrogate pairs and unpaired surrogates, plus events signed over another
   serialization (SNP-01 §Event ids, P3 R1 PAR-01/02); the CLI's `event_id` kind. Go already follows the rule

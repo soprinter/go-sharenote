@@ -21,6 +21,9 @@ import (
 var (
 	h64a = strings.Repeat("a", 64)
 	h64e = strings.Repeat("e", 64)
+	// offA and offB are the event ids of two SNP-04 offers a guest works under (a balance names its offer).
+	offA = strings.Repeat("af", 32)
+	offB = strings.Repeat("bf", 32)
 	h64b = strings.Repeat("b", 64)
 )
 
@@ -41,8 +44,8 @@ func ownerReport(extra ...[]string) [][]string {
 func guestReport(extra ...[]string) [][]string {
 	return append([][]string{{"e", h64e}, {"state", "standby", "1731000000"}, {"rate", "scrypt-aux", "1000"}, {"workers", "1"},
 		{"worker", "asic1", "scrypt-aux", "1000", "1731000100"},
-		{"balance", "chain-sat", "flokicoin", "1000", "400", "600", "held"},
-		{"balance", "lightning-msat", "", "5000", "5000", "0"},
+		{"balance", offA, "chain-sat", "flokicoin", "1000", "400", "600", "no-pay-address"},
+		{"balance", offA, "lightning-msat", "", "5000", "5000", "0"},
 		{"found", "dogecoin", h64a, "pending"}}, extra...)
 }
 
@@ -66,13 +69,13 @@ var invalidReport = obj{"valid": false, "state": nil, "work": nil, "workers": ni
 
 func snp08File() *file {
 	f := &file{snp: "SNP-08 (P3)", about: "Reports (kind 1730) as an owner or a guest reads them: state, work, per-worker since/shares/" +
-		"reject/diff, balance in sharenote.types.v1 Amount units with the held/cap-reached flags, found by ChainId, the extension " +
+		"reject/diff, balance per offer in sharenote.types.v1 Amount units with the no-pay-address/cap-reached/below-min flags, found by ChainId, the extension " +
 		"rule; who a rig takes a request from (guests request, never ask); a rig's view scoped to an owner or a guest; guest " +
 		"intervals and the 10-minute end; found events (kind 1732) with the reader's checks. The legacy reports (mining tag) " +
 		"ported to state and work."}
 	owner, guest := "owner", "guest"
 	ownerWorkers := []any{"w1", "w2"}
-	guestBal := []any{[]any{"chain-sat", "flokicoin", "1000", "400", "600", []any{"held"}}, []any{"lightning-msat", "", "5000", "5000", "0", []any{}}}
+	guestBal := []any{[]any{offA, "chain-sat", "flokicoin", "1000", "400", "600", []any{"no-pay-address"}}, []any{offA, "lightning-msat", "", "5000", "5000", "0", []any{}}}
 	guestFound := []any{[]any{"dogecoin", h64a, "pending"}}
 	rep := func(name, scope string, tags [][]string, expect obj) {
 		f.add("report: "+name, "report", obj{"rumor": rigRumor(tags), "scope": scope}, expect)
@@ -106,8 +109,8 @@ func snp08File() *file {
 	rep("owner: work usual without d", owner, append(drop(ownerReport(), "work", "d"), []string{"work", "usual"}), rv("mining", "usual", ownerWorkers, nil, nil))
 	rep("owner: d not 64 lowercase hex", owner, append(drop(ownerReport(), "d"), []string{"d", strings.ToUpper(h64a)}), invalidReport)
 	rep("owner: no queue", owner, drop(ownerReport(), "queue"), invalidReport)
-	rep("owner: a balance", owner, ownerReport([]string{"balance", "lightning-msat", "", "1", "0", "1"}), invalidReport)
-	rep("owner: a balance of an unknown unit", owner, ownerReport([]string{"balance", "token", "", "1", "0", "1"}), invalidReport)
+	rep("owner: a balance", owner, ownerReport([]string{"balance", offA, "lightning-msat", "", "1", "0", "1"}), invalidReport)
+	rep("owner: a balance of an unknown unit", owner, ownerReport([]string{"balance", offA, "token", "", "1", "0", "1"}), invalidReport)
 	rep("owner: found blocks", owner, ownerReport([]string{"found", "flokicoin", h64b, "matured"}),
 		rv("mining", "ask", ownerWorkers, nil, []any{[]any{"flokicoin", h64b, "matured"}}))
 	rep("guest: work", guest, guestReport([]string{"work", "usual"}), invalidReport)
@@ -136,25 +139,38 @@ func snp08File() *file {
 	rep("since 2^53", owner, ownerReport([]string{"since", "w2", "9007199254740992"}), invalidReport)
 	rep("a rate of 80 digits (rates are unbounded)", owner, append(drop(ownerReport(), "rate"), []string{"rate", "scrypt-aux", strings.Repeat("9", 80)}), ownerOK)
 	// balance
-	b := func(t ...string) []string { return append([]string{"balance"}, t...) }
+	b := func(t ...string) []string { return append([]string{"balance", offA}, t...) }
+	bOf := func(offer string, t ...string) []string { return append([]string{"balance", offer}, t...) }
+	bal := func(t ...any) []any { return append([]any{offA}, t...) }
 	rep("balance: an unknown unit is skipped, never summed", guest, guestReport(b("chain-wei", "flokicoin", "999", "0", "999")), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
 	rep("balance: an unknown flag skips the tag", guest, guestReport(b("chain-msat", "flokicoin", "1", "0", "1", "frozen")), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
 	rep("balance: lightning-msat naming a chain (units mixed)", guest, guestReport(b("lightning-msat", "flokicoin", "1", "0", "1")), invalidReport)
 	rep("balance: chain-sat without a chain", guest, guestReport(b("chain-sat", "", "1", "0", "1")), invalidReport)
 	rep("balance: chain-msat with a malformed ChainId", guest, guestReport(b("chain-msat", "Floki", "1", "0", "1")), invalidReport)
-	rep("balance: two of one unit and chain", guest, guestReport(b("chain-sat", "flokicoin", "1", "0", "1")), invalidReport)
+	rep("balance: two of one offer, unit and chain", guest, guestReport(b("chain-sat", "flokicoin", "1", "0", "1")), invalidReport)
 	rep("balance: chain-sat of another chain", guest, guestReport(b("chain-sat", "dogecoin", "1", "0", "1")),
-		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), []any{"chain-sat", "dogecoin", "1", "0", "1", []any{}}), guestFound))
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", "1", "0", "1", []any{})), guestFound))
 	rep("balance: chain-msat of the same chain as a chain-sat", guest, guestReport(b("chain-msat", "flokicoin", "7", "7", "0")),
-		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), []any{"chain-msat", "flokicoin", "7", "7", "0", []any{}}), guestFound))
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-msat", "flokicoin", "7", "7", "0", []any{})), guestFound))
 	rep("balance: unpaid not earned less paid", guest, guestReport(b("chain-sat", "dogecoin", "10", "4", "5")), invalidReport)
 	rep("balance: paid over earned", guest, guestReport(b("chain-sat", "dogecoin", "1", "2", "0")), invalidReport)
 	rep("balance: amounts of 80 digits (no upper bound)", guest, guestReport(b("chain-sat", "dogecoin", strings.Repeat("9", 80), strings.Repeat("9", 80), "0")),
-		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), []any{"chain-sat", "dogecoin", strings.Repeat("9", 80), strings.Repeat("9", 80), "0", []any{}}), guestFound))
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", strings.Repeat("9", 80), strings.Repeat("9", 80), "0", []any{})), guestFound))
 	rep("balance: a negative amount", guest, guestReport(b("chain-sat", "dogecoin", "-1", "0", "-1")), invalidReport)
-	rep("balance: both flags", guest, guestReport(b("chain-sat", "dogecoin", "1", "0", "1", "held", "cap-reached")),
-		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), []any{"chain-sat", "dogecoin", "1", "0", "1", []any{"held", "cap-reached"}}), guestFound))
-	rep("balance: a flag twice", guest, guestReport(b("chain-sat", "dogecoin", "1", "0", "1", "held", "held")), invalidReport)
+	rep("balance: both flags", guest, guestReport(b("chain-sat", "dogecoin", "1", "0", "1", "no-pay-address", "cap-reached")),
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", "1", "0", "1", []any{"no-pay-address", "cap-reached"})), guestFound))
+	rep("balance: a flag twice", guest, guestReport(b("chain-sat", "dogecoin", "1", "0", "1", "no-pay-address", "no-pay-address")), invalidReport)
+	// P3 R1 UX-05/UX-13: one balance per (offer, unit, chain), cumulative over every period of its offer; below-min
+	// marks amounts carried below the guest's Pay min; held is no flag (no-pay-address replaces it)
+	rep("balance: a second offer of the same unit and chain", guest, guestReport(bOf(offB, "chain-sat", "flokicoin", "30", "0", "30")),
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), []any{offB, "chain-sat", "flokicoin", "30", "0", "30", []any{}}), guestFound))
+	rep("balance: below-min (carried to a later zap)", guest, guestReport(b("chain-sat", "dogecoin", "5", "0", "5", "below-min")),
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", "5", "0", "5", []any{"below-min"})), guestFound))
+	rep("balance: held is not a flag: the tag is skipped", guest, guestReport(b("chain-sat", "dogecoin", "5", "0", "5", "held")),
+		rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
+	rep("balance: the offer id in upper case", guest, guestReport(bOf(strings.ToUpper(offB), "chain-sat", "dogecoin", "1", "0", "1")), invalidReport)
+	rep("balance: no offer id (unit first)", guest, guestReport([]string{"balance", "chain-sat", "dogecoin", "1", "0", "1"}), invalidReport)
+	rep("balance: a malformed offer id with an unknown unit", guest, guestReport(bOf("af", "token", "", "1", "0", "1")), invalidReport)
 	rep("balance: without unpaid", guest, guestReport(b("chain-sat", "dogecoin", "1", "0")), invalidReport)
 	// found
 	rep("found: an unknown state: skipped", guest, guestReport([]string{"found", "flokicoin", h64b, "confirmed"}), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "found"))
@@ -382,8 +398,8 @@ func snp08Rig(f *file) {
 			w(carol, "carol/gpu", "sha256d-aux", "9", nil),
 		},
 		"balances": obj{
-			carol:   []any{[]any{"lightning-msat", "", "10", "4", "6", "held"}},
-			mallory: []any{[]any{"chain-sat", "dogecoin", "99", "0", "99"}},
+			carol:   []any{[]any{offA, "lightning-msat", "", "10", "4", "6", "no-pay-address"}},
+			mallory: []any{[]any{offA, "chain-sat", "dogecoin", "99", "0", "99"}},
 		},
 		"found": []any{
 			obj{"identities": []any{carol}, "chain": "dogecoin", "hash": strings.Repeat("1", 64), "state": "pending"},
@@ -393,7 +409,7 @@ func snp08Rig(f *file) {
 	carolTags := []any{
 		[]any{"e", h64e}, []any{"state", "mining", "1731000000"},
 		[]any{"rate", "scrypt-aux", "150"}, []any{"rate", "sha256d-aux", "9"}, []any{"workers", "3"},
-		[]any{"balance", "lightning-msat", "", "10", "4", "6", "held"},
+		[]any{"balance", offA, "lightning-msat", "", "10", "4", "6", "no-pay-address"},
 		[]any{"worker", "carol/asic1", "scrypt-aux", "100", "1731000100"}, []any{"since", "carol/asic1", "1731000000"},
 		[]any{"shares", "carol/asic1", "10", "1", "2"}, []any{"reject", "carol/asic1", "low-diff", "1"}, []any{"diff", "carol/asic1", "12z00"},
 		[]any{"worker", "carol/asic2", "scrypt-aux", "50", "1731000100"},
@@ -406,7 +422,7 @@ func snp08Rig(f *file) {
 	rr("a guest sees only its own workers, balances and blocks", carol, "guest", rig, carolTags)
 	rr("another guest asking sees none of the first guest's", mallory, "guest", rig, []any{
 		[]any{"e", h64e}, []any{"state", "mining", "1731000000"}, []any{"rate", "scrypt-aux", "200"}, []any{"workers", "1"},
-		[]any{"balance", "chain-sat", "dogecoin", "99", "0", "99"},
+		[]any{"balance", offA, "chain-sat", "dogecoin", "99", "0", "99"},
 		[]any{"worker", "mallory/asic1", "scrypt-aux", "200", "1731000100"},
 		[]any{"found", "flokicoin", strings.Repeat("2", 64), "accepted"},
 	})

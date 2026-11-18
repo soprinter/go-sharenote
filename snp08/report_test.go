@@ -28,8 +28,8 @@ func ownerTags(extra ...[]string) [][]string {
 func guestTags(extra ...[]string) [][]string {
 	return append([][]string{{"e", eID}, {"state", "standby", "1731000000"}, {"rate", "scrypt-aux", "1000"}, {"workers", "1"},
 		{"worker", "asic1", "scrypt-aux", "1000", "1731000100"},
-		{"balance", "chain-sat", "flokicoin", "1000", "400", "600", "held"},
-		{"balance", "lightning-msat", "", "5000", "5000", "0"},
+		{"balance", offA, "chain-sat", "flokicoin", "1000", "400", "600", "no-pay-address"},
+		{"balance", offA, "lightning-msat", "", "5000", "5000", "0"},
 		{"found", "dogecoin", dA, "pending"}}, extra...)
 }
 
@@ -67,7 +67,7 @@ func TestParseReportGuest(t *testing.T) {
 		t.Fatalf("%+v", rp)
 	}
 	b := rp.Balances[0]
-	if b.Unit != types.UnitChainSat || b.Chain != types.Flokicoin || b.Unpaid.Int64() != 600 || !slices.Equal(b.Flags, []Flag{FlagHeld}) {
+	if b.Unit != types.UnitChainSat || b.Chain != types.Flokicoin || b.Unpaid.Int64() != 600 || !slices.Equal(b.Flags, []Flag{FlagNoPayAddress}) {
 		t.Fatalf("%+v", b)
 	}
 	earned, _, unpaid, err := b.Amounts()
@@ -114,8 +114,8 @@ func TestParseReportRules(t *testing.T) {
 		{"owner d not hex", ScopeOwner, append(without(ownerTags(), "d"), []string{"d", "x"}), false},
 		{"owner two d", ScopeOwner, ownerTags([]string{"d", dA}), false},
 		{"owner without queue", ScopeOwner, without(ownerTags(), "queue"), false},
-		{"owner with a balance", ScopeOwner, ownerTags([]string{"balance", "lightning-msat", "", "1", "0", "1"}), false},
-		{"owner with an unknown-unit balance", ScopeOwner, ownerTags([]string{"balance", "token", "", "1", "0", "1"}), false},
+		{"owner with a balance", ScopeOwner, ownerTags([]string{"balance", offA, "lightning-msat", "", "1", "0", "1"}), false},
+		{"owner with an unknown-unit balance", ScopeOwner, ownerTags([]string{"balance", offA, "token", "", "1", "0", "1"}), false},
 		{"guest with work", ScopeGuest, guestTags([]string{"work", "usual"}), false},
 		{"guest with d", ScopeGuest, guestTags([]string{"d", dA}), false},
 		{"guest with queue", ScopeGuest, guestTags([]string{"queue", "0"}), false},
@@ -140,22 +140,28 @@ func TestParseReportRules(t *testing.T) {
 		{"since 2^53", ScopeOwner, ownerTags([]string{"since", "w2", "9007199254740992"}), false},
 		{"worker rate of 80 digits", ScopeOwner, append(without(ownerTags(), "rate"), []string{"rate", "scrypt-aux", big64}), true},
 		// balance: known units, ChainId rules, unpaid = earned - paid, flags.
-		{"balance unknown unit: skipped, not summed", ScopeGuest, guestTags([]string{"balance", "chain-wei", "flokicoin", "1", "0", "1"}), true},
-		{"balance unknown flag: skipped", ScopeGuest, guestTags([]string{"balance", "chain-msat", "flokicoin", "1", "0", "1", "frozen"}), true},
-		{"balance lightning-msat naming a chain (mixing units)", ScopeGuest, guestTags([]string{"balance", "lightning-msat", "flokicoin", "1", "0", "1"}), false},
-		{"balance chain-sat without a chain", ScopeGuest, guestTags([]string{"balance", "chain-sat", "", "1", "0", "1"}), false},
-		{"balance chain-msat with a bad ChainId", ScopeGuest, guestTags([]string{"balance", "chain-msat", "Floki", "1", "0", "1"}), false},
-		{"balance two of one unit and chain", ScopeGuest, guestTags([]string{"balance", "chain-sat", "flokicoin", "1", "0", "1"}), false},
-		{"balance same unit, another chain", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "1", "0", "1"}), true},
-		{"balance chain-sat and chain-msat of one chain", ScopeGuest, guestTags([]string{"balance", "chain-msat", "flokicoin", "1", "0", "1"}), true},
-		{"balance unpaid not earned less paid", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "10", "4", "5"}), false},
-		{"balance paid over earned", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "1", "2", "0"}), false},
-		{"balance amounts of 80 digits", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", big64, big64, "0"}), true},
-		{"balance a negative amount", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "-1", "0", "-1"}), false},
-		{"balance a leading zero", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "01", "0", "01"}), false},
-		{"balance both flags", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "1", "0", "1", "held", "cap-reached"}), true},
-		{"balance a flag twice", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "1", "0", "1", "held", "held"}), false},
-		{"balance too short", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "1", "0"}), false},
+		{"balance unknown unit: skipped, not summed", ScopeGuest, guestTags([]string{"balance", offA, "chain-wei", "flokicoin", "1", "0", "1"}), true},
+		{"balance unknown flag: skipped", ScopeGuest, guestTags([]string{"balance", offA, "chain-msat", "flokicoin", "1", "0", "1", "frozen"}), true},
+		{"balance lightning-msat naming a chain (mixing units)", ScopeGuest, guestTags([]string{"balance", offA, "lightning-msat", "flokicoin", "1", "0", "1"}), false},
+		{"balance chain-sat without a chain", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "", "1", "0", "1"}), false},
+		{"balance chain-msat with a bad ChainId", ScopeGuest, guestTags([]string{"balance", offA, "chain-msat", "Floki", "1", "0", "1"}), false},
+		{"balance two of one unit and chain", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "flokicoin", "1", "0", "1"}), false},
+		{"balance same unit, another chain", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "0", "1"}), true},
+		{"balance chain-sat and chain-msat of one chain", ScopeGuest, guestTags([]string{"balance", offA, "chain-msat", "flokicoin", "1", "0", "1"}), true},
+		{"balance unpaid not earned less paid", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "10", "4", "5"}), false},
+		{"balance paid over earned", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "2", "0"}), false},
+		{"balance amounts of 80 digits", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", big64, big64, "0"}), true},
+		{"balance a negative amount", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "-1", "0", "-1"}), false},
+		{"balance a leading zero", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "01", "0", "01"}), false},
+		{"balance both flags", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "0", "1", "no-pay-address", "cap-reached"}), true},
+		{"balance a flag twice", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "0", "1", "no-pay-address", "no-pay-address"}), false},
+		{"balance a second offer of one unit and chain", ScopeGuest, guestTags([]string{"balance", strings.Repeat("bf", 32), "chain-sat", "flokicoin", "1", "0", "1"}), true},
+		{"balance below-min", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "0", "1", "below-min"}), true},
+		{"balance held is not a flag: skipped", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "0", "1", "held"}), true},
+		{"balance without its offer", ScopeGuest, guestTags([]string{"balance", "chain-sat", "dogecoin", "1", "0", "1"}), false},
+		{"balance an upper-case offer", ScopeGuest, guestTags([]string{"balance", strings.ToUpper(offA), "chain-sat", "dogecoin", "1", "0", "1"}), false},
+		{"balance a short offer with an unknown unit", ScopeGuest, guestTags([]string{"balance", "af", "token", "", "1", "0", "1"}), false},
+		{"balance too short", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "0"}), false},
 		// found: ChainId, hash, lowercase state.
 		{"found unknown state: skipped", ScopeGuest, guestTags([]string{"found", "flokicoin", dA, "confirmed"}), true},
 		{"found uppercase state: skipped", ScopeGuest, guestTags([]string{"found", "flokicoin", dA, "PENDING"}), true},
@@ -189,7 +195,7 @@ func TestParseReportRules(t *testing.T) {
 // TestReportExtensionSkipped: skipped tags are kept for display, and none of them reaches the parsed fields — an
 // unknown unit is never summed with a known one.
 func TestReportExtensionSkipped(t *testing.T) {
-	tags := guestTags([]string{"balance", "chain-wei", "flokicoin", "999", "0", "999"}, []string{"balance", "chain-msat", "dogecoin", "7", "0", "7", "frozen"},
+	tags := guestTags([]string{"balance", offA, "chain-wei", "flokicoin", "999", "0", "999"}, []string{"balance", offA, "chain-msat", "dogecoin", "7", "0", "7", "frozen"},
 		[]string{"found", "flokicoin", dA, "confirmed"}, []string{"gpu", "x"})
 	tags = append(without(tags, "state"), []string{"state", "paused", "1"})
 	rp, err := ParseReport(report(tags), ScopeGuest)
@@ -270,7 +276,7 @@ func sampleReport(r *rand.Rand, scope Scope) Report {
 	if scope == ScopeGuest {
 		e := big.NewInt(r.Int64N(1 << 50))
 		p := new(big.Int).Rsh(e, 1)
-		rp.Balances = []Balance{{Unit: types.UnitChainMsat, Chain: types.FlokicoinRegtest, Earned: e, Paid: p, Unpaid: new(big.Int).Sub(e, p),
+		rp.Balances = []Balance{{Offer: offA, Unit: types.UnitChainMsat, Chain: types.FlokicoinRegtest, Earned: e, Paid: p, Unpaid: new(big.Int).Sub(e, p),
 			Flags: []Flag{FlagCapReached}}}
 	}
 	for i := range r.IntN(5) {
@@ -327,15 +333,17 @@ func TestReportRoundTripProperty(t *testing.T) {
 func TestReportCheck(t *testing.T) {
 	ok := func() Report { return sampleReport(rand.New(rand.NewPCG(1, 2)), ScopeGuest) }
 	for name, mut := range map[string]func(rp *Report){
-		"guest with work":         func(rp *Report) { rp.Work = WorkUsual },
-		"guest with queue":        func(rp *Report) { rp.Queue = 1 },
-		"guest with d":            func(rp *Report) { rp.D = dA },
-		"unknown state":           func(rp *Report) { rp.State = "paused" },
-		"balance mixing units":    func(rp *Report) { rp.Balances[0].Unit, rp.Balances[0].Chain = types.UnitLightningMsat, "dogecoin" },
-		"balance not adding up":   func(rp *Report) { rp.Balances[0].Unpaid = big.NewInt(-1) },
-		"two balances of one tag": func(rp *Report) { rp.Balances = append(rp.Balances, rp.Balances[0]) },
-		"unknown flag":            func(rp *Report) { rp.Balances[0].Flags = []Flag{"frozen"} },
-		"unknown block state":     func(rp *Report) { rp.Found = []FoundBlock{{types.Dogecoin, dA, "confirmed"}} },
+		"guest with work":          func(rp *Report) { rp.Work = WorkUsual },
+		"guest with queue":         func(rp *Report) { rp.Queue = 1 },
+		"guest with d":             func(rp *Report) { rp.D = dA },
+		"unknown state":            func(rp *Report) { rp.State = "paused" },
+		"balance mixing units":     func(rp *Report) { rp.Balances[0].Unit, rp.Balances[0].Chain = types.UnitLightningMsat, "dogecoin" },
+		"balance not adding up":    func(rp *Report) { rp.Balances[0].Unpaid = big.NewInt(-1) },
+		"balance without an offer": func(rp *Report) { rp.Balances[0].Offer = "" },
+		"balance offer twice":      func(rp *Report) { rp.Balances = append(rp.Balances, rp.Balances[0]) },
+		"two balances of one tag":  func(rp *Report) { rp.Balances = append(rp.Balances, rp.Balances[0]) },
+		"unknown flag":             func(rp *Report) { rp.Balances[0].Flags = []Flag{"frozen"} },
+		"unknown block state":      func(rp *Report) { rp.Found = []FoundBlock{{types.Dogecoin, dA, "confirmed"}} },
 		"bad reject reason": func(rp *Report) {
 			rp.Workers = []Worker{{Name: "x", Algorithm: "scrypt", Rate: big.NewInt(1), Rejects: []Reject{{"A B", 1}}}}
 		},
@@ -434,3 +442,6 @@ func TestReportPartsNeverOverProperty(t *testing.T) {
 		}
 	}
 }
+
+// offA is the event id of the SNP-04 offer the test balances name.
+var offA = strings.Repeat("af", 32)

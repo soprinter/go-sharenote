@@ -180,7 +180,7 @@ func view() *RigView {
 		Workers: []RigWorker{w(carol, "carol/asic1", 100), w(mallory, "mallory/asic1", 200), w(carol, "carol/asic2", 50), w("", "cpu", 7),
 			{Identity: carol, Worker: Worker{Name: "carol/gpu", Algorithm: "sha256d-aux", Rate: big.NewInt(9)}}},
 		Balances: map[string][]Balance{
-			carol:   {{Unit: types.UnitLightningMsat, Earned: big.NewInt(10), Paid: big.NewInt(4), Unpaid: big.NewInt(6), Flags: []Flag{FlagHeld}}},
+			carol:   {{Offer: offA, Unit: types.UnitLightningMsat, Earned: big.NewInt(10), Paid: big.NewInt(4), Unpaid: big.NewInt(6), Flags: []Flag{FlagNoPayAddress}}},
 			mallory: {{Unit: types.UnitChainSat, Chain: types.Dogecoin, Earned: big.NewInt(99), Paid: big.NewInt(0), Unpaid: big.NewInt(99)}},
 		},
 		Found: []RigFound{
