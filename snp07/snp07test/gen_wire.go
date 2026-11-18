@@ -556,6 +556,40 @@ func genAuth(b *builder) {
 		return ts
 	}), body), shape)
 
+	// The one NIP-98 tag rule (P3R7-COR-05, ATT-04): each u, method and payload tag of exactly two elements, at most one
+	// payload, compared byte for byte with the lowercase hex hash — the rule of SNP-09's caller proof.
+	extend := func(name string) func([][]string) [][]string {
+		return func(ts [][]string) [][]string {
+			for i, t := range ts {
+				if t[0] == name {
+					ts[i] = append(slices.Clone(t), "x")
+				}
+			}
+			return ts
+		}
+	}
+	add("a u tag of three elements, signed: shape", in(tagged(extend("u")), body), shape)
+	add("a method tag of three elements, signed: shape", in(tagged(extend("method")), body), shape)
+	add("a payload tag of three elements, signed: shape", in(tagged(extend("payload")), body), shape)
+	add("the payload tag twice (the same value), signed: shape", in(tagged(twice("payload")), body), shape)
+	add("a payload tag without a value, signed: shape", in(tagged(func(ts [][]string) [][]string {
+		for i, t := range ts {
+			if t[0] == "payload" {
+				ts[i] = t[:1]
+			}
+		}
+		return ts
+	}), body), shape)
+	add("the payload in upper-case hex, signed: payload-mismatch (byte for byte)", in(tagged(func(ts [][]string) [][]string {
+		for _, t := range ts {
+			if t[0] == "payload" {
+				t[1] = strings.ToUpper(t[1])
+			}
+		}
+		return ts
+	}), body), map[string]any{"code": "auth-invalid", "why": "payload-mismatch", "key": nil})
+	add("no payload tag, signed: payload-mismatch", in(tagged(drop("payload")), body), map[string]any{"code": "auth-invalid", "why": "payload-mismatch", "key": nil})
+
 	// The authorization header as sent (P3R4-COR-01, P3F4-5): base64 then the strict event reader of SNP-01, never a
 	// lenient decoder that folds key case, keeps the last of two keys or reads a bad byte as U+FFFD.
 	header := func(text []byte) AuthInput {

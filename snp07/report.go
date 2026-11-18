@@ -48,7 +48,7 @@ var ErrClaimVersion = fmt.Errorf("%w: every claim is of a newer version (unknown
 
 // LaterReceiptGap is how much later, in ms, a report's later_receipt must have been received than its receipt
 // (SNP-07 §Block report, P3F5-3): the resubmit rule's 5 s, after which the server that held the block (the same
-// instance_id and receipt_pubkey, P3F6-3) has delivered it.
+// receipt_pubkey, P3F7-7) has delivered it.
 const LaterReceiptGap = 5000
 
 // ReportClaim is one chain a block report accuses: its block, the claim, the receipt's answer for that chain
@@ -94,9 +94,10 @@ const (
 	// that a later receipt of the same server shows still undelivered 5 s on, whose block the reader sees out of its
 	// main chain.
 	StandingAccusation Standing = "accusation"
-	// StandingNotLanded: withheld or late over an accepted answer or a pending one the NSP said it delivered — an
-	// honest NSP's block lost in a race reads the same (P3F5-2).
-	StandingNotLanded Standing = "not-landed"
+	// StandingHandedOn: withheld or late over an accepted answer or a pending one the NSP said it delivered — the
+	// receipt shows the block handed on to the node, and an honest NSP's block lost in a race reads the same (P3F5-2,
+	// P3F7-9). It says nothing of whether the block landed: the reader's view may not know yet.
+	StandingHandedOn Standing = "handed-on"
 	// StandingUnconfirmed: over a pending, not-delivered answer with no later receipt still pending 5 s on — an
 	// honest NSP whose node took over 2 s answers the same (P3F5-3).
 	StandingUnconfirmed Standing = "unconfirmed"
@@ -106,22 +107,23 @@ const (
 	StandingLanded Standing = "landed"
 )
 
-// The display texts of the standings: SNP-07 §Block report's one standing-text table (P3F6-3), the only texts a
-// reader shows for a claim — the vectors carry them, so every SDK shows the same words.
+// The display texts of the standings: SNP-07 §Block report's one standing-text table (P3F6-3), the reference English
+// wording of each standing — the vectors carry them. The standing is what readers must agree on; a reader may show a
+// faithful translation of its text (P3R7-EXT-04). Each states only what the receipt proves (P3F7-9).
 const (
 	TextFalseRefusal  = "refused a valid block"                           // accusation, false-refusal
 	TextWithheld      = "received it and never sent it"                   // accusation, withheld
 	TextLate          = "sent it too late"                                // accusation, late
 	TextLanded        = "the block is in the main chain"                  // landed
-	TextAccepted      = "accepted, did not land"                          // not-landed over an accepted answer
-	TextSaidDelivered = "said delivered, did not land"                    // not-landed over a pending answer said delivered
+	TextAccepted      = "its node accepted the block"                     // handed-on over an accepted answer
+	TextSaidDelivered = "said it delivered the block"                     // handed-on over a pending answer said delivered
 	TextUnconfirmed   = "pending once, not confirmed by a second receipt" // unconfirmed
 	TextUnverified    = "not yet seen out of the main chain"              // unverified
 )
 
 // Standing judges a valid known claim under the reader's main-chain view (SNP-07 §Block report, Counting; P3F5-2,
 // P3F5-3). A false-refusal is an accusation: its evidence is the re-run, not the chain. A withheld or late claim is,
-// in this order: landed when the view holds the block; not-landed unless the receipt answered pending and not
+// in this order: landed when the view holds the block; handed-on unless the receipt answered pending and not
 // delivered; unconfirmed unless the later receipt still answers so; unverified while the view cannot tell; else an
 // accusation.
 func (c ReportClaim) Standing(view ChainView) Standing {
@@ -133,7 +135,7 @@ func (c ReportClaim) Standing(view ChainView) Standing {
 	case landed == LandedYes:
 		return StandingLanded
 	case c.State != snp07v1.State_STATE_PENDING || c.Delivered:
-		return StandingNotLanded
+		return StandingHandedOn
 	case !c.StillHeld:
 		return StandingUnconfirmed
 	case landed == LandedUnknown:
@@ -143,7 +145,7 @@ func (c ReportClaim) Standing(view ChainView) Standing {
 }
 
 // Text is the claim's one display text under view: the row of SNP-07's standing-text table for its standing — by
-// the claim for an accusation, by the answer for not-landed (P3F6-3).
+// the claim for an accusation, by the answer for handed-on (P3F6-3).
 func (c ReportClaim) Text(view ChainView) string { return standingText(c, c.Standing(view)) }
 
 func standingText(c ReportClaim, st Standing) string {
@@ -158,7 +160,7 @@ func standingText(c ReportClaim, st Standing) string {
 		return TextWithheld
 	case StandingLanded:
 		return TextLanded
-	case StandingNotLanded:
+	case StandingHandedOn:
 		if c.State == snp07v1.State_STATE_ACCEPTED {
 			return TextAccepted
 		}
@@ -171,7 +173,7 @@ func standingText(c ReportClaim, st Standing) string {
 }
 
 // standingRank orders the standings of one block: Judge keeps the strongest (SNP-07 §Block report, Counting).
-var standingRank = map[Standing]int{StandingLanded: 1, StandingNotLanded: 2, StandingUnconfirmed: 3, StandingUnverified: 4,
+var standingRank = map[Standing]int{StandingLanded: 1, StandingHandedOn: 2, StandingUnconfirmed: 3, StandingUnverified: 4,
 	StandingAccusation: 5}
 
 // protoContent returns the protojson of m with the proto field names, compacted: one spelling, whatever whitespace
@@ -662,12 +664,12 @@ func (j *Job) AuxPoW(reg *types.Registry, chain types.ChainID, coinbase []byte, 
 func ReceiptDigestOf(r *snp07v1.SubmitReceipt) ([32]byte, error) { return ReceiptDigest(r.GetBody()) }
 
 // laterOf reports whether later is the same server's receipt of the same submission as first, received at least
-// LaterReceiptGap later (SNP-07 §Block report, P3F5-3, P3F6-3): the same instance_id and receipt_pubkey — the server
-// that held the block, a joined duplicate or its stored verdict, never another endpoint that got the block fresh or
-// another clock — and the same announcer, group, submitter, template and submission digests.
+// LaterReceiptGap later (SNP-07 §Block report, P3F5-3, P3F7-7): the same receipt_pubkey — the key of the endpoint
+// called, which a client checks on every receipt (Submitted.ReceiptPubkey), so another endpoint's receipt never
+// counts — and the same announcer, group, submitter, template and submission digests. instance_id is opaque and the
+// server's to write: it is not matched, so a server writing a new one per answer cannot escape an accusation.
 func laterOf(first, later *snp07v1.ReceiptBody) bool {
-	return later != nil && first.GetInstanceId() == later.GetInstanceId() &&
-		bytes.Equal(first.GetReceiptPubkey(), later.GetReceiptPubkey()) &&
+	return later != nil && bytes.Equal(first.GetReceiptPubkey(), later.GetReceiptPubkey()) &&
 		bytes.Equal(first.GetAnnouncer(), later.GetAnnouncer()) && first.GetGroup() == later.GetGroup() &&
 		bytes.Equal(first.GetSubmitter(), later.GetSubmitter()) &&
 		bytes.Equal(first.GetTemplateDigest(), later.GetTemplateDigest()) &&

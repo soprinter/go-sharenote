@@ -8,6 +8,26 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R7 fixes: SNP-07 (p3/fix7-snp07, 2026-11-18)
+
+- **Breaking** a `later_receipt` is the same server's by `receipt_pubkey` alone; `instance_id` is no longer matched
+  (P3F7-7, P3R7-AUD-01), so a withholding server writing a new `instance_id` per answer is still accused.
+  `Submitted.ReceiptPubkey` (new, the called endpoint's announced key): a receipt signed with any other key —
+  another endpoint's of the same version included — counts as missing (`ErrReceiptOther`). Vectors: `receipts`
+  inputs gain `submitted.receipt_pubkey`.
+- **Breaking** the `not-landed` standing is renamed `handed-on` (`StandingHandedOn`), and the judged tally
+  `not_landed` is `handed_on`; its texts state only what the receipt proves: "its node accepted the block", "said it
+  delivered the block" (P3F7-9, P3R7-UX-01). A reader may show a faithful translation of a standing's text
+  (P3R7-EXT-04).
+- The false-refusal re-run's step-2 aux bound is stated in SNP-07; a `reports` vector pins a signed
+  `block-malformed` over one `AuxCommit` too many as not backed (P3F7-6, P3R7-COR-02).
+- `CheckBlock` runs step 2 (`admits`) before step 3's header / `zchain_leaf` sizes, as the wire path does
+  (P3R7-COR-06).
+- SNP-07 §Auth reads NIP-98 tags under the one rule SNP-09 uses: `u`, `method`, `payload` of exactly two elements,
+  at most one `payload` (else why `shape`), the payload compared byte for byte with the lowercase hex hash (else
+  `payload-mismatch`; nmilat's case folding no longer lets a second spelling through) (P3R7-COR-05, ATT-04, EXT-03,
+  UX-L03).
+
 ### Changed — P3 R6 fixes: SNP-07 (p3/fix6-snp07, 2026-11-18)
 
 - **Breaking** block reports judged by one pure function (P3F6-3; P3R6-COR-04, ATT-03, AUD-04): `ReportCounter` is

@@ -182,7 +182,7 @@ func TestUnknownClaims(t *testing.T) {
 		t.Fatal("a known and an unknown claim:", v, err)
 	}
 	an := snp07test.XOnly(snp07test.Announcer)
-	if j := snp07.Judge([]snp07.VerifiedReport{v}, nil); len(j) != 1 || j.Against(an) != 0 || j.Count(an, snp07.StandingNotLanded) != 1 { // withheld over accepted: did not land (P3F4-3)
+	if j := snp07.Judge([]snp07.VerifiedReport{v}, nil); len(j) != 1 || j.Against(an) != 0 || j.Count(an, snp07.StandingHandedOn) != 1 { // withheld over accepted: handed on (P3F4-3)
 		t.Fatal("the unknown claim counted")
 	}
 	for name, tags := range map[string][][]string{

@@ -168,7 +168,7 @@ func submittedFor(t testing.TB, f *snp07test.Fixture, m *snp07v1.BlockSubmission
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &snp07.Submitted{Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
+	return &snp07.Submitted{ReceiptPubkey: snp07test.XOnly(snp07test.ReceiptKey), Submitter: snp07test.XOnly(snp07test.Client), Announcer: snp07test.XOnly(snp07test.Announcer),
 		Group: snp07test.Group, TemplateID: f.Template.ID, TemplateDigest: td, SubmissionDigest: sd, Token: f.Template.Token, Blocks: blocks,
 		Refusal: refusal, SentAt: snp07test.SentAt, AnsweredAt: snp07test.AnsweredAt}
 }

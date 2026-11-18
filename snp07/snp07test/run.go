@@ -562,6 +562,7 @@ func evalBlockCheck(raw json.RawMessage) (any, error) {
 // SubmittedJSON is what a client sent and its own check of it (OwnCheck): times in unix ms on the NSP's clock;
 // refusal "" when its own check refuses nothing.
 type SubmittedJSON struct {
+	ReceiptPubkey    string           `json:"receipt_pubkey"` // the called endpoint's announced key (P3F7-7)
 	Submitter        string           `json:"submitter"`
 	Announcer        string           `json:"announcer"`
 	Group            string           `json:"group"`
@@ -599,6 +600,7 @@ func evalReceipt(raw json.RawMessage) (any, error) {
 	enc, encErr := snp07.ReceiptBytes(r.GetBody())
 	s := snp07.Submitted{Group: in.Submitted.Group, TemplateID: MustHex(in.Submitted.TemplateID), Token: MustHex(in.Submitted.Token),
 		Refusal: in.Submitted.Refusal, SentAt: in.Submitted.SentAt, AnsweredAt: in.Submitted.AnsweredAt}
+	copy(s.ReceiptPubkey[:], MustHex(in.Submitted.ReceiptPubkey))
 	copy(s.Submitter[:], MustHex(in.Submitted.Submitter))
 	copy(s.Announcer[:], MustHex(in.Submitted.Announcer))
 	copy(s.TemplateDigest[:], MustHex(in.Submitted.TemplateDigest))
@@ -707,7 +709,7 @@ func evalReport(raw json.RawMessage) (any, error) {
 	}
 	var an [32]byte
 	copy(an[:], MustHex(in.Against))
-	return obj{"valid": valid, "blocks": blocks, "against": j.Against(an), "not_landed": j.Count(an, snp07.StandingNotLanded),
+	return obj{"valid": valid, "blocks": blocks, "against": j.Against(an), "handed_on": j.Count(an, snp07.StandingHandedOn),
 		"unconfirmed": j.Count(an, snp07.StandingUnconfirmed), "unverified": j.Count(an, snp07.StandingUnverified),
 		"landed": j.Count(an, snp07.StandingLanded)}, nil
 }
