@@ -116,6 +116,39 @@ func p3SNP08Outcome(c *p3Case) (obj, error) {
 			tags = append(tags, strs(t))
 		}
 		return obj{"tags": tags}, nil
+	case "report_split":
+		scope, err := scopeOf(c.Scope)
+		if err != nil {
+			return nil, err
+		}
+		v, err := rigView(c.Rig)
+		if err != nil {
+			return nil, err
+		}
+		rp, err := v.Report(c.E, c.Requester, scope)
+		if err != nil {
+			return nil, err
+		}
+		rs, err := rp.Rumors(c.Requester, 0, *c.MaxBytes)
+		if errors.Is(err, snp08.ErrReportItemSize) {
+			return obj{"error": "report-item-size", "parts": nil}, nil
+		} else if err != nil {
+			return nil, err
+		}
+		parts := []any{}
+		for _, r := range rs {
+			items := []any{}
+			for _, t := range r.Tags {
+				switch t[0] {
+				case "worker":
+					items = append(items, t[1])
+				case "found":
+					items = append(items, t[2])
+				}
+			}
+			parts = append(parts, items)
+		}
+		return obj{"error": nil, "parts": parts}, nil
 	case "found":
 		_, err := snp08.VerifyFound(c.Event, types.Default())
 		return obj{"valid": err == nil, "error": orNil(snp08.FoundErrorCode(err))}, nil

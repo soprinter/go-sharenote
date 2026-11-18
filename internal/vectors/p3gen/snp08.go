@@ -441,6 +441,32 @@ func snp08Rig(f *file) {
 	}
 	many["workers"] = ws
 	rr("a guest with 300 workers: its first 256", carol, "guest", many, tags)
+
+	// Splitting (P3.7c-JS-1): every part at most max_bytes; a worker or block that fits in no part alone is refused
+	// wherever it stands.
+	long := func(c byte) string { return strings.Repeat(string(c), 300) }
+	big := strings.Repeat("z", 1000)
+	split := func(name string, workers []string, found []string, max int, expect obj) {
+		var ws, fs []any
+		for _, n := range workers {
+			ws = append(ws, obj{"identity": carol, "name": n, "algorithm": "scrypt-aux", "rate": "1", "last_share": 1})
+		}
+		for _, h := range found {
+			fs = append(fs, obj{"identities": []any{carol}, "chain": "dogecoin", "hash": h, "state": "pending"})
+		}
+		if fs == nil {
+			fs = []any{}
+		}
+		view := obj{"state": "mining", "since": 1, "work": "usual", "queue": 0, "workers": ws, "balances": obj{}, "found": fs}
+		f.add("report split: "+name, "report_split", obj{"rig": view, "requester": bob, "scope": "owner", "e": h64e, "max_bytes": max}, expect)
+	}
+	three := []string{long('a'), long('b'), long('c')}
+	split("no limit: one part", three, nil, 0, obj{"error": nil, "parts": []any{[]any{long('a'), long('b'), long('c')}}})
+	split("one 300-byte worker per 900-byte part", three, nil, 900, obj{"error": nil, "parts": []any{[]any{long('a')}, []any{long('b')}, []any{long('c')}}})
+	split("workers and a block packed together", []string{"w1", "w2"}, []string{h64b}, 900, obj{"error": nil, "parts": []any{[]any{"w1", "w2", h64b}}})
+	split("the first worker alone over the limit: refused", []string{big, "w1", "w2"}, nil, 900, obj{"error": "report-item-size", "parts": nil})
+	split("a later worker alone over the limit: refused", []string{"w1", "w2", big}, nil, 900, obj{"error": "report-item-size", "parts": nil})
+	split("a middle worker alone over the limit, after a full part: refused", []string{long('a'), big, "w2"}, nil, 900, obj{"error": "report-item-size", "parts": nil})
 }
 
 func snp08Found(f *file) {

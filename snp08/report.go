@@ -329,7 +329,8 @@ func u64(v uint64) string { return strconv.FormatUint(v, 10) }
 // balance…, then each worker's tags (worker, since, shares, reject…, diff), then found…. Count is set to the number of
 // workers. When one rumor's JSON would exceed maxBytes (0: no limit), the workers and found blocks are spread over
 // several reports with the same e, each carrying ["part", i, n] and the other tags repeated, every tag of a worker in
-// the part of its worker tag. The report is checked first (Check).
+// the part of its worker tag; one that fits in no part alone is ErrReportItemSize, and no part exceeds maxBytes. The
+// report is checked first (Check).
 func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Event, error) {
 	rp.Count = len(rp.Workers)
 	if err := rp.Check(); err != nil {
@@ -359,27 +360,39 @@ func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Eve
 	if maxBytes <= 0 || evt.RumorSize(&whole) <= maxBytes {
 		return []nip01.Event{whole}, nil
 	}
-	// Greedy packing; part numbers are written once the count is known.
+	// Greedy packing; part numbers are written once the count is known (the trial's 99999 is never shorter).
+	tooBig := fmt.Errorf("%w: one worker or block does not fit in %d bytes", ErrReportItemSize, maxBytes)
+	fits := func(group []item) bool { trial := build(group, 99999, 99999); return evt.RumorSize(&trial) <= maxBytes }
 	var groups [][]item
 	var cur []item
 	for _, it := range items {
-		next := append(append([]item{}, cur...), it)
-		if trial := build(next, 99999, 99999); evt.RumorSize(&trial) > maxBytes {
-			if len(cur) == 0 {
-				return nil, fmt.Errorf("snp08: one worker or block does not fit in %d bytes", maxBytes)
-			}
-			groups = append(groups, cur)
-			next = []item{it}
+		if next := append(append([]item{}, cur...), it); fits(next) {
+			cur = next
+			continue
 		}
-		cur = next
+		// it does not fit after cur: it starts a part of its own, which it must fit alone — in every position.
+		if !fits([]item{it}) {
+			return nil, tooBig
+		}
+		if len(cur) > 0 {
+			groups = append(groups, cur)
+		}
+		cur = []item{it}
 	}
 	groups = append(groups, cur)
 	out := make([]nip01.Event, len(groups))
 	for i, g := range groups {
 		out[i] = build(g, i+1, len(groups))
+		if evt.RumorSize(&out[i]) > maxBytes {
+			return nil, tooBig
+		}
 	}
 	return out, nil
 }
+
+// ErrReportItemSize ("report-item-size") is returned by Rumors when one worker (with its tags) or one found block does
+// not fit in a part of maxBytes on its own, wherever it stands: no part is ever sent above the limit.
+var ErrReportItemSize = errors.New("snp08: report-item-size")
 
 // Check reports whether rp can be written as SNP-08 defines it for its Scope: known state and work values, d only for a
 // running ask, no work/d/queue for a guest, balances only for a guest (at most MaxGuestWorkers workers), names and

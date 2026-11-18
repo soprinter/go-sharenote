@@ -50,7 +50,8 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   most 300 s), `Subscriptions` (replacement, intervals, a guest's request ending after 10 minutes without
   connection), `RigView.Report` (owner or guest scope), and the `kind:1732` found event — `Found`, `ParseFound`,
   `VerifyFound` (signature, header → block, PoW against its bits, AuxPoW linking for aux chains), `ParseAuxPoW`,
-  `AuxPoW.Link`, `FoundFilter`; an AuxPoW over `MaxAuxPoW` (65 535 bytes, SNP-02's proof bound; branches ≤ 30
+  `AuxPoW.Link`, `FoundFilter`; `Report.Rumors` never writes a part above maxBytes — a worker or block that fits in
+  no part alone is `ErrReportItemSize` (`report-item-size`) in any position; an AuxPoW over `MaxAuxPoW` (65 535 bytes, SNP-02's proof bound; branches ≤ 30
   hashes) is refused before decoding (`ErrAuxPoWTooLarge`, `auxpow-size`). `snp02.SplitCoinbase`. Vectors: `testdata/vectors-p3/snp08-reports.json`.
 - **Breaking** `snp02.NewAuxTree(merkleNonce, chains, maxHeight)` takes the highest height allowed; groups of merged
   chains use `snp02.MaxAuxHeight` (8, N-14). A chain set no height up to the cap separates gives a

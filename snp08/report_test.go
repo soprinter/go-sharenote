@@ -370,7 +370,67 @@ func TestReportCheck(t *testing.T) {
 func TestReportSplitOneTooBig(t *testing.T) {
 	rp := Report{Scope: ScopeOwner, E: eID, State: StateMining, Work: WorkUsual,
 		Workers: []Worker{{Name: strings.Repeat("n", 300), Algorithm: "scrypt-aux", Rate: big.NewInt(1)}}}
-	if _, err := rp.Rumors(alice, 1, 200); err == nil {
-		t.Fatal("a worker that fits nowhere")
+	if _, err := rp.Rumors(alice, 1, 200); !errors.Is(err, ErrReportItemSize) {
+		t.Fatal("a worker that fits nowhere", err)
+	}
+	// P3.7c-JS-1: the oversized item refused in every position — first, middle, last; a worker or a found block.
+	small := func(i int) Worker {
+		return Worker{Name: "w" + strconv.Itoa(i), Algorithm: "scrypt-aux", Rate: big.NewInt(1)}
+	}
+	big := Worker{Name: strings.Repeat("n", 900), Algorithm: "scrypt-aux", Rate: big.NewInt(1)}
+	for pos := range 4 {
+		rp := Report{Scope: ScopeOwner, E: eID, State: StateMining, Work: WorkUsual}
+		for i := range 4 {
+			if i == pos {
+				rp.Workers = append(rp.Workers, big)
+			} else {
+				rp.Workers = append(rp.Workers, small(i))
+			}
+		}
+		if _, err := rp.Rumors(alice, 1, 700); !errors.Is(err, ErrReportItemSize) {
+			t.Errorf("oversized worker at %d: %v", pos, err)
+		}
+		rp.Workers[pos] = small(pos)
+		if _, err := rp.Rumors(alice, 1, 700); err != nil {
+			t.Errorf("without it, at %d: %v", pos, err)
+		}
+	}
+}
+
+// TestReportPartsNeverOverProperty: whatever the items and the limit, Rumors either refuses with ErrReportItemSize
+// (and then some item alone does not fit) or returns parts each at most maxBytes, holding every worker once.
+func TestReportPartsNeverOverProperty(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 37))
+	for i := range 400 {
+		rp := Report{Scope: ScopeOwner, E: eID, State: StateMining, Work: WorkUsual}
+		for k := range 1 + r.IntN(30) {
+			rp.Workers = append(rp.Workers, Worker{Name: "w" + strconv.Itoa(k) + strings.Repeat("x", r.IntN(400)), Algorithm: "scrypt-aux",
+				Rate: big.NewInt(r.Int64N(1 << 40)), LastShare: r.Int64N(1 << 31), Since: r.Int64N(9)})
+		}
+		for k := range r.IntN(4) {
+			rp.Found = append(rp.Found, FoundBlock{types.Dogecoin, strings.Repeat(strconv.Itoa(k), 64), BlockPending})
+		}
+		limit := 300 + r.IntN(1500)
+		parts, err := rp.Rumors(alice, 1, limit)
+		if err != nil {
+			if !errors.Is(err, ErrReportItemSize) {
+				t.Fatalf("case %d: %v", i, err)
+			}
+			continue
+		}
+		n := 0
+		for _, p := range parts {
+			if evt.RumorSize(&p) > limit {
+				t.Fatalf("case %d: a part of %d bytes over %d", i, evt.RumorSize(&p), limit)
+			}
+			back, err := ParseReport(&p, ScopeOwner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n += len(back.Workers)
+		}
+		if n != len(rp.Workers) {
+			t.Fatalf("case %d: %d workers of %d", i, n, len(rp.Workers))
+		}
 	}
 }
