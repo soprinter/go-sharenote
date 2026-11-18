@@ -199,8 +199,6 @@ func TestNSPInvalid(t *testing.T) {
 		{"content not JSON", content("{"), ErrContent},
 		{"content a list", content("[]"), ErrContent},
 		{"trailing data", content(good.Content + "{}"), ErrContent},
-		{"an unknown field in NspTerms", content(strings.Replace(good.Content, `{"groups"`, `{"sla":{},"groups"`, 1)), ErrContent},
-		{"a lowerCamel top-level name", content(strings.Replace(good.Content, `"info"`, `"Info"`, 1)), ErrContent},
 		{"a duplicate key", content(strings.Replace(good.Content, `{"groups"`, `{"info":{},"groups"`, 1)), ErrContent},
 		{"info of the wrong type", content(strings.Replace(good.Content, `"info":{`, `"info":7,"x":{`, 1)), ErrContent},
 		{"payment not a list", content(strings.Replace(good.Content, `"payment":[`, `"payment":{"a":[`, 1) + "}"), ErrContent},
@@ -210,6 +208,32 @@ func TestNSPInvalid(t *testing.T) {
 	for _, c := range cases {
 		if _, err := ParseNSP(&c.ev); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	// P3F-6: an unknown top-level key (a post-v1 field, or a lowerCamel name) is ignored and kept for display; the
+	// version stays valid with every group as it was.
+	for _, c := range []struct {
+		name, content string
+		want          []Unknown
+	}{
+		{"an unknown field in NspTerms", strings.Replace(good.Content, `{"groups"`, `{"sla":{"x":1},"groups"`, 1), []Unknown{{"sla", `{"x":1}`}}},
+		{"a lowerCamel top-level name", strings.Replace(good.Content, `"info"`, `"Info"`, 1), nil},
+		{"two unknowns, sorted", strings.Replace(good.Content, `{"groups"`, `{"zz":1,"aa":"b","groups"`, 1), []Unknown{{"aa", `"b"`}, {"zz", "1"}}},
+	} {
+		ev := content(c.content)
+		n, err := ParseNSP(&ev)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if c.want != nil && !slices.Equal(n.Unknowns, c.want) {
+			t.Errorf("%s: unknowns %v, want %v", c.name, n.Unknowns, c.want)
+		}
+		if len(n.Unknowns) == 0 {
+			t.Errorf("%s: no unknown kept", c.name)
+		}
+		if g := n.UsableGroups(DefaultReader()); len(g) == 0 {
+			t.Errorf("%s: no usable group", c.name)
 		}
 	}
 	// An m value this reader does not know is not compared: the group whose case it is adds none for this reader.
@@ -328,7 +352,7 @@ func TestUsable(t *testing.T) {
 		switch {
 		case c.why == "" && err != nil:
 			t.Errorf("%s: %v", c.name, err)
-		case c.why != "" && (!errors.As(err, &ue) || !strings.HasPrefix(ue.Reason, c.why)):
+		case c.why != "" && (!errors.As(err, &ue) || ue.Code != c.why):
 			t.Errorf("%s: %v, want %q", c.name, err, c.why)
 		}
 	}
@@ -395,7 +419,7 @@ func TestUsableUnknowns(t *testing.T) {
 		switch {
 		case c.usage == "" && err != nil:
 			t.Errorf("%s: %v", c.name, err)
-		case c.usage != "" && (!errors.As(err, &ue) || !strings.HasPrefix(ue.Reason, c.usage)):
+		case c.usage != "" && (!errors.As(err, &ue) || ue.Code != c.usage):
 			t.Errorf("%s: %v, want %q", c.name, err, c.usage)
 		}
 	}

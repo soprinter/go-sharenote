@@ -191,9 +191,13 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "nsp":
 		n, err := snp03.ParseNSP(c.Event)
 		if err != nil {
-			return obj{"valid": false, "usable": nil}, nil
+			return obj{"valid": false, "usable": nil, "unknowns": nil}, nil
 		}
-		return obj{"valid": true, "usable": strs(n.UsableGroups(reader))}, nil
+		unk := []any{}
+		for _, u := range n.Unknowns {
+			unk = append(unk, u.Path)
+		}
+		return obj{"valid": true, "usable": strs(n.UsableGroups(reader)), "unknowns": unk}, nil
 	case "nsp_group":
 		n, err := snp03.ParseNSP(c.Event)
 		if err != nil {
@@ -201,7 +205,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		u, err := n.Usable(c.Group, reader)
 		if err != nil {
-			return obj{"usable": false, "aux": nil, "endpoints": nil}, nil
+			var ue *snp03.UnusableError
+			if !errors.As(err, &ue) {
+				return nil, err
+			}
+			return obj{"usable": false, "reason": ue.Code, "aux": nil, "endpoints": nil}, nil
 		}
 		aux, eps := []any{}, []any{}
 		for _, a := range u.Aux {
@@ -210,14 +218,20 @@ func p3Outcome(c *p3Case) (obj, error) {
 		for _, e := range u.Endpoints {
 			eps = append(eps, e.Url)
 		}
-		return obj{"usable": true, "aux": aux, "endpoints": eps}, nil
+		return obj{"usable": true, "reason": nil, "aux": aux, "endpoints": eps}, nil
 	case "auto_accept":
 		o, err1 := snp03.ParseNSP(c.Old)
 		n, err2 := snp03.ParseNSP(c.New)
 		if err1 != nil || err2 != nil {
 			return nil, fmt.Errorf("versions: %v %v", err1, err2)
 		}
-		return obj{"auto_acceptable": snp03.AutoAcceptable(&o, &n, c.Group, reader)}, nil
+		var ae *snp03.AskError
+		if err := snp03.AutoAccept(&o, &n, c.Group, reader); errors.As(err, &ae) {
+			return obj{"auto_acceptable": false, "reason": ae.Code}, nil
+		} else if err != nil {
+			return nil, err
+		}
+		return obj{"auto_acceptable": true, "reason": nil}, nil
 	case "group_id":
 		var vs []snp03.NSP
 		for i := range c.Versions {

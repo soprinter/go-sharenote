@@ -185,11 +185,34 @@ func snp03File() *file {
 		"(unset = unknown), versions, group ids per announcer, AutoAcceptable (one pair of versions per row of the spec's table), " +
 		"the provider payment tag and the Pay announcement without onchain (G-3, G-4). A v1 reader: the go-sharenote registry, no capability."}
 	both := []any{"scrypt-main", "other"}
-	ann := func(name string, edit func(m jm), usable []any) {
-		f.add(name, "nsp", obj{"event": nspAt("main", edited(edit), created, nspSK)}, obj{"valid": usable != nil, "usable": usable})
+	// annU: an NSP version's validity, its usable groups and the top-level keys it ignores (P3F-6), by hand.
+	annU := func(name string, edit func(m jm), usable, unknowns []any) {
+		var u any
+		if usable != nil {
+			u = unknowns
+		}
+		f.add(name, "nsp", obj{"event": nspAt("main", edited(edit), created, nspSK)}, obj{"valid": usable != nil, "usable": usable, "unknowns": u})
 	}
+	ann := func(name string, edit func(m jm), usable []any) { annU(name, edit, usable, []any{}) }
 	ann("the base terms: both groups usable", none, both)
-	ann("an unknown field in NspTerms: the version invalid", func(m jm) { m["sla"] = jm{} }, nil)
+	annU("an unknown top-level field in NspTerms: ignored, the version valid (P3F-6)", func(m jm) { m["sla"] = jm{} }, both, []any{"sla"})
+	annU("a lowerCamel top-level key: an unknown, ignored", func(m jm) { m["requiredCapabilities"] = []any{"snp07.client-tree"} }, both,
+		[]any{"requiredCapabilities"})
+	annU("two unknown top-level keys: sorted", func(m jm) { m["zz"] = 1; m["aa"] = "x" }, both, []any{"aa", "zz"})
+	ann("a known top-level field of the wrong JSON type: invalid", func(m jm) { m["info"] = 7 }, nil)
+	// ATT-01: a 32-bit number written as a JSON string must be exactly one JSON number token; anything around it
+	// (a space, a delimiter, a second number, a NUL) makes the field undecodable, so its group is malformed.
+	for _, junk := range []string{"12 34", "5000,garbage", "5000]", "5000}", "5000/", "5000:", "5000\x00", " 5000", "5000 "} {
+		ann(fmt.Sprintf("ppm the string %q: that group malformed", junk), func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = junk },
+			[]any{"scrypt-main"})
+	}
+	ann("ppm the string \"5000\": one number token, read", func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = "5000" }, both)
+	ann("min_hours the string \"24]\": that group malformed", func(m jm) { hourly(m)["min_hours"] = "24]" }, []any{"other"})
+	ann("min_hours the string \"24 1\": that group malformed", func(m jm) { hourly(m)["min_hours"] = "24 1" }, []any{"other"})
+	ann("min_hours the string \"24\": read", func(m jm) { hourly(m)["min_hours"] = "24" }, both)
+	ann("an endpoint priority the string \"0,\": that group malformed", func(m jm) { endpoint(m, 0)["priority"] = "0," }, []any{"other"})
+	ann("an endpoint weight the string \"1}\": that group malformed", func(m jm) { endpoint(m, 1)["weight"] = "1}" }, []any{"other"})
+	ann("an endpoint weight the string \"1 \": that group malformed", func(m jm) { endpoint(m, 1)["weight"] = "1 " }, []any{"other"})
 	ann("no group: invalid", func(m jm) { m["groups"] = []any{} }, nil)
 	ann("an unknown model case: that group unusable", func(m jm) {
 		g := grp(m, "scrypt-main")
@@ -257,42 +280,44 @@ func snp03File() *file {
 		m["groups"] = append(m["groups"].([]any), grp(m, "other"))
 	}, []any{"scrypt-main"})
 	// One group as a reader uses it: usable or not, the aux chains offered, the endpoints it may try.
-	grpCase := func(name string, edit func(m jm), id string, usable bool, aux, eps []any) {
+	// grpCase: one group as a reader uses it; reason the stable code of SNP-03 §Usable groups (nil: usable).
+	grpCase := func(name string, edit func(m jm), id string, reason any, aux, eps []any) {
 		var a, e any
+		usable := reason == nil
 		if usable {
 			a, e = aux, eps
 		}
 		f.add(name, "nsp_group", obj{"event": nspAt("main", edited(edit), created, nspSK), "group": id},
-			obj{"usable": usable, "aux": a, "endpoints": e})
+			obj{"usable": usable, "reason": reason, "aux": a, "endpoints": e})
 	}
 	both2 := []any{"https://nsp1.example.com", "https://nsp2.example.com"}
-	grpCase("group: the base group", none, "scrypt-main", true, []any{"dogecoin"}, both2)
+	grpCase("group: the base group", none, "scrypt-main", nil, []any{"dogecoin"}, both2)
 	grpCase("group: a ChainFee for a chain outside the group: unusable", func(m jm) {
 		s := svc(m, "scrypt-main")
 		s["fees"] = append(s["fees"].([]any), jm{"chain": "pepecoin", "no_fee": jm{}})
-	}, "scrypt-main", false, nil, nil)
+	}, "scrypt-main", "fee-entries", nil, nil)
 	for _, c := range []struct{ name, url string }{
 		{"a path", "https://nsp2.example.com/v1"}, {"a trailing slash", "https://nsp2.example.com/"}, {"a query", "https://nsp2.example.com?x=1"},
 		{"userinfo", "https://user@nsp2.example.com"}, {"a fragment", "https://nsp2.example.com#a"}, {"http", "http://nsp2.example.com"},
 	} {
 		url := c.url
 		grpCase("group: an endpoint url with "+c.name+": that endpoint skipped", func(m jm) { endpoint(m, 1)["url"] = url },
-			"scrypt-main", true, []any{"dogecoin"}, []any{"https://nsp1.example.com"})
+			"scrypt-main", nil, []any{"dogecoin"}, []any{"https://nsp1.example.com"})
 		grpCase("group: every endpoint url with "+c.name+": unusable", func(m jm) {
 			endpoint(m, 0)["url"], endpoint(m, 1)["url"] = url, url
-		}, "scrypt-main", false, nil, nil)
+		}, "scrypt-main", "no-endpoint", nil, nil)
 	}
 	grpCase("group: an endpoint url with a port: usable", func(m jm) { endpoint(m, 1)["url"] = "https://nsp2.example.com:8443" },
-		"scrypt-main", true, []any{"dogecoin"}, []any{"https://nsp1.example.com", "https://nsp2.example.com:8443"})
+		"scrypt-main", nil, []any{"dogecoin"}, []any{"https://nsp1.example.com", "https://nsp2.example.com:8443"})
 	grpCase("group: algorithm sha256d-aux, not flokicoin's scrypt + -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "sha256d-aux" },
-		"scrypt-main", false, nil, nil)
+		"scrypt-main", "algorithm", nil, nil)
 	grpCase("group: algorithm scrypt, the PoW id without -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "scrypt" },
-		"scrypt-main", false, nil, nil)
+		"scrypt-main", "algorithm", nil, nil)
 	grpCase("group: a parent without the parent role (dogecoin): unusable", func(m jm) {
 		g := grp(m, "scrypt-main")
 		g["parent"], g["aux"] = "dogecoin", []any{"flokicoin"}
 		fee(m, "scrypt-main", 0)["chain"], fee(m, "scrypt-main", 1)["chain"] = "dogecoin", "flokicoin"
-	}, "scrypt-main", false, nil, nil)
+	}, "scrypt-main", "parent", nil, nil)
 	addAux := func(id string) func(m jm) {
 		return func(m jm) {
 			g := grp(m, "scrypt-main")
@@ -301,13 +326,46 @@ func snp03File() *file {
 			s["fees"] = append(s["fees"].([]any), jm{"chain": id, "no_fee": jm{}})
 		}
 	}
-	grpCase("group: an aux without the aux role (litecoin): not offered", addAux("litecoin"), "scrypt-main", true, []any{"dogecoin"}, both2)
-	grpCase("group: an aux on another network (dogecoin-regtest): not offered", addAux("dogecoin-regtest"), "scrypt-main", true, []any{"dogecoin"}, both2)
-	grpCase("group: an aux of another registry entry (pepecoin): offered", addAux("pepecoin"), "scrypt-main", true, []any{"dogecoin", "pepecoin"}, both2)
-	grpCase("group: an aux the registry does not know: not offered", addAux("newcoin"), "scrypt-main", true, []any{"dogecoin"}, both2)
+	grpCase("group: an aux without the aux role (litecoin): not offered", addAux("litecoin"), "scrypt-main", nil, []any{"dogecoin"}, both2)
+	grpCase("group: an aux on another network (dogecoin-regtest): not offered", addAux("dogecoin-regtest"), "scrypt-main", nil, []any{"dogecoin"}, both2)
+	grpCase("group: an aux of another registry entry (pepecoin): offered", addAux("pepecoin"), "scrypt-main", nil, []any{"dogecoin", "pepecoin"}, both2)
+	grpCase("group: an aux the registry does not know: not offered", addAux("newcoin"), "scrypt-main", nil, []any{"dogecoin"}, both2)
 	grpCase("group: the id repeated inside the version: unusable", func(m jm) {
 		m["groups"] = append(m["groups"].([]any), grp(m, "scrypt-main"))
-	}, "scrypt-main", false, nil, nil)
+	}, "scrypt-main", "id-repeated", nil, nil)
+	// One case per remaining reason code (UX-01), and the price bound (MON-03): 2^64 - 1 msat the most.
+	grpCase("group: absent", none, "nope", "absent", nil, nil)
+	grpCase("group: malformed (two oneof cases)", func(m jm) { svc(m, "scrypt-main")["fee_only"] = jm{} }, "scrypt-main", "malformed", nil, nil)
+	grpCase("group: an id outside [a-z0-9._-]", func(m jm) { grp(m, "scrypt-main")["id"] = "Main" }, "Main", "id", nil, nil)
+	grpCase("group: an unknown required capability", func(m jm) { grp(m, "scrypt-main")["required_capabilities"] = []any{"snp07.client-tree"} },
+		"scrypt-main", "capability", nil, nil)
+	grpCase("group: a required capability outside the grammar", func(m jm) { grp(m, "scrypt-main")["required_capabilities"] = []any{"SNP07.x"} },
+		"scrypt-main", "capability", nil, nil)
+	grpCase("group: model unset", func(m jm) { delete(grp(m, "scrypt-main"), "service") }, "scrypt-main", "model", nil, nil)
+	grpCase("group: pricing unset", func(m jm) { delete(svc(m, "scrypt-main"), "hourly") }, "scrypt-main", "pricing", nil, nil)
+	grpCase("group: the aux repeats the parent", func(m jm) { grp(m, "scrypt-main")["aux"] = []any{"flokicoin"} }, "scrypt-main", "aux", nil, nil)
+	grpCase("group: the parent fee unset", func(m jm) { delete(fee(m, "scrypt-main", 0), "ppm_fee") }, "scrypt-main", "parent-fee", nil, nil)
+	grpCase("group: ppm 0", func(m jm) { fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["ppm"] = 0 }, "scrypt-main", "ppm", nil, nil)
+	grpCase("group: a P2SH fee script", func(m jm) {
+		fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["script"] = "qRQAAAAAAAAAAAAAAAAAAAAAAAAAAIc="
+	}, "scrypt-main", "fee-script", nil, nil)
+	grpCase("group: price 0", func(m jm) { hourly(m)["price"].(jm)["value"] = "0" }, "scrypt-main", "price", nil, nil)
+	grpCase("group: price 2^64 - 1 msat, the most: usable", func(m jm) { hourly(m)["price"].(jm)["value"] = "18446744073709551615" },
+		"scrypt-main", nil, []any{"dogecoin"}, both2)
+	grpCase("group: price 2^64 msat: unusable (MON-03)", func(m jm) { hourly(m)["price"].(jm)["value"] = "18446744073709551616" },
+		"scrypt-main", "price", nil, nil)
+	grpCase("group: price of 40 digits: unusable", func(m jm) { hourly(m)["price"].(jm)["value"] = strings.Repeat("9", 40) },
+		"scrypt-main", "price", nil, nil)
+	grpCase("group: hourly without a known payment method", func(m jm) { m["payment"] = []any{jm{"bolt12": jm{"offer": "lno1"}}} },
+		"scrypt-main", "payment", nil, nil)
+	grpCase("group: no usable endpoint", func(m jm) { grp(m, "scrypt-main")["endpoints"] = []any{} }, "scrypt-main", "no-endpoint", nil, nil)
+	grpCase("group: 33 required capabilities: unusable", func(m jm) {
+		var caps []any
+		for i := range 33 {
+			caps = append(caps, fmt.Sprintf("snp07.c%d", i))
+		}
+		grp(m, "scrypt-main")["required_capabilities"] = caps
+	}, "scrypt-main", "capability", nil, nil)
 	// PY-1: nesting at most snp03.MaxDepth (64) deep, the outermost object at depth 1; an unknown field of a group
 	// carries the nesting (the top object, groups and the group are depths 1 to 3).
 	deep := func(depth int) string {
@@ -315,23 +373,23 @@ func snp03File() *file {
 		return strings.Replace(edited(none), `"id":"scrypt-main"`, `"id":"scrypt-main","deep":`+inner, 1)
 	}
 	at64 := nspAt("main", deep(64), created, nspSK)
-	f.add("content nested 64 deep, the most: valid", "nsp", obj{"event": at64}, obj{"valid": true, "usable": both})
+	f.add("content nested 64 deep, the most: valid", "nsp", obj{"event": at64}, obj{"valid": true, "usable": both, "unknowns": []any{}})
 	at65 := at64
 	at65.Content = deep(65)
-	f.add("content nested 65 deep: invalid", "nsp", obj{"event": sign(at65, nspSK)}, obj{"valid": false, "usable": nil})
+	f.add("content nested 65 deep: invalid", "nsp", obj{"event": sign(at65, nspSK)}, obj{"valid": false, "usable": nil, "unknowns": nil})
 	// JS-1: created_at above 2^53 − 1 makes any event invalid.
-	f.add("created_at 2^53: invalid (created-at-range)", "nsp", obj{"event": nspAt("main", edited(none), 1<<53, nspSK)}, obj{"valid": false, "usable": nil})
-	f.add("created_at 2^53 - 1, the largest: valid", "nsp", obj{"event": nspAt("main", edited(none), 1<<53-1, nspSK)}, obj{"valid": true, "usable": both})
+	f.add("created_at 2^53: invalid (created-at-range)", "nsp", obj{"event": nspAt("main", edited(none), 1<<53, nspSK)}, obj{"valid": false, "usable": nil, "unknowns": nil})
+	f.add("created_at 2^53 - 1, the largest: valid", "nsp", obj{"event": nspAt("main", edited(none), 1<<53-1, nspSK)}, obj{"valid": true, "usable": both, "unknowns": []any{}})
 	// Tags against content.
 	good := nspAt("main", edited(none), created, nspSK)
 	retag := func(name string, edit func(t [][]string) [][]string, valid bool) {
 		ev := good
 		ev.Tags = edit(append([][]string{}, good.Tags...))
-		var usable any
+		var usable, unknowns any
 		if valid {
-			usable = both
+			usable, unknowns = both, []any{}
 		}
-		f.add(name, "nsp", obj{"event": sign(ev, nspSK)}, obj{"valid": valid, "usable": usable})
+		f.add(name, "nsp", obj{"event": sign(ev, nspSK)}, obj{"valid": valid, "usable": usable, "unknowns": unknowns})
 	}
 	retag("a c tag missing: invalid", func(t [][]string) [][]string { return append(t[:1], t[2:]...) }, false)
 	retag("an extra c tag: invalid", func(t [][]string) [][]string { return append(t, []string{"c", "pepecoin"}) }, false)
@@ -348,84 +406,91 @@ func snp03File() *file {
 	retag("an m value the reader does not know: not compared", func(t [][]string) [][]string { return append(t, []string{"m", "per-block"}) }, true)
 
 	// AutoAcceptable: one pair per row.
-	auto := func(name string, before, after func(m jm), group string, ok bool) {
+	// auto: why is the stable reason code of SNP-03 §Auto-accept ("" when auto-acceptable).
+	auto := func(name string, before, after func(m jm), group, why string) {
+		var r any
+		if why != "" {
+			r = why
+		}
 		f.add(name, "auto_accept", obj{"old": nspAt("main", edited(before), created, nspSK), "new": nspAt("main", edited(after), created+100, nspSK),
-			"group": group}, obj{"auto_acceptable": ok})
+			"group": group}, obj{"auto_acceptable": why == "", "reason": r})
 	}
 	bolt := jm{"bolt12": jm{"offer": "lno1"}}
 	for _, r := range []struct {
 		name     string
 		old, new func(m jm)
-		ok       bool
+		why      string
 	}{
-		{"a lower ppm in group", none, func(m jm) { fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["ppm"] = 9999 }, true},
-		{"a lower price", none, func(m jm) { hourly(m)["price"].(jm)["value"] = "49999" }, true},
-		{"a lower min_hours", none, func(m jm) { hourly(m)["min_hours"] = 1 }, true},
-		{"another group's price raised", none, func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 900000 }, true},
-		{"another group's endpoints changed", none, func(m jm) { grp(m, "other")["endpoints"].([]any)[0].(jm)["url"] = "https://x.example.com" }, true},
+		{"a lower ppm in group", none, func(m jm) { fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["ppm"] = 9999 }, ""},
+		{"a lower price", none, func(m jm) { hourly(m)["price"].(jm)["value"] = "49999" }, ""},
+		{"a lower min_hours", none, func(m jm) { hourly(m)["min_hours"] = 1 }, ""},
+		{"another group's price raised", none, func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 900000 }, ""},
+		{"another group's endpoints changed", none, func(m jm) { grp(m, "other")["endpoints"].([]any)[0].(jm)["url"] = "https://x.example.com" }, ""},
 		{"an unknown case in another group", none, func(m jm) {
 			g := grp(m, "other")
 			g["lease"] = g["service"]
 			delete(g, "service")
-		}, true},
+		}, ""},
 		{"a group other than group added", none, func(m jm) {
 			m["groups"] = append(m["groups"].([]any), jm{"id": "new", "algorithm": "scrypt-aux", "parent": "flokicoin"})
-		}, true},
-		{"a group other than group removed", none, func(m jm) { removeGroup(m, "other") }, true},
-		{"an unknown field in info", none, func(m jm) { m["info"].(jm)["motd"] = "hi" }, true},
+		}, ""},
+		{"a group other than group removed", none, func(m jm) { removeGroup(m, "other") }, ""},
+		{"an unknown field in info", none, func(m jm) { m["info"].(jm)["motd"] = "hi" }, ""},
 		{"payment entries reordered", func(m jm) { addPay(m, bolt) }, func(m jm) {
 			m["payment"] = []any{bolt, m["payment"].([]any)[0]}
-		}, true},
+		}, ""},
 		{"only a receipt_pubkey of group's endpoints (U6-a)", none, func(m jm) {
 			endpoint(m, 0)["receipt_pubkey"] = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
-		}, true},
-		{"only a weight of group's endpoints", none, func(m jm) { endpoint(m, 1)["weight"] = 7 }, true},
+		}, ""},
+		{"only a weight of group's endpoints", none, func(m jm) { endpoint(m, 1)["weight"] = 7 }, ""},
 		{"an unknown payment case already in old identically, another group changed", func(m jm) { addPay(m, bolt) }, func(m jm) {
 			addPay(m, bolt)
 			fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 1
-		}, true},
+		}, ""},
 		{"zap relays, label and offered capabilities changed", none, func(m jm) {
 			zap(m)["relays"] = []any{"wss://other.example"}
 			grp(m, "scrypt-main")["label"] = "x"
 			m["capabilities"] = []any{"snp99.offered"}
-		}, true},
-		{"a higher ppm", none, func(m jm) { fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["ppm"] = 10001 }, false},
-		{"a higher price", none, func(m jm) { hourly(m)["price"].(jm)["value"] = "50001" }, false},
-		{"a higher min_hours", none, func(m jm) { hourly(m)["min_hours"] = 25 }, false},
+		}, ""},
+		{"a higher ppm", none, func(m jm) { fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["ppm"] = 10001 }, "higher-fee"},
+		{"a higher price", none, func(m jm) { hourly(m)["price"].(jm)["value"] = "50001" }, "higher-price"},
+		{"a higher min_hours", none, func(m jm) { hourly(m)["min_hours"] = 25 }, "higher-price"},
 		{"a fee added where there was none", none, func(m jm) {
 			f := fee(m, "scrypt-main", 1)
 			delete(f, "no_fee")
 			f["ppm_fee"] = jm{"ppm": 1, "script": "dqkUERERERERERERERERERERERERERGIrA=="}
-		}, false},
+		}, "higher-fee"},
 		{"price in another unit or chain, even lower", none, func(m jm) {
 			hourly(m)["price"] = jm{"unit": "UNIT_CHAIN_MSAT", "chain": "flokicoin", "value": "1"}
-		}, false},
+		}, "unusable"},
 		{"group's fee script changed", none, func(m jm) {
-			fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["script"] = "ABQRERERERERERERERERERERERERERE="
-		}, false},
-		{"an endpoint's url changed", none, func(m jm) { endpoint(m, 0)["url"] = "https://nsp9.example.com" }, false},
-		{"an endpoint's priority changed", none, func(m jm) { endpoint(m, 0)["priority"] = 5 }, false},
+			fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["script"] = "ABQREREREREREREREREREREREREREQ=="
+		}, "script"},
+		{"an endpoint's url changed", none, func(m jm) { endpoint(m, 0)["url"] = "https://nsp9.example.com" }, "endpoints"},
+		{"an endpoint's priority changed", none, func(m jm) { endpoint(m, 0)["priority"] = 5 }, "endpoints"},
 		{"the aux set changed", none, func(m jm) {
 			grp(m, "scrypt-main")["aux"] = []any{}
 			svc(m, "scrypt-main")["fees"] = svc(m, "scrypt-main")["fees"].([]any)[:1]
-		}, false},
-		{"group removed", none, func(m jm) { removeGroup(m, "scrypt-main") }, false},
-		{"an unknown field in group", none, func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" }, false},
+		}, "changed"},
+		{"group removed", none, func(m jm) { removeGroup(m, "scrypt-main") }, "removed"},
+		{"an unknown field in group", none, func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" }, "unknown"},
 		{"an unknown field in group already in old identically", func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" },
-			func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" }, true},
-		{"an unknown payment case added, a known zap kept", none, func(m jm) { addPay(m, bolt) }, false},
-		{"a second zap entry", none, func(m jm) { addPay(m, jm{"zap": jm{"lightning_address": "billing@nsp.example.com"}}) }, false},
-		{"a changed lightning_address", none, func(m jm) { zap(m)["lightning_address"] = "evil@attacker.example" }, false},
-		{"an unknown top-level required capability", none, func(m jm) { m["required_capabilities"] = []any{"snp07.client-tree"} }, false},
+			func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" }, ""},
+		{"an unknown payment case added, a known zap kept", none, func(m jm) { addPay(m, bolt) }, "unknown"},
+		{"a second zap entry", none, func(m jm) { addPay(m, jm{"zap": jm{"lightning_address": "billing@nsp.example.com"}}) }, "payment"},
+		{"a changed lightning_address", none, func(m jm) { zap(m)["lightning_address"] = "evil@attacker.example" }, "payment"},
+		{"an unknown top-level required capability", none, func(m jm) { m["required_capabilities"] = []any{"snp07.client-tree"} }, "unusable"},
 		{"the pricing case changed", none, func(m jm) {
 			s := svc(m, "scrypt-main")
 			delete(s, "hourly")
 			s["fee_only"] = jm{}
-		}, false},
+		}, "pricing"},
 	} {
-		auto(r.name, r.old, r.new, "scrypt-main", r.ok)
+		auto(r.name, r.old, r.new, "scrypt-main", r.why)
 	}
-	auto("another group's client: unaffected by an unknown field in scrypt-main", none, func(m jm) { grp(m, "scrypt-main")["sla"] = "x" }, "other", true)
+	auto("another group's client: unaffected by an unknown field in scrypt-main", none, func(m jm) { grp(m, "scrypt-main")["sla"] = "x" }, "other", "")
+	auto("an unknown top-level field added: not compared (P3F-6)", none, func(m jm) { m["sla"] = jm{"uptime": "99.9"} }, "scrypt-main", "")
+	auto("the old version's group unusable", func(m jm) { delete(grp(m, "scrypt-main"), "service") }, none, "scrypt-main", "old-unusable")
 
 	// Versions and group ids.
 	v1, v2 := nspAt("main", edited(none), 100, nspSK), nspAt("main", edited(func(m jm) { removeGroup(m, "other") }), 200, nspSK)

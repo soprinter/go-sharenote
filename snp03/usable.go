@@ -1,8 +1,8 @@
 package snp03
 
 import (
-	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
@@ -19,9 +19,26 @@ type Reader struct {
 // DefaultReader is a v1 reader: the built-in registry, no capability.
 func DefaultReader() *Reader { return &Reader{Registry: types.Default()} }
 
-func (r *Reader) knows(capability string) bool { return slices.Contains(r.Capabilities, capability) }
+func (r *Reader) knows(capability string) bool {
+	return IsCapability(capability) && slices.Contains(r.Capabilities, capability)
+}
 
+// MaxCapabilities is the most names a capability list holds (SNP-03 §Capabilities).
+const MaxCapabilities = 32
+
+var capabilityRE = regexp.MustCompile(`^snp[0-9]{2}\.[a-z][a-z0-9-]{0,31}$`)
+
+// IsCapability reports whether s is a capability name: `snp<NN>.<feature>`, the feature a lowercase letter then up
+// to 31 of a-z 0-9 - (SNP-03 §Capabilities). Case-sensitive; nothing is trimmed. A name outside the grammar is
+// unknown to every reader.
+func IsCapability(s string) bool { return capabilityRE.MatchString(s) }
+
+// knowsAll reports whether r knows every capability of a required list, else the first it does not; a list of more
+// than MaxCapabilities names is never known (SNP-03 §Capabilities).
 func (r *Reader) knowsAll(caps []string) (string, bool) {
+	if len(caps) > MaxCapabilities {
+		return fmt.Sprintf("%d names, more than %d", len(caps), MaxCapabilities), false
+	}
 	for _, c := range caps {
 		if !r.knows(c) {
 			return c, false
@@ -30,43 +47,78 @@ func (r *Reader) knowsAll(caps []string) (string, bool) {
 	return "", true
 }
 
-// UnusableError is a group a reader does not use (SNP-03 §Usable groups), with the rule that made it so.
+// UnusableError is a group a reader does not use (SNP-03 §Usable groups): Code is the stable reason code of the rule
+// that made it so (one of the Why constants, the spec's table), Detail what it names (a capability, a script error).
 type UnusableError struct {
 	Group  string
-	Reason string
+	Code   string
+	Detail string
 }
 
 func (e *UnusableError) Error() string {
-	return fmt.Sprintf("snp03: group %q unusable: %s", e.Group, e.Reason)
+	s := fmt.Sprintf("snp03: group %q unusable: %s (%s)", e.Group, e.Code, UnusableText(e.Code))
+	if e.Detail != "" {
+		s += ": " + e.Detail
+	}
+	return s
 }
 
-// Is matches any *UnusableError (errors.Is(err, ErrUnusable)).
-func (e *UnusableError) Is(target error) bool { _, ok := target.(*UnusableError); return ok }
+// Is matches an *UnusableError of the target's code, or any when the target has none (errors.Is(err, ErrUnusable)).
+func (e *UnusableError) Is(target error) bool {
+	t, ok := target.(*UnusableError)
+	return ok && (t.Code == "" || t.Code == e.Code)
+}
 
 // ErrUnusable matches every *UnusableError.
 var ErrUnusable = &UnusableError{}
 
-// Why a group is unusable, as UnusableError.Reason.
+// Why a group is unusable: the stable reason codes of SNP-03 §Usable groups, as UnusableError.Code, in the order
+// Usable checks them. WhyGroupIDTaken is CheckGroupID's.
 const (
-	WhyAbsent         = "no such group"
-	WhyMalformed      = "malformed"
-	WhyID             = "id is not 1 to 64 bytes of [a-z0-9._-]"
-	WhyIDRepeated     = "id repeated within the announcement"
-	WhyModel          = "model unset"
-	WhyPricing        = "pricing unset"
-	WhyParentFee      = "parent fee unset"
-	WhyFeeEntries     = "a ChainFee missing, repeated or for a chain outside the group"
-	WhyPPM            = "ppm outside 1 to 1000000"
-	WhyFeeScript      = "fee script not accepted"
-	WhyParent         = "parent not in the registry"
-	WhyAlgorithm      = "algorithm is not the registry's for parent"
-	WhyAux            = "aux chain repeated or the parent"
-	WhyPayment        = "hourly without a known payment method that pays the price's unit"
-	WhyPrice          = "price is not a positive Lightning msat amount, or min_hours is 0"
-	WhyCapability     = "a required capability is unknown"
-	WhyNoEndpoint     = "no usable endpoint"
-	WhyAnnouncementID = "id taken by another address of the announcer"
+	WhyAbsent       = "absent"
+	WhyIDRepeated   = "id-repeated"
+	WhyMalformed    = "malformed"
+	WhyID           = "id"
+	WhyCapability   = "capability"
+	WhyModel        = "model"
+	WhyPricing      = "pricing"
+	WhyParent       = "parent"
+	WhyAlgorithm    = "algorithm"
+	WhyAux          = "aux"
+	WhyFeeEntries   = "fee-entries"
+	WhyParentFee    = "parent-fee"
+	WhyPPM          = "ppm"
+	WhyFeeScript    = "fee-script"
+	WhyPrice        = "price"
+	WhyPayment      = "payment"
+	WhyNoEndpoint   = "no-endpoint"
+	WhyGroupIDTaken = "group-id-taken"
 )
+
+var unusableText = map[string]string{
+	WhyAbsent:       "no such group",
+	WhyIDRepeated:   "id repeated within the announcement",
+	WhyMalformed:    "malformed",
+	WhyID:           "id is not 1 to 64 bytes of [a-z0-9._-]",
+	WhyCapability:   "a required capability is unknown",
+	WhyModel:        "model unset",
+	WhyPricing:      "pricing unset",
+	WhyParent:       "parent not in the registry, or without the parent role",
+	WhyAlgorithm:    "algorithm is not the registry's for parent",
+	WhyAux:          "aux chain repeated or the parent",
+	WhyFeeEntries:   "a ChainFee missing, repeated or for a chain outside the group",
+	WhyParentFee:    "parent fee unset",
+	WhyPPM:          "ppm outside 1 to 1000000",
+	WhyFeeScript:    "fee script not accepted",
+	WhyPrice:        "price is not a Lightning msat amount from 1 to 2^64 - 1, or min_hours is 0",
+	WhyPayment:      "hourly without a known payment method that pays the price's unit",
+	WhyNoEndpoint:   "no usable endpoint",
+	WhyGroupIDTaken: "id taken by another address of the announcer",
+}
+
+// UnusableText is the English sentence for an unusable reason code ("" for a code this SDK does not define): a UI
+// keys its own translations by the code.
+func UnusableText(code string) string { return unusableText[code] }
 
 // Usable is a group as a reader uses it: the chains it is offered (the parent first, then the aux chains in the
 // registry with a set fee) and the endpoints it may try, in the announcement's order.
@@ -83,7 +135,10 @@ type Usable struct {
 // used, or an *UnusableError naming the first rule that fails. Unset means unknown: an absent model, pricing or
 // parent fee, or a case r does not know, is never read as free or fee-less.
 func (n *NSP) Usable(id string, r *Reader) (*Usable, error) {
-	bad := func(why string) (*Usable, error) { return nil, &UnusableError{Group: id, Reason: why} }
+	bad := func(why string) (*Usable, error) { return nil, &UnusableError{Group: id, Code: why} }
+	badOf := func(why, detail string) (*Usable, error) {
+		return nil, &UnusableError{Group: id, Code: why, Detail: detail}
+	}
 	var g *Group
 	count := 0
 	for i := range n.Groups {
@@ -103,10 +158,10 @@ func (n *NSP) Usable(id string, r *Reader) (*Usable, error) {
 	}
 	pg := g.Proto
 	if c, ok := r.knowsAll(n.RequiredCapabilities); !ok {
-		return bad(WhyCapability + ": " + c)
+		return badOf(WhyCapability, c)
 	}
 	if c, ok := r.knowsAll(pg.RequiredCapabilities); !ok {
-		return bad(WhyCapability + ": " + c)
+		return badOf(WhyCapability, c)
 	}
 	svc := pg.GetService()
 	if svc == nil {
@@ -153,7 +208,7 @@ func (n *NSP) Usable(id string, r *Reader) (*Usable, error) {
 				return bad(WhyPPM)
 			}
 			if err := c.CheckPayoutScript(p.Script); err != nil {
-				return bad(WhyFeeScript + ": " + err.Error())
+				return badOf(WhyFeeScript, types.ErrorCode(err))
 			}
 		}
 		if id != pg.Parent {
@@ -162,7 +217,7 @@ func (n *NSP) Usable(id string, r *Reader) (*Usable, error) {
 	}
 	if h := svc.GetHourly(); h != nil {
 		price, err := types.ParseAmount(h.GetPrice())
-		if err != nil || price.Unit() != types.UnitLightningMsat || price.IsZero() || h.MinHours == 0 {
+		if err != nil || price.Unit() != types.UnitLightningMsat || price.IsZero() || !fitsUint64(price) || h.MinHours == 0 {
 			return bad(WhyPrice)
 		}
 		if !n.paysLightning() {
@@ -252,8 +307,8 @@ func GroupNewest(versions []NSP, id string) (*NSP, bool) {
 	return best, best != nil
 }
 
-// ErrGroupIDTaken is a version reusing a group id another address of its announcer holds.
-var ErrGroupIDTaken = errors.New("snp03: group id taken by another address of the announcer (group-id-taken)")
+// ErrGroupIDTaken matches a version reusing a group id another address of its announcer holds (WhyGroupIDTaken).
+var ErrGroupIDTaken = &UnusableError{Code: WhyGroupIDTaken}
 
 // GroupHolder returns the address that holds group id among the versions of one announcer's NSP announcements
 // (every d): the address of the oldest version (Newer order) that contains the id. Group ids are unique per announcer
@@ -281,7 +336,11 @@ func GroupHolder(versions []NSP, pubkey, id string) (Address, bool) {
 func CheckGroupID(v *NSP, versions []NSP, id string) error {
 	holder, ok := GroupHolder(append(slices.Clone(versions), *v), v.PubKey, id)
 	if ok && holder != v.Address() {
-		return fmt.Errorf("%w: %q is held by %s", ErrGroupIDTaken, id, holder)
+		return &UnusableError{Group: id, Code: WhyGroupIDTaken, Detail: "held by " + holder.String()}
 	}
 	return nil
 }
+
+// fitsUint64 reports an amount of at most 2^64 − 1: an hourly price above it is unusable (SNP-03 §Usable groups), as
+// the credit arithmetic keeps a carry below the price in a uint64 (SNP-07 §Crediting).
+func fitsUint64(a types.Amount) bool { _, ok := a.Uint64(); return ok }

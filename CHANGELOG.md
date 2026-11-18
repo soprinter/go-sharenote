@@ -8,6 +8,23 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
+
+- **Breaking** `snp03`: an unknown top-level key of `NspTerms` is ignored, kept in `NSP.Unknowns` for display, never
+  compared (P3F-6, P3R1-EXT-01); must-understand additions go through top-level `required_capabilities`.
+- **Breaking** `snp03`: `UnusableError{Group, Code, Detail}` and `AskError{Group, Code}` carry the stable kebab-case
+  reason codes of SNP-03 §Usable groups / §Auto-accept (`Why*`, `Ask*` constants; `UnusableText`, `AskText` give the
+  English sentence); `ErrGroupIDTaken` is the `group-id-taken` code; `errors.Is` matches by code (P3R1-UX-01, UX-14).
+- `snp03`: an hourly `price` above 2^64 − 1 msat makes the group unusable (`price`, P3R1-MON-03); a capability name
+  follows `^snp[0-9]{2}\.[a-z][a-z0-9-]{0,31}$` (`IsCapability`) and a required list of more than 32 names is never
+  known (`MaxCapabilities`, P3R1-EXT-07); `Pay.Due` of 0 is `DueNone` (P3R1-MON-08).
+- `types.ErrorCode(err)` returns the stable error code (`address_type`, `marker_payload`, …) in the package's order
+  (P3R1-UX-02).
+- Vectors `snp03-nsp.json`: reason codes on `nsp_group` and `auto_accept`, `unknowns` on `nsp`, number strings with
+  junk (`"12 34"`, `"5000,x"`, a NUL…) on `ppm` / `min_hours` / `priority` / `weight` (P3R1-ATT-01), the price
+  bound, one case per reason code; a fee-script auto-accept row that tested an invalid 23-byte script now uses a
+  real P2WPKH.
+
 ### Changed
 
 - `testdata/vectors` holds exactly snps' `vectors/` set (INT-2): the pre-P3 copies of `snp04`–`snp06` and `snp08`

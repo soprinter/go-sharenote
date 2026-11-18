@@ -86,8 +86,12 @@ func TestDueNoPayment(t *testing.T) {
 	if p.Due(nil, "sat") != DueNone || p.Due(big.NewInt(-1), "sat") != DueNone {
 		t.Fatal("a nil or negative amount is no payment")
 	}
-	if (&Pay{}).Due(big.NewInt(0), "usd") != DuePay {
+	if (&Pay{}).Due(big.NewInt(1), "usd") != DuePay {
 		t.Fatal("no min: any unit pays")
+	}
+	// MON-08: 0 is nothing to pay, with or without a min (a zap's amount is positive).
+	if (&Pay{}).Due(big.NewInt(0), "msat") != DueNone || (&Pay{Min: &Min{Amount: "0", Unit: "sat"}}).Due(big.NewInt(0), "msat") != DueNone {
+		t.Fatal("a payment of 0 is DueNone")
 	}
 }
 
