@@ -155,7 +155,7 @@ func TestSubscriptions(t *testing.T) {
 	}
 }
 
-func TestSubscriptionsConcurrent(t *testing.T) {
+func TestSubscriptionsConcurrent(_ *testing.T) {
 	var s Subscriptions
 	var wg sync.WaitGroup
 	for i := range 32 {

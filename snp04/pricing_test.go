@@ -1,11 +1,12 @@
 package snp04
 
 import (
-	"github.com/ohstr/nmilat/nip01"
 	"math/big"
 	"math/rand/v2"
 	"strings"
 	"testing"
+
+	"github.com/ohstr/nmilat/nip01"
 
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )

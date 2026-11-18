@@ -75,7 +75,7 @@ func (f *file) write(dir, name string) {
 	e.SetEscapeHTML(false)
 	e.SetIndent("", " ")
 	must(e.Encode(obj{"snp": f.snp, "about": f.about, "cases": f.cases}))
-	must(os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o644))
+	must(os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600))
 }
 
 func main() {
@@ -338,7 +338,7 @@ func snp03File() *file {
 	retag("an m tag missing: invalid", func(t [][]string) [][]string {
 		var out [][]string
 		for _, x := range t {
-			if !(x[0] == "m" && x[1] == "hourly") {
+			if x[0] != "m" || x[1] != "hourly" {
 				out = append(out, x)
 			}
 		}
@@ -347,8 +347,8 @@ func snp03File() *file {
 	retag("an m value the reader does not know: not compared", func(t [][]string) [][]string { return append(t, []string{"m", "per-block"}) }, true)
 
 	// AutoAcceptable: one pair per row.
-	auto := func(name string, old, new func(m jm), group string, ok bool) {
-		f.add(name, "auto_accept", obj{"old": nspAt("main", edited(old), created, nspSK), "new": nspAt("main", edited(new), created+100, nspSK),
+	auto := func(name string, before, after func(m jm), group string, ok bool) {
+		f.add(name, "auto_accept", obj{"old": nspAt("main", edited(before), created, nspSK), "new": nspAt("main", edited(after), created+100, nspSK),
 			"group": group}, obj{"auto_acceptable": ok})
 	}
 	bolt := jm{"bolt12": jm{"offer": "lno1"}}
@@ -625,7 +625,7 @@ func snp04File() *file {
 	}
 	user("\u212Aelvin", obj{"identity": "rig", "key": nil, "name": "\u212Aelvin", "worker": ""}) // no '@': a worker name
 	for _, in := range []string{"", "alice@example.com/a/b", "alice@example.com/", "alice@example.com/" + strings.Repeat("w", 65), "alice@localhost",
-		"ln:alice", "ln:Alice@example.com", "btc:bc1q", "rig:7", "a@b@c.com", "rig‮7", "rig\x007", strings.Repeat("a", 321)} {
+		"ln:alice", "ln:Alice@example.com", "btc:bc1q", "rig:7", "a@b@c.com", "rig\u202e7", "rig\x007", strings.Repeat("a", 321)} {
 		user(in, bad)
 	}
 	opt := func(name, pw string, known []string, expect obj) {
@@ -696,8 +696,8 @@ func snp05File() *file {
 		f.add("zap request: "+c.name, "zap_request", obj{"event": c.ev}, obj{"valid": c.valid, "error": c.reason})
 	}
 	hh := hex.EncodeToString(h[:])
-	srv := func(min, max string, allows bool) obj {
-		return obj{"min_sendable": min, "max_sendable": max, "allows_nostr": allows, "nostr_pubkey": pub(0x5E)}
+	srv := func(lo, hi string, allows bool) obj {
+		return obj{"min_sendable": lo, "max_sendable": hi, "allows_nostr": allows, "nostr_pubkey": pub(0x5E)}
 	}
 	inv := func(amount any, hash, network string) obj {
 		return obj{"amount": amount, "description_hash": hash, "network": network}

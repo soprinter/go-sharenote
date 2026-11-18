@@ -228,8 +228,9 @@ func pruneOne(v any, fd protoreflect.FieldDescriptor, path string, unk *[]Unknow
 		}
 		*unk = append(*unk, Unknown{Path: path, Value: canonicalJSON(v)})
 		return nil, false, nil
+	default:
+		return v, true, nil
 	}
-	return v, true, nil
 }
 
 // elementKey is the path segment of a list element: its key field's value (quoted) when its message has one and

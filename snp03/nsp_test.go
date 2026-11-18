@@ -639,7 +639,7 @@ func TestNSPDepth(t *testing.T) {
 	nested := func(depth int) string {
 		// The top object (1), groups (2), a group (3), then depth − 3 arrays in an unknown field of the group.
 		inner := strings.Repeat("[", depth-3) + strings.Repeat("]", depth-3)
-		g := edit(t, sampleTerms(), func(m map[string]any) {})
+		g := edit(t, sampleTerms(), func(map[string]any) {})
 		return strings.Replace(g, `"id":"scrypt-main"`, `"id":"scrypt-main","deep":`+inner, 1)
 	}
 	at := signContent(t, "main", nested(MaxDepth), 1)

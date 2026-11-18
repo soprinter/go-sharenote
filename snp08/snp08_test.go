@@ -490,18 +490,6 @@ func TestReportRequest(t *testing.T) {
 	}
 }
 
-func replace(tags [][]string, name string, with []string) [][]string {
-	out := [][]string{}
-	for _, t := range tags {
-		if t[0] == name {
-			out = append(out, with)
-		} else {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 // TestTickEndsAllExpiredFirst: two asks expired at once both end before the queue moves; the second is never started.
 func TestTickEndsAllExpiredFirst(t *testing.T) {
 	rig, _ := NewRig(cfg())

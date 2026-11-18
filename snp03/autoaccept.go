@@ -45,19 +45,19 @@ const (
 	AskOldUnusable  = "the accepted version's group is not usable"
 )
 
-// AutoAcceptable reports whether new applies to a client that accepted old for group without asking the user
+// AutoAcceptable reports whether next applies to a client that accepted old for group without asking the user
 // (AutoAccept returns nil).
-func AutoAcceptable(old, new *NSP, group string, r *Reader) bool {
-	return AutoAccept(old, new, group, r) == nil
+func AutoAcceptable(old, next *NSP, group string, r *Reader) bool {
+	return AutoAccept(old, next, group, r) == nil
 }
 
-// AutoAccept decides SNP-03 §Auto-accept for a client that accepted old for group: nil when new applies without
+// AutoAccept decides SNP-03 §Auto-accept for a client that accepted old for group: nil when next applies without
 // asking, else an *AskError with the first condition that fails. It compares only the client's own group and what
 // scopes over it — the group's subtree (endpoints included), the payment list and the top-level
 // required_capabilities:
 //
 //  1. no unknown field, enum value or oneof case inside that scope, except one old carries at the same path with a
-//     JSON-equal value (a payment entry: an entry of old JSON-equal to it); the group usable in new;
+//     JSON-equal value (a payment entry: an entry of old JSON-equal to it); the group usable in next;
 //  2. each chain's ppm not raised (no_fee = 0), the pricing case the same, an hourly price of the same unit and
 //     chain and a value and min_hours not raised;
 //  3. id, parent, algorithm, aux set, each fee script, the endpoints as the set of (url, priority,
@@ -67,25 +67,25 @@ func AutoAcceptable(old, new *NSP, group string, r *Reader) bool {
 //
 // Other groups, info, the label, endpoint weight and receipt_pubkey, offered capabilities and Zap.relays are never
 // compared.
-func AutoAccept(old, new *NSP, group string, r *Reader) error {
+func AutoAccept(old, next *NSP, group string, r *Reader) error {
 	ask := func(why string) error { return &AskError{Group: group, Reason: why} }
 	og, ok := old.Group(group)
 	if !ok || og.Proto == nil {
 		return ask(AskOldUnusable)
 	}
-	ng, ok := new.Group(group)
+	ng, ok := next.Group(group)
 	if !ok {
 		return ask(AskRemoved)
 	}
 	if ng.Proto != nil && !unknownsCovered(ng.Unknowns, og.Unknowns) {
 		return ask(AskUnknown)
 	}
-	for _, p := range new.Payment {
+	for _, p := range next.Payment {
 		if len(p.Unknowns) > 0 && !slices.ContainsFunc(old.Payment, func(q Payment) bool { return q.JSON == p.JSON }) {
 			return ask(AskUnknown)
 		}
 	}
-	if _, err := new.Usable(group, r); err != nil {
+	if _, err := next.Usable(group, r); err != nil {
 		return ask(AskUnusable)
 	}
 	o, n := og.Proto, ng.Proto
@@ -136,11 +136,11 @@ func AutoAccept(old, new *NSP, group string, r *Reader) error {
 		return ask(AskEndpoints)
 	}
 	if !sameSet(dedup(n.RequiredCapabilities), dedup(o.RequiredCapabilities)) ||
-		!sameSet(dedup(new.RequiredCapabilities), dedup(old.RequiredCapabilities)) {
+		!sameSet(dedup(next.RequiredCapabilities), dedup(old.RequiredCapabilities)) {
 		return ask(AskCapabilities)
 	}
 	// 4. Same payment method.
-	if !slices.Equal(paymentKeys(new), paymentKeys(old)) {
+	if !slices.Equal(paymentKeys(next), paymentKeys(old)) {
 		return ask(AskPayment)
 	}
 	return nil

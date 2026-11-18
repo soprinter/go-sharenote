@@ -51,7 +51,7 @@ func TestParseUsername(t *testing.T) {
 		"alice@localhost", "alice@-bad.com", "alice@", "ln:", "ln:alice", "ln:Alice@example.com", "ln:alice@@example.com",
 		"btc:bc1qxyz", "x:", "a-very-long-scheme-name:x", "rig:7", "rig@", "a@b@c", "alice@ex ample.com",
 		"\u212Aelvin@example.com", "alice@example.co\u212A", "\u00c9mile@example.com", // PY-2: no Unicode folding
-		"rig\x00", "rig\t7", "rig‮7", "rig⁦", "‏rig", strings.Repeat("é", 161), string([]byte{0xff, 0xfe}),
+		"rig\x00", "rig\t7", "rig\u202e7", "rig\u2066", "\u200frig", strings.Repeat("é", 161), string([]byte{0xff, 0xfe}),
 	} {
 		if _, err := ParseUsername(bad); !errors.Is(err, ErrBadUsername) {
 			t.Errorf("%q: %v, want bad-username", bad, err)
@@ -83,7 +83,7 @@ func TestParseOptions(t *testing.T) {
 }
 
 func FuzzParseUsername(f *testing.F) {
-	for _, s := range []string{"alice@example.com/asic1", "ln:a@b.example", "rig/w", "npub1x", "a:b", "‮"} {
+	for _, s := range []string{"alice@example.com/asic1", "ln:a@b.example", "rig/w", "npub1x", "a:b", "\u202e"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {

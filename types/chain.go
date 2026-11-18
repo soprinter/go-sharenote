@@ -13,11 +13,16 @@ import (
 // The enums of sharenote.types.v1, as generated. UNSPECIFIED (0) and any value a reader does not know mean "not
 // supported" (D-a rule 2).
 type (
-	Unit          = typesv1.Unit
-	MergeScheme   = typesv1.MergeScheme
+	// Unit is the unit of an Amount.
+	Unit = typesv1.Unit
+	// MergeScheme is how a chain's blocks are merge-mined as an aux chain.
+	MergeScheme = typesv1.MergeScheme
+	// BlockHashFunc is the function that gives a block its id from its header.
 	BlockHashFunc = typesv1.BlockHash
-	Network       = typesv1.Network
-	Role          = typesv1.Role
+	// Network is the network a registry entry belongs to.
+	Network = typesv1.Network
+	// Role is what a chain can be in a merge-mined group.
+	Role = typesv1.Role
 )
 
 // The enum values.

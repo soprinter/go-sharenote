@@ -446,7 +446,7 @@ func snp08Rig(f *file) {
 	// wherever it stands.
 	long := func(c byte) string { return strings.Repeat(string(c), 300) }
 	big := strings.Repeat("z", 1000)
-	split := func(name string, workers []string, found []string, max int, expect obj) {
+	split := func(name string, workers []string, found []string, maxBytes int, expect obj) {
 		var ws, fs []any
 		for _, n := range workers {
 			ws = append(ws, obj{"identity": carol, "name": n, "algorithm": "scrypt-aux", "rate": "1", "last_share": 1})
@@ -458,7 +458,7 @@ func snp08Rig(f *file) {
 			fs = []any{}
 		}
 		view := obj{"state": "mining", "since": 1, "work": "usual", "queue": 0, "workers": ws, "balances": obj{}, "found": fs}
-		f.add("report split: "+name, "report_split", obj{"rig": view, "requester": bob, "scope": "owner", "e": h64e, "max_bytes": max}, expect)
+		f.add("report split: "+name, "report_split", obj{"rig": view, "requester": bob, "scope": "owner", "e": h64e, "max_bytes": maxBytes}, expect)
 	}
 	three := []string{long('a'), long('b'), long('c')}
 	split("no limit: one part", three, nil, 0, obj{"error": nil, "parts": []any{[]any{long('a'), long('b'), long('c')}}})

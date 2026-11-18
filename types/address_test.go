@@ -112,7 +112,7 @@ func TestCheckPayoutScript(t *testing.T) {
 		{&doge, nil, ErrPayoutScript},
 	}
 	for i, c := range cases {
-		if err := c.c.CheckPayoutScript(c.script); !errors.Is(err, c.err) && !(c.err == nil && err == nil) {
+		if err := c.c.CheckPayoutScript(c.script); !errors.Is(err, c.err) && (c.err != nil || err != nil) {
 			t.Errorf("case %d: %v, want %v", i, err, c.err)
 		}
 	}

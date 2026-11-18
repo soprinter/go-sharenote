@@ -217,5 +217,5 @@ func TestCheckPayout(t *testing.T) {
 // spanLedger answers spans in O(1): nothing owed and nothing paid outside the 10 hourly periods.
 type spanLedger struct{ *ledger }
 
-func (l *spanLedger) Owed(s Span) *big.Int { return big.NewInt(0) }
-func (l *spanLedger) Paid(s Span) bool     { return false }
+func (l *spanLedger) Owed(Span) *big.Int { return big.NewInt(0) }
+func (l *spanLedger) Paid(Span) bool     { return false }

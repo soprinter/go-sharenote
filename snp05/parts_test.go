@@ -34,7 +34,7 @@ func perNoteOffer(t testing.TB, cp string) (*snp04.Offer, nip01.Event) {
 	return o, ev
 }
 
-func identity(t testing.TB, n uint64) [32]byte {
+func identity(_ testing.TB, n uint64) [32]byte {
 	b, _ := hex.DecodeString(pubOf(n))
 	var id [32]byte
 	copy(id[:], b)

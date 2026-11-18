@@ -133,8 +133,8 @@ func TestReplaceAndClone(t *testing.T) {
 }
 
 func FuzzHeightFor(f *testing.F) {
-	f.Add(uint32(ChainID), uint32(0x62), uint32(0x10), uint8(8))
-	f.Add(uint32(0x544E), uint32(ChainID), uint32(0), uint8(8))
+	f.Add(ChainID, uint32(0x62), uint32(0x10), uint8(8))
+	f.Add(uint32(0x544E), ChainID, uint32(0), uint8(8))
 	f.Fuzz(func(t *testing.T, a, b, c uint32, maxH uint8) {
 		h, err := HeightFor([]uint32{a, b, c}, int(maxH%(MaxBranch+2)))
 		if err != nil {

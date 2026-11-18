@@ -204,7 +204,7 @@ func TestAddressEncodingAbuse(t *testing.T) {
 	odd, _ := segwitEncode("fc", 0, hash[:19])
 	for _, s := range []string{
 		v0m, v1, odd,
-		" " + good, good + " ", good + "\n", "\t" + p2pkh, p2pkh + "\x00", "​" + p2pkh,
+		" " + good, good + " ", good + "\n", "\t" + p2pkh, p2pkh + "\x00", "\u200b" + p2pkh,
 		strings.Replace(p2pkh, p2pkh[3:4], "0", 1), // 0 is not base58
 		strings.Replace(good, "1", "١", 1),         // ARABIC-INDIC DIGIT ONE as the separator
 		"ｆｃ1" + good[3:],                           // full-width prefix
@@ -428,14 +428,14 @@ func TestAmountArithProperty(t *testing.T) {
 // make a chain id, so never reach a registry lookup; the registry refuses a main-net entry wearing a test suffix.
 func TestChainIDAbuse(t *testing.T) {
 	abuse := []string{
-		"dogecоin",  // Cyrillic о
-		"dоgecoin",  // Cyrillic о
-		"dogecοin",  // Greek ο
-		"ｄｏｇｅｃｏｉｎ",  // full-width
-		"doge​coin", // zero-width space
-		"doge‍coin", // zero-width joiner
-		"dogecoiń", // combining acute
-		"‮dogecoin", // right-to-left override
+		"dogecоin",       // Cyrillic о
+		"dоgecoin",       // Cyrillic о
+		"dogecοin",       // Greek ο
+		"ｄｏｇｅｃｏｉｎ",       // full-width
+		"doge\u200bcoin", // zero-width space
+		"doge\u200dcoin", // zero-width joiner
+		"dogecoiń",      // combining acute
+		"\u202edogecoin", // right-to-left override
 		"dogecoin\x00", "dogecoin\n", "dogecoin ", " dogecoin", "dogecoin\t", "DOGECOIN", "dogecoIn",
 		"dogecoin--regtest", "dogecoin-", "-dogecoin", "dogecoin_regtest", "dogecoin.regtest", "dogecoin/regtest",
 		"1dogecoin", "0", "", strings.Repeat("a", 33), strings.Repeat("a", 31) + "é", // 33 bytes, 32 characters

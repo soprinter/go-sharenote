@@ -136,7 +136,7 @@ func buildTypesVectors(t *testing.T) typesVectors {
 		{"", ""}, {strings.Repeat("a", 33), "33 bytes"}, {"Dogecoin", "upper case"}, {"1doge", "starts with a digit"},
 		{"-doge", ""}, {"doge-", ""}, {"doge--x", ""}, {"doge_x", ""}, {"doge x", ""}, {"dogecoin\n", "trailing newline"},
 		{"dogecоin", "Cyrillic o"}, {"dogecοin", "Greek omicron"}, {"ｄｏｇｅ", "full-width"},
-		{"doge​coin", "zero-width space"}, {"‮dogecoin", "right-to-left override"},
+		{"doge\u200bcoin", "zero-width space"}, {"\u202edogecoin", "right-to-left override"},
 		{strings.Repeat("a", 31) + "é", "32 characters, 33 bytes"},
 	} {
 		_, err := ParseChainID(c.s)
@@ -342,10 +342,10 @@ func TestTypesVectors(t *testing.T) {
 	}
 	b = append(b, '\n')
 	if *updateTypesVectors {
-		if err := os.MkdirAll(filepath.Dir(typesVectorsPath), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(typesVectorsPath), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(typesVectorsPath, b, 0o644); err != nil {
+		if err := os.WriteFile(typesVectorsPath, b, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

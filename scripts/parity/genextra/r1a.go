@@ -22,7 +22,7 @@ const (
 
 // r1a adds the cases of review round R1 part A: the number rules, duplicate g, closes, priority, b, every, receipt
 // malformations and caller proofs, where the SDKs once disagreed.
-func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, nsp func(string) nip01.Event, provAnn nip01.Event,
+func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, _ func(string) nip01.Event, provAnn nip01.Event,
 	orderOf func(func([][]string) [][]string) nip01.Event, set func(string, ...string) func([][]string) [][]string,
 	owner string, alice [32]byte) {
 	// SNP-03: max and horizon count, amounts do not; one g per algorithm.

@@ -44,6 +44,7 @@ func (c *Chain) Subsidy(height uint64) (sat uint64, ok bool) {
 			v = era.Base >> shift
 		}
 		return max(v, era.Floor), true
+	case EraUnmodelled: // not computed
 	}
 	return 0, false
 }
