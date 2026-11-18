@@ -256,8 +256,8 @@ type balanceKey struct {
 
 func (b Balance) key() balanceKey { return balanceKey{b.Offer, b.Tag()} }
 
-// Amounts returns earned, paid and unpaid as Amounts of the balance's (unit, chain). An amount past the 40 digits an
-// Amount holds is an error (a report's amounts have no upper bound).
+// Amounts returns earned, paid and unpaid as Amounts of the balance's (unit, chain). A parsed balance's amounts are
+// at most the 40 digits an Amount holds (SNP-01 §Decimals), so only a hand-built Balance errs.
 func (b Balance) Amounts() (earned, paid, unpaid types.Amount, err error) {
 	if earned, err = types.NewAmount(b.Unit, b.Chain, b.Earned); err != nil {
 		return
@@ -641,7 +641,7 @@ func ParseReport(r *nip01.Event, scope Scope) (Report, error) {
 				return bad("rate")
 			}
 			algs[t[1]] = true
-			v, _ := new(big.Int).SetString(t[2], 10)
+			v, _ := evt.ParseBig(t[2], evt.MaxDigits) // IsDecimal above: at most 20 digits
 			rp.Rates = append(rp.Rates, AlgorithmRate{t[1], v})
 		case "workers":
 			n, ok := evt.ParseNumber(at(t, 1))
@@ -660,7 +660,7 @@ func ParseReport(r *nip01.Event, scope Scope) (Report, error) {
 			if !ok {
 				return bad("worker last share")
 			}
-			v, _ := new(big.Int).SetString(t[3], 10)
+			v, _ := evt.ParseBig(t[3], evt.MaxDigits) // IsDecimal above: at most 20 digits
 			workerAt[t[1]] = len(rp.Workers)
 			rp.Workers = append(rp.Workers, Worker{Name: t[1], Algorithm: t[2], Rate: v, LastShare: int64(last)})
 		case "since", "shares", "reject", "diff":
@@ -823,10 +823,12 @@ func parseBalance(t []string) (b Balance, known bool, err error) {
 		b.Flags = append(b.Flags, Flag(f))
 	}
 	for i, p := range []**big.Int{&b.Earned, &b.Paid, &b.Unpaid} {
-		if !evt.IsDecimal(t[4+i]) {
-			return bad("amounts are numbers")
+		// SNP-08: an amount is at most the 40 digits of a sharenote.types.v1 Amount (SNP-01 §Decimals, P3F11-1).
+		v, ok := evt.ParseBig(t[4+i], types.MaxAmountDigits)
+		if !ok {
+			return bad("amounts are numbers of at most 40 digits")
 		}
-		*p, _ = new(big.Int).SetString(t[4+i], 10)
+		*p = v
 	}
 	if err := checkBalance(b); err != nil {
 		return b, false, err

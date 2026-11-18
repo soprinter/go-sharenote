@@ -35,9 +35,16 @@ func pub(n uint64) string {
 
 var offer = fmt.Sprintf("%064x", 0xf00)
 
-// The amounts the generator writes: each multiplier's edges and the grammar's bound.
+// The amounts the generator writes: each multiplier's edges, the grammar's bound, and long digit runs (P3F11-1: 19
+// digits at most, no leading zero, refused by length before any SDK converts — 4400 digits is past CPython's int()
+// limit).
 var digitsPool = []string{"", "0", "1", "10", "001", "1000", "1001", "25", "9223372", "9223373", "92233720368547758", "9223372036854775800",
-	"9223372036854775807", "9223372036854775810", "9223372036854775900", "99999999999999999990", "18446744073709551620"}
+	"9223372036854775807", "9223372036854775810", "9223372036854775900", "99999999999999999990", "18446744073709551620",
+	"1000000000000000000", "9999999999999999999", "10000000000000000000", "01", strings.Repeat("0", 30) + "100",
+	"1" + strings.Repeat("0", 4399), strings.Repeat("0", 4400) + "1", strings.Repeat("9", 4400)}
+
+// longPool: decimals past SNP-01's 20-digit bound, written into a zap request's amount or a settles msat.
+var longPool = []string{"1" + strings.Repeat("0", 20), "1" + strings.Repeat("0", 4399), strings.Repeat("9", 5000)}
 
 const multPool = "\x00munpx"
 
@@ -177,9 +184,18 @@ func receipt(r *rand.Rand, i int, s string, b snp05.Bolt11, ok bool) obj {
 		tags = append(tags, []string{"P", pick(r, []string{pub(issuerSK), strings.ToUpper(pub(issuerSK)), "zz"})})
 	case 3:
 		tags = append(tags, []string{"nonce", "1", "0"})
+	case 4:
+		tags[2] = []string{"settles", tags[2][1], pick(r, longPool)}
 	}
 	z := &snp05.ZapRequest{Payee: pub(payeeSK), AmountMsat: a, Relays: []string{"wss://relay.example.com"}, CreatedAt: 1700000000 + uint64(i), Tags: tags}
 	ev := z.Event()
+	if r.IntN(16) == 0 { // an amount past the bound: the request does not read (P3F11-1)
+		for k, t := range ev.Tags {
+			if t[0] == "amount" {
+				ev.Tags[k] = []string{"amount", pick(r, longPool)}
+			}
+		}
+	}
 	if err := ev.Sign(snp05test.SK(issuerSK)); err != nil {
 		panic(err)
 	}

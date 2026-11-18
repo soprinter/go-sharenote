@@ -8,6 +8,19 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R11 fixes: the SNP-01 decimal bound (p3/fix11-decimals, 2026-11-18)
+
+- **Breaking** every SNP decimal is at most 20 digits, refused by its length before it is converted (SNP-01
+  §Decimals, P3F11-1): `evt.IsDecimal`, `IsPositiveDecimal` and `ParseDecimal` take at most `evt.MaxDigits`; new
+  `evt.IsDecimalN`, `ParseBig`, `ParsePositiveBig` and `evt.MaxWeightDigits` (160, SNP-05 `<weight>` and
+  `cap_applied`); every `big.Int` read from an event goes through them. SNP-08 `balance` amounts are at most 40
+  digits (a longer one makes the report not valid); `ReadBolt11` refuses a leading zero and more than 19 digits
+  (`MaxBolt11Digits`); `evt.Read` decides a `created_at` of more than 16 digits by its length; SNP-07
+  `ReactionOf` reads `retry_after` with `evt.ParseDecimal`.
+- Vectors: 21- and 4400-digit cases per kind (`event_read`, `offer`, `receipt`, `part`, `zap_request`, `bolt11`,
+  `zap_receipt`, `judge_payouts`, `judge_ln_payouts`, `quote`, `report`, `ask_status`); `extra.json` and
+  `genreceipts` gain long digit runs.
+
 ### Changed — P3 R10 fixes: SNP-05 receipts (p3/fix10-receipts, 2026-11-18)
 
 - **Breaking** (deletion) `ReadZapReceipt` takes from the bolt11 only its amount and payment hash, by SNP-05's

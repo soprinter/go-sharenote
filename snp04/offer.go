@@ -208,7 +208,7 @@ func ParseOffer(ev *nip01.Event) (*Offer, error) {
 			if len(t) < 3 || !evt.IsPositiveDecimal(t[1]) || t[2] == "" {
 				return nil, bad(t)
 			}
-			amount, _ := new(big.Int).SetString(t[1], 10)
+			amount, _ := evt.ParseBig(t[1], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
 			o.Reward = &Reward{Amount: amount, Unit: t[2]}
 		case "pricing":
 			p, err := parsePricing(t)

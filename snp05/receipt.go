@@ -325,10 +325,13 @@ func (r *Receipt) parsePot(ev *nip01.Event, o *snp04.Offer) error {
 		return malformed("e is not a valid pot offer: no reward")
 	}
 	rw := evt.All(ev, "reward")
-	if len(rw) != 1 || len(rw[0]) < 3 || !evt.IsPositiveDecimal(rw[0][1]) || rw[0][2] == "" {
+	if len(rw) != 1 || len(rw[0]) < 3 || rw[0][2] == "" {
 		return malformed("reward is not exactly one [reward, amount, unit]")
 	}
-	amount, _ := new(big.Int).SetString(rw[0][1], 10)
+	amount, ok := evt.ParsePositiveBig(rw[0][1], evt.MaxDigits)
+	if !ok {
+		return malformed("reward is not exactly one [reward, amount, unit]")
+	}
 	r.Reward = &snp04.Reward{Amount: amount, Unit: rw[0][2]}
 	switch cl := evt.All(ev, "closed"); {
 	case len(cl) == 0:
@@ -381,19 +384,28 @@ func (r *Receipt) parsePart(ev *nip01.Event, o *snp04.Offer) error {
 		return malformed("final repeated")
 	}
 	ca := evt.All(ev, "cap_applied")
-	if len(ca) != 1 || len(ca[0]) < 2 || !evt.IsDecimal(ca[0][1]) {
+	if len(ca) != 1 || len(ca[0]) < 2 {
 		return malformed("cap_applied is not exactly one decimal")
 	}
-	r.CapApplied, _ = new(big.Int).SetString(ca[0][1], 10)
+	var okCap bool
+	if r.CapApplied, okCap = evt.ParseBig(ca[0][1], evt.MaxWeightDigits); !okCap {
+		return malformed("cap_applied is not a decimal of at most %d digits", evt.MaxWeightDigits)
+	}
 	return nil
 }
 
 func parsePay(t []string) (Pay, error) {
-	if len(t) < 5 || !evt.IsDecimal(t[2]) || !evt.IsPositiveDecimal(t[3]) {
+	if len(t) < 5 {
 		return Pay{}, malformed("pay tag not in form: %v", t)
 	}
 	var p Pay
-	var okID, okH bool
+	var okA, okW, okID, okH bool
+	// SNP-01 §Decimals: an amount at most 20 digits, a weight at most 160, by length before converting (P3F11-1).
+	p.Amount, okA = evt.ParseBig(t[2], evt.MaxDigits)
+	p.Weight, okW = evt.ParsePositiveBig(t[3], evt.MaxWeightDigits)
+	if !okA || !okW {
+		return Pay{}, malformed("pay tag not in form: %v", t)
+	}
 	p.Identity, okID = evt.ParseHex32(t[1])
 	p.MinH, okH = evt.ParseHex32(t[4])
 	if !okID || !okH {
@@ -402,8 +414,6 @@ func parsePay(t []string) (Pay, error) {
 	if !snp01.ValidIdentity(p.Identity[:]) {
 		return Pay{}, malformed("pay identity is not a BIP-340 x-only key")
 	}
-	p.Amount, _ = new(big.Int).SetString(t[2], 10)
-	p.Weight, _ = new(big.Int).SetString(t[3], 10)
 	return p, nil
 }
 

@@ -137,7 +137,11 @@ func snp08File() *file {
 	rep("shares 2^53", owner, ownerReport([]string{"shares", "w2", "9007199254740992", "0", "0"}), invalidReport)
 	rep("diff not a Z-bit", owner, ownerReport([]string{"diff", "w2", "twelve"}), invalidReport)
 	rep("since 2^53", owner, ownerReport([]string{"since", "w2", "9007199254740992"}), invalidReport)
-	rep("a rate of 80 digits (rates are unbounded)", owner, append(drop(ownerReport(), "rate"), []string{"rate", "scrypt-aux", strings.Repeat("9", 80)}), ownerOK)
+	// P3F11-1 (SNP-01 §Decimals): a rate at most 20 digits, an amount at most an Amount's 40, refused by length.
+	rep("a rate of 20 digits, the most", owner, append(drop(ownerReport(), "rate"), []string{"rate", "scrypt-aux", nines(20)}), ownerOK)
+	rep("a rate of 21 digits", owner, append(drop(ownerReport(), "rate"), []string{"rate", "scrypt-aux", digits(21)}), invalidReport)
+	rep("a rate of 4400 digits", owner, append(drop(ownerReport(), "rate"), []string{"rate", "scrypt-aux", digits(longDigits)}), invalidReport)
+	rep("a since of 4400 digits", owner, ownerReport([]string{"since", "w2", digits(longDigits)}), invalidReport)
 	// balance
 	b := func(t ...string) []string { return append([]string{"balance", offA}, t...) }
 	bOf := func(offer string, t ...string) []string { return append([]string{"balance", offer}, t...) }
@@ -154,8 +158,10 @@ func snp08File() *file {
 		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-msat", "flokicoin", "7", "7", "0", []any{})), guestFound))
 	rep("balance: unpaid not earned less paid", guest, guestReport(b("chain-sat", "dogecoin", "10", "4", "5")), invalidReport)
 	rep("balance: paid over earned", guest, guestReport(b("chain-sat", "dogecoin", "1", "2", "0")), invalidReport)
-	rep("balance: amounts of 80 digits (no upper bound)", guest, guestReport(b("chain-sat", "dogecoin", strings.Repeat("9", 80), strings.Repeat("9", 80), "0")),
-		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", strings.Repeat("9", 80), strings.Repeat("9", 80), "0", []any{})), guestFound))
+	rep("balance: amounts of 40 digits, the most", guest, guestReport(b("chain-sat", "dogecoin", nines(40), nines(40), "0")),
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", nines(40), nines(40), "0", []any{})), guestFound))
+	rep("balance: an amount of 41 digits", guest, guestReport(b("chain-sat", "dogecoin", digits(41), digits(41), "0")), invalidReport)
+	rep("balance: an amount of 4400 digits", guest, guestReport(b("chain-sat", "dogecoin", digits(longDigits), digits(longDigits), "0")), invalidReport)
 	rep("balance: a negative amount", guest, guestReport(b("chain-sat", "dogecoin", "-1", "0", "-1")), invalidReport)
 	rep("balance: both flags", guest, guestReport(b("chain-sat", "dogecoin", "1", "0", "1", "no-pay-address", "cap-reached")),
 		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", "1", "0", "1", []any{"no-pay-address", "cap-reached"})), guestFound))

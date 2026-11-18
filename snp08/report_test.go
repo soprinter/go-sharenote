@@ -138,7 +138,10 @@ func TestParseReportRules(t *testing.T) {
 		{"shares missing stale", ScopeOwner, ownerTags([]string{"shares", "w2", "1", "1"}), false},
 		{"diff not a Z-bit", ScopeOwner, ownerTags([]string{"diff", "w2", "twelve"}), false},
 		{"since 2^53", ScopeOwner, ownerTags([]string{"since", "w2", "9007199254740992"}), false},
-		{"worker rate of 80 digits", ScopeOwner, append(without(ownerTags(), "rate"), []string{"rate", "scrypt-aux", big64}), true},
+		// P3F11-1 (SNP-01 §Decimals): a rate at most 20 digits, an amount at most 40, refused by length.
+		{"worker rate of 20 digits", ScopeOwner, append(without(ownerTags(), "rate"), []string{"rate", "scrypt-aux", strings.Repeat("9", 20)}), true},
+		{"worker rate of 21 digits", ScopeOwner, append(without(ownerTags(), "rate"), []string{"rate", "scrypt-aux", "1" + strings.Repeat("0", 20)}), false},
+		{"worker rate of 4400 digits", ScopeOwner, append(without(ownerTags(), "rate"), []string{"rate", "scrypt-aux", "1" + strings.Repeat("0", 4399)}), false},
 		// balance: known units, ChainId rules, unpaid = earned - paid, flags.
 		{"balance unknown unit: skipped, not summed", ScopeGuest, guestTags([]string{"balance", offA, "chain-wei", "flokicoin", "1", "0", "1"}), true},
 		{"balance unknown flag: skipped", ScopeGuest, guestTags([]string{"balance", offA, "chain-msat", "flokicoin", "1", "0", "1", "frozen"}), true},
@@ -150,7 +153,9 @@ func TestParseReportRules(t *testing.T) {
 		{"balance chain-sat and chain-msat of one chain", ScopeGuest, guestTags([]string{"balance", offA, "chain-msat", "flokicoin", "1", "0", "1"}), true},
 		{"balance unpaid not earned less paid", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "10", "4", "5"}), false},
 		{"balance paid over earned", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "2", "0"}), false},
-		{"balance amounts of 80 digits", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", big64, big64, "0"}), true},
+		{"balance amounts of 40 digits", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", strings.Repeat("9", 40), strings.Repeat("9", 40), "0"}), true},
+		{"balance amounts of 41 digits", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", big64[:41], big64[:41], "0"}), false},
+		{"balance amounts of 4400 digits", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", strings.Repeat("9", 4400), strings.Repeat("9", 4400), "0"}), false},
 		{"balance a negative amount", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "-1", "0", "-1"}), false},
 		{"balance a leading zero", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "01", "0", "01"}), false},
 		{"balance both flags", ScopeGuest, guestTags([]string{"balance", offA, "chain-sat", "dogecoin", "1", "0", "1", "no-pay-address", "cap-reached"}), true},

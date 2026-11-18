@@ -109,7 +109,7 @@ func TestVectorInvalidOffers(t *testing.T) {
 	}
 }
 
-// closes (at most 2^53 - 1) and reward (unbounded) at the edges of their rules.
+// closes (at most 2^53 - 1) and reward (at most 20 digits) at the edges of their rules.
 func TestVectorOfferEdges(t *testing.T) {
 	v := load(t)
 	if len(v.OfferEdges) == 0 {
@@ -338,7 +338,7 @@ func TestRules(t *testing.T) {
 		"unknown pricing case":       {g, z, {"pricing", "auction", "x"}, ln, rl},
 		"unknown pricing, a reward":  {g, z, {"pricing", "auction"}, rw, ln, rl},
 		"per_note period 3600":       {g, z, pn, ln, st, rl},
-		"per_note period 2^53 - 1":   {g, z, {"pricing", "per_note", "1", strings.Repeat("9", 60), "9007199254740991"}, ln, st, rl},
+		"per_note period 2^53 - 1":   {g, z, {"pricing", "per_note", "1", strings.Repeat("9", 20), "9007199254740991"}, ln, st, rl},
 		"per_note an unknown method": {g, z, pn, {"method", "bolt12"}, st, rl},
 		"8 stratum tags":             append([][]string{g, z, rl}, slices.Repeat([][]string{st}, 8)...),
 		"a stratum on a pot offer":   {g, z, pot, rw, ln, st, rl},

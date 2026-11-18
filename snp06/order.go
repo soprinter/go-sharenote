@@ -116,7 +116,7 @@ func TermsOf(p *snp03.Provider) Terms {
 		t.Largest[m.Algorithm] = m.Largest
 	}
 	for _, pr := range p.Prices {
-		a, _ := new(big.Int).SetString(pr.Amount, 10)
+		a, _ := evt.ParseBig(pr.Amount, evt.MaxDigits) // ParseProvider: IsDecimal, at most 20 digits
 		t.Prices[pr.Algorithm] = Price{Amount: a, Unit: pr.Unit, ZBit: pr.ZBit}
 	}
 	return t

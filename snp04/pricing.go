@@ -59,7 +59,7 @@ func (p *Pricing) Tag() []string {
 var errPricing = errors.New("snp04: pricing tag not in form")
 
 // parsePricing reads ["pricing", "pot"], ["pricing", "per_note", <rate>, <cap>, <period>] — rate and cap positive
-// decimals without leading zeros, unbounded; period a number from MinPeriod to 2^53 − 1 — or another case.
+// decimals without leading zeros, at most 20 digits; period a number from MinPeriod to 2^53 − 1 — or another case.
 func parsePricing(t []string) (*Pricing, error) {
 	if len(t) < 2 || t[1] == "" {
 		return nil, errPricing
@@ -75,8 +75,8 @@ func parsePricing(t []string) (*Pricing, error) {
 		if !ok || period < MinPeriod {
 			return nil, errPricing
 		}
-		rate, _ := new(big.Int).SetString(t[2], 10)
-		cp, _ := new(big.Int).SetString(t[3], 10)
+		rate, _ := evt.ParseBig(t[2], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
+		cp, _ := evt.ParseBig(t[3], evt.MaxDigits)
 		return &Pricing{Name: PricingPerNote, Rate: rate, Cap: cp, Period: period}, nil
 	}
 	return &Pricing{Name: t[1], Rest: append([]string{}, t[2:]...)}, nil

@@ -246,8 +246,11 @@ func statusCases(f *file) {
 	ok("rate 123", plus(run, []string{"rate", "123"}), with(runOut, "rate", "123"))
 	ok("rate 0", plus(run, []string{"rate", "0"}), with(runOut, "rate", "0"))
 	bad("rate 01", plus(run, []string{"rate", "01"}))
-	huge := strings.Repeat("9", 60)
-	ok("rate of 60 digits", plus(run, []string{"rate", huge}), with(runOut, "rate", huge))
+	// P3F11-1 (SNP-01 §Decimals): a rate at most 20 digits, refused by its length.
+	ok("rate of 20 digits, the most", plus(run, []string{"rate", nines(20)}), with(runOut, "rate", nines(20)))
+	bad("rate of 21 digits", plus(run, []string{"rate", digits(21)}))
+	bad("rate of 4400 digits", plus(run, []string{"rate", digits(longDigits)}))
+	bad("progress of 4400 digits", plus(run, []string{"progress", digits(longDigits), "12z00"}))
 	bad("rate while queued", plus(queued, []string{"queue", "1"}, []string{"rate", "5"}))
 	bad("queue while running", plus(run, []string{"queue", "1"}))
 	bad("queued, queue 0", plus(queued, []string{"queue", "0"}))

@@ -22,7 +22,7 @@ type vecFile struct {
 	} `json:"tag_edges"`
 }
 
-// Each tag at the edge of its rule: numbers in digits (seconds and items at most 2^53 - 1, amounts unbounded), one g
+// Each tag at the edge of its rule: numbers in digits (seconds and items at most 2^53 - 1, amounts at most 20 digits), one g
 // and one price per algorithm.
 func TestVectorTagEdges(t *testing.T) {
 	v := load(t)

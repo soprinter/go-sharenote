@@ -139,7 +139,7 @@ func (p *Provider) PriceIn(algorithm string) (Price, bool) {
 // HTTP transport; a provider is reached at its kind:10050 inbox relays), one or more
 // g (a registry id and a Z-bit, at most one per algorithm), exactly one max (a number from 1 to 2^53 − 1), at most one
 // horizon (a number from 1 to 2^53 − 1; DefaultHorizon when absent), and price tags (an amount — a decimal without
-// sign or leading zeros, unbounded —, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm
+// sign or leading zeros, at most 20 digits —, a unit, a registry id, a Z-bit) at most one per algorithm, each for an algorithm
 // listed in g, payment tags (a zap: a Lightning address and at most 8 wss:// relays; another case is kept and
 // skipped by payers), and at most one expiration.
 func ParseProvider(ev *nip01.Event) (Provider, error) {

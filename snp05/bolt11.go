@@ -5,6 +5,7 @@ import (
 	"math/big"
 
 	"github.com/soprinter/go-sharenote/v3/internal/bech32"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
 
 // MaxBolt11 is the most characters of a bolt11 a reader reads (SNP-05 §Settling, Reading the bolt11).
@@ -13,6 +14,10 @@ const MaxBolt11 = 7089
 // MaxZapMsat is the largest invoice amount a reader reads: ⌊(2^63 − 1) / 10⌋ msat, so the digits of a pico amount
 // (10 per msat) always fit a signed 64-bit integer.
 const MaxZapMsat = 922337203685477580
+
+// MaxBolt11Digits is the most digits of a bolt11 amount (SNP-05, P3F11-1): any longer amount without leading zeros
+// is past MaxZapMsat under every multiplier.
+const MaxBolt11Digits = 19
 
 // The bolt11 grammar's fixed widths, in 5-bit words (characters).
 const (
@@ -31,8 +36,8 @@ type Bolt11 struct {
 
 // ReadBolt11 reads a bolt11 by SNP-05's grammar (§Settling, Reading the bolt11; P3F10-2), and nothing more: at most
 // MaxBolt11 characters of lowercase bech32 — a bech32 checksum, never bech32m — split at the last "1"; the
-// human-readable part "ln", a currency of one or more a–z, then nothing or an amount of one or more digits with an
-// optional multiplier m, u, n or p (× 10^11, 10^8, 10^5, 10^2 msat, or ÷ 10 for p, whose digits end in 0), at most
+// human-readable part "ln", a currency of one or more a–z, then nothing or an amount of 1 to 19 digits without
+// leading zeros, with an optional multiplier m, u, n or p (× 10^11, 10^8, 10^5, 10^2 msat, or ÷ 10 for p, whose digits end in 0), at most
 // MaxZapMsat msat; the data part a 7-character timestamp, tagged fields — each a type character, 2 length characters
 // (big-endian) and that many data characters — ending exactly 104 characters (the signature) before the checksum;
 // exactly one field of type p, of 52 characters whose last 4 bits are 0: its first 256 bits are the payment hash.
@@ -101,15 +106,11 @@ func bolt11Amount(a string) (*big.Int, bool) {
 	if c := a[len(a)-1]; c < '0' || c > '9' {
 		digits, mult = a[:len(a)-1], c
 	}
-	if digits == "" {
+	// No leading zeros and at most MaxBolt11Digits digits, by length before converting (P3F11-1).
+	v, ok := evt.ParseBig(digits, MaxBolt11Digits)
+	if !ok {
 		return nil, false
 	}
-	for i := 0; i < len(digits); i++ {
-		if digits[i] < '0' || digits[i] > '9' {
-			return nil, false
-		}
-	}
-	v, _ := new(big.Int).SetString(digits, 10)
 	switch mult {
 	case 0:
 		v.Mul(v, big.NewInt(100_000_000_000))

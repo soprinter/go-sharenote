@@ -811,7 +811,19 @@ func snp04File() *file {
 		{"per_note period 3600, the shortest", [][]string{g, z, {"pricing", "per_note", "1", "1", "3600"}, ln, st, rl}, nil, true, true},
 		{"per_note period 2^53", [][]string{g, z, {"pricing", "per_note", "1", "1", "9007199254740992"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
 		{"per_note rate 0", [][]string{g, z, {"pricing", "per_note", "0", "1", "3600"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
-		{"per_note cap of 40 digits", [][]string{g, z, {"pricing", "per_note", "1", strings.Repeat("9", 40), "3600"}, ln, st, rl}, nil, true, true},
+		// P3F11-1: rate, cap and reward at most 20 digits (SNP-01 §Decimals), closes a time.
+		{"per_note cap of 20 digits, the most", [][]string{g, z, {"pricing", "per_note", "1", nines(20), "3600"}, ln, st, rl}, nil, true, true},
+		{"per_note cap of 21 digits", [][]string{g, z, {"pricing", "per_note", "1", digits(21), "3600"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"per_note cap of 4400 digits", [][]string{g, z, {"pricing", "per_note", "1", digits(longDigits), "3600"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"per_note rate of 21 digits", [][]string{g, z, {"pricing", "per_note", digits(21), "1", "3600"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"per_note rate of 4400 digits", [][]string{g, z, {"pricing", "per_note", digits(longDigits), "1", "3600"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"per_note period of 4400 digits", [][]string{g, z, {"pricing", "per_note", "1", "1", digits(longDigits)}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"reward of 20 digits, the most", [][]string{g, z, pot, {"reward", nines(20), "sat"}, ln, rl}, nil, true, false},
+		{"reward of 21 digits", [][]string{g, z, pot, {"reward", digits(21), "sat"}, ln, rl}, string(snp04.RuleWellFormed), false, false},
+		{"reward of 4400 digits", [][]string{g, z, pot, {"reward", digits(longDigits), "sat"}, ln, rl}, string(snp04.RuleWellFormed), false, false},
+		{"closes of 21 digits", [][]string{g, z, pot, rw, ln, rl, {"closes", digits(21)}}, string(snp04.RuleWellFormed), false, false},
+		{"closes of 4400 digits", [][]string{g, z, pot, rw, ln, rl, {"closes", digits(longDigits)}}, string(snp04.RuleWellFormed), false, false},
+		{"via of 4400 digits", [][]string{g, z, pot, rw, ln, rl, {"target", strings.Repeat("ab", 32)}, {"via", digits(longDigits)}}, string(snp04.RuleWellFormed), false, false},
 		{"two pricing tags", [][]string{g, z, pot, pot, rw, ln, rl}, string(snp04.RuleOnePricing), false, false},
 		{"a stratum with a target", [][]string{g, z, {"target", strings.Repeat("ab", 32)}, st, rl}, string(snp04.RuleStratumMode), false, false},
 		{"a stratum ws:// url", [][]string{g, z, {"stratum", "ws://pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
@@ -1129,7 +1141,10 @@ func snp05File() *file {
 		{"two amount tags", zapReq([][]string{{"amount", "1"}}, "", "21000"), false, snp05.ErrZapAmount.Reason},
 		{"amount 0", zapReq(nil, "", "0"), false, snp05.ErrZapAmount.Reason},
 		{"amount with a leading zero", zapReq(nil, "", "021000"), false, snp05.ErrZapAmount.Reason},
-		{"amount of 30 digits", zapReq(nil, "", strings.Repeat("9", 30)), true, nil},
+		// P3F11-1: an amount is at most 20 digits (SNP-01 §Decimals), refused by its length.
+		{"amount of 20 digits, the most", zapReq(nil, "", nines(20)), true, nil},
+		{"amount of 21 digits", zapReq(nil, "", digits(21)), false, snp05.ErrZapAmount.Reason},
+		{"amount of 4400 digits", zapReq(nil, "", digits(longDigits)), false, snp05.ErrZapAmount.Reason},
 		{"two p tags", zapReq([][]string{{"p", pub(carolSK)}}, "", "21000"), false, snp05.ErrZapPayee.Reason},
 		{"created_at 2^53", func() nip01.Event { e := zr; e.CreatedAt = 1 << 53; return sign(e, aliceSK) }(), false, snp05.ErrZapCreatedAt.Reason},
 		{"created_at 2^53 - 1", func() nip01.Event { e := zr; e.CreatedAt = 1<<53 - 1; return sign(e, aliceSK) }(), true, nil},
@@ -1248,6 +1263,19 @@ func snp05File() *file {
 			return t
 		}, issuerSK)
 	}
+	// payEdited: ev with element i of its first pay tag set to v.
+	payEdited := func(ev nip01.Event, i int, v string) nip01.Event {
+		return retagged(ev, func(t [][]string) [][]string {
+			for k, x := range t {
+				if x[0] == "pay" {
+					t[k] = append([]string{}, x...)
+					t[k][i] = v
+					break
+				}
+			}
+			return t
+		}, issuerSK)
+	}
 	u := func(v uint64) string { return fmt.Sprint(v) }
 	for _, c := range []struct {
 		name      string
@@ -1271,6 +1299,14 @@ func snp05File() *file {
 		{"a reward tag: the other case", retagged(p1, func(t [][]string) [][]string { return append(t, []string{"reward", "1", "sat"}) }, issuerSK), true},
 		{"two final tags", retagged(p2, func(t [][]string) [][]string { return append(t, []string{"final"}) }, issuerSK), true},
 		{"a cap_applied of 60 digits", replace(p1, "cap_applied", []string{"cap_applied", strings.Repeat("9", 60)}), false},
+		// P3F11-1: cap_applied and a pay weight at most 160 digits, a pay amount at most 20 (SNP-05, SNP-01 §Decimals).
+		{"a cap_applied of 160 digits, the most", replace(p1, "cap_applied", []string{"cap_applied", nines(160)}), false},
+		{"a cap_applied of 161 digits", replace(p1, "cap_applied", []string{"cap_applied", digits(161)}), true},
+		{"a cap_applied of 4400 digits", replace(p1, "cap_applied", []string{"cap_applied", digits(longDigits)}), true},
+		{"a pay weight of 161 digits", payEdited(p1, 3, digits(161)), true},
+		{"a pay weight of 4400 digits", payEdited(p1, 3, digits(longDigits)), true},
+		{"a pay amount of 21 digits", payEdited(p1, 2, digits(21)), true},
+		{"a pay amount of 4400 digits", payEdited(p1, 2, digits(longDigits)), true},
 	} {
 		f.add("part: "+c.name, "part", obj{"offer": offer, "receipt": c.ev}, obj{"malformed": c.malformed})
 	}
@@ -1657,6 +1693,9 @@ func snp05File() *file {
 	// P3 R1 EXT-12: a 4th element always makes a range; elements after it are ignored (room to grow)
 	payout("a range with a 5th element: ignored", "200", [][]string{{"settles", rid(0), "200", rid(1), "later"}}, nil, true, []any{[]any{false, 0, 1}})
 	payout("a 4th element that is not a receipt id: not in form", "100", [][]string{{"settles", rid(0), "100", "later"}}, nil, false, nil)
+	// P3F11-1: a settles <msat> is at most 20 digits (SNP-01 §Decimals), refused by its length: the zap settles nothing.
+	payout("a settles msat of 21 digits: not in form", "100", [][]string{{"settles", rid(0), digits(21)}}, nil, false, nil)
+	payout("a settles msat of 4400 digits: not in form", "100", [][]string{{"settles", rid(0), digits(longDigits)}}, nil, false, nil)
 	// AUD-07: the payee is named, and is the ledger's.
 	payoutF("no payee tag", "100", [][]string{{"settles", rid(0), "100"}}, nil, nil, false, nil)
 	payoutF("another payee's tag", "100", [][]string{{"payee", pub(bobSK)}, {"settles", rid(0), "100"}}, nil, nil, false, nil)
@@ -2033,6 +2072,9 @@ func snp05File() *file {
 	// P3F5-5 (P3R5-AUD-03): an ln: zap's period tags name one offer, so <paid> is per offer.
 	lnp("periods of two offers: not in form", "2000", [][]string{lnTag, two[1], {"period", rid(401), "1731003600", "1731007200", "800"}}, false, false, nil)
 	lnp("a period of 0 msat", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "0"}, two[2]}, false, false, nil)
+	// P3F11-1: a period <msat> is at most 20 digits and its times are times, each refused by its length.
+	lnp("a period msat of 4400 digits: not in form", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", digits(longDigits)}, two[2]}, false, false, nil)
+	lnp("a period start of 4400 digits: not in form", "800", [][]string{lnTag, {"period", off, digits(longDigits), "1731003600", "800"}}, false, false, nil)
 	lnp("one of the two periods", "800", [][]string{lnTag, two[2]}, false, true, []any{[]any{off, 1731003600, 1731007200, "800"}})
 	// P3F10-5: an ln: payout carries one e tag, its periods' offer.
 	lnE := func(name string, tags [][]string) {
@@ -2137,6 +2179,9 @@ func snp06File() *file {
 		{"1001 msat: over the cap", quote("1001", created+600), false, false, "over-cap"},
 		{"an amount 0: not a quote", quote("0", created+600), false, false, "invalid"},
 		{"an amount with a leading zero", quote("01000", created+600), false, false, "invalid"},
+		// P3F11-1: an amount at most 20 digits (SNP-01 §Decimals), refused by its length.
+		{"an amount of 21 digits: not a quote", quote(digits(21), created+600), false, false, "invalid"},
+		{"an amount of 4400 digits: not a quote", quote(digits(longDigits), created+600), false, false, "invalid"},
 		{"30 s left, margin 60: expiring", quote("1000", created+30), false, false, "expiring"},
 		{"a quote already paid for the order", quote("1000", created+600), true, false, "paid-before"},
 		{"an invoice tag instead of an amount", func() nip01.Event {
