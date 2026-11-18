@@ -199,3 +199,24 @@ func TestWrapWithSealer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// P3R5-PAR-02: a rumor holding U+FFFD or invalid UTF-8 in any string is refused at the sender (ErrRumorText), since
+// every reader would drop it without a word.
+func TestWrapRefusesReplacement(t *testing.T) {
+	owner, rig := newKey(t), newKey(t)
+	ownerPub, _ := utils.GetPublicKey(owner)
+	rigPub, _ := utils.GetPublicKey(rig)
+	for name, edit := range map[string]func(r *nip01.Event){
+		"U+FFFD in content":        func(r *nip01.Event) { r.Content = "a�b" },
+		"U+FFFD in a tag":          func(r *nip01.Event) { r.Tags = append(r.Tags, []string{"x", "�"}) },
+		"invalid UTF-8 in a tag":   func(r *nip01.Event) { r.Tags = append(r.Tags, []string{"x\xff"}) },
+		"a lone surrogate's bytes": func(r *nip01.Event) { r.Content = "\xed\xa0\x80" },
+	} {
+		ask := Ask{Owner: ownerPub, CreatedAt: 1731000000, D: dA, Expiration: 1731086400}
+		r := ask.Rumor()
+		edit(&r)
+		if _, err := Wrap(r, owner, rigPub, WrapOptions{}); !errors.Is(err, ErrRumorText) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

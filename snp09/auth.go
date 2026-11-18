@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip98"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
@@ -47,11 +49,32 @@ func BuildAuth(secretKey string, req AuthRequest, records [][]byte, now time.Tim
 	return nip98.EncodeEvent(ev)
 }
 
-// VerifyAuth checks a Sharenote-Auth value against the call and the payment's records at now (NIP-98 checks through
-// nmilat's nip98.VerifyEventAnyPubkey: kind, id and signature, created_at within 60 s, u, method and — with a body —
-// the payload tag; then exactly one sharenote tag over records) and returns its signer.
+// MaxAuth is the longest Sharenote-Auth value a service reads (SNP-09 §Caller proof): 16 KiB, as SNP-07's
+// authorization header.
+const MaxAuth = nip98.MaxHeader
+
+// ErrAuthRead is a Sharenote-Auth value no SNP reader takes: not the canonical padded standard base64 (RFC 4648 §4:
+// no line break, no other alphabet, zero pad bits) of at most MaxAuth bytes, or whose bytes are not an event text
+// SNP-01 §Reading an event reads (strict UTF-8, each key once and spelled exactly, the value budget).
+var ErrAuthRead = errors.New("snp09: Sharenote-Auth not read")
+
+// ReadAuth reads a Sharenote-Auth value the one way every SDK reads it (SNP-01 §Reading JSON, its third bytes path;
+// P3F5-1): canonical padded base64 of at most MaxAuth bytes, its bytes read as an event text — never nmilat's
+// lenient nip98.DecodeEvent, which skips line breaks, folds key case, keeps the last of two keys and reads an invalid
+// byte as U+FFFD. Anything else is ErrAuthRead: the call fails check 9 (caller).
+func ReadAuth(value string) (*nip01.Event, error) {
+	ev, err := evt.ReadBase64(value, MaxAuth)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAuthRead, err)
+	}
+	return &ev, nil
+}
+
+// VerifyAuth checks a Sharenote-Auth value against the call and the payment's records at now: read with ReadAuth,
+// then the NIP-98 checks through nmilat's nip98.VerifyEventAnyPubkey (kind, id and signature, created_at within 60 s,
+// u, method and — with a body — the payload tag), then exactly one sharenote tag over records. It returns the signer.
 func VerifyAuth(value string, req AuthRequest, records [][]byte, now time.Time) (string, error) {
-	ev, err := nip98.DecodeEvent(value)
+	ev, err := ReadAuth(value)
 	if err != nil {
 		return "", err
 	}

@@ -50,6 +50,12 @@ const (
 	WhyRigName      = "rig-name" // row 4 not 1 to 64 of A-Z a-z 0-9 _ -
 )
 
+// The texts a UI SHOULD show for two whys (SNP-04 §Username), word for word, so every UI says the same (P3R5-UX-L02).
+const (
+	HelpPoolUsername = "this is a pool username — use your npub, NIP-05 name or `ln:` Lightning address; the payout goes to that identity"
+	HelpNIP05Root    = "a NIP-05 name shown as `example.com` is written `_@example.com`; if this is a pool username, use your npub, NIP-05 name or `ln:` Lightning address"
+)
+
 // UsernameError is a refused username: bad-username with its why.
 type UsernameError struct{ Why string }
 

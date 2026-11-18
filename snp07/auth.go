@@ -3,7 +3,6 @@ package snp07
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -58,14 +57,10 @@ var ErrAuthHeader = errors.New("snp07: authorization header not read")
 // bad-sig — the client's fault is the encoding, not its key or signature.
 func ReadAuthHeader(v string) (*nip01.Event, error) {
 	enc, ok := strings.CutPrefix(v, nip98.AuthScheme)
-	if !ok || enc == "" || len(v) > nip98.MaxHeader {
+	if !ok {
 		return nil, ErrAuthHeader
 	}
-	b, err := base64.StdEncoding.DecodeString(enc)
-	if err != nil || base64.StdEncoding.EncodeToString(b) != enc {
-		return nil, ErrAuthHeader
-	}
-	ev, err := evt.Read(b)
+	ev, err := evt.ReadBase64(enc, nip98.MaxHeader-len(nip98.AuthScheme))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAuthHeader, err)
 	}

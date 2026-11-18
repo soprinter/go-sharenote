@@ -7,7 +7,10 @@ import (
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
+
+	"github.com/soprinter/go-sharenote/v3/internal/bech32"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	_ "github.com/soprinter/go-sharenote/v3/snp02" // registers the -aux ids in the SNP-01 registry
 )
@@ -193,6 +196,32 @@ func IsLightningAddress(s string) bool {
 	return IsDomain(domain)
 }
 
+// MaxLNURL is the longest LNURL a Pay announcement's lightning destination may be, in characters.
+const MaxLNURL = 2048
+
+// DecodeLNURL reads a LUD-01 LNURL: bech32 (not mixed case, a valid bech32 checksum, at most MaxLNURL characters) with
+// the human-readable part "lnurl", whose data is the URL's bytes. ok is false for anything else.
+func DecodeLNURL(s string) (string, bool) {
+	hrp, data, ok := bech32.Decode(s, MaxLNURL)
+	if !ok || hrp != "lnurl" {
+		return "", false
+	}
+	return string(data), true
+}
+
+// IsLightningDestination reports whether s is a Pay announcement's lightning destination (SNP-03 §Pay, P3F5-10): a
+// Lightning address (IsLightningAddress: its domain a DNS name, never an IP address), or an LNURL (DecodeLNURL) whose
+// URL is "https://", a host[:port] under §NSP's host rule (no IPv4 shorthand), then nothing, a path, or a path and a
+// query — no user info, fragment, whitespace or non-ASCII character. So a payer's LNURL lookup never resolves a host
+// another reader takes for another address.
+func IsLightningDestination(s string) bool {
+	if IsLightningAddress(s) {
+		return true
+	}
+	u, ok := DecodeLNURL(s)
+	return ok && hostrule.URL(u, "https", false, true) && !isSecret(u)
+}
+
 // IsDomain reports whether s is a lowercase DNS name of at least two dot-joined labels, each 1 to 63 bytes of
 // letters, digits and inner hyphens, the whole at most 253 bytes, whose last label is neither all digits nor 0x and
 // hex digits (SNP-04 §Username, P3F4-6): a NIP-05 or Lightning-address domain is a name, never an IP address — not a
@@ -200,7 +229,7 @@ func IsLightningAddress(s string) bool {
 // which other readers would dial as an internal address. Internationalized names are given in their A-label (xn--)
 // form.
 func IsDomain(s string) bool {
-	if len(s) == 0 || len(s) > 253 || endsInNumber(s) {
+	if len(s) == 0 || len(s) > 253 || hostrule.EndsInNumber(s) {
 		return false
 	}
 	labels := strings.Split(s, ".")

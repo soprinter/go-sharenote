@@ -21,10 +21,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/flokiorg/go-flokicoin/chainutil/base58"
 	"github.com/flokiorg/go-flokicoin/chainutil/bech32"
+
+	"github.com/flokiorg/go-flokicoin/chainutil/base58"
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
+
+	lnbech32 "github.com/soprinter/go-sharenote/v3/internal/bech32"
+
 	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/urlprobes"
@@ -319,6 +323,13 @@ func snp03File() *file {
 		}
 	}, []any{"other"})
 	ann("hourly without a known payment method: unusable", func(m jm) { m["payment"] = []any{jm{"bolt12": jm{"offer": "lno1"}}} }, []any{"other"})
+	// P3F4O-2 (P3R5-COR-07): the zap's lightning_address follows the DNS-name rule — never an IP address or one of its
+	// shorthand forms — so an hourly group paid only through such an address is unusable.
+	for _, a := range []string{"billing@0x7f.1", "billing@192.0.2.1", "billing@example.123"} {
+		ann("hourly paid by a zap to "+a+": unusable", func(m jm) { zap(m)["lightning_address"] = a }, []any{"other"})
+	}
+	// P3F4-11: the zap's relays follow the endpoint host rule.
+	ann("hourly paid by a zap with a relay at wss://0x7f.1: unusable", func(m jm) { zap(m)["relays"] = []any{"wss://0x7f.1"} }, []any{"other"})
 	ann("hourly priced in chain msat (zap pays Lightning msat): unusable", func(m jm) {
 		hourly(m)["price"] = jm{"unit": "UNIT_CHAIN_MSAT", "chain": "flokicoin", "value": "1"}
 	}, []any{"other"})
@@ -586,11 +597,31 @@ func snp03File() *file {
 		{"a zap to an address in upper case", [][]string{{"payment", "zap", "Orders@prov.example.com"}}, false, nil},
 		{"a zap with 9 relays", [][]string{append([]string{"payment", "zap", "a@b.example"}, strings.Split(strings.Repeat("wss://r.example ", 9), " ")[:9]...)}, false, nil},
 		{"a zap with a ws relay", [][]string{{"payment", "zap", "a@b.example", "ws://r.example"}}, false, nil},
+		// P3F4O-2 (P3R5-COR-07): the address's domain is a DNS name, never an IP address or a shorthand of one.
+		{"a zap to orders@0x7f.1", [][]string{{"payment", "zap", "orders@0x7f.1"}}, false, nil},
+		{"a zap to orders@192.0.2.1", [][]string{{"payment", "zap", "orders@192.0.2.1"}}, false, nil},
+		{"a zap to orders@example.123", [][]string{{"payment", "zap", "orders@example.123"}}, false, nil},
+		// P3F4-11: relay hosts follow the endpoint host rule.
+		{"a zap with a relay at a dotted quad", [][]string{{"payment", "zap", "a@b.example", "wss://192.0.2.1"}}, true, "a@b.example"},
+		{"a zap with a relay at a canonical IPv6 and a path", [][]string{{"payment", "zap", "a@b.example", "wss://[2001:db8::1]:443/nostr"}}, true, "a@b.example"},
+		{"a zap with a relay with a trailing slash", [][]string{{"payment", "zap", "a@b.example", "wss://r.example/"}}, true, "a@b.example"},
+		{"a zap with a relay at an IPv4 shorthand (0x7f.1)", [][]string{{"payment", "zap", "a@b.example", "wss://0x7f.1"}}, false, nil},
+		{"a zap with a relay at 2130706433", [][]string{{"payment", "zap", "a@b.example", "wss://2130706433"}}, false, nil},
+		{"a zap with a relay in upper case", [][]string{{"payment", "zap", "a@b.example", "wss://R.example"}}, false, nil},
+		{"a zap with a relay with user info", [][]string{{"payment", "zap", "a@b.example", "wss://u@r.example"}}, false, nil},
+		{"a zap with a relay with a query", [][]string{{"payment", "zap", "a@b.example", "wss://r.example?x=1"}}, false, nil},
+		{"a zap with a relay at a non-canonical IPv6", [][]string{{"payment", "zap", "a@b.example", "wss://[0:0::1]"}}, false, nil},
 	} {
 		f.add("provider: "+c.name, "provider_payment", obj{"event": prov(c.tags...)}, obj{"valid": c.valid, "zap": c.zap})
 	}
 	pay := func(d string, tags ...[]string) nip01.Event {
 		return sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: append([][]string{{"d", d}}, tags...)}, aliceSK)
+	}
+	for _, d := range []string{"alice@127.0.0.1", "alice@0x7f.1", "alice@1.2.3", "alice@4294967295", "alice@[::1]", "alice@localhost",
+		"alice@example.123", "alice@-a.com", "@example.com", "a b@example.com", "a@b@example.com", "alice@EXAMPLE.com", "Alice@example.com",
+		"alice@169.254.169.254", "https://ln.example/lnurlp/alice", "lightning:alice@ln.example"} {
+		f.add("pay: the lightning destination "+d+": invalid", "pay", obj{"event": pay("lightning", []string{"pay", "lightning", d})},
+			obj{"valid": false, "lightning": nil})
 	}
 	for _, c := range []struct {
 		name  string
@@ -609,6 +640,22 @@ func snp03File() *file {
 		{"a secret= parameter under onchain: invalid", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"},
 			[]string{"pay", "onchain", "x?secret=00"}), false, nil},
 		{"no pay tag: invalid", pay("lightning"), false, nil},
+		// P3F5-10 (P3R5-PAR-01): a lightning destination is a Lightning address (its domain a DNS name, never an IP
+		// address) or an LNURL whose https URL follows the endpoint host rule; anything else makes the announcement
+		// not valid, so no payer's LNURL lookup reaches a host another reader reads apart.
+		{"an LNURL (LUD-01's example)", pay("lightning", []string{"pay", "lightning", lud01}), true, lud01},
+		{"an LNURL in lower case", pay("lightning", []string{"pay", "lightning", strings.ToLower(lud01)}), true, strings.ToLower(lud01)},
+		{"an LNURL to a dotted quad", pay("lightning", []string{"pay", "lightning", lnurlOf("https://192.0.2.1/lnurlp/alice")}), true, lnurlOf("https://192.0.2.1/lnurlp/alice")},
+		{"an LNURL to 0x7f.1: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://0x7f.1/lnurlp/alice")}), false, nil},
+		{"an LNURL to http: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("http://ln.example/lnurlp/alice")}), false, nil},
+		{"an LNURL with user info: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://u@ln.example/p")}), false, nil},
+		{"an LNURL with a fragment: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p#x")}), false, nil},
+		{"an LNURL carrying secret=: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p?secret=00")}), false, nil},
+		{"an LNURL in mixed case: invalid", pay("lightning", []string{"pay", "lightning", "LNURL1" + strings.ToLower(lud01[6:])}), false, nil},
+		{"an LNURL with a wrong checksum: invalid", pay("lightning", []string{"pay", "lightning", lud01[:len(lud01)-1] + "T"}), false, nil},
+		{"a bech32 string of another hrp: invalid", pay("lightning", []string{"pay", "lightning", lnbech32.Encode("lnbc", []byte("https://ln.example/p"))}), false, nil},
+		{"a relay at a dotted quad", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}, []string{"relay", "wss://192.0.2.1"}), true, "alice@ln.example"},
+		{"a relay at an IPv4 shorthand: invalid", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}, []string{"relay", "wss://0x7f.1"}), false, nil},
 	} {
 		f.add("pay: "+c.name, "pay", obj{"event": c.ev}, obj{"valid": c.valid, "lightning": c.ln})
 	}
@@ -660,6 +707,17 @@ func snp04File() *file {
 		{"a stratum with a target", [][]string{g, z, {"target", strings.Repeat("ab", 32)}, st, rl}, string(snp04.RuleStratumMode), false, false},
 		{"a stratum ws:// url", [][]string{g, z, {"stratum", "ws://pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
 		{"a stratum without a port", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		// P3F4-11: a stratum host follows SNP-03's endpoint host rule.
+		{"a stratum at a dotted quad", [][]string{g, z, pn, ln, {"stratum", "stratum+tcp://192.0.2.1:3333", pub(rigSK)}, rl}, nil, true, true},
+		{"a stratum at a canonical IPv6", [][]string{g, z, pn, ln, {"stratum", "stratum+ssl://[2001:db8::1]:443", pub(rigSK)}, rl}, nil, true, true},
+		{"a stratum at an IPv4 shorthand (0x7f.1)", [][]string{g, z, {"stratum", "stratum+tcp://0x7f.1:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum at 2130706433", [][]string{g, z, {"stratum", "stratum+tcp://2130706433:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum at example.123", [][]string{g, z, {"stratum", "stratum+tcp://example.123:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum host in upper case", [][]string{g, z, {"stratum", "stratum+tcp://Pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum at a non-canonical IPv6", [][]string{g, z, {"stratum", "stratum+tcp://[0:0::1]:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum port with a leading zero", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:03333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum with user info", [][]string{g, z, {"stratum", "stratum+tcp://u@pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a relay at an IPv4 shorthand", [][]string{g, z, pot, rw, ln, {"relay", "wss://0x7f.1"}}, string(snp04.RuleWellFormed), false, false},
 		{"a stratum rig key off the curve", [][]string{g, z, {"stratum", "stratum+ssl://pool.example.com:443", strings.Repeat("f", 64)}, rl}, string(snp04.RuleWellFormed), false, false},
 		{"9 stratum tags", append([][]string{g, z, rl}, st, st, st, st, st, st, st, st, st), string(snp04.RuleMaxStratum), false, false},
 	} {
@@ -783,14 +841,19 @@ func snp04File() *file {
 	for _, in := range []string{"example.com", "example.com/asic1", "Example.COM", "bob.rig1", "bob.rig1/asic1", "xn--bcher-kva.example"} {
 		user(in, badW(snp04.WhyNIP05Root))
 	}
+	// P3R5-COR-08/UX-L03: the coin-address test reads <user> as written (a mixed-case bech32 has no checksum, so this
+	// is a bare domain); a trailing dot is no DNS name, so a pool username.
+	user("Bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq.rig1", badW(snp04.WhyNIP05Root))
+	user("example.com.", badW(snp04.WhyPoolUsername))
+	user("example.0x", badW(snp04.WhyPoolUsername))
 	user("_@example.com/asic1", obj{"identity": "nip05", "key": nil, "name": "_@example.com", "worker": "asic1"})
 	// P3F4-6 (P3R4-COR-02): a NIP-05 or Lightning-address domain is a name, never an IP address — SNP-03's host
 	// rule: no dotted quad, no shorthand a WHATWG URL parser or inet_aton reads as one.
 	for _, in := range []string{"alice@0x7f.1", "alice@example.123", "alice@1.2.3.4", "alice@169.254.169.254", "alice@0x7f.0.0.1",
-		"alice@example.0xab", "alice@2130706433.x.0"} {
+		"alice@example.0xab", "alice@2130706433.x.0", "alice@example.0x"} {
 		user(in, badW(snp04.WhyNIP05Domain))
 	}
-	for _, in := range []string{"ln:a@0x7f.0.0.1", "ln:a@127.0.0.1", "ln:a@example.99"} {
+	for _, in := range []string{"ln:a@0x7f.0.0.1", "ln:a@127.0.0.1", "ln:a@example.99", "ln:a@example.0x"} {
 		user(in, badW(snp04.WhyLnAddress))
 	}
 	user("alice@0xab.example.com", obj{"identity": "nip05", "key": nil, "name": "alice@0xab.example.com", "worker": ""})
@@ -852,11 +915,33 @@ func snp04File() *file {
 
 // paidMsat: what an accepted payout adds to the guest's SNP-08 <paid> — the zap's amount, its tags each once
 // (P3F4-7); a refused one adds nothing.
-func paidMsat(ok bool, amount string) string {
+// payoutExpect is a check_payout / ln_payout expectation (P3F5-4): ok the zap-level verdict; spans (or periods) what
+// the good tags settle; refused [index, reason] per refused tag, the index counting the zap's name tags from 0;
+// paid_msat the good tags' msat (the zap's amount less the refused tags' msat; "0" for a zap refused whole).
+// lud01 is LUD-01's example LNURL (https://service.com/api?q=3fc3…).
+const lud01 = "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS"
+
+// lnurlOf is the LNURL of u (LUD-01: bech32, hrp lnurl, upper case as LNURLs are shown).
+func lnurlOf(u string) string { return strings.ToUpper(lnbech32.Encode("lnurl", []byte(u))) }
+
+func payoutExpect(ok bool, spans any, amount string, tags [][]string, name string, msatAt int, refused [][]any) obj {
 	if !ok {
-		return "0"
+		return obj{"ok": false, "spans": nil, "refused": nil, "paid_msat": "0"}
 	}
-	return amount
+	var named [][]string
+	for _, t := range tags {
+		if len(t) > 0 && t[0] == name {
+			named = append(named, t)
+		}
+	}
+	paid, _ := new(big.Int).SetString(amount, 10)
+	out := []any{}
+	for _, r := range refused {
+		m, _ := new(big.Int).SetString(named[r[0].(int)][msatAt], 10)
+		paid.Sub(paid, m)
+		out = append(out, r)
+	}
+	return obj{"ok": true, "spans": spans, "refused": out, "paid_msat": paid.String()}
 }
 
 func zapReq(tags [][]string, content string, amount string) nip01.Event {
@@ -1186,7 +1271,10 @@ func snp05File() *file {
 	payeeTag := []string{"payee", payee}
 	// payoutF: a payout zap to alice (its payee tag first), against her ledger; notFinal are periods whose final part
 	// is not published.
-	payoutS := func(name, signer string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
+	// P3F5-4: ok is the zap-level verdict; refused lists [index, reason] of the tags that settle nothing (the index
+	// counts the zap's settles tags from 0); paid_msat is the good tags' msat. A zap refused whole has spans and
+	// refused null and paid_msat "0".
+	payoutS := func(name, signer string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any, refused ...[]any) {
 		if paid == nil {
 			paid = []uint64{}
 		}
@@ -1195,23 +1283,34 @@ func snp05File() *file {
 		}
 		f.add("payout: "+name, "check_payout", obj{"amount": amount, "tags": tags, "receipts": receipts, "period_owed": periodOwed,
 			"payee": payee, "not_final": notFinal, "pot_owed": "445000", "paid": paid, "signer": signer, "issuer": pub(issuerSK)},
-			obj{"ok": ok, "spans": spans, "paid_msat": paidMsat(ok, amount)})
+			payoutExpect(ok, spans, amount, tags, "settles", 2, refused))
 	}
-	// P3R2-AUD-04: signer is the zap request's key; only the receipts' issuer's pays (paid lists the issuer's zaps).
-	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any) {
-		payoutS(name, pub(issuerSK), amount, tags, paid, notFinal, ok, spans)
+	// P3R2-AUD-04: signer is the zap request's key; only the receipts' issuer's pays (paid lists the periods good tags
+	// of the issuer's zaps settled).
+	payoutF := func(name string, amount string, tags [][]string, paid, notFinal []uint64, ok bool, spans any, refused ...[]any) {
+		payoutS(name, pub(issuerSK), amount, tags, paid, notFinal, ok, spans, refused...)
 	}
-	payout := func(name string, amount string, tags [][]string, paid []uint64, ok bool, spans any) {
-		payoutF(name, amount, append([][]string{payeeTag}, tags...), paid, nil, ok, spans)
+	payout := func(name string, amount string, tags [][]string, paid []uint64, ok bool, spans any, refused ...[]any) {
+		payoutF(name, amount, append([][]string{payeeTag}, tags...), paid, nil, ok, spans, refused...)
 	}
 	payout("one period, its amount", "100", [][]string{{"settles", rid(0), "100"}}, nil, true, []any{[]any{false, 0, 0}})
-	payout("one period, a msat short", "99", [][]string{{"settles", rid(0), "99"}}, nil, false, nil)
+	payout("one period, a msat short: the tag settles nothing", "99", [][]string{{"settles", rid(0), "99"}}, nil, true, []any{}, []any{0, "amount"})
+	// P3F5-4 (P3R5-COR-02, MON-01, AUD-02): tags are judged one by one; a refused tag blocks nothing.
+	payout("one good tag and one short tag: the good one settles, the short one settles nothing", "199",
+		[][]string{{"settles", rid(0), "100"}, {"settles", rid(1), "99"}}, nil, true, []any{[]any{false, 0, 0}}, []any{1, "amount"})
+	payout("the short period repaid by a later correct zap: a refused tag blocked nothing", "100",
+		[][]string{{"settles", rid(1), "100"}}, []uint64{0}, true, []any{[]any{false, 1, 1}})
+	payout("a crash retry naming a period paid before and a new one: the new one settles", "200",
+		[][]string{{"settles", rid(0), "100"}, {"settles", rid(1), "100"}}, []uint64{1}, true, []any{[]any{false, 0, 0}}, []any{1, "paid"})
+	payout("an unknown receipt beside a good tag: the good one settles", "105",
+		[][]string{{"settles", rid(0), "100"}, {"settles", rid(300), "5"}}, nil, true, []any{[]any{false, 0, 0}}, []any{1, "unknown"})
 	payout("a range with a single inside it, cut out", "500", [][]string{{"settles", rid(0), "400", rid(4)}, {"settles", rid(2), "100"}}, nil, true,
 		[]any{[]any{false, 2, 2}, []any{false, 0, 1}, []any{false, 3, 4}})
-	payout("a range counting the single inside it twice", "600", [][]string{{"settles", rid(0), "500", rid(4)}, {"settles", rid(2), "100"}}, nil, false, nil)
-	payout("a period already paid", "100", [][]string{{"settles", rid(1), "100"}}, []uint64{1}, false, nil)
-	payout("a range over a period already paid", "500", [][]string{{"settles", rid(0), "500", rid(4)}}, []uint64{3}, false, nil)
-	payout("a part that is not final", "0", [][]string{{"settles", rid(60), "0"}}, nil, false, nil)
+	payout("a range counting the single inside it twice: the range settles nothing, the single settles", "600",
+		[][]string{{"settles", rid(0), "500", rid(4)}, {"settles", rid(2), "100"}}, nil, true, []any{[]any{false, 2, 2}}, []any{0, "amount"})
+	payout("a period already paid", "100", [][]string{{"settles", rid(1), "100"}}, []uint64{1}, true, []any{}, []any{0, "paid"})
+	payout("a range over a period already paid", "500", [][]string{{"settles", rid(0), "500", rid(4)}}, []uint64{3}, true, []any{}, []any{0, "paid"})
+	payout("a part that is not final", "100", [][]string{{"settles", rid(60), "100"}}, nil, true, []any{}, []any{0, "not-final"})
 	payout("a pot receipt", "445000", [][]string{{"settles", rid(50), "445000"}}, nil, true, []any{[]any{true, 0, 0}})
 	payout("settles not adding up to the amount", "101", [][]string{{"settles", rid(0), "100"}}, nil, false, nil)
 	payout("two range tags", "300", [][]string{{"settles", rid(0), "200", rid(1)}, {"settles", rid(2), "100", rid(3)}}, nil, false, nil)
@@ -1223,13 +1322,13 @@ func snp05File() *file {
 	payoutF("another payee's tag", "100", [][]string{{"payee", pub(bobSK)}, {"settles", rid(0), "100"}}, nil, nil, false, nil)
 	payoutF("two payee tags", "100", [][]string{payeeTag, payeeTag, {"settles", rid(0), "100"}}, nil, nil, false, nil)
 	// COR-03: a range never spans a period without its final part.
-	payoutF("a range over a non-final middle period", "500", [][]string{payeeTag, {"settles", rid(0), "500", rid(4)}}, nil, []uint64{2}, false, nil)
+	payoutF("a range over a non-final middle period", "500", [][]string{payeeTag, {"settles", rid(0), "500", rid(4)}}, nil, []uint64{2}, true, []any{}, []any{0, "not-final"})
 	payoutF("a range whose periods are all final", "500", [][]string{payeeTag, {"settles", rid(0), "500", rid(4)}}, nil, []uint64{7}, true,
 		[]any{[]any{false, 0, 4}})
 	// AUD-08: two ids of one re-signed final part are one period: naming both, or the other id of a paid one, pays twice.
 	receipts[rid(70)] = obj{"offer": "o", "pot": false, "period": 1, "final": true}
 	payout("two ids of one final part in one zap", "200", [][]string{{"settles", rid(1), "100"}, {"settles", rid(70), "100"}}, nil, false, nil)
-	payout("the other id of a period already paid", "100", [][]string{{"settles", rid(70), "100"}}, []uint64{1}, false, nil)
+	payout("the other id of a period already paid", "100", [][]string{{"settles", rid(70), "100"}}, []uint64{1}, true, []any{}, []any{0, "paid"})
 	// P3R2-AUD-04: a zap request a stranger signed is a gift: it settles nothing (and, never counted in paid, blocks
 	// nothing: the issuer's own zap for the period still settles it).
 	payoutS("signed by a stranger: settles nothing", pub(mallorySK), "100", [][]string{payeeTag, {"settles", rid(0), "100"}}, nil, nil, false, nil)
@@ -1237,14 +1336,14 @@ func snp05File() *file {
 	// P3R2-COR-03: a single tag never names a period owing the payee nothing; a range never ends on one, but may hold one.
 	payout("a single tag of 0 msat", "100", [][]string{{"settles", rid(11), "0"}, {"settles", rid(10), "100"}}, nil, false, nil)
 	payout("a range holding a period owing nothing", "200", [][]string{{"settles", rid(10), "200", rid(12)}}, nil, true, []any{[]any{false, 10, 12}})
-	payout("a range ending on a period owing nothing", "100", [][]string{{"settles", rid(10), "100", rid(11)}}, nil, false, nil)
-	payout("a range starting on a period owing nothing", "100", [][]string{{"settles", rid(11), "100", rid(12)}}, nil, false, nil)
+	payout("a range ending on a period owing nothing", "100", [][]string{{"settles", rid(10), "100", rid(11)}}, nil, true, []any{}, []any{0, "range-end"})
+	payout("a range starting on a period owing nothing", "100", [][]string{{"settles", rid(11), "100", rid(12)}}, nil, true, []any{}, []any{0, "range-end"})
 	// P3R2-COR-06: a range's last period is later than its first.
 	// P3F4-7 (P3R4-COR-03, AUD-04): a range adds its msat to <paid> once — 300 for three periods of 100, never 900.
 	payout("a 3-period range: <paid> adds its msat once", "300", [][]string{{"settles", rid(0), "300", rid(2)}}, nil, true,
 		[]any{[]any{false, 0, 2}})
 	payout("a range whose sum is a period's amount short: settles none of its periods", "200",
-		[][]string{{"settles", rid(0), "200", rid(2)}}, nil, false, nil)
+		[][]string{{"settles", rid(0), "200", rid(2)}}, nil, true, []any{}, []any{0, "amount"})
 	payout("a range with equal ends", "100", [][]string{{"settles", rid(3), "100", rid(3)}}, nil, false, nil)
 	payout("a range with reversed ends", "500", [][]string{{"settles", rid(4), "500", rid(0)}}, nil, false, nil)
 	// MON-04: an ln: guest's payout names each period; a period paid before is never paid again.
@@ -1252,23 +1351,29 @@ func snp05File() *file {
 	// P3R2-MON-06, AUD-04: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is owed; a period
 	// tag pays one of them exactly; signer is the zap request's key (the issuer's pays).
 	lnOwed := []any{[]any{off, "1731000000", "1731003600", "1200"}, []any{off, "1731003600", "1731007200", "800"}}
-	lnpS := func(name, signer string, amount string, tags [][]string, paid []any, ok bool, periods any) {
+	lnpS := func(name, signer string, amount string, tags [][]string, paid []any, ok bool, periods any, refused ...[]any) {
 		if paid == nil {
 			paid = []any{}
 		}
+		e := payoutExpect(ok, nil, amount, tags, "period", 4, refused)
+		delete(e, "spans")
+		e["periods"] = periods
 		f.add("ln payout: "+name, "ln_payout", obj{"guest": "alice@ln.example", "amount": amount, "tags": tags, "ln_paid": paid,
-			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, obj{"ok": ok, "periods": periods, "paid_msat": paidMsat(ok, amount)})
+			"ln_owed": lnOwed, "signer": signer, "issuer": pub(issuerSK)}, e)
 	}
-	lnp := func(name string, amount string, tags [][]string, paid []any, ok bool, periods any) {
+	lnp := func(name string, amount string, tags [][]string, paid []any, ok bool, periods any, refused ...[]any) {
 		if paid == nil {
 			paid = []any{}
 		}
-		lnpS(name, pub(issuerSK), amount, tags, paid, ok, periods)
+		lnpS(name, pub(issuerSK), amount, tags, paid, ok, periods, refused...)
 	}
 	lnTag := []string{"payee", "ln:alice@ln.example"}
 	two := [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1200"}, {"period", off, "1731003600", "1731007200", "800"}}
 	lnp("two periods", "2000", two, nil, true, []any{[]any{off, 1731000000, 1731003600, "1200"}, []any{off, 1731003600, 1731007200, "800"}})
-	lnp("a period paid before (a retry after a crash)", "2000", two, []any{[]any{off, "1731003600"}}, false, nil)
+	// P3F5-4: a crash retry pays the new period; the one paid before settles nothing (and is not paid twice).
+	lnp("a period paid before (a retry after a crash): the other period settles", "2000", two, []any{[]any{off, "1731003600"}}, true,
+		[]any{[]any{off, 1731000000, 1731003600, "1200"}}, []any{1, "paid"})
+	lnp("the period paid before, repaid alone: settles nothing", "800", [][]string{lnTag, two[2]}, []any{[]any{off, "1731003600"}}, true, []any{}, []any{0, "paid"})
 	lnp("periods not adding up to the amount", "2001", two, nil, false, nil)
 	lnp("another guest's payee tag", "2000", append([][]string{{"payee", "ln:bob@ln.example"}}, two[1:]...), nil, false, nil)
 	lnp("no payee tag", "2000", two[1:], nil, false, nil)
@@ -1276,11 +1381,18 @@ func snp05File() *file {
 	lnp("a settles tag beside the periods", "1201", [][]string{lnTag, two[1], {"settles", rid(0), "1"}}, nil, false, nil)
 	lnp("a period ending at its start", "5", [][]string{lnTag, {"period", off, "1731000000", "1731000000", "5"}}, nil, false, nil)
 	lnpS("signed by a stranger: pays nothing", pub(mallorySK), "2000", two, nil, false, nil)
-	lnp("a period paid 1 msat short", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1199"}, two[2]}, nil, false, nil)
-	lnp("a period paid 1 msat over", "2001", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1201"}, two[2]}, nil, false, nil)
-	lnp("a period with a wrong end", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, nil, false, nil)
-	lnp("not one of the offer's periods", "1200", [][]string{lnTag, {"period", off, "1731000001", "1731003601", "1200"}}, nil, false, nil)
-	lnp("another offer's period", "1200", [][]string{lnTag, {"period", rid(401), "1731000000", "1731003600", "1200"}}, nil, false, nil)
+	lnp("a period paid 1 msat short: the other period settles", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1199"}, two[2]}, nil, true,
+		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "amount"})
+	lnp("the short period repaid by a later correct zap: a refused tag blocked nothing", "1200", [][]string{lnTag, two[1]},
+		[]any{[]any{off, "1731003600"}}, true, []any{[]any{off, 1731000000, 1731003600, "1200"}})
+	lnp("a period paid 1 msat over: the other period settles", "2001", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1201"}, two[2]}, nil, true,
+		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "amount"})
+	lnp("a period with a wrong end: the other period settles", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, nil, true,
+		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "unknown"})
+	lnp("not one of the offer's periods", "1200", [][]string{lnTag, {"period", off, "1731000001", "1731003601", "1200"}}, nil, true, []any{}, []any{0, "unknown"})
+	lnp("another offer's period", "1200", [][]string{lnTag, {"period", rid(401), "1731000000", "1731003600", "1200"}}, nil, true, []any{}, []any{0, "unknown"})
+	// P3F5-5 (P3R5-AUD-03): an ln: zap's period tags name one offer, so <paid> is per offer.
+	lnp("periods of two offers: not in form", "2000", [][]string{lnTag, two[1], {"period", rid(401), "1731003600", "1731007200", "800"}}, nil, false, nil)
 	lnp("a period of 0 msat", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "0"}, two[2]}, nil, false, nil)
 	lnp("one of the two periods", "800", [][]string{lnTag, two[2]}, nil, true, []any{[]any{off, 1731003600, 1731007200, "800"}})
 	legacySNP05(f)

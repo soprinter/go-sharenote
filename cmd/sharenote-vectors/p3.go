@@ -583,29 +583,29 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		l := &p3Ledger{c: c}
-		spans, err := snp05.CheckPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, l)
+		po, err := snp05.CheckPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, l)
 		if err != nil {
-			return obj{"ok": false, "spans": nil, "paid_msat": "0"}, nil
+			return obj{"ok": false, "spans": nil, "refused": nil, "paid_msat": "0"}, nil
 		}
 		ss := []any{}
-		for _, s := range spans {
+		for _, s := range po.Spans {
 			ss = append(ss, []any{s.Pot, s.From, s.To})
 		}
-		return obj{"ok": true, "spans": ss, "paid_msat": snp05.PaidMsat(l, spans).String()}, nil
+		return obj{"ok": true, "spans": ss, "refused": tagRefusals(po.Refused), "paid_msat": snp05.PaidMsat(l, po.Spans).String()}, nil
 	case "ln_payout":
 		amount, err := bigOf(c.Amount)
 		if err != nil {
 			return nil, err
 		}
-		ps, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, c.Guest, &p3LnLedger{c: c})
+		lp, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{Signer: c.Signer, AmountMsat: amount, Tags: c.Tags}, c.Guest, &p3LnLedger{c: c})
 		if err != nil {
-			return obj{"ok": false, "periods": nil, "paid_msat": "0"}, nil
+			return obj{"ok": false, "periods": nil, "refused": nil, "paid_msat": "0"}, nil
 		}
 		out := []any{}
-		for _, p := range ps {
+		for _, p := range lp.Periods {
 			out = append(out, []any{p.Offer, p.Start, p.End, p.Msat.String()})
 		}
-		return obj{"ok": true, "periods": out, "paid_msat": snp05.LnPaidMsat(ps).String()}, nil
+		return obj{"ok": true, "periods": out, "refused": tagRefusals(lp.Refused), "paid_msat": snp05.LnPaidMsat(lp.Periods).String()}, nil
 
 	// ---------------------------------------------------------------- SNP-06
 	case "quote":
@@ -756,6 +756,16 @@ func zapReason(err error) any {
 		return err.Error()
 	}
 	return nil
+}
+
+// tagRefusals writes a payout's refused tags as [[index, reason], …] (P3F5-4): the index counts the zap's settles
+// (or period) tags from 0.
+func tagRefusals(rs []snp05.TagRefusal) []any {
+	out := []any{}
+	for _, r := range rs {
+		out = append(out, []any{r.Index, r.Reason})
+	}
+	return out
 }
 
 // p3Ledger is a check_payout case's ledger: receipts by id, msat owed per period of the one offer, the pot's, and

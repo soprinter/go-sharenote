@@ -3,12 +3,11 @@ package snp04
 import (
 	"errors"
 	"math/big"
-	"net"
-	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 )
 
@@ -285,39 +284,14 @@ func parseStratum(t []string) (Stratum, error) {
 	return Stratum{URL: t[1], RigKey: t[2]}, nil
 }
 
-// IsStratumURL reports whether s is `stratum+tcp://<host>:<port>` or `stratum+ssl://<host>:<port>`: a host (a DNS
-// name or an IP address, IPv6 in brackets) and a port from 1 to 65535, nothing else.
+// IsStratumURL reports whether s is `stratum+tcp://<host>:<port>` or `stratum+ssl://<host>:<port>` (SNP-04 §Mining on
+// a stratum, P3F4-11): the host under SNP-03 §NSP's host rule — a lowercase LDH DNS name, a dotted quad (no IPv4
+// shorthand) or a canonical bracketed IPv6 — and a port from 1 to 65535 without leading zero, nothing else.
 func IsStratumURL(s string) bool {
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "stratum+tcp" && u.Scheme != "stratum+ssl") || u.User != nil || u.Path != "" ||
-		u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || u.Opaque != "" {
-		return false
-	}
-	host, port, err := net.SplitHostPort(u.Host)
-	if err != nil || host == "" {
-		return false
-	}
-	p, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || p == 0 || strconv.FormatUint(p, 10) != port {
-		return false
-	}
-	return net.ParseIP(host) != nil || isHostname(host)
-}
-
-func isHostname(h string) bool {
-	if len(h) > 253 {
-		return false
-	}
-	for _, l := range strings.Split(h, ".") {
-		if len(l) == 0 || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
-			return false
-		}
-		for i := 0; i < len(l); i++ {
-			c := l[i]
-			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' {
-				return false
-			}
+	for _, scheme := range []string{"stratum+tcp://", "stratum+ssl://"} {
+		if rest, ok := strings.CutPrefix(s, scheme); ok {
+			return hostrule.Authority(rest, true)
 		}
 	}
-	return true
+	return false
 }
