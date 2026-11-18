@@ -475,7 +475,7 @@ func TestJudgePayoutsOrderFree(t *testing.T) {
 			vs := JudgePayouts(in, l)
 			paid := new(big.Int)
 			for i, v := range vs {
-				if v.Zap != c.zaps[i] && !(v.Zap.ID == c.zaps[i].ID && v.Zap.CreatedAt == c.zaps[i].CreatedAt) {
+				if v.Zap.ID != c.zaps[i].ID || v.Zap.CreatedAt != c.zaps[i].CreatedAt {
 					t.Errorf("%s %v: verdict %d is not the zap judged %d", name, order, i, i)
 				}
 				if got := verdictOf(v); got != c.want[i] {

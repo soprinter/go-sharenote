@@ -35,15 +35,16 @@ func TestPublicAddr(t *testing.T) {
 // DialControl refuses a dial to an internal address after resolution: a connection to a listener on 127.0.0.1 never
 // opens.
 func TestDialControl(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Skip(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	d := net.Dialer{Control: DialControl, Timeout: time.Second}
 	c, err := d.DialContext(context.Background(), "tcp", ln.Addr().String())
 	if err == nil {
-		c.Close()
+		_ = c.Close()
 		t.Fatal("dialled 127.0.0.1")
 	}
 	if !errors.Is(err, ErrNotPublic) {
