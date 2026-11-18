@@ -544,9 +544,30 @@ func legacySNP06(f *file) {
 	anns := []any{v.Announcement, v.AnnouncementFree}
 	f.add("cost: the worked example's cap (1 sat)", "cost", obj{"order": v.Order, "announcement": v.Announcement},
 		obj{"cost": big.NewInt(v.Cost.Amount).String(), "unit": v.Cost.Unit})
+	// long reads a legacy rumor with one tag's value replaced by a 4400-digit decimal (P3R12-PAR-L03, SNP-01
+	// §Decimals): refused by its length, as 2^53 is by its value — no SDK converts it.
+	long := func(r nip01.Event, name string) nip01.Event {
+		ev := r
+		ev.Tags = nil
+		for _, t := range r.Tags {
+			if len(t) == 2 && t[0] == name {
+				t = []string{name, digits(longDigits)}
+			}
+			ev.Tags = append(ev.Tags, append([]string{}, t...))
+		}
+		ev.ID = evt.ID(&ev)
+		return ev
+	}
 	for _, c := range v.Decisions {
 		f.add("order: "+c.Case, "order_decision", obj{"rumor": c.Rumor, "announcements": anns, "now": c.Now},
 			obj{"action": c.Expect["action"], "reason": c.Expect["reason"]})
+		for from, to := range map[string][2]string{"count 2^53: invalid-tag": {"count", "order: count of 4400 digits: invalid-tag"},
+			"expiration 2^53: dropped": {"expiration", "order: expiration of 4400 digits: dropped"}} {
+			if c.Case == from {
+				f.add(to[1], "order_decision", obj{"rumor": long(c.Rumor, to[0]), "announcements": anns, "now": c.Now},
+					obj{"action": c.Expect["action"], "reason": c.Expect["reason"]})
+			}
+		}
 		if c.Case != "a relay not wss: invalid-relays" {
 			continue
 		}
@@ -608,6 +629,9 @@ func legacySNP06(f *file) {
 	}
 	for _, c := range v.Statuses {
 		f.add("status: "+c.Case, "status", obj{"rumor": c.Rumor}, obj{"valid": c.Valid})
+		if c.Case == "mining from 2^53" {
+			f.add("status: mining from 4400 digits", "status", obj{"rumor": long(c.Rumor, "from")}, obj{"valid": false})
+		}
 	}
 	for _, c := range v.StatusMerge {
 		f.add("status merge: "+c.Case, "status_merge", obj{"earlier": c.Earlier, "later": c.Later}, obj{"merged": c.Expect})

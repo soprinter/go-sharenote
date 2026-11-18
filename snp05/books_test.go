@@ -342,8 +342,6 @@ func TestReceiptsThatCount(t *testing.T) {
 	serverEarly := pz(a2, 5, 1700000001)
 	badHash := pz(a2, 6, 1700000001)
 	badHash.PaymentHash = "zz"
-	huge := pz(zapN(3, one100(1)), 7, 1<<53)
-	huger := pz(zapN(4, one100(2)), 0, 1<<53+1)
 	type want struct {
 		receipt string
 		err     error
@@ -363,8 +361,6 @@ func TestReceiptsThatCount(t *testing.T) {
 			[]want{{"b005", nil, 400}, {"b001", nil, 0}, {"b002", ErrReceiptDuplicate, 0}}, 400},
 		"a receipt without a payment hash": {[]PaidZap{badHash},
 			[]want{{"b006", ErrReceiptPaymentHash, 0}, {"b001", nil, 300}, {"b002", nil, 0}}, 300},
-		"receipts at 2^53 and 2^53 + 1: not judged, last, by receipt id": {[]PaidZap{huge, huger},
-			[]want{{"b001", nil, 300}, {"b002", nil, 0}, {"b000", ErrReceiptCreatedAt, 0}, {"b007", ErrReceiptCreatedAt, 0}}, 300},
 	} {
 		in := append(slices.Clone(base), c.extra...)
 		for _, rev := range []bool{false, true} {
@@ -393,9 +389,9 @@ func TestReceiptsThatCount(t *testing.T) {
 	z.Signer, z.ID = issuerKey, rid(77)
 	stranger := pz(z, 8, 10)
 	stranger.ReceiptPubkey = strangerKey
-	vs := JudgeLnPayouts([]PaidZap{pz(z, 9, 1<<53), stranger, pz(z, 10, 20), pz(z, 11, 30)}, "alice@ln.example", ll)
+	vs := JudgeLnPayouts([]PaidZap{stranger, pz(z, 10, 20), pz(z, 11, 30)}, "alice@ln.example", ll)
 	if !errors.Is(vs[0].Err, ErrReceiptSigner) || vs[1].Err != nil || vs[1].PaidMsat.Int64() != 1200 ||
-		!errors.Is(vs[2].Err, ErrReceiptDuplicate) || !errors.Is(vs[3].Err, ErrReceiptCreatedAt) {
+		!errors.Is(vs[2].Err, ErrReceiptDuplicate) {
 		t.Fatal(vs)
 	}
 }

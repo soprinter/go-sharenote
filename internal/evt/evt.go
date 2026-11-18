@@ -76,24 +76,16 @@ func CheckShape(ev *nip01.Event) error {
 
 // CheckSigned verifies that ev is an event SNP-01 reads (CheckShape), its created_at is at most MaxCreatedAt, its id
 // is its NIP-01 hash (64 lowercase hex), pubkey is 64 and sig 128 lowercase hex digits, and sig is a valid BIP-340
-// signature of the id by pubkey (P3F10-3: the case of sig is checked here, not left to the hex decoder). A nonce tag is not taken for NIP-13 proof of work. The object is checked as it stands: an event from a relay or any
-// other wire is first read from its text with Read (snp01.ReadEvent), so a text another SDK reads differently never
-// reaches it.
+// signature of the id by pubkey (P3F10-3: the case of sig is checked here, not left to the hex decoder). A nonce tag
+// is not taken for NIP-13 proof of work. The object is checked as it stands: an event from a relay or any other wire
+// is first read from its text with Read (snp01.ReadEvent), so a text another SDK reads differently never reaches it.
+// Every signed event of every SNP is checked by it, a zap receipt included (P3F12-1: no reader places an event past
+// the created_at bound; it is not valid).
 func CheckSigned(ev *nip01.Event) error {
 	if err := CheckShape(ev); err != nil {
 		return err
 	}
 	if err := CheckCreatedAt(ev); err != nil {
-		return err
-	}
-	return CheckSignature(ev)
-}
-
-// CheckSignature is CheckSigned without the created_at bound, for a reader that places such an event itself (a zap
-// receipt, which SNP-05's judgement refuses created-at-range in its order, P3F11-6): CheckShape, the id its NIP-01
-// hash, pubkey 64 and sig 128 lowercase hex, and sig a valid BIP-340 signature of the id by pubkey.
-func CheckSignature(ev *nip01.Event) error {
-	if err := CheckShape(ev); err != nil {
 		return err
 	}
 	if !CheckID(ev) {

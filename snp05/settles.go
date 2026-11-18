@@ -6,7 +6,6 @@ import (
 	"math/big"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
@@ -214,6 +213,9 @@ type Ledger interface {
 	Owed(s Span) *big.Int
 }
 
+// errZeroSingle is a payout zap with a single settles tag of 0 msat (zap level, SNP-05 §Settling).
+var errZeroSingle = settlesErr("a single tag of 0 msat names nothing owed to the payee")
+
 // ErrPayee is a payout zap without exactly one payee tag naming the ledger's payee.
 var ErrPayee = errors.New("snp05: payee tag")
 
@@ -351,8 +353,6 @@ func (e *ReceiptError) Is(target error) bool {
 // ErrReceiptSigner and ErrReceiptDuplicate, a zap request the issuer did not sign is refused at zap level
 // (ErrPayoutSigner) and never takes its payment hash's one receipt.
 var (
-	// ErrReceiptCreatedAt: its created_at is above 2^53 − 1 — no SNP number, so no two SDKs could order it alike.
-	ErrReceiptCreatedAt = &ReceiptError{Reason: evt.CreatedAtRange}
 	// ErrReceiptPaymentHash: its bolt11's payment hash is not 64 lowercase hex.
 	ErrReceiptPaymentHash = &ReceiptError{Reason: "payment-hash"}
 	// ErrReceiptSigner: not signed by a key the ledger's ServerKey names (P3F9-1, P3F10-4: the key is the ledger's,
@@ -373,8 +373,6 @@ type readers interface {
 // not sign (ErrReceiptDuplicate is decided over the others).
 func receiptErr(pz PaidZap, l readers) error {
 	switch {
-	case pz.ReceiptCreatedAt > evt.MaxCreatedAt:
-		return ErrReceiptCreatedAt
 	case !evt.IsHex64(pz.PaymentHash):
 		return ErrReceiptPaymentHash
 	case pz.Zap == nil || pz.ReceiptPubkey == "" || !l.ServerKey(pz.ReceiptPubkey):
@@ -395,11 +393,11 @@ func PaidBefore(a, b PaidZap) bool {
 	return a.ReceiptID < b.ReceiptID
 }
 
-// readerOrder returns the indices of paid in the order a reader's verdicts come back (P3F8-2): every payment whose
-// receipt created_at is at most 2^53 − 1 in the judging order (PaidBefore; equal keys — one receipt held twice — keep
-// their input order), then the others by receipt id; and for each index the reason it is not judged (nil: it is). Of
-// the issuer-signed payments whose receipts count on their own, only the first of each payment hash counts (P3F9-1: a
-// stranger's zap request never takes a payout's hash).
+// readerOrder returns the indices of paid in the order a reader's verdicts come back (P3F8-2): the judging order
+// (PaidBefore; equal keys — one receipt held twice — keep their input order); and for each index the reason it is
+// not judged (nil: it is). Of the issuer-signed payments whose receipts count on their own, only the first of each
+// payment hash counts (P3F9-1: a stranger's zap request never takes a payout's hash). A PaidZap comes from
+// ReadZapReceipt, so its receipt created_at is at most 2^53 − 1 (P3F12-1).
 func readerOrder(paid []PaidZap, l readers) ([]int, []error) {
 	idx := make([]int, len(paid))
 	errs := make([]error, len(paid))
@@ -408,15 +406,7 @@ func readerOrder(paid []PaidZap, l readers) ([]int, []error) {
 		errs[i] = receiptErr(paid[i], l)
 	}
 	slices.SortStableFunc(idx, func(i, j int) int {
-		bi, bj := paid[i].ReceiptCreatedAt > evt.MaxCreatedAt, paid[j].ReceiptCreatedAt > evt.MaxCreatedAt
 		switch {
-		case bi != bj:
-			if bi {
-				return 1
-			}
-			return -1
-		case bi:
-			return strings.Compare(paid[i].ReceiptID, paid[j].ReceiptID)
 		case PaidBefore(paid[i], paid[j]):
 			return -1
 		case PaidBefore(paid[j], paid[i]):
@@ -563,8 +553,8 @@ func judgeInOrder(zaps []*ZapRequest, l Ledger, done *settled) []PayoutVerdict {
 
 // JudgePayouts judges every payment of a payout zap a reader holds for the ledger's payee, as one pure function of
 // the payments and the receipts the ledger holds (SNP-05 §Settling, P3F6-4). A payment counts only through its zap
-// receipt (P3F8-2, P3F9-1), read by ReadZapReceipt: created_at at most 2^53 − 1 (else ErrReceiptCreatedAt, and its
-// verdict comes after the others, by receipt id), a payment hash (ErrReceiptPaymentHash), signed by a key the ledger's
+// receipt (P3F8-2, P3F9-1), read by ReadZapReceipt (created_at at most 2^53 − 1, P3F12-1): a payment hash
+// (ErrReceiptPaymentHash), signed by a key the ledger's
 // ServerKey names (ErrReceiptSigner), its zap request signed by the issuer (else
 // ErrPayoutSigner, before any receipt competes for its hash), and the first such receipt of its payment hash in
 // (created_at, id) (ErrReceiptDuplicate); a payment whose receipt does not count is not judged. The others are judged in the payment order (PaidBefore, P3F7-4), never in the order they arrived, and the
@@ -663,7 +653,7 @@ func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
 			continue
 		}
 		if s.Msat.Sign() == 0 {
-			v.Err = settlesErr("a single tag of 0 msat names nothing owed to the payee")
+			v.Err = errZeroSingle
 			return v
 		}
 		h := refs[s.First]

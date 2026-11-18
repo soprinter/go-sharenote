@@ -467,6 +467,9 @@ func snp03File() *file {
 		"scrypt-main", "price", nil, nil)
 	grpCase("group: price of 40 digits: unusable", func(m jm) { hourly(m)["price"].(jm)["value"] = strings.Repeat("9", 40) },
 		"scrypt-main", "price", nil, nil)
+	// P3R12-PAR-L03: past an Amount's 40 digits, refused by its length (SNP-01 §Decimals).
+	grpCase("group: price of 4400 digits: unusable", func(m jm) { hourly(m)["price"].(jm)["value"] = digits(longDigits) },
+		"scrypt-main", "price", nil, nil)
 	grpCase("group: hourly without a known payment method", func(m jm) { m["payment"] = []any{jm{"bolt12": jm{"offer": "lno1"}}} },
 		"scrypt-main", "payment", nil, nil)
 	grpCase("group: no usable endpoint", func(m jm) { grp(m, "scrypt-main")["endpoints"] = []any{} }, "scrypt-main", "no-endpoint", nil, nil)
@@ -1527,10 +1530,10 @@ func snp05File() *file {
 	// more payments is written twice: in the judging order and reversed. Unless a case says otherwise, a zap's receipt
 	// is published 5 s after its request, under the id rcptOf(the request's id), signed by the LNURL server (bob, the
 	// zap request's p), its bolt11's payment hash hashOf(the receipt id). P3F8-2: a payment counts only through its one
-	// zap receipt — signed by the zap request's p, with a payment hash, created_at at most 2^53 − 1, the first of its
-	// hash in (created_at, id); "receipt" is null for a counting receipt, else why not (created-at-range, payment-hash,
-	// receipt-signer, receipt-duplicate), the payment then not judged; such payments with created_at past 2^53 − 1 come
-	// last, by receipt id.
+	// zap receipt — signed by the zap request's p, with a payment hash, the first of its
+	// hash in (created_at, id); "receipt" is null for a counting receipt, else why not (payment-hash, receipt-signer,
+	// receipt-duplicate), the payment then not judged. A receipt past 2^53 − 1 never reads (P3F12-1), so no case holds
+	// one.
 	zapID := func(n int) string { return fmt.Sprintf("%064x", 0xa000+n) }
 	rcptOf := func(zid string) string { return zid[:60] + "b" + zid[61:] }
 	hashOf := func(rid string) string { return "c" + rid[1:] }
@@ -1847,14 +1850,10 @@ func snp05File() *file {
 	badHash := other(z58, 6, 1700000001, "", "payment-hash")
 	badHash.hash = "C" + h58[1:]
 	hist("a receipt whose payment hash is not 64 lowercase hex: not counted (payment-hash)", badHash, z57, z58)
-	big1 := vz{id: zapID(3), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, rcpt: fmt.Sprintf("%064x", 0xc0a0),
-		paid: 1<<53 + 1, why: "created-at-range"}
-	big2 := vz{id: zapID(4), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(1), "100"}}, rcpt: fmt.Sprintf("%064x", 0xc0b0),
-		paid: 1 << 53, why: "created-at-range"}
 	edge := vz{id: zapID(5), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(2), "100"}}, ok: true, spans: []any{[]any{false, 2, 2}},
 		paid: 1<<53 - 1}
-	hist("receipts created at 2^53 + 1 and 2^53: not judged, listed last by receipt id; one at 2^53 − 1 judged",
-		z57, edge, big1, big2)
+	// P3F12-1: a receipt past 2^53 − 1 is no receipt (zap_receipt: receipt-invalid), so no payment carries one.
+	hist("a receipt created at 2^53 − 1: judged in its place, last", z57, edge)
 	// P3F8-3 (P3R8-UX-01, MON-03): one zap request paid twice with a retry between: the second payment is judged in
 	// its own place — already-paid, never "the first's reason again".
 	short1 := vz{id: zapID(1), at: 1700000000, amount: "99", tags: [][]string{{"settles", rid(1), "99"}}, ok: true, spans: []any{}, refused: [][]any{{0, "amount"}}}

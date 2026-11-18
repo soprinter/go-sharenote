@@ -166,8 +166,7 @@ func testRigScript(t *testing.T, v askFile, next func() *Rig) {
 		}
 		// Every status is a well-formed kind:1729 rumor.
 		for _, st := range got {
-			r := st.Rumor("00000000000000000000000000000000000000000000000000000000000000aa", 1)
-			if _, err := ParseStatus(&r); err != nil {
+			if _, err := st.Rumor("00000000000000000000000000000000000000000000000000000000000000aa", 1); err != nil {
 				t.Fatalf("%s: status %v does not parse: %v", s.Case, st, err)
 			}
 		}

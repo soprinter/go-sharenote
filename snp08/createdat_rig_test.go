@@ -52,14 +52,14 @@ func TestRigCreatedAtRange(t *testing.T) {
 		t.Fatal("replay answers it again", again)
 	}
 	// The status a conforming rig sends parses.
-	sr := st.Rumor(owner, 1)
+	sr, _ := st.Rumor(owner, 1)
 	if ps, err := ParseStatus(&sr); err != nil || ps.Reason != ReasonCreatedAtRange || ps.E != "" || evt.Count(&sr, "e") != 0 {
 		t.Fatal(ps, err)
 	}
 	// Attack: a created-at-range refusal naming a rumor, and any other status naming none, are malformed.
-	withE := Status{D: st.D, E: strings.Repeat("ab", 32), State: Refused, Reason: ReasonCreatedAtRange}.Rumor(owner, 1)
-	noE := Status{D: st.D, State: Refused, Reason: ReasonInvalidTag}.Rumor(owner, 1)
-	twoE := Status{D: st.D, E: strings.Repeat("ab", 32), State: Refused, Reason: ReasonInvalidTag}.Rumor(owner, 1)
+	withE := Status{D: st.D, E: strings.Repeat("ab", 32), State: Refused, Reason: ReasonCreatedAtRange}.rumor(owner, 1)
+	noE := Status{D: st.D, State: Refused, Reason: ReasonInvalidTag}.rumor(owner, 1)
+	twoE := Status{D: st.D, E: strings.Repeat("ab", 32), State: Refused, Reason: ReasonInvalidTag}.rumor(owner, 1)
 	twoE.Tags = append(twoE.Tags, []string{"e", strings.Repeat("cd", 32)})
 	for _, bad := range []*nip01.Event{&withE, &noE, &twoE} {
 		if _, err := ParseStatus(bad); err == nil {

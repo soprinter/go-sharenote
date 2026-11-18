@@ -11,8 +11,9 @@ import (
 
 // payoutRequestCases writes the payout's own payer checks (SNP-05 §Zaps, Paying, and §Settling):
 //   - check_invoice with "payout": true (P3F11-4, P3R11-UX-01): snp05.CheckPayoutInvoice — the request read as a payee
-//     counts it, then one a reader reads the receipt of (no lnurl, no nonce, exactly one e of 64 lowercase hex, at
-//     most one P of 64 hex: else payout-unreadable, held), then every check_invoice check; without "payout" the same
+//     counts it, then one every reader counts (no lnurl, no nonce, at most one P of 64 hex, and the zap level as far
+//     as it needs no ledger, P3F12-3: one payee, its settles or period tags in form, one e — else payout-unreadable,
+//     held), then every check_invoice check; without "payout" the same
 //     request is an order or access payment, which the rule never touches;
 //   - payout_destination (P3F11-5, P3R11-AUD-02): {payee, pay} → {destination}: the first lightning destination of
 //     the payee's lightning Pay announcement and only it (null: held).
@@ -53,6 +54,21 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 		{"a payout with a one-element e beside its e: payout-unreadable", payout([]string{"e"}), true, false, snp05.ErrPayoutUnreadable.Reason},
 		{"a payout with two P: payout-unreadable", payout([]string{"P", pub(carolSK)}, []string{"P", pub(aliceSK)}), true, false, snp05.ErrPayoutUnreadable.Reason},
 		{"a payout with a P not 64 hex: payout-unreadable", payout([]string{"P", "zz"}), true, false, snp05.ErrPayoutUnreadable.Reason},
+		// P3F12-3 (P3R12-PAR-01): the zap level a reader judges, as far as it needs no ledger — exactly one payee of 64
+		// lowercase hex (or ln:<address>), settles tags in form adding up to the amount, each single tag positive,
+		// one e — else every reader settles nothing, and the payer would pay those periods again.
+		{"a payout whose payee is in upper case: payout-unreadable", zapReq([][]string{{"payee", strings.ToUpper(pub(bobSK))}, {"e", offerO}, settles}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout without payee: payout-unreadable", without(payout(), "payee"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout with two payee: payout-unreadable", payout([]string{"payee", pub(bobSK)}), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout whose payee is not a key: payout-unreadable", zapReq([][]string{{"payee", "bob"}, {"e", offerO}, settles}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout without settles: payout-unreadable", without(payout(), "settles"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout whose settles msat is 021000 (a leading zero): payout-unreadable", zapReq([][]string{{"payee", pub(bobSK)}, {"e", offerO}, {"settles", settles[1], "021000"}}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout whose settles msat has 21 digits: payout-unreadable", zapReq([][]string{{"payee", pub(bobSK)}, {"e", offerO}, {"settles", settles[1], "1" + strings.Repeat("0", 20)}}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout whose settles do not add up to its amount: payout-unreadable", zapReq([][]string{{"payee", pub(bobSK)}, {"e", offerO}, {"settles", settles[1], "20999"}}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"a payout with a single settles of 0 msat: payout-unreadable", payout([]string{"settles", strings.Repeat("0", 63) + "2", "0"}), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout of one period: pay", zapReq([][]string{{"payee", "ln:bob@b.example"}, {"e", offerO}, {"period", offerO, "0", "3600", "21000"}}, "", "21000"), true, true, nil},
+		{"an ln: guest payout with a settles tag: payout-unreadable", zapReq([][]string{{"payee", "ln:bob@b.example"}, {"e", offerO}, {"period", offerO, "0", "3600", "21000"}, settles}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout whose e is another offer than its periods': payout-unreadable", zapReq([][]string{{"payee", "ln:bob@b.example"}, {"e", other}, {"period", offerO, "0", "3600", "21000"}}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
 		{"a payout with a forged signature: the request's reason first", forged, true, false, snp05.ErrZapRequest.Reason},
 		{"an order or access payment with an lnurl tag: pay (the payout rule is not ParseZapRequest's)", payout([]string{"lnurl", strings.ToLower(lud01)}), false, true, nil},
 		{"an order or access payment without e: pay", zapReq(nil, "", "21000"), false, true, nil},
@@ -87,6 +103,11 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 		{"no lightning destination: held", ptr(payAnn(bobSK, []string{"pay", "onchain", "x"})), nil},
 		{"an announcement another key signed: held", ptr(payAnn(mallorySK, []string{"pay", "lightning", "evil@attacker.example"})), nil},
 		{"no announcement: held", nil, nil},
+		// P3R12-MON-01: an announcement that is not a valid SNP-03 Pay has no destination, even when a later tag would
+		// be one: the payout is held, never paid at the second tag.
+		{"a first lightning tag without its address (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning"}, []string{"pay", "lightning", "b@y.example"})), nil},
+		{"a first lightning destination that is no Lightning address (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "lno1qcp4256ypq"},
+			[]string{"pay", "lightning", "b@y.example"})), nil},
 	} {
 		in := obj{"payee": pub(bobSK), "pay": nil}
 		if c.pay != nil {

@@ -283,7 +283,7 @@ func TestRigLifecycle(t *testing.T) {
 
 func st2rumor(r *Rig) nip01.Event {
 	st, _ := r.Progress()
-	return st.Rumor(bob, 1)
+	return st.rumor(bob, 1)
 }
 
 // TestPriorityAndRank: rank first, then priority, then arrival; a priority raised by a newer version preempts.
@@ -417,7 +417,7 @@ func TestStatusRumor(t *testing.T) {
 		{D: dA, E: e, State: Refused, Reason: ReasonOverLimit},
 	}
 	for _, s := range good {
-		r := s.Rumor(bob, 5)
+		r, _ := s.Rumor(bob, 5)
 		p, err := ParseStatus(&r)
 		if err != nil || p.State != s.State || p.Queue != s.Queue || p.Reason != s.Reason {
 			t.Fatal(s, err)
@@ -438,12 +438,15 @@ func TestStatusRumor(t *testing.T) {
 		"rate on queued":       {D: dA, E: e, State: Queued, G: "scrypt-aux", Z: "12z00", Queue: 1, Rate: big.NewInt(1)},
 	}
 	for name, s := range bad {
-		r := s.Rumor(bob, 5)
+		r := s.rumor(bob, 5)
 		if _, err := ParseStatus(&r); !errors.Is(err, ErrStatus) {
 			t.Errorf("%s: %v", name, err)
 		}
+		if _, err := s.Rumor(bob, 5); !errors.Is(err, ErrStatus) {
+			t.Errorf("%s: the builder wrote it: %v", name, err)
+		}
 	}
-	r := good[1].Rumor(bob, 5)
+	r, _ := good[1].Rumor(bob, 5)
 	r.Tags = append(r.Tags, []string{"rate", "x"})
 	if _, err := ParseStatus(&r); err == nil {
 		t.Fatal("two rates")
@@ -526,7 +529,7 @@ func TestStatusProgressTag(t *testing.T) {
 		{"beyond the read-back range", &Progress{Notes: 1, Weight: new(big.Int).Lsh(big.NewInt(1), 400)}, ""},
 	} {
 		s := Status{D: dA, E: e, State: Done, Progress: tc.p}
-		r := s.Rumor(bob, 5)
+		r := s.rumor(bob, 5)
 		p, err := ParseStatus(&r)
 		if err != nil {
 			t.Fatalf("%s: Rumor wrote a status ParseStatus rejects: %v", tc.name, err)
@@ -600,7 +603,7 @@ func TestRigProgressOnEveryStatus(t *testing.T) {
 	// The final status, answered again, carries it too; every one is a rumor ParseStatus accepts with it.
 	sts = ok8(rig.Ask(rumor(bob, 18, baseTags(dA, 6000)...), 18))
 	has(sts, 0, 3, "14z00")
-	r := sts[0].Rumor(bob, 18)
+	r := sts[0].rumor(bob, 18)
 	if p, err := ParseStatus(&r); err != nil || p.ProgressNotes != 3 || p.ProgressZ != "14z00" {
 		t.Fatal(p, err)
 	}
