@@ -32,8 +32,9 @@ var (
 )
 
 // NSP is a kind:31725 announcement (SNP-03 §NSP): one version of an NSP's terms. Its content is read strictly by
-// scope: an unknown inside NspTerms itself makes the version invalid; one inside a group, a payment entry or info is
-// kept (Group.Unknowns, Payment.Unknowns) for AutoAcceptable and never breaks the version.
+// scope: an unknown key at the top level of NspTerms is ignored and kept for display (Unknowns) — a must-understand
+// addition comes with a top-level required capability; one inside a group, a payment entry or info is kept
+// (Group.Unknowns, Payment.Unknowns) for AutoAcceptable. No unknown breaks the version.
 type NSP struct {
 	ID        string
 	PubKey    string
@@ -53,7 +54,10 @@ type NSP struct {
 	// RequiredCapabilities and Capabilities are the announcement's top-level lists.
 	RequiredCapabilities []string
 	Capabilities         []string
-	Content              string
+	// Unknowns are the top-level keys of NspTerms this reader does not know, by key, sorted: shown, never compared
+	// (SNP-03 §Encoding).
+	Unknowns []Unknown
+	Content  string
 }
 
 // Group is one group of an NSP version as read.
@@ -178,7 +182,7 @@ func BuildNSP(secretKey, d string, terms *snp03v1.NspTerms, createdAt uint64) (n
 }
 
 // ParseNSP validates a kind:31725 event (SNP-03 §NSP): a valid signature, exactly one d, at most one expiration,
-// content an NspTerms in protojson with no unknown at its top level and one or more groups, and c, g, m tags each
+// content an NspTerms in protojson (an unknown top-level key ignored, kept in Unknowns) with one or more groups, and c, g, m tags each
 // value once and equal, as sets, to the chains (parent and aux), algorithms and known pricing cases of the content's
 // groups — m values this reader does not know are not compared, as a group whose pricing case it does not know adds
 // none. A rule broken inside one group does not fail the parse: that group is unusable (Usable).
@@ -225,15 +229,16 @@ func ParseNSP(ev *nip01.Event) (NSP, error) {
 	return n, nil
 }
 
-// topKeys are NspTerms' fields: any other top-level key is an unknown in NspTerms itself.
+// topKeys are NspTerms' fields: any other top-level key is an unknown, ignored (P3F-6).
 var topKeys = []string{"groups", "payment", "info", "required_capabilities", "capabilities"}
 
 func (n *NSP) readContent(top *obj) error {
 	for _, k := range top.keys {
 		if !slices.Contains(topKeys, k) {
-			return fail(ErrContent, "unknown field %q in NspTerms", k)
+			n.Unknowns = append(n.Unknowns, Unknown{Path: k, Value: canonicalJSON(top.vals[k])})
 		}
 	}
+	sort.Slice(n.Unknowns, func(i, j int) bool { return n.Unknowns[i].Path < n.Unknowns[j].Path })
 	lists := &obj{vals: map[string]any{}}
 	for _, k := range []string{"required_capabilities", "capabilities"} {
 		if v, ok := top.vals[k]; ok {

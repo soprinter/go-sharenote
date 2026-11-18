@@ -16,8 +16,10 @@ import (
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp03"
 	"github.com/soprinter/go-sharenote/v3/snp04"
 	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v3/snp06"
 )
 
 // The legacy port: the snps vector files for SNP-04, SNP-05 and SNP-06 as they stood before the P3 specs (frozen in
@@ -527,8 +529,26 @@ func legacySNP06(f *file) {
 		if c.Expect.Reason != nil {
 			reason = *c.Expect.Reason
 		}
-		f.add("quote: "+c.Case, "quote", obj{"order": c.Order, "quote": c.Quote, "announcement": c.Announcement, "now": c.Now,
-			"margin": c.Margin, "paid_before": c.PaidBefore}, obj{"pay": c.Expect.Pay, "reason": reason})
+		in := obj{"order": c.Order, "quote": c.Quote, "announcement": c.Announcement, "now": c.Now, "margin": c.Margin,
+			"paid_before": c.PaidBefore}
+		if c.Expect.Pay && unpricedFor(&c.Order, &c.Announcement) {
+			// ATT-03: an unpriced quote is paid only under the customer's own limit, set before ordering.
+			f.add("quote: "+c.Case+" — no limit set: not paid (unpriced)", "quote", in, obj{"pay": false, "reason": "unpriced"})
+			q, err := snp06.ParseQuote(&c.Quote)
+			must(err)
+			lim := obj{"max_msat": q.AmountMsat.String()}
+			for k, v := range in {
+				lim[k] = v
+			}
+			f.add("quote: "+c.Case+" — under the customer's limit", "quote", lim, obj{"pay": true, "reason": nil})
+			lim2 := obj{"max_msat": new(big.Int).Sub(q.AmountMsat, big.NewInt(1)).String()}
+			for k, v := range in {
+				lim2[k] = v
+			}
+			f.add("quote: "+c.Case+" — 1 msat over the customer's limit", "quote", lim2, obj{"pay": false, "reason": "over-limit"})
+			continue
+		}
+		f.add("quote: "+c.Case, "quote", in, obj{"pay": c.Expect.Pay, "reason": reason})
 	}
 	if len(v.Statuses) > 0 { // JS-1: a rumor's created_at above 2^53 − 1 makes it invalid
 		for _, at := range []uint64{1 << 53, 1<<53 - 1} {
@@ -608,4 +628,14 @@ func legacySNP06(f *file) {
 		f.add("delivery: "+r.Case, "delivery", obj{"orders": []any{v.Order, v.Order}, "count": []any{nil, 10}, "deliveries": d},
 			obj{"checks": want})
 	}
+}
+
+// unpricedFor reports a provider announcement whose terms do not price the order's algorithm.
+func unpricedFor(order, ann *nip01.Event) bool {
+	p, err := snp03.ParseProvider(ann)
+	must(err)
+	o, err := snp06.ParseOrder(order)
+	must(err)
+	_, priced, _ := snp06.CapMsat(snp06.TermsOf(&p), &o)
+	return !priced
 }

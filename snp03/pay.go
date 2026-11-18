@@ -107,9 +107,10 @@ var msatPer = map[string]int64{"sat": 1000, "msat": 1}
 
 // Due compares a payment of amount in unit with the announcement's min (SNP-03 §Pay): only in the same unit, or
 // between sat and msat. A min in any other unit than the payment's is DueNone: the payer does not pay by this
-// announcement. Units are compared exactly (SAT is not sat). A negative or nil amount is no payment: DueNone.
+// announcement. Units are compared exactly (SAT is not sat). A zero, negative or nil amount is nothing to pay:
+// DueNone (a zap's amount is positive).
 func (p *Pay) Due(amount *big.Int, unit string) Due {
-	if amount == nil || amount.Sign() < 0 {
+	if amount == nil || amount.Sign() <= 0 {
 		return DueNone
 	}
 	if p.Min == nil {

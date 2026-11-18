@@ -300,3 +300,22 @@ func TestOfferCreatedAtRange(t *testing.T) {
 		t.Fatal(RuleCreatedAt)
 	}
 }
+
+// MON-02 / AUD-09 (P3F-5): one conversion from a pot's reward unit to zap msat; any other unit pays nothing.
+func TestPotMsat(t *testing.T) {
+	for _, c := range []struct {
+		unit string
+		in   int64
+		want string
+		ok   bool
+	}{{"sat", 445, "445000", true}, {"msat", 445, "445", true}, {"SAT", 1, "", false}, {"usd", 1, "", false}, {"", 1, "", false},
+		{"sat", 0, "0", true}, {"sat", -1, "", false}} {
+		got, ok := PotMsat(c.unit, big.NewInt(c.in))
+		if ok != c.ok || (ok && got.String() != c.want) {
+			t.Errorf("%d %s: %v %v", c.in, c.unit, got, ok)
+		}
+	}
+	if _, ok := PotMsat("sat", nil); ok {
+		t.Fatal("nil")
+	}
+}

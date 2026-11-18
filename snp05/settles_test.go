@@ -15,9 +15,26 @@ type ledger struct {
 	owed map[uint64]int64 // period → msat (offer "o")
 	pot  int64
 	paid map[uint64]bool
+	// notFinal are periods whose final part is not published.
+	notFinal map[uint64]bool
 }
 
 func (l *ledger) Receipt(id string) (ReceiptRef, bool) { r, ok := l.refs[id]; return r, ok }
+
+// payeeKey is the identity every test ledger is kept for.
+var payeeKey = fmt.Sprintf("%064x", 0xa11ce)
+
+func (l *ledger) Payee() string { return payeeKey }
+
+// AllFinal: a period is final when some receipt id names it as its final part (notFinal lists exceptions).
+func (l *ledger) AllFinal(s Span) bool {
+	for p := range l.notFinal {
+		if p >= s.From && p <= s.To {
+			return false
+		}
+	}
+	return true
+}
 
 func (l *ledger) Owed(s Span) *big.Int {
 	if s.Pot {
@@ -44,7 +61,7 @@ func (l *ledger) Paid(s Span) bool {
 
 // hourly is a ledger of n hourly periods, each owing 100 msat, each with a final part rid(k).
 func hourly(n uint64) *ledger {
-	l := &ledger{refs: map[string]ReceiptRef{}, owed: map[uint64]int64{}, paid: map[uint64]bool{}}
+	l := &ledger{refs: map[string]ReceiptRef{}, owed: map[uint64]int64{}, paid: map[uint64]bool{}, notFinal: map[uint64]bool{}}
 	for k := uint64(0); k < n; k++ {
 		l.refs[rid(k)] = ReceiptRef{Offer: "o", Period: k, Final: true}
 		l.owed[k] = 100
@@ -53,7 +70,7 @@ func hourly(n uint64) *ledger {
 }
 
 func zapWith(amount int64, ss []Settles) *ZapRequest {
-	z := &ZapRequest{AmountMsat: big.NewInt(amount)}
+	z := &ZapRequest{AmountMsat: big.NewInt(amount), Tags: [][]string{{"payee", payeeKey}}}
 	for _, s := range ss {
 		z.Tags = append(z.Tags, s.Tag())
 	}
@@ -67,9 +84,9 @@ func TestPlanSettles72(t *testing.T) {
 	for k := uint64(0); k < 72; k++ {
 		owed = append(owed, Due{Receipt: rid(k), Period: k, Msat: big.NewInt(100)})
 	}
-	ss, err := PlanSettles(owed)
-	if err != nil {
-		t.Fatal(err)
+	ss, rest, err := PlanSettles(owed)
+	if err != nil || len(rest) != 0 {
+		t.Fatal(err, rest)
 	}
 	if len(ss) != 24 || !ss[0].IsRange() || ss[0].First != rid(0) || ss[0].Last != rid(48) || ss[0].Msat.Int64() != 4900 {
 		t.Fatal(ss[0], len(ss))
@@ -92,15 +109,37 @@ func TestPlanSettles72(t *testing.T) {
 		t.Fatal(spans)
 	}
 	// 24 or fewer: one tag each.
-	ss, _ = PlanSettles(owed[:24])
+	ss, _, _ = PlanSettles(owed[:24])
 	if len(ss) != 24 || ss[0].IsRange() {
 		t.Fatal(ss)
 	}
-	if _, err := PlanSettles(nil); err == nil {
+	if _, _, err := PlanSettles(nil); err == nil {
 		t.Fatal("nothing owed")
 	}
-	if _, err := PlanSettles([]Due{owed[1], owed[0]}); err == nil {
+	if _, _, err := PlanSettles([]Due{owed[1], owed[0]}); err == nil {
 		t.Fatal("not ascending")
+	}
+	// COR-03: the range folds only a contiguous run. Owed {3, 31…60} (4…30 paid): the run is {3} alone, so no
+	// range: the 24 oldest one each, the rest for a later zap — never a range over the paid periods 4…30.
+	gap := []Due{owed[3]}
+	gap = append(gap, owed[31:61]...)
+	ss, rest, err = PlanSettles(gap)
+	if err != nil || len(ss) != 24 || len(rest) != len(gap)-24 {
+		t.Fatal(len(ss), len(rest), err)
+	}
+	for _, s := range ss {
+		if s.IsRange() {
+			t.Fatal("a range over a gap")
+		}
+	}
+	// A run then a gap: the run folds, the periods after the gap follow one each.
+	mixed := append(append([]Due{}, owed[0:30]...), owed[40:72]...)
+	ss, rest, err = PlanSettles(mixed)
+	if err != nil || !ss[0].IsRange() || ss[0].First != rid(0) || ss[0].Last != rid(29) || len(ss) != 24 || len(rest) != 32-23 {
+		t.Fatal(ss[0], len(ss), len(rest), err)
+	}
+	if spans, err := CheckPayout(zapWith(sumOf(ss), ss), hourly(72)); err != nil || len(spans) != 24 {
+		t.Fatal(spans, err)
 	}
 }
 
@@ -144,6 +183,14 @@ func tags25() [][]string {
 		out = append(out, []string{"settles", rid(k), "1"})
 	}
 	return out
+}
+
+func sumOf(ss []Settles) int64 {
+	n := int64(0)
+	for _, s := range ss {
+		n += s.Msat.Int64()
+	}
+	return n
 }
 
 func TestCheckPayout(t *testing.T) {
@@ -191,6 +238,16 @@ func TestCheckPayout(t *testing.T) {
 			l.pot = 1
 			l.paid[1<<63] = true
 		}, false},
+		// COR-03: a range over a period without its final part is refused.
+		{"a range over a non-final middle period", ss(rng(0, 4, 500)), func(l *ledger) { l.notFinal[2] = true }, false},
+		// AUD-08: two ids of one re-signed final part resolve to one period: naming both pays it twice.
+		{"two ids of one final part", ss(one(1, 100), Settles{First: rid(77), Msat: big.NewInt(100)}), func(l *ledger) {
+			l.refs[rid(77)] = ReceiptRef{Offer: "o", Period: 1, Final: true}
+		}, false},
+		{"the other id of a period already paid", ss(Settles{First: rid(77), Msat: big.NewInt(100)}), func(l *ledger) {
+			l.refs[rid(77)] = ReceiptRef{Offer: "o", Period: 1, Final: true}
+			l.paid[1] = true
+		}, false},
 		{"a huge range checked by spans, not by walking", ss(rng(0, 1<<40, 0)), func(l *ledger) {
 			l.refs[rid(1<<40)] = ReceiptRef{Offer: "o", Period: 1 << 40, Final: true}
 			l.owed = map[uint64]int64{}
@@ -219,3 +276,66 @@ type spanLedger struct{ *ledger }
 
 func (l *spanLedger) Owed(Span) *big.Int { return big.NewInt(0) }
 func (l *spanLedger) Paid(Span) bool     { return false }
+func (l *spanLedger) AllFinal(Span) bool { return true }
+
+// AUD-07: a payout names its payee; another payee's, none or two are refused.
+func TestPayoutPayee(t *testing.T) {
+	ss := []Settles{{First: rid(0), Msat: big.NewInt(100)}}
+	for name, tags := range map[string][][]string{
+		"none": {{"settles", rid(0), "100"}}, "another": {{"payee", fmt.Sprintf("%064x", 0xb0b)}, {"settles", rid(0), "100"}},
+		"two": {{"payee", payeeKey}, {"payee", payeeKey}, {"settles", rid(0), "100"}}, "empty": {{"payee", ""}, {"settles", rid(0), "100"}},
+	} {
+		if _, err := CheckPayout(&ZapRequest{AmountMsat: big.NewInt(100), Tags: tags}, hourly(1)); !errors.Is(err, ErrPayee) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := CheckPayout(zapWith(100, ss), hourly(1)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// EXT-12: a 4th element always makes a range; elements past it are ignored.
+func TestSettlesExtraElements(t *testing.T) {
+	got, err := ParseSettles([][]string{{"settles", rid(0), "5", rid(3), "future", "x"}}, big.NewInt(5))
+	if err != nil || !got[0].IsRange() || got[0].Last != rid(3) {
+		t.Fatal(got, err)
+	}
+	if _, err := ParseSettles([][]string{{"settles", rid(0), "5", "future"}}, big.NewInt(5)); err == nil {
+		t.Fatal("a 4th element is a range end")
+	}
+}
+
+// MON-04: an ln: guest's payout names each period; a period paid before (a retry after a crash) is refused.
+func TestLnGuestPayout(t *testing.T) {
+	offer := rid(500)
+	ps := []LnPeriod{{offer, 0, 3600, big.NewInt(1200)}, {offer, 3600, 7200, big.NewInt(800)}}
+	z, err := LnGuestZap("alice@ln.example", payeeKey, ps, []string{"wss://r.example"}, 1)
+	if err != nil || z.AmountMsat.Int64() != 2000 {
+		t.Fatal(z, err)
+	}
+	none := func(string, uint64) bool { return false }
+	if got, err := CheckLnGuestPayout(z, "alice@ln.example", none); err != nil || len(got) != 2 {
+		t.Fatal(got, err)
+	}
+	if _, err := CheckLnGuestPayout(z, "bob@ln.example", none); !errors.Is(err, ErrPayee) {
+		t.Fatal(err)
+	}
+	paid := func(o string, s uint64) bool { return o == offer && s == 3600 }
+	if _, err := CheckLnGuestPayout(z, "alice@ln.example", paid); !errors.Is(err, ErrSettles) {
+		t.Fatal("a period paid before", err)
+	}
+	for name, tags := range map[string][][]string{
+		"twice":        {{"period", offer, "0", "3600", "1"}, {"period", offer, "0", "3600", "1"}},
+		"end <= start": {{"period", offer, "3600", "3600", "2"}},
+		"with settles": {{"period", offer, "0", "3600", "1"}, {"settles", rid(0), "1"}},
+		"bad msat":     {{"period", offer, "0", "3600", "01"}, {"period", offer, "3600", "7200", "1"}},
+		"none":         {},
+	} {
+		if _, err := ParseLnPeriods(tags, big.NewInt(2)); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if _, err := ParseLnPeriods([][]string{{"period", offer, "0", "3600", "2"}}, big.NewInt(3)); err == nil {
+		t.Fatal("sum differs from amount")
+	}
+}

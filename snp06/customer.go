@@ -3,6 +3,7 @@ package snp06
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"sync"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -107,6 +108,7 @@ type Customer struct {
 	order   Order
 	terms   Terms
 	margin  int64
+	limit   *big.Int // the customer's own most for one quote, in msat (SetLimit); nil: none
 	phase   Phase
 	reason  Reason
 	held    uint64
@@ -157,6 +159,16 @@ func (c *Customer) setPhase(p Phase, r Reason) error {
 	return nil
 }
 
+// SetLimit sets the most the customer pays for this order's quote, in msat, before it orders (CheckQuote's maxMsat):
+// required to pay a provider whose terms price nothing, never above the announced cap otherwise. nil or 0 clears it.
+func (c *Customer) SetLimit(maxMsat *big.Int) {
+	if maxMsat == nil || maxMsat.Sign() <= 0 {
+		c.limit = nil
+		return
+	}
+	c.limit = new(big.Int).Set(maxMsat)
+}
+
 // Phase returns where the order stands.
 func (c *Customer) Phase() Phase { return c.phase }
 
@@ -168,7 +180,7 @@ func (c *Customer) Reason() Reason { return c.reason }
 // one quote is ever paid per order: once one is accepted, every later quote, the same one resent included, gets
 // ErrPaidBefore. A store error is returned as is (not a *QuoteError): do not pay.
 func (c *Customer) Quote(r *nip01.Event, now int64) (Quote, error) {
-	q, err := CheckQuote(r, &c.order, c.terms, now, c.margin, c.phase != Placed)
+	q, err := CheckQuote(r, &c.order, c.terms, now, c.margin, c.phase != Placed, c.limit)
 	if err != nil {
 		return q, err
 	}

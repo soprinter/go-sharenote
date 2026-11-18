@@ -29,15 +29,12 @@ func TestParseUsername(t *testing.T) {
 		{"Alice.B_c-d@Example.COM", IdentityNIP05, "alice.b_c-d@example.com", ""},
 		{"ln:alice+tips@example.com/asic1", IdentityLightning, "alice+tips@example.com", "asic1"},
 		{"ln:alice@example.com", IdentityLightning, "alice@example.com", ""},
+		{"ln:Alice@Example.com", IdentityLightning, "alice@example.com", ""}, // UX-10: ASCII-lowercased like row 2
 		{"rig-7", IdentityRig, "rig-7", ""},
-		{"rig 7/a.B_c-9", IdentityRig, "rig 7", "a.B_c-9"},
-		{strings.ToUpper(key), IdentityRig, strings.ToUpper(key), ""}, // not lowercase hex: a worker name
-		{"npub1notakey", IdentityRig, "npub1notakey", ""},
+		{"Rig_7.a/a.B_c-9", IdentityRig, "Rig_7.a", "a.B_c-9"},
 		{"K@Example.com", IdentityNIP05, "k@example.com", ""}, // ASCII lowering only
-		{" " + key, IdentityRig, " " + key, ""},               // spaces are not stripped: not a key, so a worker name
-		{key + " ", IdentityRig, key + " ", ""},
 		{"x/" + strings.Repeat("w", 64), IdentityRig, "x", strings.Repeat("w", 64)},
-		{strings.Repeat("é", 160), IdentityRig, strings.Repeat("é", 160), ""}, // 320 bytes
+		{strings.Repeat("r", 64), IdentityRig, strings.Repeat("r", 64), ""},
 	}
 	for _, c := range cases {
 		u, err := ParseUsername(c.in)
@@ -46,15 +43,28 @@ func TestParseUsername(t *testing.T) {
 			t.Errorf("%q: %+v %v", c.in, u, err)
 		}
 	}
-	for _, bad := range []string{
-		"", "/asic1", "alice@example.com/", "alice@example.com/a/b", "alice@example.com/a b", "alice@example.com/" + strings.Repeat("w", 65),
-		"alice@localhost", "alice@-bad.com", "alice@", "ln:", "ln:alice", "ln:Alice@example.com", "ln:alice@@example.com",
-		"btc:bc1qxyz", "x:", "a-very-long-scheme-name:x", "rig:7", "rig@", "a@b@c", "alice@ex ample.com",
-		"\u212Aelvin@example.com", "alice@example.co\u212A", "\u00c9mile@example.com", // PY-2: no Unicode folding
-		"rig\x00", "rig\t7", "rig\u202e7", "rig\u2066", "\u200frig", strings.Repeat("é", 161), string([]byte{0xff, 0xfe}),
+	// UX-04 / UX-09: every refusal names its why, the first rule broken.
+	for in, why := range map[string]string{
+		"": WhyLength, "/asic1": WhyLength, "alice@example.com/": WhyWorker, "alice@example.com/a/b": WhyWorker,
+		"alice@example.com/a b": WhyWorker, "alice@example.com/" + strings.Repeat("w", 65): WhyWorker,
+		"alice@localhost": WhyNIP05Domain, "alice@-bad.com": WhyNIP05Domain, "alice@": WhyNIP05Domain,
+		"alice@ex ample.com": WhyNIP05Domain, "alice@example.com ": WhyWhitespace, " alice@example.com": WhyWhitespace,
+		"alice@example.com\u00a0": WhyWhitespace, "\u3000rig": WhyWhitespace,
+		"ln:": WhyLnAddress, "ln:alice": WhyLnAddress, "ln:alice@@example.com": WhyLnAddress,
+		"btc:bc1qxyz": WhyScheme, "x:": WhyScheme, "a-very-long-scheme-name:x": WhyScheme, "rig:7": WhyScheme, "LN:a@b.com": WhyScheme,
+		"Ln:a@b.com": WhyScheme, "rig@": WhyNIP05Domain, "a@b@c": WhyNIP05Domain,
+		"\u212aelvin@example.com": WhyNIP05Local, "alice@example.co\u212a": WhyNIP05Domain, "\u00c9mile@example.com": WhyNIP05Local,
+		"rig\x00": WhyForbiddenChar, "rig\x097": WhyForbiddenChar, "rig\u202e7": WhyForbiddenChar, "rig\u2066": WhyForbiddenChar,
+		"\u200frig": WhyForbiddenChar, string([]byte{0xff, 0xfe}): WhyForbiddenChar, strings.Repeat("a", 321): WhyLength,
+		"npub1notakey": WhyKey, "NPUB1" + strings.Repeat("q", 58): WhyKey, strings.ToUpper(key): WhyKey,
+		strings.Repeat("0", 64): WhyKey, // 64 hex, not a valid x-only key
+		"rig 7":                 WhyRigName, "\u212aelvin": WhyRigName, "rig\u200b7": WhyRigName, "r\u0131g": WhyRigName, "\ufb01": WhyRigName,
+		strings.Repeat("r", 65): WhyRigName, strings.Repeat("\u00e9", 160): WhyRigName,
 	} {
-		if _, err := ParseUsername(bad); !errors.Is(err, ErrBadUsername) {
-			t.Errorf("%q: %v, want bad-username", bad, err)
+		_, err := ParseUsername(in)
+		var ue *UsernameError
+		if !errors.Is(err, ErrBadUsername) || !errors.As(err, &ue) || ue.Why != why {
+			t.Errorf("%q: %v, want bad-username %s", in, err, why)
 		}
 	}
 	if !strings.Contains(ErrBadUsername.Error(), CodeBadUsername) {
@@ -127,4 +137,35 @@ func FuzzParseOptions(f *testing.F) {
 			}
 		}
 	})
+}
+
+// UX-04: the rig secret rides in the critical option !rig; a wrong, missing or non-critical one is rig-auth, and a
+// server that takes no rig names refuses the option itself with bad-option.
+func TestRigAuthAndStratumError(t *testing.T) {
+	opts, err := ParseOptions("x,!rig=s3cret", OptionRig)
+	if err != nil || CheckRig(opts, "s3cret") != nil {
+		t.Fatal(opts, err)
+	}
+	for _, pw := range []string{"x", "!rig=wrong", "rig=s3cret", "!rig="} {
+		o, _ := ParseOptions(pw, OptionRig)
+		if !errors.Is(CheckRig(o, "s3cret"), ErrRigAuth) {
+			t.Errorf("%q accepted", pw)
+		}
+	}
+	if !errors.Is(CheckRig(opts, ""), ErrRigAuth) {
+		t.Fatal("no configured secret accepts nothing")
+	}
+	if _, err := ParseOptions("!rig=s3cret"); !errors.Is(err, ErrBadOption) {
+		t.Fatal(err)
+	}
+	_, err = ParseUsername("npub1nope")
+	for e, want := range map[error]string{err: "bad-username: key", ErrBadOption: "bad-option", ErrRigAuth: "rig-auth",
+		ErrNIP05Unresolved: "nip05-unresolved"} {
+		if got := AuthorizeError(e); got[0] != StratumUnauthorized || got[1] != want || got[2] != nil {
+			t.Errorf("%v: %v", e, got)
+		}
+	}
+	if AuthorizeError(nil) != nil {
+		t.Fatal("nil")
+	}
 }

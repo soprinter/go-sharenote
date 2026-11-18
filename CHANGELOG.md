@@ -8,6 +8,44 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
+
+- **Breaking** `snp03`: an unknown top-level key of `NspTerms` is ignored, kept in `NSP.Unknowns` for display, never
+  compared (P3F-6, P3R1-EXT-01); must-understand additions go through top-level `required_capabilities`.
+- **Breaking** `snp03`: `UnusableError{Group, Code, Detail}` and `AskError{Group, Code}` carry the stable kebab-case
+  reason codes of SNP-03 §Usable groups / §Auto-accept (`Why*`, `Ask*` constants; `UnusableText`, `AskText` give the
+  English sentence); `ErrGroupIDTaken` is the `group-id-taken` code; `errors.Is` matches by code (P3R1-UX-01, UX-14).
+- `snp03`: an hourly `price` above 2^64 − 1 msat makes the group unusable (`price`, P3R1-MON-03); a capability name
+  follows `^snp[0-9]{2}\.[a-z][a-z0-9-]{0,31}$` (`IsCapability`) and a required list of more than 32 names is never
+  known (`MaxCapabilities`, P3R1-EXT-07); `Pay.Due` of 0 is `DueNone` (P3R1-MON-08).
+- `types.ErrorCode(err)` returns the stable error code (`address_type`, `marker_payload`, …) in the package's order
+  (P3R1-UX-02).
+- Vectors `snp03-nsp.json`: reason codes on `nsp_group` and `auto_accept`, `unknowns` on `nsp`, number strings with
+  junk (`"12 34"`, `"5000,x"`, a NUL…) on `ppm` / `min_hours` / `priority` / `weight` (P3R1-ATT-01), the price
+  bound, one case per reason code; a fee-script auto-accept row that tested an invalid 23-byte script now uses a
+  real P2WPKH.
+- **Breaking** `snp04.ParseUsername`: a refusal is a `*UsernameError{Why}` (errors.Is `ErrBadUsername`) with the
+  stable why (`worker`, `length`, `forbidden-char`, `whitespace`, `key`, `nip05-domain`, `scheme`, `ln-address`,
+  `nip05-local`, `rig-name`); a rig name is 1–64 of ASCII `A-Za-z0-9._-`; an identity that looks like a key
+  (`npub1…` or 64 hex in any case) is refused `key`; `ln:` addresses are ASCII-lowercased (P3R1-UX-04, UX-09, UX-10,
+  PAR-07). `OptionRig` (`!rig=<secret>`), `CheckRig` / `ErrRigAuth` (`rig-auth`), `ErrNIP05Unresolved`
+  (`nip05-unresolved`), `AuthorizeError` (the `[24, "<code>: <why>", null]` stratum error).
+- `snp04.PotMsat(unit, amount)` (sat ×1000, msat ×1) and `Offer.Pays` false for a lightning pot in any other unit
+  (P3F-5, P3R1-MON-02, AUD-09).
+- **Breaking** `snp05`: `Settled.PaymentHash` identifies a payment (P3F-4); `Received` refuses one without it
+  (`ErrPaymentHash`). A payout zap carries exactly one `["payee", <identity>]`, checked by `CheckPayout` against the
+  new `Ledger.Payee()` (`ParsePayee`, `ErrPayee`, P3R1-AUD-07); `Ledger.Receipt` resolves ids to (offer, period) so two
+  ids of one re-signed final part are one period (AUD-08); `Ledger.AllFinal` — a range never spans a period without
+  its final part — and `PlanSettles` returns `(tags, rest, err)`, folding only a contiguous run (P3R1-COR-03).
+- `snp05`: `LnPeriod`, `LnGuestZap`, `ParseLnPeriods`, `CheckLnGuestPayout`: an `ln:` guest's payout names each
+  period it pays (`["period", <offer>, <start>, <end>, <msat>]`), never one twice (P3R1-MON-04).
+- **Breaking** `snp06`: `Provider.Payment` is idempotent by payment hash — a replay returns its first outcome with no
+  message and no second held entry, across restarts (`Entry.PaidHash`, `HeldPayment.PaymentHash`); another hash for
+  the same zap request is a second payment (P3R1-MON-01). `CheckQuote` takes the customer's `maxMsat`: an unpriced
+  quote without a limit is `unpriced`, one above it `over-limit` (`Customer.SetLimit`, P3R1-ATT-03).
+- Vectors `snp05.json` (`plan_settles` with `rest`, gaps; `check_payout` with `payee`, `not_final`, two ids of one
+  part; `ln_payout`) and `snp06.json` (`max_msat` quotes; `payment_script` steps with `payment_hash`).
+
 ### Changed
 
 - `internal/descriptors` and `testdata/vectors-p3/descriptors.json` (snps `vectors/descriptors.json`): the shared

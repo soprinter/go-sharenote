@@ -129,6 +129,10 @@ type Entry struct {
 	Reason Reason
 	Quote  *Quote
 	Paid   bool
+	// PaidHash is the payment hash of the payment that took the order (HasPaidHash): the same payment seen again
+	// changes nothing (Provider.Payment).
+	PaidHash    [32]byte
+	HasPaidHash bool
 	// Held are payments received for the order that do not take it — settled after its quote expired, a second one,
 	// or another amount — kept for the operator to refund, never silently (SNP-06 §Paying, step 5). An entry with a
 	// held payment is not forgotten until Refunded.

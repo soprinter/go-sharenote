@@ -93,11 +93,13 @@ func (o PaymentOutcome) String() string {
 	return [...]string{"none", "taken", "late", "second", "amount", "unknown"}[o]
 }
 
-// HeldPayment is a payment kept for the operator to refund.
+// HeldPayment is a payment kept for the operator to refund: one per payment hash, so exactly that payment is
+// refunded.
 type HeldPayment struct {
-	Outcome    PaymentOutcome
-	AmountMsat *big.Int
-	SettledAt  int64
+	PaymentHash [32]byte
+	Outcome     PaymentOutcome
+	AmountMsat  *big.Int
+	SettledAt   int64
 	// ZapRequest is the event id of the zap request it paid.
 	ZapRequest string
 }
@@ -108,6 +110,11 @@ type HeldPayment struct {
 // even when matched after it (a restart, a lookup in flight) — and queues it. A payment settled later, a second one,
 // or one of another amount is held on the order for refund (Entry.Held), never silently kept; one naming an order
 // the provider does not hold is PaymentUnknown for the caller to hold. A zap receipt alone credits nothing.
+//
+// A payment is its payment hash (P3F-4, P3R1-MON-01): the same hash matched again — a wallet re-delivering a
+// notification, a lookup after a restart — returns the outcome it got the first time and changes nothing (no
+// message, no second held entry); a payment with another hash is another payment, even for the same zap request.
+// The hashes are kept on the entry (Entry.PaidHash, HeldPayment.PaymentHash), so this holds across a restart.
 func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Message, PaymentOutcome, error) {
 	z, err := snp05.Received(zr, s)
 	if err != nil {
@@ -130,9 +137,18 @@ func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Mess
 	if !ok {
 		return nil, PaymentUnknown, nil
 	}
+	if e.HasPaidHash && e.PaidHash == s.PaymentHash {
+		return nil, PaymentTaken, nil
+	}
+	for _, h := range e.Held {
+		if h.PaymentHash == s.PaymentHash {
+			return nil, h.Outcome, nil
+		}
+	}
 	settled := int64(s.SettledAt)
 	hold := func(o PaymentOutcome) ([]Message, PaymentOutcome, error) {
-		e.Held = append(e.Held, HeldPayment{Outcome: o, AmountMsat: new(big.Int).Set(z.AmountMsat), SettledAt: settled, ZapRequest: zr.ID})
+		e.Held = append(e.Held, HeldPayment{PaymentHash: s.PaymentHash, Outcome: o, AmountMsat: new(big.Int).Set(z.AmountMsat),
+			SettledAt: settled, ZapRequest: zr.ID})
 		return nil, o, p.save(e)
 	}
 	switch {
@@ -143,6 +159,7 @@ func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Mess
 	case settled > e.Quote.Expiration:
 		return hold(PaymentLate)
 	}
+	e.PaidHash, e.HasPaidHash = s.PaymentHash, true
 	msgs, err := p.Paid(orderID, settled, now)
 	return msgs, PaymentTaken, err
 }

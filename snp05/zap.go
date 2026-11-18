@@ -257,19 +257,29 @@ func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network strin
 	return nil
 }
 
-// Settled is what the payee's own wallet confirms of an incoming payment: its payment hash settled, for an invoice
-// of AmountMsat with DescriptionHash, at SettledAt (Unix seconds).
+// Settled is what the payee's own wallet confirms of an incoming payment: PaymentHash settled, for an invoice of
+// AmountMsat with DescriptionHash, at SettledAt (Unix seconds). The payment hash is the payment's identity everywhere
+// (P3F-4): the same hash seen again — a re-delivered notification, a lookup after a restart — is the same payment and
+// changes nothing; a second payment is one with another hash, even for the same zap request.
 type Settled struct {
+	PaymentHash     [32]byte
 	AmountMsat      *big.Int
 	DescriptionHash [32]byte
 	SettledAt       uint64
 }
 
-// Received checks that a settled payment counts as received for zap request zr (SNP-05 §Zaps, Received): the
-// request validly signed with exactly one amount equal to the invoice's, and the invoice's description hash the
+// ErrPaymentHash is a settled payment the wallet reported without a payment hash: it cannot be told apart from
+// another, so it never counts.
+var ErrPaymentHash = errors.New("snp05: a settled payment without its payment hash")
+
+// Received checks that a settled payment counts as received for zap request zr (SNP-05 §Zaps, Received): a payment
+// hash, the request validly signed with exactly one amount equal to the invoice's, and the invoice's description hash the
 // SHA-256 of the request's canonical serialization. A zap receipt (kind:9735) is never proof; only the payee's
 // wallet confirms a payment. It returns the parsed request.
 func Received(zr *nip01.Event, s *Settled) (*ZapRequest, error) {
+	if s.PaymentHash == ([32]byte{}) {
+		return nil, ErrPaymentHash
+	}
 	z, err := ParseZapRequest(zr)
 	if err != nil {
 		return nil, err

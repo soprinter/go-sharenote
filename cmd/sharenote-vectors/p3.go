@@ -95,6 +95,11 @@ type p3Case struct {
 	Now          int64           `json:"now"`
 	Margin       int64           `json:"margin"`
 	PaidBefore   bool            `json:"paid_before"`
+	MaxMsat      string          `json:"max_msat"`
+	Payee        string          `json:"payee"`
+	NotFinal     []uint64        `json:"not_final"`
+	Guest        string          `json:"guest"`
+	LnPaid       [][]any         `json:"ln_paid"`
 	Price        string          `json:"price"`
 	Steps        json.RawMessage `json:"steps"`
 
@@ -130,6 +135,7 @@ type paymentStep struct {
 	ZapRequest nip01.Event `json:"zap_request"`
 	Amount     string      `json:"amount"`
 	Hash       *string     `json:"description_hash"`
+	PayHash    string      `json:"payment_hash"`
 	SettledAt  uint64      `json:"settled_at"`
 	Now        int64       `json:"now"`
 }
@@ -215,9 +221,13 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "nsp":
 		n, err := snp03.ParseNSP(c.Event)
 		if err != nil {
-			return obj{"valid": false, "usable": nil}, nil
+			return obj{"valid": false, "usable": nil, "unknowns": nil}, nil
 		}
-		return obj{"valid": true, "usable": strs(n.UsableGroups(reader))}, nil
+		unk := []any{}
+		for _, u := range n.Unknowns {
+			unk = append(unk, u.Path)
+		}
+		return obj{"valid": true, "usable": strs(n.UsableGroups(reader)), "unknowns": unk}, nil
 	case "nsp_group":
 		n, err := snp03.ParseNSP(c.Event)
 		if err != nil {
@@ -225,7 +235,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		u, err := n.Usable(c.Group, reader)
 		if err != nil {
-			return obj{"usable": false, "aux": nil, "endpoints": nil}, nil
+			var ue *snp03.UnusableError
+			if !errors.As(err, &ue) {
+				return nil, err
+			}
+			return obj{"usable": false, "reason": ue.Code, "aux": nil, "endpoints": nil}, nil
 		}
 		aux, eps := []any{}, []any{}
 		for _, a := range u.Aux {
@@ -234,14 +248,20 @@ func p3Outcome(c *p3Case) (obj, error) {
 		for _, e := range u.Endpoints {
 			eps = append(eps, e.Url)
 		}
-		return obj{"usable": true, "aux": aux, "endpoints": eps}, nil
+		return obj{"usable": true, "reason": nil, "aux": aux, "endpoints": eps}, nil
 	case "auto_accept":
 		o, err1 := snp03.ParseNSP(c.Old)
 		n, err2 := snp03.ParseNSP(c.New)
 		if err1 != nil || err2 != nil {
 			return nil, fmt.Errorf("versions: %v %v", err1, err2)
 		}
-		return obj{"auto_acceptable": snp03.AutoAcceptable(&o, &n, c.Group, reader)}, nil
+		var ae *snp03.AskError
+		if err := snp03.AutoAccept(&o, &n, c.Group, reader); errors.As(err, &ae) {
+			return obj{"auto_acceptable": false, "reason": ae.Code}, nil
+		} else if err != nil {
+			return nil, err
+		}
+		return obj{"auto_acceptable": true, "reason": nil}, nil
 	case "group_id":
 		var vs []snp03.NSP
 		for i := range c.Versions {
@@ -368,7 +388,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "username":
 		u, err := snp04.ParseUsername(*c.Input)
 		if err != nil {
-			return obj{"error": snp04.CodeBadUsername, "identity": nil, "key": nil, "name": nil, "worker": nil}, nil
+			var ue *snp04.UsernameError
+			if !errors.As(err, &ue) {
+				return nil, err
+			}
+			return obj{"error": snp04.CodeBadUsername, "why": ue.Why, "identity": nil, "key": nil, "name": nil, "worker": nil}, nil
 		}
 		kinds := map[snp04.IdentityKind]string{snp04.IdentityKey: "key", snp04.IdentityNIP05: "nip05", snp04.IdentityLightning: "ln",
 			snp04.IdentityRig: "rig"}
@@ -378,7 +402,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		} else {
 			name = u.Name
 		}
-		return obj{"error": nil, "identity": kinds[u.Kind], "key": key, "name": name, "worker": u.Worker}, nil
+		return obj{"error": nil, "why": nil, "identity": kinds[u.Kind], "key": key, "name": name, "worker": u.Worker}, nil
 	case "options":
 		opts, err := snp04.ParseOptions(c.Password, c.Known...)
 		if err != nil {
@@ -486,15 +510,18 @@ func p3Outcome(c *p3Case) (obj, error) {
 			}
 			owed = append(owed, snp05.Due{Receipt: d.Receipt, Period: d.Period, Msat: m})
 		}
-		ss, err := snp05.PlanSettles(owed)
+		ss, rest, err := snp05.PlanSettles(owed)
 		if err != nil {
-			return obj{"tags": nil}, nil
+			return obj{"tags": nil, "rest": nil}, nil
 		}
-		tags := []any{}
+		tags, left := []any{}, []any{}
 		for _, s := range ss {
 			tags = append(tags, strs(s.Tag()))
 		}
-		return obj{"tags": tags}, nil
+		for _, d := range rest {
+			left = append(left, d.Period)
+		}
+		return obj{"tags": tags, "rest": left}, nil
 	case "check_payout":
 		amount, err := bigOf(c.Amount)
 		if err != nil {
@@ -510,6 +537,28 @@ func p3Outcome(c *p3Case) (obj, error) {
 			ss = append(ss, []any{s.Pot, s.From, s.To})
 		}
 		return obj{"ok": true, "spans": ss}, nil
+	case "ln_payout":
+		amount, err := bigOf(c.Amount)
+		if err != nil {
+			return nil, err
+		}
+		paid := func(offer string, start uint64) bool {
+			for _, p := range c.LnPaid {
+				if len(p) == 2 && p[0] == offer && fmt.Sprint(p[1]) == strconv.FormatUint(start, 10) {
+					return true
+				}
+			}
+			return false
+		}
+		ps, err := snp05.CheckLnGuestPayout(&snp05.ZapRequest{AmountMsat: amount, Tags: c.Tags}, c.Guest, paid)
+		if err != nil {
+			return obj{"ok": false, "periods": nil}, nil
+		}
+		out := []any{}
+		for _, p := range ps {
+			out = append(out, []any{p.Offer, p.Start, p.End, p.Msat.String()})
+		}
+		return obj{"ok": true, "periods": out}, nil
 
 	// ---------------------------------------------------------------- SNP-06
 	case "quote":
@@ -521,7 +570,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, qerr := snp06.CheckQuote(c.Quote, &o, snp06.TermsOf(&p), c.Now, c.Margin, c.PaidBefore)
+		_, qerr := snp06.CheckQuote(c.Quote, &o, snp06.TermsOf(&p), c.Now, c.Margin, c.PaidBefore, maxMsatOf(c.MaxMsat))
 		if errors.Is(qerr, snp06.ErrTermsVersion) {
 			return nil, qerr
 		}
@@ -571,6 +620,9 @@ func p3Outcome(c *p3Case) (obj, error) {
 				return nil, err
 			}
 			settled := &snp05.Settled{AmountMsat: amount, SettledAt: s.SettledAt}
+			if ph, err := hex.DecodeString(s.PayHash); err == nil && len(ph) == 32 {
+				copy(settled.PaymentHash[:], ph)
+			}
 			if s.Hash != nil {
 				h, err := hex.DecodeString(*s.Hash)
 				if err != nil || len(h) != 32 {
@@ -618,6 +670,18 @@ func zapReason(err error) any {
 // the periods already paid.
 type p3Ledger struct{ c *p3Case }
 
+func (l *p3Ledger) Payee() string { return l.c.Payee }
+
+// AllFinal: every period of the span has its final part, but those not_final lists.
+func (l *p3Ledger) AllFinal(s snp05.Span) bool {
+	for _, p := range l.c.NotFinal {
+		if p >= s.From && p <= s.To {
+			return false
+		}
+	}
+	return true
+}
+
 func (l *p3Ledger) Receipt(id string) (snp05.ReceiptRef, bool) {
 	r, ok := l.c.Receipts[id]
 	return snp05.ReceiptRef{Offer: r.Offer, Pot: r.Pot, Period: r.Period, Final: r.Final}, ok
@@ -651,4 +715,10 @@ func (l *p3Ledger) Paid(s snp05.Span) bool {
 		}
 	}
 	return false
+}
+
+// maxMsatOf reads a quote case's max_msat, the customer's own limit: "" (absent) is none.
+func maxMsatOf(s string) *big.Int {
+	v, _ := new(big.Int).SetString(s, 10)
+	return v
 }

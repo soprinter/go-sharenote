@@ -12,38 +12,62 @@ import (
 )
 
 // AskError is why a new version is not auto-acceptable for a client's group: the user is asked (SNP-03
-// §Auto-accept).
+// §Auto-accept). Code is the stable reason code of the first condition that fails (one of the Ask constants).
 type AskError struct {
-	Group  string
-	Reason string
+	Group string
+	Code  string
 }
 
 func (e *AskError) Error() string {
-	return fmt.Sprintf("snp03: new terms for group %q need the user's acceptance: %s", e.Group, e.Reason)
+	return fmt.Sprintf("snp03: new terms for group %q need the user's acceptance: %s (%s)", e.Group, e.Code, AskText(e.Code))
 }
 
-// Is matches any *AskError.
-func (e *AskError) Is(target error) bool { _, ok := target.(*AskError); return ok }
+// Is matches an *AskError of the target's code, or any when the target has none.
+func (e *AskError) Is(target error) bool {
+	t, ok := target.(*AskError)
+	return ok && (t.Code == "" || t.Code == e.Code)
+}
 
 // ErrAsk matches every *AskError.
 var ErrAsk = &AskError{}
 
-// Why AutoAccept asks, as AskError.Reason.
+// Why AutoAccept asks: the stable reason codes of SNP-03 §Auto-accept, as AskError.Code, in the order AutoAccept
+// checks them.
 const (
-	AskRemoved      = "group removed"
-	AskUnusable     = "group unusable in the new version"
-	AskUnknown      = "an unknown in the compared scope"
-	AskHigherFee    = "a fee raised or added"
-	AskPricing      = "pricing case changed"
-	AskPriceUnit    = "price in another unit or chain"
-	AskHigherPrice  = "price or min_hours raised"
-	AskChanged      = "id, parent, algorithm or aux set changed"
-	AskScript       = "a fee script changed"
-	AskEndpoints    = "endpoints changed (url, priority or required capabilities)"
-	AskCapabilities = "required capabilities changed"
-	AskPayment      = "payment methods changed"
-	AskOldUnusable  = "the accepted version's group is not usable"
+	AskOldUnusable  = "old-unusable"
+	AskRemoved      = "removed"
+	AskUnknown      = "unknown"
+	AskUnusable     = "unusable"
+	AskHigherFee    = "higher-fee"
+	AskPricing      = "pricing"
+	AskPriceUnit    = "price-unit"
+	AskHigherPrice  = "higher-price"
+	AskChanged      = "changed"
+	AskScript       = "script"
+	AskEndpoints    = "endpoints"
+	AskCapabilities = "capabilities"
+	AskPayment      = "payment"
 )
+
+var askText = map[string]string{
+	AskOldUnusable:  "the accepted version's group is not usable",
+	AskRemoved:      "group removed",
+	AskUnknown:      "an unknown in the compared scope",
+	AskUnusable:     "group unusable in the new version",
+	AskHigherFee:    "a fee raised or added",
+	AskPricing:      "pricing case changed",
+	AskPriceUnit:    "price in another unit or chain",
+	AskHigherPrice:  "price or min_hours raised",
+	AskChanged:      "id, parent, algorithm or aux set changed",
+	AskScript:       "a fee script changed",
+	AskEndpoints:    "endpoints changed (url, priority or required capabilities)",
+	AskCapabilities: "required capabilities changed",
+	AskPayment:      "payment methods changed",
+}
+
+// AskText is the English sentence for an auto-accept reason code ("" for a code this SDK does not define): a UI keys
+// its own translations by the code.
+func AskText(code string) string { return askText[code] }
 
 // AutoAcceptable reports whether next applies to a client that accepted old for group without asking the user
 // (AutoAccept returns nil).
@@ -68,7 +92,7 @@ func AutoAcceptable(old, next *NSP, group string, r *Reader) bool {
 // Other groups, info, the label, endpoint weight and receipt_pubkey, offered capabilities and Zap.relays are never
 // compared.
 func AutoAccept(old, next *NSP, group string, r *Reader) error {
-	ask := func(why string) error { return &AskError{Group: group, Reason: why} }
+	ask := func(why string) error { return &AskError{Group: group, Code: why} }
 	og, ok := old.Group(group)
 	if !ok || og.Proto == nil {
 		return ask(AskOldUnusable)

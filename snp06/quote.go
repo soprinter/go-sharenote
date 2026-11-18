@@ -70,6 +70,8 @@ var (
 	ErrQuoteExpiring = &QuoteError{Reason: "expiring"}      // within the margin of, or past, its expiration
 	ErrQuoteUnit     = &QuoteError{Reason: "unit"}          // priced in a unit other than sat or msat
 	ErrOverCap       = &QuoteError{Reason: "over-cap"}      // more than the announced cap
+	ErrUnpriced      = &QuoteError{Reason: "unpriced"}      // the terms price nothing and the customer set no limit: ask the user
+	ErrOverLimit     = &QuoteError{Reason: "over-limit"}    // more than the customer's own limit: ask the user
 )
 
 // CapMsat returns the order's cap in millisatoshi under terms (the version the order names), and false when the
@@ -90,10 +92,13 @@ func CapMsat(t Terms, o *Order) (*big.Int, bool, error) {
 
 // CheckQuote is the customer's check of a quote rumor for its order o before paying it (SNP-06 §Paying, step 2):
 // from o's provider and naming o; a valid quote; no quote paid for o before (paidBefore); not within margin seconds
-// of its expiration or past it; and, when terms — those of the announcement version o names — price o's algorithm,
-// a price in sat or msat and an amount of at most the cap. It returns the quote to pay by zap (OrderZap), or a
-// *QuoteError; terms of another version than o names are refused first, with ErrTermsVersion (Terms.ForOrder).
-func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, paidBefore bool) (Quote, error) {
+// of its expiration or past it; when terms — those of the announcement version o names — price o's algorithm, a
+// price in sat or msat and an amount of at most the cap; and at most maxMsat, the limit the customer set before
+// ordering (nil or 0: none). A quote whose terms price nothing is never paid without that limit (ErrUnpriced): its
+// amount is the provider's word alone, so the UI asks the user, showing the amount (P3R1-ATT-03); one above the limit
+// is ErrOverLimit. It returns the quote to pay by zap (OrderZap), or a *QuoteError; terms of another version than o
+// names are refused first, with ErrTermsVersion (Terms.ForOrder).
+func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, paidBefore bool, maxMsat *big.Int) (Quote, error) {
 	if err := t.ForOrder(o); err != nil {
 		return Quote{}, err
 	}
@@ -116,6 +121,13 @@ func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, paidBefore
 	}
 	if priced && q.AmountMsat.Cmp(ceiling) > 0 {
 		return Quote{}, ErrOverCap
+	}
+	limited := maxMsat != nil && maxMsat.Sign() > 0
+	switch {
+	case !priced && !limited:
+		return Quote{}, ErrUnpriced
+	case limited && q.AmountMsat.Cmp(maxMsat) > 0:
+		return Quote{}, ErrOverLimit
 	}
 	return q, nil
 }

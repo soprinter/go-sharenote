@@ -1,6 +1,7 @@
 package snp04
 
 import (
+	"crypto/subtle"
 	"errors"
 	"regexp"
 	"strings"
@@ -11,17 +12,96 @@ import (
 	"github.com/soprinter/go-sharenote/v3/snp03"
 )
 
-// The refusal codes of a guest connection (SNP-04 §Username, §Options).
+// The refusal codes of a guest connection (SNP-04 §Username, §Options), sent to a stratum client as the error of its
+// mining.authorize (AuthorizeError).
 const (
-	CodeBadUsername = "bad-username"
-	CodeBadOption   = "bad-option"
+	CodeBadUsername     = "bad-username"
+	CodeBadOption       = "bad-option"
+	CodeRigAuth         = "rig-auth"         // a rig name without the server's rig secret, or with another
+	CodeNIP05Unresolved = "nip05-unresolved" // a NIP-05 name that does not resolve to a key when the guest connects
 )
 
-// ErrBadUsername is a username breaking a rule of SNP-04 §Username, or naming an unknown scheme.
+// Why a username is refused: the `why` of bad-username (SNP-04 §Username), checked in this order.
+const (
+	WhyWorker        = "worker"         // the part after "/" is not 1 to 64 of A-Z a-z 0-9 . _ -, or a second "/"
+	WhyLength        = "length"         // <identity> empty or longer than 320 bytes
+	WhyForbiddenChar = "forbidden-char" // invalid UTF-8, a control or a bidirectional-formatting character
+	WhyWhitespace    = "whitespace"     // <identity> starts or ends with white space (a paste)
+	WhyKey           = "key"            // looks like a key (npub1… in any case, or 64 hex in any case) but is not row 1
+	WhyNIP05Domain   = "nip05-domain"   // row 2 with a domain that is not a DNS name
+	WhyScheme        = "scheme"         // a scheme other than ln:, or a ":" outside a scheme (LN: included)
+	WhyNIP05Local    = "nip05-local"    // an "@" whose local part is not ASCII a-z 0-9 - _ . (lowercased)
+	WhyLnAddress     = "ln-address"     // ln: not followed by a Lightning address
+	WhyRigName       = "rig-name"       // row 4 not 1 to 64 of A-Z a-z 0-9 . _ -
+)
+
+// UsernameError is a refused username: bad-username with its why.
+type UsernameError struct{ Why string }
+
+func (e *UsernameError) Error() string { return "snp04: " + CodeBadUsername + ": " + e.Why }
+
+// Is matches ErrBadUsername, and a *UsernameError of the same why (or with none).
+func (e *UsernameError) Is(target error) bool {
+	if target == ErrBadUsername {
+		return true
+	}
+	t, ok := target.(*UsernameError)
+	return ok && (t.Why == "" || t.Why == e.Why)
+}
+
+// ErrBadUsername matches every refused username (a *UsernameError names its why).
 var ErrBadUsername = errors.New("snp04: " + CodeBadUsername)
 
 // ErrBadOption is a password naming a critical option the server does not know.
 var ErrBadOption = errors.New("snp04: " + CodeBadOption)
+
+// ErrRigAuth is a rig name connecting without the server's rig secret, or with another (CheckRig).
+var ErrRigAuth = errors.New("snp04: " + CodeRigAuth)
+
+// ErrNIP05Unresolved is a NIP-05 name the server could not resolve to a key when the guest connected.
+var ErrNIP05Unresolved = errors.New("snp04: " + CodeNIP05Unresolved)
+
+// OptionRig is the option key carrying the server's rig secret, written critical (`!rig=<secret>`): a server that
+// takes no rig names refuses it with bad-option.
+const OptionRig = "rig"
+
+// StratumUnauthorized is the stratum error code of a refused mining.authorize.
+const StratumUnauthorized = 24
+
+// AuthorizeError is the error a server answers a refused mining.authorize with (SNP-04 §Username):
+// [24, "<code>" or "<code>: <why>", null]. nil for a nil err.
+func AuthorizeError(err error) []any {
+	if err == nil {
+		return nil
+	}
+	msg := CodeBadUsername
+	var ue *UsernameError
+	switch {
+	case errors.As(err, &ue):
+		msg += ": " + ue.Why
+	case errors.Is(err, ErrBadOption):
+		msg = CodeBadOption
+	case errors.Is(err, ErrRigAuth):
+		msg = CodeRigAuth
+	case errors.Is(err, ErrNIP05Unresolved):
+		msg = CodeNIP05Unresolved
+	}
+	return []any{StratumUnauthorized, msg, nil}
+}
+
+// CheckRig checks a rig-name connection's options against the server's rig secret (non-empty): exactly the option
+// rig, critical, equal to secret in constant time; else ErrRigAuth.
+func CheckRig(opts []Option, secret string) error {
+	if secret == "" {
+		return ErrRigAuth
+	}
+	for _, o := range opts {
+		if o.Key == OptionRig && o.Critical && subtle.ConstantTimeCompare([]byte(o.Value), []byte(secret)) == 1 {
+			return nil
+		}
+	}
+	return ErrRigAuth
+}
 
 // MaxIdentity is the longest <identity> of a username, in bytes.
 const MaxIdentity = 320
@@ -40,7 +120,7 @@ const (
 	IdentityKey       IdentityKind = iota + 1 // an x-only key, from npub1… or 64 lowercase hex
 	IdentityNIP05                             // a NIP-05 name, resolved when the guest connects
 	IdentityLightning                         // ln:<name>@<domain>: a Lightning address, no key
-	IdentityRig                               // a worker name of the issuer's own rigs, only with the server's password
+	IdentityRig                               // a rig name of the issuer's own rigs, only with its rig secret (CheckRig)
 )
 
 // Username is a parsed guest username `<identity>[/<worker>]`.
@@ -57,44 +137,85 @@ type Username struct {
 
 var schemeRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}:`)
 
-// ParseUsername parses a guest username (SNP-04 §Username) in the spec's order: an npub or 64 lowercase hex that is
-// a valid x-only key; else `<local>@<domain>` whose local part, lowercased, is of a-z 0-9 - _ . — always a NIP-05
-// name; else a scheme `^[a-z][a-z0-9-]{0,15}:` — ln:<name>@<domain> is a Lightning address, any other scheme is
-// refused; else a rig worker name, which contains no ':' or '@'. "/" separates at most one <worker> of 1 to 64 of
-// A-Z a-z 0-9 . _ -; <identity> is 1 to 320 bytes of valid UTF-8 with no control or bidirectional-formatting
-// character. Any rule broken is ErrBadUsername.
+// MaxRigName is the longest rig name (row 4), in bytes.
+const MaxRigName = 64
+
+// ParseUsername parses a guest username (SNP-04 §Username): `<identity>[/<worker>]`, split at the first "/". The
+// identity is matched in the spec's order: an npub or 64 lowercase hex that is a valid x-only key; anything else that
+// looks like a key (npub1… or 64 hex, in any case) is refused (key); `<local>@<domain>` whose local part, lowercased,
+// is of a-z 0-9 - _ . — always a NIP-05 name; a scheme `^[a-z][a-z0-9-]{0,15}:` — ln:<name>@<domain> is a Lightning
+// address, ASCII-lowercased; any other scheme is refused; else a rig name of 1 to 64 of A-Z a-z 0-9 . _ -. A refusal
+// is a *UsernameError (errors.Is ErrBadUsername) naming the first rule broken (Why*).
 func ParseUsername(s string) (Username, error) {
+	bad := func(why string) (Username, error) { return Username{}, &UsernameError{Why: why} }
 	id, worker, hasWorker := strings.Cut(s, "/")
-	if hasWorker && (strings.Contains(worker, "/") || !isWorker(worker)) {
-		return Username{}, ErrBadUsername
+	switch {
+	case hasWorker && (strings.Contains(worker, "/") || !isWorker(worker)):
+		return bad(WhyWorker)
+	case id == "" || len(id) > MaxIdentity:
+		return bad(WhyLength)
+	case !utf8.ValidString(id) || hasForbidden(id):
+		return bad(WhyForbiddenChar)
 	}
-	if id == "" || len(id) > MaxIdentity || !utf8.ValidString(id) || hasForbidden(id) {
-		return Username{}, ErrBadUsername
+	if first, _ := utf8.DecodeRuneInString(id); unicode.IsSpace(first) {
+		return bad(WhyWhitespace)
+	}
+	if last, _ := utf8.DecodeLastRuneInString(id); unicode.IsSpace(last) {
+		return bad(WhyWhitespace)
 	}
 	u := Username{Worker: worker}
 	if k, ok := parseKey(id); ok {
 		u.Kind, u.Key = IdentityKey, k
 		return u, nil
 	}
+	if looksLikeKey(id) {
+		return bad(WhyKey)
+	}
 	if local, domain, ok := strings.Cut(id, "@"); ok && isNIP05Local(asciiLower(local)) {
 		if !snp03.IsDomain(asciiLower(domain)) {
-			return Username{}, ErrBadUsername
+			return bad(WhyNIP05Domain)
 		}
 		u.Kind, u.Name = IdentityNIP05, asciiLower(local)+"@"+asciiLower(domain)
 		return u, nil
 	}
 	if m := schemeRE.FindString(id); m != "" {
-		if m != SchemeLightning+":" || !snp03.IsLightningAddress(id[len(m):]) {
-			return Username{}, ErrBadUsername
+		if m != SchemeLightning+":" {
+			return bad(WhyScheme)
 		}
-		u.Kind, u.Name = IdentityLightning, id[len(m):]
+		addr := asciiLower(id[len(m):])
+		if !snp03.IsLightningAddress(addr) {
+			return bad(WhyLnAddress)
+		}
+		u.Kind, u.Name = IdentityLightning, addr
 		return u, nil
 	}
-	if strings.ContainsAny(id, ":@") {
-		return Username{}, ErrBadUsername
+	switch {
+	case strings.Contains(id, ":"):
+		return bad(WhyScheme)
+	case strings.Contains(id, "@"):
+		return bad(WhyNIP05Local)
+	case len(id) > MaxRigName || !isWorker(id):
+		return bad(WhyRigName)
 	}
 	u.Kind, u.Name = IdentityRig, id
 	return u, nil
+}
+
+// looksLikeKey reports an identity a miner meant as a key: npub1… in any ASCII case, or 64 hex digits in any case.
+func looksLikeKey(s string) bool {
+	if strings.HasPrefix(asciiLower(s), "npub1") {
+		return true
+	}
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // parseKey reads an npub (NIP-19) or 64 lowercase hex, either a valid x-only key.

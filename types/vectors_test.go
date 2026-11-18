@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -91,28 +90,15 @@ type typesVectors struct {
 	Registry      []any           `json:"registry"`
 }
 
-var errClasses = []struct {
-	err  error
-	name string
-}{
-	{ErrMarkerPayload, "marker_payload"}, {ErrAddressType, "address_type"}, {ErrAddress, "address"},
-	{ErrPayoutScript, "payout_script"}, {ErrAmountMixed, "amount_mixed"}, {ErrAmountRange, "amount_range"},
-	{ErrAmount, "amount"}, {ErrChainID, "chain_id"}, {ErrUnknownChain, "unknown_chain"}, {ErrGroupRole, "group_role"},
-	{ErrParentGate, "parent_gate"}, {ErrGroupDuplicate, "group_duplicate"}, {ErrGroupNetwork, "group_network"},
-	{ErrGroupAlgorithm, "group_algorithm"}, {ErrChainIDAlias, "chain_id_alias"}, {ErrAuxSeparation, "aux_separation"},
-}
-
 func errClass(t *testing.T, err error) string {
 	if err == nil {
 		return ""
 	}
-	for _, c := range errClasses {
-		if errors.Is(err, c.err) {
-			return c.name
-		}
+	code := ErrorCode(err)
+	if code == "" {
+		t.Fatalf("unclassified error %v", err)
 	}
-	t.Fatalf("unclassified error %v", err)
-	return ""
+	return code
 }
 
 func vamt(a Amount) *vecAmount {
