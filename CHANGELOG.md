@@ -102,6 +102,10 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   for SNP-04/05/06 (frozen in `internal/vectors/legacy`, which the packages' tests read migrated): answering, via
   events, contributions; pot receipts, cutoffs, audits, equivocation; orders, quotes, statuses, the provider and
   customer scripts, deliveries. The CLI recognizes that layout by content, whatever the file's name.
+- `testdata/vectors-p3/snp08-asks.json` (INT-2): the ask side of SNP-08 — the rig script, the queue and expiration
+  bounds, ask edges, report requests — ported from snps' `snp08-asks.json` with its expected outcomes unchanged; P3
+  kinds `ask` and `rig` in `cmd/sharenote-vectors`. The `snp08` package tests read the frozen
+  `internal/vectors/legacy/snp08.json`, so the snps sync of `snp08.json` (now the reports file) does not touch them.
 
 - `types` (`sharenote.types.v1`, proto `types/proto/sharenote/types/v1/types.proto`, generated `types/typesv1`):
   the `ChainID` registry (`Default`, `NewRegistry`, `Lookup`, `ByGenesis`) with the z-chain (0x534E) and
@@ -127,6 +131,9 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Fixed
 
+- `snp07.Encoder` clips every slice it shares with the template — the coinbase head, middle and tail, handles, ids,
+  token, features, an AuxCommit's coinbase and handle — not only the branch hashes: a caller appending to one of
+  those fields of its message could write into the template's spare capacity, racing every other client.
 - `Chain.ParseAddress` refuses an address whose key hash holds `FA BE 6D 6D` (`ErrMarkerPayload`), as
   `CheckPayoutScript` already did: such an address was accepted at configuration time and its script refused later.
 - `NewRegistry` refuses a main-net entry whose id ends in `-regtest` or `-testnet`.
