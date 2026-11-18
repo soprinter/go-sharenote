@@ -1,0 +1,15 @@
+// The google.rpc.ErrorInfo message of googleapis' google/rpc/error_details.proto (Apache License 2.0), copied
+// field for field so protoc can compile sharenote/snp07/v1/snp07.proto without the whole googleapis tree. Only the
+// generator reads this file: the generated Go code uses google.golang.org/genproto/googleapis/rpc/errdetails, whose
+// registered descriptor has the same file name, package and message.
+syntax = "proto3";
+
+package google.rpc;
+
+option go_package = "google.golang.org/genproto/googleapis/rpc/errdetails;errdetails";
+
+message ErrorInfo {
+  string reason = 1;
+  string domain = 2;
+  map<string, string> metadata = 3;
+}

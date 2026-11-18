@@ -26,7 +26,10 @@ func TestInSyncWithSNPs(t *testing.T) {
 	for _, f := range theirs {
 		a, _ := os.ReadFile(f)
 		b, err := os.ReadFile(filepath.Join(Dir(), filepath.Base(f)))
-		if err != nil || !bytes.Equal(a, b) {
+		switch {
+		case (err != nil || !bytes.Equal(a, b)) && filepath.Base(f) == "snp07.json":
+			t.Errorf("snp07.json differs from snps: it is generated here (go run ./snp07/snp07test/gen) — copy testdata/vectors/snp07.json to snps/vectors")
+		case err != nil || !bytes.Equal(a, b):
 			t.Errorf("%s differs from snps; run scripts/check-vectors.sh --sync", filepath.Base(f))
 		}
 	}

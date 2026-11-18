@@ -1,0 +1,327 @@
+package snp07test
+
+import (
+	"bytes"
+	"encoding/json"
+	"math/big"
+	"time"
+
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/pow"
+	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp07"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/types"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+)
+
+func sha256d(out *[32]byte, b []byte) { pow.Sha256d(out, b) }
+
+func feeBig(v uint64, ppm uint32) *big.Int {
+	x := new(big.Int).Mul(new(big.Int).SetUint64(v), big.NewInt(int64(ppm)))
+	return x.Div(x, big.NewInt(1_000_000))
+}
+
+func wire(m proto.Message) string {
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
+	return hx(b)
+}
+
+// withField appends an unknown length-delimited field to a message's encoding.
+func withField(msg string, num protowire.Number, payload []byte) string {
+	b := MustHex(msg)
+	b = protowire.AppendTag(b, num, protowire.BytesType)
+	b = protowire.AppendBytes(b, payload)
+	return hx(b)
+}
+
+func genDecode(b *builder) {
+	fx := New(Default)
+	reg := fx.Registry
+	terms := TermsToJSON(fx.Terms, nil, nil)
+	ok := map[string]any{"error": nil, "check": nil}
+	fail := func(e string, reopen bool) map[string]any {
+		return map[string]any{"error": e, "reopen": reopen, "template": nil}
+	}
+
+	// A Full, an unchanged aux chain by AuxRef, an aux tip by AuxDelta, the aux chain removed, and back.
+	var enc snp07.Encoder
+	t1 := clone(fx.Template)
+	m1 := enc.Full(t1)
+	t2 := clone(t1)
+	t2.ID, t2.Token, t2.Clean = []byte("tpl-0002"), []byte("token-0002"), false
+	m2 := enc.Full(t2)
+	t3 := clone(t2)
+	t3.ID, t3.Token = []byte("tpl-0003"), []byte("token-0003")
+	h := t3.Aux[0].Header
+	t3.Aux[0].Header = snp02.NewHeader(h.Version(), [32]byte{0xaa, 0xbb}, h.MerkleRoot(), h.Time()+30, h.Bits(), 0)
+	t3.Aux[0].Height++
+	Rebranch(reg, t3)
+	m3, err := enc.Delta(t3)
+	if err != nil {
+		panic(err)
+	}
+	t4 := clone(t3)
+	t4.ID, t4.Token, t4.Aux = []byte("tpl-0004"), []byte("token-0004"), nil
+	t4.Omitted = []snp07.Omitted{{Chain: Aux, Code: "degraded", Reason: "node-down", Since: 1_800_000_030}}
+	Rebranch(reg, t4)
+	m4, _ := enc.Delta(t4)
+	t5 := clone(t3)
+	t5.ID, t5.Token, t5.Clean = []byte("tpl-0005"), []byte("token-0005"), true
+	t5.PrevBlock = [32]byte{0x55}
+	m5 := enc.Full(t5)
+	b.addSeq("decode", "Full, then AuxRef, AuxDelta (aux tip), AuxDelta (aux removed), Full referencing the last aux commit",
+		DecodeInput{Messages: []string{wire(m1), wire(m2), wire(m3), wire(m4), wire(m5)}, Terms: &terms},
+		[]map[string]any{
+			{"error": nil, "check": nil, "template": TemplateToJSON(t1)},
+			{"error": nil, "check": nil, "template": TemplateToJSON(t2)},
+			{"error": nil, "check": nil, "template": TemplateToJSON(t3)},
+			{"error": nil, "check": nil, "template": TemplateToJSON(t4)},
+			{"error": nil, "template": TemplateToJSON(t5)},
+		})
+
+	first := func(name string, m proto.Message, w map[string]any) {
+		b.addSeq("decode", name, DecodeInput{Messages: []string{wire(m)}}, []map[string]any{w})
+	}
+	full := func(f func(*snp07v1.Full), g func(*snp07v1.Template)) *snp07v1.Template {
+		var e snp07.Encoder
+		m := e.Full(clone(fx.Template))
+		f(m.GetFull())
+		if g != nil {
+			g(m)
+		}
+		return m
+	}
+	nop := func(*snp07v1.Full) {}
+	first("first message an AuxDelta", m3, fail("first-not-full", true))
+	first("first Full with an AuxRef", full(func(f *snp07v1.Full) {
+		f.Aux[0] = &snp07v1.AuxEntry{Entry: &snp07v1.AuxEntry_Ref{Ref: &snp07v1.AuxRef{Chain: string(Aux)}}}
+	}, nil), fail("first-not-full", true))
+	first("id of 129 bytes", full(nop, func(m *snp07v1.Template) { m.Id = make([]byte, 129) }), fail("id", false))
+	first("id of 128 bytes: decodes", full(nop, func(m *snp07v1.Template) { m.Id = bytes.Repeat([]byte{1}, 128) }), map[string]any{"error": nil})
+	first("token empty", full(nop, func(m *snp07v1.Template) { m.Token = nil }), fail("token", false))
+	first("token of 65 bytes", full(nop, func(m *snp07v1.Template) { m.Token = make([]byte, 65) }), fail("token", false))
+	first("token of 64 bytes: decodes", full(nop, func(m *snp07v1.Template) { m.Token = make([]byte, 64) }), map[string]any{"error": nil})
+	first("extranonce_size 3", full(func(f *snp07v1.Full) { f.ExtranonceSize = 3 }, nil), fail("extranonce-size", false))
+	first("extranonce_size 17", full(func(f *snp07v1.Full) { f.ExtranonceSize = 17 }, nil), fail("extranonce-size", false))
+	first("prev_block of 31 bytes", full(func(f *snp07v1.Full) { f.PrevBlock = f.PrevBlock[:31] }, nil), fail("prev-block", false))
+	first("coinbase_branch of 31 hashes", full(func(f *snp07v1.Full) {
+		for len(f.CoinbaseBranch) < 31 {
+			f.CoinbaseBranch = append(f.CoinbaseBranch, make([]byte, 32))
+		}
+	}, nil), fail("branch-length", false))
+	first("an aux header of 79 bytes", full(func(f *snp07v1.Full) {
+		f.Aux[0].GetCommit().Header = f.Aux[0].GetCommit().Header[:79]
+	}, nil), fail("aux-header", false))
+	first("one aux chain twice", full(func(f *snp07v1.Full) { f.Aux = append(f.Aux, f.Aux[0]) }, nil), fail("aux-duplicate", false))
+	first("no aux tree", full(func(f *snp07v1.Full) { f.Tree = nil }, nil), fail("no-tree", false))
+
+	// Negotiation: unknown oneof cases reopen; an unknown field is ignored.
+	plain := wire(&snp07v1.Template{Id: []byte("tpl-x"), Token: []byte("t")})
+	b.addSeq("decode", "unknown Template.body case (field 5): discard and reopen",
+		DecodeInput{Messages: []string{withField(plain, 5, []byte{0x0a, 0x01, 0x41})}}, []map[string]any{fail("unknown-case", true)})
+	mf := full(nop, nil)
+	ae := wire(&snp07v1.AuxEntry{})
+	_ = ae
+	unknownEntry := full(func(f *snp07v1.Full) { f.Aux[0] = &snp07v1.AuxEntry{} }, nil)
+	ue := MustHex(wire(unknownEntry))
+	_ = ue
+	// An AuxEntry whose only field is number 3 (a case after v1).
+	fe := proto.Clone(mf.GetFull()).(*snp07v1.Full)
+	fe.Aux = nil
+	base := MustHex(wire(&snp07v1.Template{Id: mf.Id, Token: mf.Token, Body: &snp07v1.Template_Full{Full: fe}}))
+	entry := protowire.AppendTag(nil, 3, protowire.BytesType)
+	entry = protowire.AppendBytes(entry, []byte{0x0a, 0x01, 0x41})
+	fullBytes := protowire.AppendTag(nil, 17, protowire.BytesType)
+	fullBytes = protowire.AppendBytes(fullBytes, entry)
+	b.addSeq("decode", "unknown AuxEntry case (field 3): discard and reopen",
+		DecodeInput{Messages: []string{hx(appendToFull(base, fullBytes))}}, []map[string]any{fail("unknown-case", true)})
+	b.addSeq("decode", "an unknown field in Full (field 99): ignored, the template checks",
+		DecodeInput{Messages: []string{hx(appendToFull(MustHex(wire(mf)), unknownField(99)))}, Terms: &terms},
+		[]map[string]any{ok})
+	b.addSeq("decode", "AuxDelta against a base the stream did not write last: reopen",
+		DecodeInput{Messages: []string{wire(m1), wire(m2), wire(deltaWithBase(m3, []byte("tpl-0001")))}},
+		[]map[string]any{{"error": nil}, {"error": nil}, fail("unknown-base", true)})
+	ref := full(func(f *snp07v1.Full) {
+		f.Aux = append(f.Aux, &snp07v1.AuxEntry{Entry: &snp07v1.AuxEntry_Ref{Ref: &snp07v1.AuxRef{Chain: string(types.PepecoinRegtest)}}})
+	}, nil)
+	b.addSeq("decode", "AuxRef to a chain never written on the stream: reopen",
+		DecodeInput{Messages: []string{wire(m1), wire(ref)}}, []map[string]any{{"error": nil}, fail("unknown-ref", true)})
+	rm := proto.Clone(m4).(*snp07v1.Template)
+	rm.GetAuxDelta().BaseId = []byte("tpl-0001")
+	rm.GetAuxDelta().Removed = []string{string(Aux), string(Aux)}
+	b.addSeq("decode", "AuxDelta removing a chain twice",
+		DecodeInput{Messages: []string{wire(m1), wire(rm)}}, []map[string]any{{"error": nil}, fail("delta-chain", true)})
+}
+
+func unknownField(num protowire.Number) []byte {
+	b := protowire.AppendTag(nil, num, protowire.VarintType)
+	return protowire.AppendVarint(b, 1)
+}
+
+// appendToFull appends raw bytes inside the Full (field 3) of a Template encoding.
+func appendToFull(tpl []byte, extra []byte) []byte {
+	var out []byte
+	for len(tpl) > 0 {
+		n, t, l := protowire.ConsumeTag(tpl)
+		tpl = tpl[l:]
+		if n == 3 && t == protowire.BytesType {
+			v, m := protowire.ConsumeBytes(tpl)
+			tpl = tpl[m:]
+			out = protowire.AppendTag(out, 3, protowire.BytesType)
+			out = protowire.AppendBytes(out, append(append([]byte{}, v...), extra...))
+			continue
+		}
+		m := protowire.ConsumeFieldValue(n, t, tpl)
+		out = protowire.AppendTag(out, n, t)
+		out = append(out, tpl[:m]...)
+		tpl = tpl[m:]
+	}
+	return out
+}
+
+func deltaWithBase(m *snp07v1.Template, base []byte) *snp07v1.Template {
+	c := proto.Clone(m).(*snp07v1.Template)
+	c.GetAuxDelta().BaseId = base
+	return c
+}
+
+// mineHeader finds a nonce so that the header clears bits (want true) or does not (want false).
+func mineHeader(version int32, prev, root [32]byte, time, bits uint32, want bool) snp02.Header {
+	for n := uint32(0); ; n++ {
+		h := snp02.NewHeader(version, prev, root, time, bits, n)
+		pw, _ := snp02.ParentHash(Algorithm, &h)
+		if snp02.IsBlock(pw, bits) == want {
+			return h
+		}
+	}
+}
+
+func genTips(b *builder) {
+	var p0 [32]byte
+	p0[0] = 0x10
+	h1 := mineHeader(0x20000000, p0, [32]byte{1}, 1_800_000_000, Bits, true)
+	var a [32]byte
+	pow.Sha256d(&a, h1[:])
+	h2 := mineHeader(0x20000000, a, [32]byte{2}, 1_800_000_060, Bits, true)
+	var bb [32]byte
+	pow.Sha256d(&bb, h2[:])
+	ev := func(kind int32, h snp02.Header, block, prev [32]byte, at int64) EventJSON {
+		return EventJSON{Chain: string(Parent), Kind: kind, Height: 1, Block: hx(block[:]), Prev: hx(prev[:]), Header: hx(h[:]), At: at}
+	}
+	type ask = struct {
+		Chain string `json:"chain"`
+		Prev  string `json:"prev_block"`
+	}
+	asks := []ask{{string(Parent), hx(bb[:])}, {string(Parent), hx(a[:])}, {string(Parent), hx([]byte{9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9})}}
+	b.add("tips", "two tips connected: the viewed tip mined, the older known block not, an unknown block mined",
+		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, h1, a, p0, 100), ev(1, h2, bb, a, 160)}, Ask: asks, At: 165},
+		map[string]any{"mineable": []any{true, false, true}, "reopen": false})
+	b.add("tips", "the tip disconnected: its parent is the viewed tip again, the disconnected block is not mined",
+		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, h1, a, p0, 100), ev(1, h2, bb, a, 160), ev(2, h2, bb, a, 170)}, Ask: asks, At: 171},
+		map[string]any{"mineable": []any{false, true, true}, "reopen": false})
+	bad := h2
+	bad[0] ^= 1
+	b.add("tips", "a tip whose header does not hash to its block stays unconfirmed: reopen after 10 s",
+		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, bad, bb, a, 100)}, Ask: asks[:1], At: 110},
+		map[string]any{"mineable": []any{true}, "reopen": true})
+	b.add("tips", "unconfirmed for 9 s: no reopen yet",
+		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, bad, bb, a, 100)}, Ask: asks[:1], At: 109},
+		map[string]any{"reopen": false})
+	weak := mineHeader(0x20000000, a, [32]byte{3}, 1_800_000_060, Bits, false)
+	var wb [32]byte
+	pow.Sha256d(&wb, weak[:])
+	b.add("tips", "a parent tip whose header misses its own bits stays unconfirmed",
+		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, weak, wb, a, 100)}, Ask: asks[:1], At: 111},
+		map[string]any{"reopen": true})
+	unk := ev(3, h1, a, p0, 100)
+	b.add("tips", "an unknown event kind is ignored", TipsInput{Parent: string(Parent), Events: []EventJSON{unk}, Ask: asks[1:2], At: 200},
+		map[string]any{"mineable": []any{true}, "reopen": false})
+	other := ev(1, h1, a, p0, 100)
+	other.Chain = "unknown-chain"
+	b.add("tips", "a chain the registry lacks is ignored", TipsInput{Parent: string(Parent), Events: []EventJSON{other}, Ask: asks[1:2], At: 200},
+		map[string]any{"mineable": []any{true}, "reopen": false})
+}
+
+func genNegotiation(b *builder) {
+	add := func(name string, in NegotiationInput, r any) {
+		b.add("negotiation", name, in, map[string]any{"reaction": r})
+	}
+	add("Omitted known code and reason", NegotiationInput{Row: "omitted", Code: "degraded", Reason: "no-peers"}, snp07.ReactAccepted)
+	add("Omitted unknown code: mine on without that chain", NegotiationInput{Row: "omitted", Code: "paused", Reason: "no-peers"}, snp07.ReactMineOn)
+	add("Omitted unknown reason: mine on without that chain", NegotiationInput{Row: "omitted", Code: "degraded", Reason: "solar-flare"}, snp07.ReactMineOn)
+	add("State 2: accepted", NegotiationInput{Row: "state", Value: 2}, "accepted")
+	add("State 6: orphaned", NegotiationInput{Row: "state", Value: 6}, "orphaned")
+	add("State 7 (post-v1): shown as unknown", NegotiationInput{Row: "state", Value: 7}, "unknown")
+	add("ChainEvent kind 3 (post-v1): ignored", NegotiationInput{Row: "event-kind", Value: 3}, snp07.ReactIgnore)
+	add("ChainEvent kind 1", NegotiationInput{Row: "event-kind", Value: 1}, snp07.ReactAccepted)
+	add("refusal code outside v1: fault", NegotiationInput{Row: "refusal", Code: "quota-moved"}, snp07.ReactFault)
+	add("refusal code refused-ineligible (the v1 fallback)", NegotiationInput{Row: "refusal", Code: "refused-ineligible"}, snp07.ReactAccepted)
+	add("a ChainView chain the registry lacks: ignored", NegotiationInput{Row: "chain", Chain: "newcoin"}, snp07.ReactIgnore)
+	add("a ChainView chain the registry holds", NegotiationInput{Row: "chain", Chain: string(Aux)}, snp07.ReactAccepted)
+}
+
+// Client is the fixture's client key, which signs calls and zap requests.
+var Client = Key("snp07test client")
+
+const endpoint = "https://nsp1.example.com"
+
+func signedAuth(method string, body []byte, at time.Time, f func(*nip01.Event)) json.RawMessage {
+	ev := snp07.AuthEvent(endpoint, method, body, at)
+	if f != nil {
+		f(ev)
+	}
+	if err := ev.Sign(Hex(Client)); err != nil {
+		panic(err)
+	}
+	raw, _ := json.Marshal(ev)
+	return raw
+}
+
+func genAuth(b *builder) {
+	req := &snp07v1.WorkRequest{Group: Group, Announcement: Version1, Payouts: []*snp07v1.ChainPayout{
+		{Chain: string(Parent), Script: PayoutParent}, {Chain: string(Aux), Script: PayoutAux}}}
+	body, _ := proto.MarshalOptions{Deterministic: true}.Marshal(req)
+	now := time.Unix(1_800_000_000, 0)
+	m := snp07v1.Templates_WorkStream_FullMethodName
+	key := hx(func() []byte { k := XOnly(Client); return k[:] }())
+	add := func(name string, in AuthInput, w map[string]any) { b.add("auth", name, in, w) }
+	in := func(ev json.RawMessage, reqBytes []byte) AuthInput {
+		return AuthInput{Endpoint: endpoint, Method: m, Request: hx(reqBytes), Event: ev, Now: now.Unix(), Started: now.Unix() - 3600}
+	}
+	good := signedAuth(m, body, now, nil)
+	add("NIP-98 over the exact request bytes", in(good, body), map[string]any{"key": key, "code": nil})
+	add("the same bytes with an unknown field appended (a re-encoding): payload-mismatch",
+		in(good, append(append([]byte{}, body...), unknownField(99)...)), map[string]any{"code": "auth-invalid", "why": "payload-mismatch"})
+	other := in(good, body)
+	other.Endpoint = "https://nsp2.example.com"
+	add("signed for another endpoint: url", other, map[string]any{"code": "auth-invalid", "why": "url"})
+	sub := in(good, body)
+	sub.Method = snp07v1.Templates_SubmitBlock_FullMethodName
+	add("signed for another method of the service: url", sub, map[string]any{"code": "auth-invalid", "why": "url"})
+	get := signedAuth(m, body, now, func(e *nip01.Event) {
+		for _, t := range e.Tags {
+			if t[0] == "method" {
+				t[1] = "GET"
+			}
+		}
+	})
+	add("method GET: method", in(get, body), map[string]any{"code": "auth-invalid", "why": "method"})
+	add("created_at 61 s behind: clock-skew", in(signedAuth(m, body, now.Add(-61*time.Second), nil), body), map[string]any{"code": "auth-invalid", "why": "clock-skew"})
+	add("created_at 60 s ahead: accepted", in(signedAuth(m, body, now.Add(60*time.Second), nil), body), map[string]any{"key": key})
+	early := in(signedAuth(m, body, now.Add(-30*time.Second), nil), body)
+	early.Started = now.Unix() - 10
+	add("created_at before the NSP's last start: auth-replayed", early, map[string]any{"code": "auth-replayed"})
+	var ev nip01.Event
+	_ = json.Unmarshal(good, &ev)
+	seen := in(good, body)
+	seen.Seen = []string{ev.ID}
+	add("an event id already accepted: auth-replayed", seen, map[string]any{"code": "auth-replayed"})
+	ev.Sig = ev.Sig[:len(ev.Sig)-2] + "00"
+	forged, _ := json.Marshal(&ev)
+	add("a forged signature: bad-sig", in(forged, body), map[string]any{"code": "auth-invalid", "why": "bad-sig"})
+}

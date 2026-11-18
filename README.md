@@ -20,7 +20,7 @@ One package per SNP, the same names in every SDK:
 | `snp04` | Work Offer | the `kind:1726` offer: build and validity rules, the answering checks (incl. `target` / `via`), contributions and the reward split |
 | `snp05` | Payout Receipts | the `kind:1727` receipt with `pay`, `n` and `closed` tags and its cutoff, the audit with every finding (provably false, equivocation, unverified, omission, late), the destination-request DM and the BOLT11 exact-amount rule |
 | `snp06` | Mining Providers | order (`1724`), quote (`1725`) and status (`1731`) rumors over relays; the cost cap and the quote check on the BOLT11 amount; the provider's `Decide` and order book (`Provider`), the customer's view (`Customer`), and the delivery checks |
-| `snp07` | Node Service Providers | the `snp07.v1.Templates` gRPC service (generated in `snp07/snp07v1`), job assembly from a template, client checks 1–4, NIP-98 call authentication |
+| `snp07` | Node Service Providers | the `sharenote.snp07.v1.Templates` gRPC service (generated in `snp07/snp07v1`): template delivery (Full, AuxRef, AuxDelta), client checks 1–7 and the tip rule, job assembly, the NSP's block check, signed submission receipts and the kind:1736 block report, access (order fit, crediting, adjustments, state digest), refusal codes and classes, NIP-98 over the exact request bytes; `snp07/snp07test` builds fixtures and the SNP-07 vectors |
 | `snp08` | Ask | ask (`1728`), status (`1729`), report request and report (`1730`); `Apply` and the `Rig` queue engine; NIP-59 gift wrap (nmilat `nip59`) |
 | `types` | — | `sharenote.types.v1` (generated in `types/typesv1`): the chain registry keyed by `ChainID` (the z-chain and the six chains on main net and regtest — genesis, roles, AuxPoW chain id and chain-id mask, merge scheme, parent gate, required capabilities, P2PKH / P2WPKH address formats, decimals, subsidy schedule, target interval, block-hash function), group validation (`Registry.CheckGroup`: roles, gates, mask aliasing, aux tree height cap 8, safe version mask), payout-script and address checks, and chain-tagged integer `Amount`s |
 | `snp09` | Access Paid in Work | the `Sharenote-Price` header, the payment binding, the caller proof (`Sharenote-Auth`), service checks 1–10 over a spent-set, epochs |
@@ -65,7 +65,8 @@ amounts, _ := snp01.Split(big.NewInt(1000), []snp01.Recipient{
 
 ## Conformance vectors
 
-`testdata/vectors/` is a copy of `snps/vectors/*.json`; `snp07/proto/snp07.proto` is a copy of
+`testdata/vectors/` is a copy of `snps/vectors/*.json` — except `snp07.json`, generated here (`go run
+./snp07/snp07test/gen`) and copied to snps; `snp07/proto/sharenote/snp07/v1/snp07.proto` is the source of
 `snps/proto/snp07.proto`. Every package is tested against its file. With the `snps` repository checked out next to
 this one:
 

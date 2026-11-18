@@ -1,12 +1,7 @@
 package main
 
 import (
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -22,31 +17,9 @@ func signedAt(kind int, secret uint64, at uint64, tags [][]string, content strin
 	return ev
 }
 
-// snp07Vectors reads the template and the merged note of testdata/vectors/snp07.json, which the submissions build on.
-func snp07Vectors() (template json.RawMessage, record []byte) {
-	_, file, _, _ := runtime.Caller(0)
-	b, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "..", "testdata", "vectors", "snp07.json"))
-	if err != nil {
-		panic(err)
-	}
-	var v struct {
-		Template json.RawMessage `json:"template"`
-		Note     struct {
-			Record string `json:"record"`
-		} `json:"note"`
-	}
-	if err := json.Unmarshal(b, &v); err != nil {
-		panic(err)
-	}
-	if record, err = hex.DecodeString(v.Note.Record); err != nil {
-		panic(err)
-	}
-	return v.Template, record
-}
-
 // r2a adds the cases of review round R2 part A: the newest version of an address (R2-A-06), min against a payment
-// (R2-A-08), a version lowering want to or below the progress (R2-A-05), and an NSP's answers to block submissions
-// (R2-A-01, -02, -03).
+// (R2-A-08) and a version lowering want to or below the progress (R2-A-05). The NSP's answers to block submissions
+// (R2-A-01, -02, -03) moved to the SNP-07 vectors (snp07test).
 func r2a(add func(string, string, obj), step func(string, obj) obj, owner string) {
 	const alice, mallory, service, provider = 0xA11CE, 0xBAD, 0x5E4, 0x9A0
 	const at = 1731000000
@@ -146,38 +119,4 @@ func r2a(add func(string, string, obj), step func(string, obj) obj, owner string
 			"rumor": ask(dC, 1003, 5000, []string{"want", "11z00"}, []string{"priority", "9"})}),
 		step("time passes to C's expiration: nothing more", obj{"kind": "tick", "now": 5000}),
 	}})
-	// SNP-07: an NSP's answers to submissions, on the vectors' template and note.
-	tpl, rec := snp07Vectors()
-	var hard map[string]any
-	if err := json.Unmarshal(tpl, &hard); err != nil {
-		panic(err)
-	}
-	hard["id"], hard["bits"] = "hard", 0x1d00ffff
-	var huge map[string]any
-	if err := json.Unmarshal(tpl, &huge); err != nil {
-		panic(err)
-	}
-	huge["id"], huge["bits"] = "huge", 0x2200ffff // a target above 256 bits: no hash clears it
-	zAt := 4 + 1 + 2 + len("sha256d-aux") + 32    // the record's z byte
-	otherZ := append([]byte(nil), rec...)
-	otherZ[zAt]++
-	sub := func(name, id string, r []byte, served ...string) obj {
-		if served == nil {
-			served = []string{}
-		}
-		return obj{"case": name, "template_id": id, "record": hex.EncodeToString(r), "served": served}
-	}
-	add("submissions: bits, repeats and broken records", "submissions", obj{
-		"templates": obj{"t1": tpl, "hard": hard, "huge": huge},
-		"submissions": []obj{
-			sub("the block on a template of harder bits", "hard", rec, "t1", "hard"),
-			sub("the block on a template whose bits overflow", "huge", rec, "huge"),
-			sub("its Z-bit raised: the commitment no longer matches", "t1", otherZ, "t1", "hard"),
-			sub("truncated", "t1", rec[:len(rec)-1], "t1", "hard"),
-			sub("empty", "t1", nil, "t1", "hard"),
-			sub("the block on t1", "t1", rec, "t1", "hard"),
-			sub("again, nothing served", "t9", rec),
-			sub("again on the harder template", "hard", rec, "hard"),
-		},
-	})
 }

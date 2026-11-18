@@ -1,0 +1,348 @@
+package snp07test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"time"
+
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp07"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"google.golang.org/protobuf/proto"
+)
+
+// NSP keys of the fixture: the announcer, a receipt key it lists, and keys it does not.
+var (
+	Announcer   = Key("snp07test announcer")
+	ReceiptKey  = Key("snp07test receipt key")
+	OtherKey    = Key("snp07test unlisted key")
+	OtherAnnoun = Key("snp07test other announcer")
+	Operator    = Key("snp07test operator")
+)
+
+// remine rebuilds a submission's header over its coinbase and branch with version, time and prev, so it clears the
+// parent's bits again.
+func remine(t *snp07.Template, m *snp07v1.BlockSubmission, version int32, time uint32, prev [32]byte) {
+	br := snp02.Branch{}
+	for _, h := range m.CoinbaseBranch {
+		br = append(br, h...)
+	}
+	root := br.Root(merkleOf(m.Coinbase), 0)
+	h := mineHeader(version, prev, root, time, t.Bits, true)
+	m.Header = bytes.Clone(h[:])
+}
+
+func genBlocks(b *builder) {
+	fx := New(Default)
+	t := fx.Template
+	blk := fx.Mine()
+	tj := TemplateToJSON(t)
+	sub := func(f func(m *snp07v1.BlockSubmission)) string {
+		m := proto.Clone(blk.Submission).(*snp07v1.BlockSubmission)
+		if f != nil {
+			f(m)
+		}
+		return wire(m)
+	}
+	add := func(name string, s string, w map[string]any) {
+		b.add("block_checks", name, BlockCheckInput{Template: tj, Submission: s}, w)
+	}
+	both := []any{
+		map[string]any{"chain": string(Parent), "reason": nil},
+		map[string]any{"chain": string(Aux), "reason": nil},
+	}
+	_ = both
+	add("honest: the parent and the aux chain, both to submit", sub(nil), map[string]any{"code": nil})
+	add("larger than 64 KiB: refused before parsing, never signed", sub(func(m *snp07v1.BlockSubmission) {
+		m.Aux[0].Coinbase = make([]byte, 70_000)
+	}), map[string]any{"code": "block-malformed", "signable": false})
+	add("a token the template was not issued with: template-unknown", sub(func(m *snp07v1.BlockSubmission) { m.Token = []byte("forged") }),
+		map[string]any{"code": "template-unknown", "signable": false})
+	add("another template id: template-unknown", sub(func(m *snp07v1.BlockSubmission) { m.TemplateId = []byte("tpl-9999") }),
+		map[string]any{"code": "template-unknown"})
+	add("a header of 79 bytes: block-malformed before the proof of work, never signed", sub(func(m *snp07v1.BlockSubmission) { m.Header = m.Header[:79] }),
+		map[string]any{"code": "block-malformed", "signable": false})
+	add("a header that clears no target: target-not-met, never signed", sub(func(m *snp07v1.BlockSubmission) {
+		var h snp02.Header
+		copy(h[:], m.Header)
+		w := mineHeader(h.Version(), h.PrevBlock(), h.MerkleRoot(), h.Time(), t.Bits, false)
+		m.Header = w[:]
+	}), map[string]any{"code": "target-not-met", "signable": false})
+	add("header bits other than the template's: target-not-met", sub(func(m *snp07v1.BlockSubmission) {
+		var h snp02.Header
+		copy(h[:], m.Header)
+		w := mineHeader(h.Version(), h.PrevBlock(), h.MerkleRoot(), h.Time(), 0x207ffffe, true)
+		m.Header = w[:]
+	}), map[string]any{"code": "target-not-met"})
+	add("version outside version_mask: block-malformed, signable", sub(func(m *snp07v1.BlockSubmission) {
+		remine(t, m, t.Version|0x40000000, t.Time, t.PrevBlock)
+	}), map[string]any{"code": "block-malformed", "signable": true})
+	add("version rolled within version_mask: accepted", sub(func(m *snp07v1.BlockSubmission) {
+		remine(t, m, t.Version^int32(t.VersionMask&-t.VersionMask), t.Time, t.PrevBlock)
+	}), map[string]any{"code": nil})
+	add("time 601 s past the template's: block-malformed", sub(func(m *snp07v1.BlockSubmission) {
+		remine(t, m, t.Version, t.Time+601, t.PrevBlock)
+	}), map[string]any{"code": "block-malformed", "signable": true})
+	add("time 600 s past the template's: accepted", sub(func(m *snp07v1.BlockSubmission) {
+		remine(t, m, t.Version, t.Time+600, t.PrevBlock)
+	}), map[string]any{"code": nil})
+	add("prev_block other than the template's: block-malformed", sub(func(m *snp07v1.BlockSubmission) {
+		remine(t, m, t.Version, t.Time, [32]byte{0xee})
+	}), map[string]any{"code": "block-malformed", "signable": true})
+	add("the coinbase does not reach the header's merkle root: block-malformed", sub(func(m *snp07v1.BlockSubmission) {
+		m.Coinbase = append(bytes.Clone(m.Coinbase[:len(m.Coinbase)-1]), 1)
+	}), map[string]any{"code": "block-malformed", "signable": true})
+	add("fee output stripped by the client, re-mined: coinbase-mismatch", sub(func(m *snp07v1.BlockSubmission) {
+		_, _, tail := ParentParts(120, Outputs(Default.ParentValue, 0, PayoutParent, nil, false))
+		cut := len(t.CoinbaseTail)
+		m.Coinbase = append(bytes.Clone(m.Coinbase[:len(m.Coinbase)-cut]), tail...)
+		remine(t, m, t.Version, t.Time, t.PrevBlock)
+	}), map[string]any{"code": "coinbase-mismatch", "signable": true})
+	add("another transaction set (another branch), re-mined: coinbase-mismatch", sub(func(m *snp07v1.BlockSubmission) {
+		m.CoinbaseBranch = [][]byte{bytes.Repeat([]byte{0xc1}, 32)}
+		remine(t, m, t.Version, t.Time, t.PrevBlock)
+	}), map[string]any{"code": "coinbase-mismatch", "signable": true})
+	add("another extra-nonce, re-mined: accepted", sub(func(m *snp07v1.BlockSubmission) {
+		at := len(t.CoinbaseHead) + snp02.CommitmentSize + len(t.CoinbaseMiddle)
+		m.Coinbase = bytes.Clone(m.Coinbase)
+		m.Coinbase[at] ^= 0xff
+		remine(t, m, t.Version, t.Time, t.PrevBlock)
+	}), map[string]any{"code": nil})
+	add("another identity's job on the same template (another aux root): accepted", func() string {
+		rec := Record()
+		rec.Binding = bytes.Repeat([]byte{0xee}, 32)
+		j, _ := snp07.NewJob(t, rec)
+		cb, _ := j.Coinbase(make([]byte, 8))
+		h := mineHeader(t.Version, t.PrevBlock, j.MerkleRoot(cb), t.Time, t.Bits, true)
+		return wire(j.Submission(Group, cb, h))
+	}(), map[string]any{"code": nil})
+	add("an aux header not the template's: that chain alone aux-root-mismatch", sub(func(m *snp07v1.BlockSubmission) {
+		m.Aux[0].Header = bytes.Clone(m.Aux[0].Header)
+		m.Aux[0].Header[79] ^= 1
+	}), map[string]any{"code": nil, "chains": []any{
+		map[string]any{"chain": string(Parent), "block": hx(blkHash(blk.Header)), "height": 120, "reason": nil},
+		map[string]any{"chain": string(Aux), "block": hx(auxHash(t)), "height": 300, "reason": "aux-root-mismatch"}}})
+	add("zchain_leaf not the one committed: the aux chain aux-root-mismatch", sub(func(m *snp07v1.BlockSubmission) {
+		m.ZchainLeaf = make([]byte, 32)
+	}), map[string]any{"code": nil})
+	add("the aux commit missing: aux-root-mismatch", sub(func(m *snp07v1.BlockSubmission) { m.Aux = nil }), map[string]any{"code": nil})
+	add("the aux commit twice: aux-root-mismatch", sub(func(m *snp07v1.BlockSubmission) { m.Aux = append(m.Aux, m.Aux[0]) }), map[string]any{"code": nil})
+	add("an aux coinbase not the template's: aux-root-mismatch", sub(func(m *snp07v1.BlockSubmission) {
+		m.Aux[0].Coinbase = append(bytes.Clone(m.Aux[0].Coinbase), 0)
+	}), map[string]any{"code": nil})
+}
+
+func blkHash(h snp02.Header) []byte {
+	var id [32]byte
+	sha256d(&id, h[:])
+	return id[:]
+}
+
+func auxHash(t *snp07.Template) []byte { return blkHash(t.Aux[0].Header) }
+
+// HonestReceipt is the receipt an honest NSP signs for the fixture's block.
+func HonestReceipt(blk *Block, fx *Fixture) *snp07v1.SubmitReceipt {
+	bc, _ := snp07.CheckBlock(fx.Template, fx.Registry, Algorithm, blk.Submission)
+	rk, an, cl := XOnly(ReceiptKey), XOnly(Announcer), XOnly(Client)
+	td := sha256.Sum256(fx.Template.Token)
+	body := &snp07v1.ReceiptBody{InstanceId: "nsp1-a", ReceiptPubkey: rk[:], Announcer: an[:], Group: Group,
+		Submitter: cl[:], TemplateId: fx.Template.ID, TokenDigest: td[:], ReceivedAt: 1_800_000_000_500, JournalSeq: 42}
+	for _, c := range bc.Chains {
+		body.Chains = append(body.Chains, &snp07v1.ChainResult{Chain: string(c.Chain), Block: bytes.Clone(c.Block[:]),
+			Height: c.Height, State: snp07v1.State_STATE_ACCEPTED, Delivered: true})
+	}
+	r, err := snp07.SignReceipt(body, ReceiptKey)
+	if err != nil {
+		panic(err)
+	}
+	return r
+}
+
+// AnnouncedKeys are the receipt keys the fixture's announcer published: ReceiptKey in a version created at
+// 1_799_999_000.
+func AnnouncedKeys() []KeyJSON {
+	an, rk := XOnly(Announcer), XOnly(ReceiptKey)
+	return []KeyJSON{{Announcer: hx(an[:]), CreatedAt: 1_799_999_000, ReceiptPubkey: hx(rk[:])}}
+}
+
+func genReceipts(b *builder) {
+	fx := New(Default)
+	blk := fx.Mine()
+	honest := HonestReceipt(blk, fx)
+	keys := AnnouncedKeys()
+	cl := XOnly(Client)
+	submitted := SubmittedJSON{Submitter: hx(cl[:]), TemplateID: hx(fx.Template.ID), Token: hx(fx.Template.Token)}
+	for _, c := range honest.Body.Chains {
+		submitted.Blocks = append(submitted.Blocks, struct {
+			Chain string `json:"chain"`
+			Block string `json:"block"`
+		}{c.Chain, hx(c.Block)})
+	}
+	add := func(name string, r *snp07v1.SubmitReceipt, k []KeyJSON, s SubmittedJSON, valid, names string) {
+		w := map[string]any{"valid": nil, "names": nil}
+		if valid != "" {
+			w["valid"] = valid
+		}
+		if names != "" {
+			w["names"] = names
+		}
+		b.add("receipts", name, ReceiptInput{Receipt: ReceiptToJSON(r), Keys: k, Submitted: s}, w)
+	}
+	add("valid, naming the submission", honest, keys, submitted, "", "")
+	alter := func(name string, f func(b *snp07v1.ReceiptBody)) {
+		r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+		f(r.Body)
+		valid := "receipt-sig"
+		add(name+": the signature no longer verifies", r, keys, submitted, valid, "")
+	}
+	alter("instance_id altered", func(b *snp07v1.ReceiptBody) { b.InstanceId = "nsp1-b" })
+	alter("group altered", func(b *snp07v1.ReceiptBody) { b.Group = "other" })
+	alter("received_at altered by 1 ms", func(b *snp07v1.ReceiptBody) { b.ReceivedAt++ })
+	alter("journal_seq altered", func(b *snp07v1.ReceiptBody) { b.JournalSeq++ })
+	alter("a chain's state altered (pending → accepted claim forged)", func(b *snp07v1.ReceiptBody) { b.Chains[0].State = snp07v1.State_STATE_PENDING })
+	alter("a chain's delivered flag altered", func(b *snp07v1.ReceiptBody) { b.Chains[1].Delivered = false })
+	alter("a chain's height altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].Height++ })
+	alter("a chain's reason altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].Reason = "x" })
+	sigAlter := func(name string, f func(b *snp07v1.ReceiptBody), names string) {
+		r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+		f(r.Body)
+		add(name, r, keys, submitted, "receipt-sig", names)
+	}
+	sigAlter("submitter altered: invalid, and names another submission", func(b *snp07v1.ReceiptBody) { b.Submitter = bytes.Repeat([]byte{1}, 32) }, "receipt-other")
+	sigAlter("template_id altered", func(b *snp07v1.ReceiptBody) { b.TemplateId = []byte("tpl-0002") }, "receipt-other")
+	sigAlter("token_digest altered", func(b *snp07v1.ReceiptBody) { b.TokenDigest = make([]byte, 32) }, "receipt-other")
+	sigAlter("a block hash altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].Block = make([]byte, 32) }, "receipt-other")
+	sigAlter("announcer altered (to another announcer)", func(b *snp07v1.ReceiptBody) { a := XOnly(OtherAnnoun); b.Announcer = a[:] }, "")
+	sigAlter("receipt_pubkey altered", func(b *snp07v1.ReceiptBody) { a := XOnly(OtherKey); b.ReceiptPubkey = a[:] }, "")
+	r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+	r.Body.Chains[0], r.Body.Chains[1] = r.Body.Chains[1], r.Body.Chains[0]
+	add("chains in another order: the canonical encoding sorts them, still valid", r, keys, submitted, "", "")
+	forged := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+	forged.Sig = bytes.Repeat([]byte{0x42}, 64)
+	add("a forged signature", forged, keys, submitted, "receipt-sig", "")
+	short := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+	short.Sig = short.Sig[:63]
+	add("a signature of 63 bytes", short, keys, submitted, "receipt-sig", "")
+	dup := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+	dup.Body.Chains = append(dup.Body.Chains, dup.Body.Chains[0])
+	add("a chain listed twice: no canonical encoding", dup, keys, submitted, "receipt-shape", "receipt-other")
+	long := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+	long.Body.InstanceId = string(bytes.Repeat([]byte{'a'}, 65))
+	add("an instance_id of 65 bytes: no canonical encoding", long, keys, submitted, "receipt-shape", "")
+
+	// Key validity.
+	signed := func(k func(*snp07v1.ReceiptBody)) *snp07v1.SubmitReceipt {
+		body := proto.Clone(honest.Body).(*snp07v1.ReceiptBody)
+		k(body)
+		key := ReceiptKey
+		if bytes.Equal(body.ReceiptPubkey, func() []byte { x := XOnly(OtherKey); return x[:] }()) {
+			key = OtherKey
+		}
+		r, err := snp07.SignReceipt(body, key)
+		if err != nil {
+			panic(err)
+		}
+		return r
+	}
+	unlisted := signed(func(b *snp07v1.ReceiptBody) { x := XOnly(OtherKey); b.ReceiptPubkey = x[:] })
+	add("signed by a key no version lists", unlisted, keys, submitted, "receipt-key", "")
+	an, rk := XOnly(Announcer), XOnly(ReceiptKey)
+	later := []KeyJSON{{Announcer: hx(an[:]), CreatedAt: 1_800_000_001, ReceiptPubkey: hx(rk[:])}}
+	add("the key listed only by a version created 1 ms after received_at… (created_at × 1000 > received_at)", honest, later, submitted, "receipt-key", "")
+	at := []KeyJSON{{Announcer: hx(an[:]), CreatedAt: 1_800_000_000, ReceiptPubkey: hx(rk[:])}}
+	add("the key listed by a version created at received_at's second (created_at × 1000 ≤ received_at)", honest, at, submitted, "", "")
+	oa := XOnly(OtherAnnoun)
+	byOther := []KeyJSON{{Announcer: hx(oa[:]), CreatedAt: 1_799_999_000, ReceiptPubkey: hx(rk[:])}}
+	add("the key listed by another announcer only", honest, byOther, submitted, "receipt-key", "")
+
+	// A refusal receipt.
+	ref := signed(func(b *snp07v1.ReceiptBody) {
+		for _, c := range b.Chains {
+			c.State, c.Reason, c.Delivered = snp07v1.State_STATE_REJECTED, snp07.CodeCoinbaseMismatch, false
+		}
+	})
+	add("a refusal receipt (coinbase-mismatch): valid", ref, keys, submitted, "", "")
+
+	// A valid receipt for another submission.
+	other := submitted
+	other.Submitter = hx(bytes.Repeat([]byte{7}, 32))
+	add("a valid receipt replayed for another key's submission: counts as missing", honest, keys, other, "", "receipt-other")
+	ot := submitted
+	ot.Token = hx([]byte("other token"))
+	add("a valid receipt for another token: counts as missing", honest, keys, ot, "", "receipt-other")
+	ob := submitted
+	ob.Blocks = ob.Blocks[:1]
+	add("a valid receipt listing a chain the submission did not clear: counts as missing", honest, keys, ob, "", "receipt-other")
+	omit := signed(func(b *snp07v1.ReceiptBody) { b.Chains = b.Chains[:1] })
+	add("a valid receipt omitting a cleared chain: counts as missing", omit, keys, submitted, "", "receipt-other")
+
+	genReports(b, fx, blk, honest, keys)
+}
+
+func reportEvent(r *snp07v1.SubmitReceipt, parent []byte, aux []*snp07v1.ChainHeader, claim string, f func(*nip01.Event)) json.RawMessage {
+	ev, err := snp07.NewBlockReport(r, &snp07v1.ChainHeader{Chain: string(Parent), Header: parent}, aux, claim, time.Unix(1_800_100_000, 0))
+	if err != nil {
+		ev = &nip01.Event{Kind: snp07.KindBlockReport, CreatedAt: 1_800_100_000, Tags: [][]string{{"claim", claim}}}
+	}
+	if f != nil {
+		f(ev)
+	}
+	if err := ev.Sign(Hex(Miner)); err != nil {
+		panic(err)
+	}
+	raw, _ := json.Marshal(ev)
+	return raw
+}
+
+func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitReceipt, keys []KeyJSON) {
+	auxH := []*snp07v1.ChainHeader{{Chain: string(Aux), Header: bytes.Clone(fx.Template.Aux[0].Header[:])}}
+	add := func(name string, ev json.RawMessage, k []KeyJSON, claim string) {
+		w := map[string]any{"valid": claim != "", "claim": nil}
+		if claim != "" {
+			w["claim"] = claim
+		}
+		b.add("reports", name, ReportInput{Event: ev, Keys: k}, w)
+	}
+	add("withheld: valid", reportEvent(honest, blk.Header[:], auxH, snp07.ClaimWithheld, nil), keys, snp07.ClaimWithheld)
+	add("late: valid", reportEvent(honest, blk.Header[:], auxH, snp07.ClaimLate, nil), keys, snp07.ClaimLate)
+	add("a claim other than withheld or late", reportEvent(honest, blk.Header[:], auxH, "lost", nil), keys, "")
+	add("two claims", reportEvent(honest, blk.Header[:], auxH, snp07.ClaimLate, func(e *nip01.Event) {
+		e.Tags = append(e.Tags, []string{"claim", "withheld"})
+	}), keys, "")
+	add("an x tag missing", reportEvent(honest, blk.Header[:], auxH, snp07.ClaimLate, func(e *nip01.Event) {
+		var t [][]string
+		for _, x := range e.Tags {
+			if x[0] != "x" || x[1] != string(Aux) {
+				t = append(t, x)
+			}
+		}
+		e.Tags = t
+	}), keys, "")
+	add("p not the receipt's announcer", reportEvent(honest, blk.Header[:], auxH, snp07.ClaimLate, func(e *nip01.Event) {
+		o := XOnly(OtherAnnoun)
+		e.Tags[0][1] = hx(o[:])
+	}), keys, "")
+	add("the receipt not valid (its key unlisted)", reportEvent(honest, blk.Header[:], auxH, snp07.ClaimLate, nil), nil, "")
+	bad := blk.Header
+	bad[76] ^= 1
+	add("a parent header that does not hash to the receipt's block", reportEvent(honest, bad[:], auxH, snp07.ClaimLate, nil), keys, "")
+	add("the aux header missing", reportEvent(honest, blk.Header[:], nil, snp07.ClaimLate, nil), keys, "")
+	ev := reportEvent(honest, blk.Header[:], auxH, snp07.ClaimLate, nil)
+	var e nip01.Event
+	_ = json.Unmarshal(ev, &e)
+	e.Content = e.Content[:len(e.Content)-2] + " }"
+	tampered, _ := json.Marshal(&e)
+	add("content altered after signing (event id no longer matches)", tampered, keys, "")
+
+	// A receipt the NSP signed claiming a chain whose bits the parent proof of work does not meet.
+	hard := proto.Clone(honest.Body).(*snp07v1.ReceiptBody)
+	h := fx.Template.Aux[0].Header
+	hardHdr := snp02.NewHeader(h.Version(), h.PrevBlock(), h.MerkleRoot(), h.Time(), 0x1d00ffff, h.Nonce())
+	hardID := blkHash(hardHdr)
+	hard.Chains[1].Block = hardID
+	r, _ := snp07.SignReceipt(hard, ReceiptKey)
+	add("an aux header whose bits the parent proof of work does not meet", reportEvent(r, blk.Header[:],
+		[]*snp07v1.ChainHeader{{Chain: string(Aux), Header: hardHdr[:]}}, snp07.ClaimWithheld, nil), keys, "")
+}
