@@ -319,7 +319,7 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 | `options` | `password`, `known` | `error` (`bad-option` or `null`), `options` — `[key, value, critical]` of the known keys, in order |
 | `canonical` | `event` | `serialization` (the canonical zap-request JSON), `description_hash`; both `null` when it has none |
 | `zap_request` | `event` | `valid`, `error` — as a payee counts it |
-| `check_invoice` | `zap_request`, `server` (`min_sendable`, `max_sendable`, `allows_nostr`, `nostr_pubkey`), `invoice` (`amount` or `null`, `description_hash`, `network`), `network` | `pay`, `error` |
+| `check_invoice` | `zap_request`, `server` (`min_sendable`, `max_sendable`, `allows_nostr`, `nostr_pubkey`), `invoice` (`amount` or `null`, `description_hash`, `network`), `network` | `pay`, `error` — `server` and `invoice` are harness inputs (what the LNURL server and the decoded invoice said): their numbers are canonical decimals and `description_hash` 64 lowercase hex, else every CLI fails the file (P3 R1 PAR-06) |
 | `part` | `offer`, `receipt` | `malformed` |
 | `audit_period` | `offer`, `parts`, `found` (`record`, `created_at`, `minted`) | `findings` — per part, in part order, the finding kinds sorted (`["consistent"]` when none) |
 | `equivocation` | `offer`, `pair` | `equivocates` |

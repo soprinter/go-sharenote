@@ -157,6 +157,15 @@ func p3File(b []byte) (obj, error) {
 	return obj{"cases": out}, nil
 }
 
+// harnessDecimal reads a harness input number: a canonical decimal (digits, no sign, no leading zero).
+func harnessDecimal(name, s string) (*big.Int, error) {
+	if !evt.IsDecimal(s) {
+		return nil, fmt.Errorf("%s: not a canonical decimal: %q", name, s)
+	}
+	v, _ := new(big.Int).SetString(s, 10)
+	return v, nil
+}
+
 func bigOf(s string) (*big.Int, error) {
 	if s == "" {
 		return new(big.Int), nil
@@ -393,17 +402,27 @@ func p3Outcome(c *p3Case) (obj, error) {
 		_, err := snp05.ParseZapRequest(c.Event)
 		return obj{"valid": err == nil, "error": zapReason(err)}, nil
 	case "check_invoice":
-		mn, _ := bigOf(c.Server.MinSendable)
-		mx, _ := bigOf(c.Server.MaxSendable)
+		// The LNURL-pay server and the invoice are harness inputs, not SDK inputs: their numbers must be canonical
+		// decimals and the description hash 64 lowercase hex, else the harness fails (as in every SDK's CLI).
+		mn, err := harnessDecimal("min_sendable", c.Server.MinSendable)
+		if err != nil {
+			return nil, err
+		}
+		mx, err := harnessDecimal("max_sendable", c.Server.MaxSendable)
+		if err != nil {
+			return nil, err
+		}
 		srv := &snp05.LNURLPay{MinSendable: mn, MaxSendable: mx, AllowsNostr: c.Server.AllowsNostr, NostrPubkey: c.Server.NostrPubkey}
 		inv := &snp05.Invoice{Network: c.Invoice.Network}
 		if c.Invoice.Amount != nil {
-			inv.AmountMsat, _ = bigOf(*c.Invoice.Amount)
+			if inv.AmountMsat, err = harnessDecimal("invoice amount", *c.Invoice.Amount); err != nil {
+				return nil, err
+			}
 		}
-		h, err := hex.DecodeString(c.Invoice.DescriptionHash)
-		if err != nil || len(h) != 32 {
-			return nil, errors.New("description hash")
+		if !evt.IsHex64(c.Invoice.DescriptionHash) {
+			return nil, errors.New("description_hash: not 64 lowercase hex")
 		}
+		h, _ := hex.DecodeString(c.Invoice.DescriptionHash)
 		copy(inv.DescriptionHash[:], h)
 		err = snp05.CheckInvoice(c.ZapRequest, srv, inv, c.Network)
 		return obj{"pay": err == nil, "error": zapReason(err)}, nil
