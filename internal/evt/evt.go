@@ -74,8 +74,8 @@ func CheckShape(ev *nip01.Event) error {
 }
 
 // CheckSigned verifies that ev is an event SNP-01 reads (CheckShape), its created_at is at most MaxCreatedAt, its id
-// is its NIP-01 hash and sig is a valid BIP-340 signature of it by pubkey, written as 64 lowercase hex digits. A
-// nonce tag is not taken for NIP-13 proof of work. The object is checked as it stands: an event from a relay or any
+// is its NIP-01 hash (64 lowercase hex), pubkey is 64 and sig 128 lowercase hex digits, and sig is a valid BIP-340
+// signature of the id by pubkey (P3F10-3: the case of sig is checked here, not left to the hex decoder). A nonce tag is not taken for NIP-13 proof of work. The object is checked as it stands: an event from a relay or any
 // other wire is first read from its text with Read (snp01.ReadEvent), so a text another SDK reads differently never
 // reaches it.
 func CheckSigned(ev *nip01.Event) error {
@@ -88,7 +88,7 @@ func CheckSigned(ev *nip01.Event) error {
 	if !CheckID(ev) {
 		return ErrID
 	}
-	if !IsHex64(ev.PubKey) || ev.Verify(nip01.WithoutPowCheck()) != nil {
+	if !IsHex64(ev.PubKey) || !IsHex128(ev.Sig) || ev.Verify(nip01.WithoutPowCheck()) != nil {
 		return ErrSig
 	}
 	return nil
@@ -159,6 +159,9 @@ func Value(ev *nip01.Event, name string) (string, bool) {
 
 // IsHex64 reports whether s is exactly 64 lowercase hex characters (an event id, a pubkey, a hash).
 func IsHex64(s string) bool { return len(s) == 64 && IsLowerHex(s) }
+
+// IsHex128 reports whether s is exactly 128 lowercase hex characters (an event sig).
+func IsHex128(s string) bool { return len(s) == 128 && IsLowerHex(s) }
 
 // ParseHex32 decodes s, exactly 64 lowercase hex characters, into 32 bytes; ok is false for any other s.
 func ParseHex32(s string) (b [32]byte, ok bool) {

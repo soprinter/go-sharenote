@@ -135,15 +135,18 @@ func disjoint(spans []Span) *settled {
 	}
 	for offer, xs := range byOffer {
 		slices.SortFunc(xs, func(a, b Span) int { return cmp.Compare(a.From, b.From) })
-		var out []Span
+		set := &spanSet{}
+		var last *Span
 		for _, x := range xs {
-			if n := len(out); n > 0 && x.From <= out[n-1].To+1 {
-				out[n-1].To = max(out[n-1].To, x.To)
+			if last != nil && x.From <= last.To+1 {
+				last.To = max(last.To, x.To)
 				continue
 			}
-			out = append(out, x)
+			set.insert(x)
+			blk := set.blocks[len(set.blocks)-1]
+			last = &blk[len(blk)-1]
 		}
-		s.spans[offer] = out
+		s.spans[offer] = set
 	}
 	return s
 }
@@ -158,7 +161,8 @@ func disjoint(spans []Span) *settled {
 //   - those the settled payments' good tags settle, judged as JudgePayouts judges them but in the wallet's settlement
 //     order (Sent.SettledAt, then the payment hash);
 //   - those named by a tag of a settled payment refused already-paid: that msat reached the payee, so the period is
-//     not paid again (a range refused already-paid keeps all of its periods out); a tag refused for an order-free
+//     not paid again (a range refused already-paid keeps its periods out when its msat is what they owe; a short or
+//     over one names nothing paid, and its periods are owed again: P3F9P-8); a tag refused for an order-free
 //     reason (unknown, not-final, range-end, amount) or a zap refused whole names nothing paid, and its periods are
 //     owed again in full;
 //   - every period a pending payment's zap request names (in flight, or not reconciled after a crash), so a retry never

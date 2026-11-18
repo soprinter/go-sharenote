@@ -216,6 +216,36 @@
    "kind": "zap_request"
   },
   {
+   "case": "zap request: its sig in upper case (P3F10-3: still a valid BIP-340 signature, not SNP-01's form)",
+   "event": {
+    "id": "d3ba703d9c94d537c29e219e64b5d2a4ff4e1b453fc70e8a3015aadd0772c963",
+    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "created_at": 1700000000,
+    "kind": 9734,
+    "tags": [
+     [
+      "p",
+      "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5"
+     ],
+     [
+      "amount",
+      "21000"
+     ],
+     [
+      "relays",
+      "wss://relay.example.com"
+     ]
+    ],
+    "content": "",
+    "sig": "53AB716F42AC3406B02AD87F3CFD153F9573011897F2EF118583A7F9A8ADF518F04A54A35B760E349D5B23D8D16B5068924BC2AFE96CDAA879D98CA66B54C51F"
+   },
+   "expect": {
+    "error": "not a validly signed kind:9734",
+    "valid": false
+   },
+   "kind": "zap_request"
+  },
+  {
    "case": "zap request: two amount tags",
    "event": {
     "id": "75a6aa13969909969e2f6480e6877f75eb974b42f2e7d34c8031db3fe17ca953",
@@ -3699,6 +3729,66 @@
     "payment_hash": null
    },
    "kind": "bolt11"
+  },
+  {
+   "case": "zap receipt: the server's receipt with its sig in upper case (P3F10-3)",
+   "expect": {
+    "error": "receipt-invalid",
+    "paid": null
+   },
+   "kind": "zap_receipt",
+   "receipt": {
+    "id": "ccc541db0670d55a6c0c5a57ced89de399291c1452fd52035db6205513019db5",
+    "pubkey": "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+    "created_at": 1700000005,
+    "kind": 9735,
+    "tags": [
+     [
+      "p",
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
+     ],
+     [
+      "bolt11",
+      "lnbc1n1pj48ugqsp503denspwsrexd3xz85yezqh26w5aa3agpn7f0v59eeder6dtj7vspp5jvmgj8lcaxl35knz83lnkq294a2x4jvcmc36puzapr3q5jcjz57qhp5wp2y263nkka6scx2ld9j4uge3ucqka5rm9putsgtsxq8yd8hh5fqz7kn36k49tfuaq0l2gf7lwxm70hryjrr7rrrn6kemlkfrpylmu2s8c8apd8udqlds6ul4c27c523yjeymwfxwsrg6z37hds8myzssgspz7njxu"
+     ],
+     [
+      "description",
+      "{\"id\":\"3292b16ca54b75246b7db2a3d3773cb5e76e2c2f7162ba111b6382d5b61df001\",\"pubkey\":\"a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc\",\"created_at\":1700000000,\"kind\":9734,\"tags\":[[\"p\",\"a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102\"],[\"amount\",\"100\"],[\"relays\",\"wss://relay.example.com\"],[\"payee\",\"a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102\"],[\"e\",\"0000000000000000000000000000000000000000000000000000000000000f00\"],[\"settles\",\"0000000000000000000000000000000000000000000000000000000000000001\",\"100\"]],\"content\":\"\",\"sig\":\"aca88c11dcc8a0a5e923114b589ccb3dee20544b82ee4f79dd78739579faf7306d9ffc05c463fc0a5828a6e7d80e9909c0be109dae59b76bd69f5df43b374c08\"}"
+     ]
+    ],
+    "content": "",
+    "sig": "1EC5960FF3307F088888DF4D008626A896C5B84294078A96E4C91631432287C8376FDF5B85C2EA7BC1AA03FC3A205CC74F582817E6AE9D94D989BFD12D7EDE11"
+   }
+  },
+  {
+   "case": "zap receipt: the zap request inside the description with its sig in upper case (P3F10-3)",
+   "expect": {
+    "error": "receipt-invalid",
+    "paid": null
+   },
+   "kind": "zap_receipt",
+   "receipt": {
+    "id": "39a285fbe5998e9b46bbe33e8135f5244b44ed6d98eee48d55de48a049451f2b",
+    "pubkey": "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+    "created_at": 1700000005,
+    "kind": 9735,
+    "tags": [
+     [
+      "p",
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
+     ],
+     [
+      "bolt11",
+      "lnbc1n1pj48ugqsp503denspwsrexd3xz85yezqh26w5aa3agpn7f0v59eeder6dtj7vspp5jvmgj8lcaxl35knz83lnkq294a2x4jvcmc36puzapr3q5jcjz57qhp5ffq3kzdpwj9d8u4mqvtj9zne62dvjah3lsas3gj5xn5jazzn25qqdmvde536ctfc8rz2gvxa6jwt9hp69tx9nk3hfj696j5uhugw2nkz8v4qu33u3tdd9vw0vzvalj22r6x4atka6sytrwmumkxw9q6dp4gqp2jadv"
+     ],
+     [
+      "description",
+      "{\"id\":\"3292b16ca54b75246b7db2a3d3773cb5e76e2c2f7162ba111b6382d5b61df001\",\"pubkey\":\"a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc\",\"created_at\":1700000000,\"kind\":9734,\"tags\":[[\"p\",\"a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102\"],[\"amount\",\"100\"],[\"relays\",\"wss://relay.example.com\"],[\"payee\",\"a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102\"],[\"e\",\"0000000000000000000000000000000000000000000000000000000000000f00\"],[\"settles\",\"0000000000000000000000000000000000000000000000000000000000000001\",\"100\"]],\"content\":\"\",\"sig\":\"ACA88C11DCC8A0A5E923114B589CCB3DEE20544B82EE4F79DD78739579FAF7306D9FFC05C463FC0A5828A6E7D80E9909C0BE109DAE59B76BD69F5DF43B374C08\"}"
+     ]
+    ],
+    "content": "",
+    "sig": "bdf02304e6ac4eb8215007af6cfc345fb48179aeb52bbf2c59a7cf5f71c99b1edc4df456a8bc514a52595561273d0058537c34f98b5896b567e9d7b073a374b0"
+   }
   },
   {
    "callback": "https://ln.example/lnurlp/alice/callback",
