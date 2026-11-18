@@ -15,8 +15,9 @@ func Dir() string {
 	return filepath.Join(filepath.Dir(file), "..", "..", "testdata", "vectors")
 }
 
-// P3Dir is the absolute path of testdata/vectors-p3: the vector files this SDK generates (internal/vectors/p3gen) for
-// rules the snps vector files do not hold yet. They are not copies of snps, so TestInSyncWithSNPs does not cover them.
+// P3Dir is the absolute path of testdata/vectors-p3: the vector files this SDK generates (internal/vectors/p3gen).
+// snps ships them under its own names (snp04.json for snp04-pricing.json, …); testdata/vectors holds those copies,
+// kept equal to these files by TestGeneratedCopies.
 func P3Dir() string { return filepath.Join(Dir(), "..", "vectors-p3") }
 
 // LegacyDir is the absolute path of internal/vectors/legacy: the snps vector files for SNP-04, SNP-05, SNP-06 and
