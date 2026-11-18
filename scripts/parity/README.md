@@ -211,13 +211,6 @@ no leading zero). Templates, terms, receipts, prepaid entries are in the JSON sh
   `price_header` its offer re-serialized and `error` its `data.error` (else both `null`). Numbers, `code` included,
   count only as JSON integers in digits, through the header's number rule as written.
 
-### `registry.json`
-
-The SDK's built-in chain registry, ignoring the input but for its name: `chains`, every record in registration order
-as protojson (proto field names, enums by name, 64-bit integers as strings) decoded to JSON — exactly the file's
-`chains`. Each SDK prints its own registry, so a field copied wrong in one of the three hand-kept registries shows
-as a diff (P3R1-EXT-05).
-
 ### `extra.json`
 
 `{"cases": [{"case", "kind", …inputs}]}`; the output is `{"cases": [{"case", "kind", …outcome}]}` in input order:

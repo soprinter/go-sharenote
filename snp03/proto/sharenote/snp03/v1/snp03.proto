@@ -8,8 +8,6 @@ syntax = "proto3";
 
 package sharenote.snp03.v1;
 
-option go_package = "github.com/soprinter/go-sharenote/v3/snp03/snp03v1";
-
 import "sharenote/types/v1/types.proto";
 
 message NspTerms {

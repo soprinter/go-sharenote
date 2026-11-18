@@ -1,7 +1,6 @@
 package types
 
 import (
-	"bytes"
 	"errors"
 	"slices"
 	"strings"
@@ -205,14 +204,17 @@ func TestNewRegistryRefuses(t *testing.T) {
 			d.ID, d.Genesis, d.Addresses.P2PKH = "dogecoin2", strings.Repeat("0", 64), 31
 			return []Chain{*c, d}
 		},
-		"header format":   func(c *Chain) []Chain { c.HeaderFormat = 0; return nil },
-		"header format 9": func(c *Chain) []Chain { c.HeaderFormat = 9; return nil },
-		"z-chain network unspecified": func(c *Chain) []Chain {
-			z, _ := Default().Lookup(ZChain)
-			z.Network = NetworkUnspecified
-			return []Chain{z}
+		"P2PKH twice on main": func(c *Chain) []Chain {
+			d := *c
+			d.ID, d.Genesis, d.AuxChainID = "dogecoin2", strings.Repeat("0", 64), 0x70
+			return []Chain{*c, d}
 		},
-		"any network on a chain": func(c *Chain) []Chain { c.Network = NetworkAny; return nil },
+		"hrp twice on main": func(c *Chain) []Chain {
+			l, _ := Default().Lookup(Litecoin)
+			d := *c
+			d.Addresses.SegwitHRP = "ltc"
+			return []Chain{l, d}
+		},
 	}
 	for name, mut := range cases {
 		c := good()
@@ -223,30 +225,6 @@ func TestNewRegistryRefuses(t *testing.T) {
 		if _, err := NewRegistry(set...); !errors.Is(err, ErrRegistry) {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-	// P3R1-EXT-06: chains may share address prefixes, main net included (Dingocoin uses Dogecoin's P2PKH 0x1E; two
-	// segwit chains one HRP): an address is always read for a named chain.
-	shared := good()
-	shared.ID, shared.Name, shared.Genesis, shared.AuxChainID = "dingocoin", "Dingocoin", strings.Repeat("0", 64), 0x70
-	l, _ := Default().Lookup(Litecoin)
-	l2 := l
-	l2.ID, l2.Name, l2.Genesis = "litecoin2", "Litecoin 2", strings.Repeat("1", 64)
-	r, err := NewRegistry(good(), shared, l, l2)
-	if err != nil {
-		t.Fatalf("shared prefixes on main: %v", err)
-	}
-	// The same address is the same script on both, and each chain reads it for itself.
-	dc, _ := r.Lookup(Dogecoin)
-	dg, _ := r.Lookup("dingocoin")
-	script := append(append([]byte{0x76, 0xa9, 0x14}, bytes.Repeat([]byte{7}, 20)...), 0x88, 0xac)
-	addr, err := dc.Address(script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s1, err1 := dc.ParseAddress(addr)
-	s2, err2 := dg.ParseAddress(addr)
-	if err1 != nil || err2 != nil || !bytes.Equal(s1, script) || !bytes.Equal(s2, script) {
-		t.Fatalf("shared prefix read differently: %x %v / %x %v", s1, err1, s2, err2)
 	}
 	// Regtest chains may share P2PKH versions; a test-net entry with its suffix is fine.
 	d := good()

@@ -14,8 +14,6 @@ syntax = "proto3";
 
 package sharenote.types.v1;
 
-option go_package = "github.com/soprinter/go-sharenote/v3/types/typesv1";
-
 // A chain is named everywhere by its ChainId: a registry-assigned stable string such as "flokicoin" or
 // "dogecoin", with a network suffix for test networks ("dogecoin-regtest"). Grammar: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$,
 // at most 32 bytes. Announced data names chains by ChainId only; the attributes below come from the registry.
@@ -23,7 +21,7 @@ option go_package = "github.com/soprinter/go-sharenote/v3/types/typesv1";
 // The unit of an Amount.
 enum Unit {
   UNIT_UNSPECIFIED = 0;
-  UNIT_CHAIN_SAT = 1;       // 10^-decimals coin of `chain` (decimals = 8, the only v1 value), the on-chain unit
+  UNIT_CHAIN_SAT = 1;       // 10^-8 coin of `chain`, the on-chain unit
   UNIT_CHAIN_MSAT = 2;      // 10^-11 coin of `chain` (1/1000 sat), for accounting and payout math
   UNIT_LIGHTNING_MSAT = 3;  // a Lightning millisatoshi; `chain` is empty
 }
@@ -46,25 +44,15 @@ enum MergeScheme {
 // The function that gives a block its id from its header.
 enum BlockHash {
   BLOCK_HASH_UNSPECIFIED = 0;
-  BLOCK_HASH_SHA256D = 1;  // SHA-256d of the header
-}
-
-// The layout of a chain's block header. Every "header" field of a Sharenote message (SNP-07 ChainEvent, AuxCommit,
-// BlockSubmission, HeaderAt, ChainHeader) is in its chain's format; another format arrives as a new value read only
-// by a reader that knows it, with new fields or a new Template.body case under a feature. A chain whose format a
-// reader does not know is a chain it does not know: a group with it as parent is unusable, as aux it is not offered.
-enum HeaderFormat {
-  HEADER_FORMAT_UNSPECIFIED = 0;
-  HEADER_FORMAT_BITCOIN80 = 1;  // the 80-byte Bitcoin header: version, prev, merkle root, time, bits, nonce
+  BLOCK_HASH_SHA256D = 1;  // SHA-256d of the 80-byte header
 }
 
 // The network a registry entry belongs to.
 enum Network {
-  NETWORK_UNSPECIFIED = 0;  // unknown: never guessed, never "any"
+  NETWORK_UNSPECIFIED = 0;  // every network (the z-chain)
   NETWORK_MAIN = 1;
   NETWORK_TEST = 2;
   NETWORK_REGTEST = 3;
-  NETWORK_ANY = 4;          // every network: the z-chain only
 }
 
 // What a chain can be in a merge-mined group.
@@ -80,12 +68,10 @@ message BlockRef {
   string hash = 2;  // 64 lowercase hex, display order
 }
 
-// The address formats a chain accepts as a payout: P2PKH always, P2WPKH where it has segwit. Prefixes may collide
-// across chains (Dogecoin and Dingocoin share 0x1E): an address is always read for a named chain.
+// The address formats a chain accepts as a payout: P2PKH always, P2WPKH where it has segwit.
 message AddressFormats {
   uint32 p2pkh_version = 1;   // base58check version byte of a P2PKH address
   string segwit_hrp = 2;      // bech32 human-readable part of a P2WPKH address; empty = no segwit
-  repeated uint32 p2sh_versions = 3;  // base58check versions of its P2SH addresses: recognised to be refused by name
 }
 
 // The subsidy rule over a range of heights, from `from_height` to the next era's.
@@ -125,9 +111,8 @@ message Chain {
   string parent_gate = 12;                // a build gate required to serve it as a parent ("" = none)
   repeated string required_capabilities = 13;  // driver capabilities a group with this chain needs
   AddressFormats addresses = 14;
-  uint32 decimals = 15;                   // 8, the only v1 value (sat = 10^-8 coin); a reader refuses a record with another
+  uint32 decimals = 15;                   // 8 on every chain: sat = 10^-8 coin
   uint32 target_interval_seconds = 16;
   BlockHash block_hash = 17;
   repeated SubsidyEra subsidy = 18;       // ascending from_height, the first from 0; empty for the z-chain
-  HeaderFormat header_format = 19;        // the layout of its headers; a reader refuses a record whose format it lacks
 }

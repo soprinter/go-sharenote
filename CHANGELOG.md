@@ -24,14 +24,6 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   junk (`"12 34"`, `"5000,x"`, a NUL…) on `ppm` / `min_hours` / `priority` / `weight` (P3R1-ATT-01), the price
   bound, one case per reason code; a fee-script auto-accept row that tested an invalid 23-byte script now uses a
   real P2WPKH.
-- **Breaking** `types` proto: `NETWORK_ANY = 4` is the z-chain's network and `NETWORK_UNSPECIFIED` is unknown, never
-  "any" (P3R1-EXT-11); `HeaderFormat` (`HEADER_FORMAT_BITCOIN80`) as `Chain.header_format = 19`, a record with
-  another format or `decimals` refused (P3R1-EXT-10); `AddressFormats.p2sh_versions = 3` (P3R1-EXT-15); `go_package`
-  on `types.proto` and `snp03.proto` (P3R1-EXT-14).
-- `types.NewRegistry` no longer refuses main-net chains sharing a P2PKH version or segwit HRP (P3R1-EXT-06).
-- `types.Registry.Records()` and the new cross-SDK vector `registry.json` (generated with
-  `-update-types-vectors`, a `registry` outcome in `cmd/sharenote-vectors`): every SDK's registry equals it
-  (P3R1-EXT-05).
 - **Breaking** `snp04.ParseUsername`: a refusal is a `*UsernameError{Why}` (errors.Is `ErrBadUsername`) with the
   stable why (`worker`, `length`, `forbidden-char`, `whitespace`, `key`, `nip05-domain`, `scheme`, `ln-address`,
   `nip05-local`, `rig-name`); a rig name is 1–64 of ASCII `A-Za-z0-9._-`; an identity that looks like a key
