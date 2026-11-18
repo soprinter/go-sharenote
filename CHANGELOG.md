@@ -10,6 +10,11 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Changed
 
+- `snp08` rig: an ask created after 2^53 − 1 is refused `created-at-range` (`ReasonCreatedAtRange`, also accepted by
+  `ParseStatus`), naming its rumor and owner — a first version is a final entry kept and persisted under its owner
+  until its expiration, a later version leaves the ask as it was (it was refused `invalid-tag` with `e = ""`, or
+  ignored, and kept in memory forever). `ParseAsk` sets `Owner`, `ID`, `CreatedAt` with `ErrCreatedAt`.
+  `snp08-asks.json` gains the case `created_at bound: …` (P3 R1 PAR-03).
 - **Breaking** `types` registry growth (P3 R1 EXT-05/06/10/11/14/15): `Network` gains `NETWORK_ANY` (the z-chain;
   `NETWORK_UNSPECIFIED` is unknown, refused), `Chain.header_format` (`HEADER_FORMAT_BITCOIN80`, the only v1 value;
   `Chain.HeaderFormat`, refused otherwise) and `AddressFormats.p2sh_versions` (in `Chain.Proto`). `NewRegistry` no

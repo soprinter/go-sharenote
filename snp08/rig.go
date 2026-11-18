@@ -139,8 +139,8 @@ type Decision struct {
 // §Expiration, without the queue: the author must be an owner; a rumor without a valid d (64 lowercase hex) or
 // expiration (ParseExpiration) is dropped, since no status could name it and nothing would bound keeping it; a rumor
 // received expired is dropped unless it
-// updates a held ask; a final ask answers with its final status again; an older or equal version is ignored; tags
-// must be valid; g resolves against the rig's algorithms; b, g and identity are fixed; expiration may be bounded
+// updates a held ask; a final ask answers with its final status again; an older or equal version is ignored; a
+// created_at above 2^53 − 1 is refused created-at-range (before any tag); tags must be valid; g resolves against the rig's algorithms; b, g and identity are fixed; expiration may be bounded
 // (over-limit); a new ask is refused queue-full when live already holds MaxQueue asks; a version received expired
 // cancels the ask (Cancel), and one whose want is at or below the progress made completes it (Complete). cur is the
 // held entry or nil. Apply is pure: it never modifies cur.
@@ -172,6 +172,9 @@ func Apply(cfg *Config, cur *Entry, rumor *nip01.Event, now int64, live int) Dec
 			dec.Next = &Entry{Owner: v.Owner, D: d, State: Refused, Reason: r, Version: v}
 		}
 		return dec
+	}
+	if errors.Is(perr, ErrCreatedAt) {
+		return refuse(ReasonCreatedAtRange)
 	}
 	if perr != nil {
 		return refuse(ReasonInvalidTag)
