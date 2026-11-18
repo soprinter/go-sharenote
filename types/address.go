@@ -30,8 +30,20 @@ const maxAddressLen = 90
 
 // ParseAddress returns the payout script of a P2PKH address of c, or of a P2WPKH address when c has segwit (N-6,
 // N-11). Anything else is refused with the reason: another chain's address, a P2SH, P2WSH or taproot address,
-// segwit on a chain without it, a bad checksum.
+// segwit on a chain without it, a bad checksum, a hash holding FA BE 6D 6D (ErrMarkerPayload: the script it gives is
+// one CheckPayoutScript refuses, so it is refused here, at configuration time, not when a template is built).
 func (c *Chain) ParseAddress(s string) ([]byte, error) {
+	script, err := c.parseAddress(s)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.CheckPayoutScript(script); err != nil {
+		return nil, err
+	}
+	return script, nil
+}
+
+func (c *Chain) parseAddress(s string) ([]byte, error) {
 	if len(s) == 0 || len(s) > maxAddressLen {
 		return nil, fmt.Errorf("%w: %d characters", ErrAddress, len(s))
 	}

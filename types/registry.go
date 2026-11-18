@@ -197,11 +197,11 @@ func Default() *Registry {
 var ErrRegistry = errors.New("types: invalid registry entry")
 
 // NewRegistry builds a registry from chains, refusing (ErrRegistry) an entry whose attributes are inconsistent: a bad
-// id, genesis or fork block; decimals other than 8 (B-12+); an unknown algorithm, role, merge scheme or block-hash
-// function; an aux role without an aux chain id or AuxPoW; an aux chain id outside its mask or equal to the
-// z-chain's; a subsidy schedule out of order. Across entries it refuses a repeated id, a repeated (genesis, fork
-// block), two chains of one network with one aux chain id, and on main net two chains sharing a P2PKH version or a
-// segwit prefix (a typed address names one chain).
+// id, genesis or fork block; an id whose network suffix (-regtest, -testnet) is not its network's; decimals other
+// than 8 (B-12+); an unknown algorithm, role, merge scheme or block-hash function; an aux role without an aux chain id
+// or AuxPoW; an aux chain id outside its mask or equal to the z-chain's; a subsidy schedule out of order. Across
+// entries it refuses a repeated id, a repeated (genesis, fork block), two chains of one network with one aux chain id,
+// and on main net two chains sharing a P2PKH version or a segwit prefix (a typed address names one chain).
 func NewRegistry(chains ...Chain) (*Registry, error) {
 	r := &Registry{chains: make(map[ChainID]Chain, len(chains))}
 	type genesisKey struct {
@@ -298,6 +298,12 @@ func validate(c *Chain) error {
 	}
 	switch c.Network {
 	case NetworkMain:
+		// A main-net id never wears a test network's suffix: "dogecoin-regtest" names a regtest chain to an operator.
+		for _, suffix := range []string{"-regtest", "-testnet"} {
+			if len(c.ID) > len(suffix) && string(c.ID[len(c.ID)-len(suffix):]) == suffix {
+				return bad("a main-net chain id does not end with %q", suffix)
+			}
+		}
 	case NetworkRegtest, NetworkTest:
 		suffix := map[Network]string{NetworkRegtest: "-regtest", NetworkTest: "-testnet"}[c.Network]
 		if len(c.ID) <= len(suffix) || string(c.ID[len(c.ID)-len(suffix):]) != suffix {

@@ -36,6 +36,24 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - `snp02.HeightFor(ids, maxHeight)`: the smallest separating height, from the ids alone (slots at height h differ
   exactly when the ids differ in their lowest h bits, whatever the merkle nonce).
 - `snp02.AuxTree.Replace(chainID, hash)` (a leaf replaced and its path rehashed, no allocation) and `Clone`.
+- Cross-SDK vectors `types/testdata/vectors/types.json` (chain-id grammar, payout addresses and scripts, amounts and
+  their arithmetic, group validation, errors by class) for sharenotejs and sharenotelib; regenerate with
+  `go test ./types -run TestTypesVectors -update-types-vectors`. Attack tests (cross-chain paste, script-hash
+  addresses, marker in a payout, amount overflow and mixing, chain-id homoglyphs, crafted mask aliasing and slot
+  collisions, aux height cap exhaustion, marker edges, Replace/Clone misuse, concurrent Proto) and fuzz targets
+  `FuzzCheckPayoutScript`, `FuzzCheckGroup`, `FuzzAliases`, `FuzzAmountArith`, `FuzzReplace`, `FuzzMarkerEdge`.
+
+### Fixed
+
+- `Chain.ParseAddress` refuses an address whose key hash holds `FA BE 6D 6D` (`ErrMarkerPayload`), as
+  `CheckPayoutScript` already did: such an address was accepted at configuration time and its script refused later.
+- `NewRegistry` refuses a main-net entry whose id ends in `-regtest` or `-testnet`.
+
+### Known limits
+
+- A bellscoin P2SH address (version 30) is byte for byte a dogecoin P2PKH address: dogecoin accepts it, paying the
+  key hash. Every regtest chain shares P2PKH version 0x6f, and bellscoin-regtest Bitcoin regtest's `bcrt` prefix, so
+  a regtest address is accepted by every regtest chain. No parser can tell these apart.
 
 ## [3.6.0] - unreleased, pending the nmilat release
 
