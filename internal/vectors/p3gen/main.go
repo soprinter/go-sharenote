@@ -340,16 +340,26 @@ func snp03File() *file {
 	ann("a duplicate group id within the version: neither usable", func(m jm) {
 		m["groups"] = append(m["groups"].([]any), grp(m, "other"))
 	}, []any{"scrypt-main"})
-	// P3F8-5 (P3R8-AUD-02): a version that lists one 32-byte receipt key at two urls, in any groups, has no usable
-	// group (receipt-key-shared, after no-endpoint).
+	// P3F8-5 (P3R8-AUD-02): a version that lists one 32-byte receipt key at two urls, in any groups that decode, or
+	// (P3R9-AUD-04) two keys at one url, has no usable group (receipt-key-shared, after no-endpoint). A malformed group
+	// lists no endpoint (P3F9-8, P3R9-PAR-02).
 	k1 := "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 	ann("one receipt_pubkey at two endpoints of a group: no group usable", func(m jm) { endpoint(m, 1)["receipt_pubkey"] = k1 }, []any{})
 	ann("one receipt_pubkey at endpoints of two groups: no group usable", func(m jm) {
 		grp(m, "other")["endpoints"].([]any)[0].(jm)["url"] = "https://nsp3.example.com"
 	}, []any{})
-	ann("one url with two receipt_pubkeys in two groups: the keys distinct, both usable", func(m jm) {
+	ann("one url with two receipt_pubkeys in two groups: no group usable", func(m jm) {
 		grp(m, "other")["endpoints"].([]any)[0].(jm)["receipt_pubkey"] = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM="
-	}, both)
+	}, []any{})
+	ann("a malformed group (label 5) listing a key at another url: that group skipped, the other usable", func(m jm) {
+		o := grp(m, "other")
+		o["label"] = 5
+		o["endpoints"].([]any)[0].(jm)["url"] = "https://nsp3.example.com"
+	}, []any{"scrypt-main"})
+	ann("a malformed group (an endpoint weight \"x\") listing a key at another url: that group skipped, the other usable", func(m jm) {
+		e := grp(m, "other")["endpoints"].([]any)[0].(jm)
+		e["url"], e["weight"] = "https://nsp3.example.com", "x"
+	}, []any{"scrypt-main"})
 	ann("one url and receipt_pubkey listed by two groups: both usable", none, both)
 	ann("one receipt_pubkey at a skipped (http) endpoint too: no group usable", func(m jm) {
 		g := grp(m, "scrypt-main")
@@ -398,8 +408,12 @@ func snp03File() *file {
 		if probes[u] {
 			eps = append(eps, u)
 		}
-		grpCase(fmt.Sprintf("group: endpoint url %+q (ATT-08)", u), func(m jm) { endpoint(m, 1)["url"] = u },
-			"scrypt-main", nil, []any{"dogecoin"}, eps)
+		grpCase(fmt.Sprintf("group: endpoint url %+q (ATT-08)", u), func(m jm) {
+			endpoint(m, 1)["url"] = u
+			if u == endpoint(m, 0)["url"] { // one url, one receipt_pubkey (P3R9-AUD-04): the same server listed twice
+				endpoint(m, 1)["receipt_pubkey"] = endpoint(m, 0)["receipt_pubkey"]
+			}
+		}, "scrypt-main", nil, []any{"dogecoin"}, eps)
 	}
 	grpCase("group: algorithm sha256d-aux, not flokicoin's scrypt + -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "sha256d-aux" },
 		"scrypt-main", "algorithm", nil, nil)
