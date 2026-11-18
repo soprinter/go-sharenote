@@ -4,7 +4,7 @@
 #   scripts/parity/run.sh
 # Environment: JS_DIR (default ../sharenotejs, built), PY_DIR (default ../sharenotelib), PYTHON (default
 # $PY_DIR/.venv/bin/python, else python3), VECTORS (default testdata/vectors), P3_VECTORS (default
-# testdata/vectors-p3: the files this SDK generates for rules snps does not hold yet).
+# testdata/vectors-p3: the generator's outputs that snps ships, scripts/check-vectors.sh mapping each to its name).
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 root=$(pwd)

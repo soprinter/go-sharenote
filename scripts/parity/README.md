@@ -281,8 +281,8 @@ fails the run.
 
 ## The P3 files (`testdata/vectors-p3/`)
 
-`snp01-events.json`, `snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json`, `snp08-reports.json` and `snp08-asks.json` hold the rules of plan-nspd P3 that
-the snps vector files do not hold yet. go-sharenote generates them (`go run ./internal/vectors/p3gen
+`snp01-events.json`, `snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json`, `snp08-reports.json` and `snp08-asks.json` are the generator's outputs that snps
+ships under its own names. go-sharenote generates them (`go run ./internal/vectors/p3gen
 testdata/vectors-p3`), each expected outcome written by hand from the spec, and snps ships them as its own vector
 files (INT-2: `scripts/check-vectors.sh` lists which snps file each one becomes; copy them to snps, never the other
 way). They also

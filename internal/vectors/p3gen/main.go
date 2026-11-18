@@ -841,14 +841,19 @@ func snp04File() *file {
 	for _, in := range []string{"example.com", "example.com/asic1", "Example.COM", "bob.rig1", "bob.rig1/asic1", "xn--bcher-kva.example"} {
 		user(in, badW(snp04.WhyNIP05Root))
 	}
+	// P3R5-COR-08/UX-L03: the coin-address test reads <user> as written (a mixed-case bech32 has no checksum, so this
+	// is a bare domain); a trailing dot is no DNS name, so a pool username.
+	user("Bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq.rig1", badW(snp04.WhyNIP05Root))
+	user("example.com.", badW(snp04.WhyPoolUsername))
+	user("example.0x", badW(snp04.WhyPoolUsername))
 	user("_@example.com/asic1", obj{"identity": "nip05", "key": nil, "name": "_@example.com", "worker": "asic1"})
 	// P3F4-6 (P3R4-COR-02): a NIP-05 or Lightning-address domain is a name, never an IP address — SNP-03's host
 	// rule: no dotted quad, no shorthand a WHATWG URL parser or inet_aton reads as one.
 	for _, in := range []string{"alice@0x7f.1", "alice@example.123", "alice@1.2.3.4", "alice@169.254.169.254", "alice@0x7f.0.0.1",
-		"alice@example.0xab", "alice@2130706433.x.0"} {
+		"alice@example.0xab", "alice@2130706433.x.0", "alice@example.0x"} {
 		user(in, badW(snp04.WhyNIP05Domain))
 	}
-	for _, in := range []string{"ln:a@0x7f.0.0.1", "ln:a@127.0.0.1", "ln:a@example.99"} {
+	for _, in := range []string{"ln:a@0x7f.0.0.1", "ln:a@127.0.0.1", "ln:a@example.99", "ln:a@example.0x"} {
 		user(in, badW(snp04.WhyLnAddress))
 	}
 	user("alice@0xab.example.com", obj{"identity": "nip05", "key": nil, "name": "alice@0xab.example.com", "worker": ""})

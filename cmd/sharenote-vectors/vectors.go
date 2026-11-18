@@ -713,8 +713,9 @@ func snp07File(b []byte) (obj, error) { return snp07test.Run(b) }
 
 // ---------------------------------------------------------------------------------------------------- snp08
 
-// rumorText is a rumor the harness reads as a rig does after UnwrapWith: under SNP-01 §Reading an event
-// (snp01.ReadEvent), a created_at past 2^53 − 1 kept (saturated past 2^64 − 1) for the SDK to refuse.
+// rumorText is a rumor's text the harness reads under SNP-01 §Reading an event (snp01.ReadEvent), a created_at past
+// 2^53 − 1 kept (saturated past 2^64 − 1) for the SDK to refuse. A rig reading an unwrapped rumor also drops one
+// holding U+FFFD (snp01.ReadPlaintext, P3F4-10); that rule is pinned by the plaintext_read vectors, not here.
 type rumorText nip01.Event
 
 func (r *rumorText) UnmarshalJSON(b []byte) error {

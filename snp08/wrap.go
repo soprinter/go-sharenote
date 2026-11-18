@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ohstr/nmilat/keys"
 	"github.com/ohstr/nmilat/nip01"
@@ -30,6 +31,10 @@ var (
 	ErrSeal           = errors.New("snp08: not a valid seal")
 	ErrRumor          = errors.New("snp08: not a valid rumor")
 	ErrAuthorMismatch = errors.New("snp08: seal pubkey differs from rumor pubkey: dropped")
+	// ErrRumorText is a rumor WrapWith refuses to send: a string of it (content or a tag element) holds U+FFFD or
+	// is not valid UTF-8 (which JSON would write as U+FFFD). Every reader drops such a seal or rumor (SNP-01 §Reading
+	// JSON, P3F4-10), so the sender is told now instead of the message vanishing (P3R5-PAR-02).
+	ErrRumorText = errors.New("snp08: a rumor string holds U+FFFD or invalid UTF-8: every reader would drop it")
 )
 
 // WrapOptions tunes Wrap. The zero value randomizes timestamps from the current time and adds no expiration.
@@ -51,7 +56,8 @@ func (o WrapOptions) nip59() []nip59.WrapOption {
 // WrapWith seals rumor with sender and gift-wraps it for recipient (NIP-59 over NIP-44, nmilat's nip59.Seal and
 // nip59.WrapSeal): the rumor is unsigned and its pubkey must be the sender's; the seal (kind 13, no tags) is signed by
 // sender; the wrap (kind 1059, a p tag naming the recipient) is signed by a fresh one-time key. Seal and wrap times
-// are randomized up to MaxTweak back. sender may keep its secret (a keyring, a NIP-46 signer); its errors (such as a
+// are randomized up to MaxTweak back. A rumor holding U+FFFD or invalid UTF-8 in any string is ErrRumorText: every
+// reader would drop it (SNP-01 §Reading JSON). sender may keep its secret (a keyring, a NIP-46 signer); its errors (such as a
 // locked keyring) are wrapped.
 func WrapWith(ctx context.Context, rumor nip01.Event, sender keys.Sealer, recipient string, opt WrapOptions) (nip01.Event, error) {
 	if rumor.PubKey != sender.PubKey() {
@@ -59,6 +65,9 @@ func WrapWith(ctx context.Context, rumor nip01.Event, sender keys.Sealer, recipi
 	}
 	if !utils.IsValidPublicKey(recipient) {
 		return nip01.Event{}, fmt.Errorf("snp08: recipient %q is not an x-only key", recipient)
+	}
+	if !rumorText(&rumor) {
+		return nip01.Event{}, ErrRumorText
 	}
 	opts := opt.nip59()
 	seal, err := nip59.Seal(ctx, sender, &rumor, recipient, opts...)
@@ -70,6 +79,21 @@ func WrapWith(ctx context.Context, rumor nip01.Event, sender keys.Sealer, recipi
 		return nip01.Event{}, fmt.Errorf("snp08: wrap: %w", err)
 	}
 	return *wrap, nil
+}
+
+// rumorText reports whether every string of the rumor is valid UTF-8 without U+FFFD.
+func rumorText(ev *nip01.Event) bool {
+	if !utf8.ValidString(ev.Content) {
+		return false
+	}
+	for _, t := range ev.Tags {
+		for _, v := range t {
+			if !utf8.ValidString(v) {
+				return false
+			}
+		}
+	}
+	return !evt.HasReplacement(ev)
 }
 
 // Wrap is WrapWith for a sender's secret key given as 64 hex digits.
