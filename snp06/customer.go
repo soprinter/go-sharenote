@@ -159,14 +159,31 @@ func (c *Customer) setPhase(p Phase, r Reason) error {
 	return nil
 }
 
+// ErrNegativeLimit is a customer limit below 0: refused, never read as "no limit" (P3R3-COR-01).
+var ErrNegativeLimit = errors.New("snp06: a negative auto-pay limit")
+
 // SetLimit sets the most the customer pays for this order's quote, in msat, before it orders (CheckQuote's maxMsat):
-// required to pay a provider whose terms price nothing, never above the announced cap otherwise. nil or 0 clears it.
-func (c *Customer) SetLimit(maxMsat *big.Int) {
-	if maxMsat == nil || maxMsat.Sign() <= 0 {
+// required to pay a provider whose terms price nothing, never above the announced cap otherwise. nil clears it (no
+// limit set); 0 is a limit no quote meets — every quote is refused over-own-limit and nothing is paid automatically
+// (SNP-06 §Paying, step 2; P3F3-3). A negative limit is ErrNegativeLimit, the limit unchanged.
+func (c *Customer) SetLimit(maxMsat *big.Int) error {
+	if maxMsat == nil {
 		c.limit = nil
-		return
+		return nil
+	}
+	if maxMsat.Sign() < 0 {
+		return ErrNegativeLimit
 	}
 	c.limit = new(big.Int).Set(maxMsat)
+	return nil
+}
+
+// Limit returns the customer's own limit in msat, nil when none is set.
+func (c *Customer) Limit() *big.Int {
+	if c.limit == nil {
+		return nil
+	}
+	return new(big.Int).Set(c.limit)
 }
 
 // Phase returns where the order stands.

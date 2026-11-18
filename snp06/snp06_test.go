@@ -1,6 +1,7 @@
 package snp06
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp05"
 )
 
 type step struct {
@@ -212,6 +214,33 @@ func TestVectorsDecisions(t *testing.T) {
 	}
 }
 
+// scriptPayment is the script's "paid" step through Payment (P3R3-MON-03): a new payment of the order's quoted
+// amount (1 msat when it has none), settled at settledAt, naming the order.
+func scriptPayment(t *testing.T, p *Provider, order string, settledAt, now int64) []Message {
+	t.Helper()
+	amount := big.NewInt(1)
+	if e, ok := p.orders[order]; ok && e.Quote != nil {
+		amount = e.Quote.AmountMsat
+	}
+	z := &snp05.ZapRequest{Payee: p.cfg.PubKey, AmountMsat: amount, Relays: []string{"wss://r.example"},
+		Tags: [][]string{{"e", order}}, CreatedAt: uint64(settledAt)}
+	zr, err := z.Sign(fmt.Sprintf("%064x", 0x5c41))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dh, err := snp05.DescriptionHash(&zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &snp05.Settled{PaymentHash: sha256.Sum256(fmt.Appendf(nil, "%s/%d/%d", order, settledAt, now)), AmountMsat: amount,
+		ReceivedMsat: amount, DescriptionHash: dh, SettledAt: uint64(settledAt)}
+	msgs, _, err := p.Payment(&zr, s, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return msgs
+}
+
 func providerStep(t *testing.T, p *Provider, s step) []Message {
 	in := s.Input
 	var out []Message
@@ -229,7 +258,7 @@ func providerStep(t *testing.T, p *Provider, s step) []Message {
 			return a, nil
 		})
 	case "paid":
-		out, err = p.Paid(in.Order, in.SettledAt, in.Now)
+		out = scriptPayment(t, p, in.Order, in.SettledAt, in.Now)
 	case "start":
 		out, err = p.Start(in.Order, in.Now)
 	case "mined":
@@ -260,6 +289,7 @@ func TestVectorsProviderScript(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var done json.RawMessage
 		for _, s := range v.ProviderScript.Steps {
 			if restart {
 				if p, err = NewProvider(cfg); err != nil {
@@ -281,7 +311,16 @@ func TestVectorsProviderScript(t *testing.T) {
 					t.Fatal("message rumor")
 				}
 			}
-			jsonEqual(t, s.Case, got, s.Expect)
+			want := s.Expect
+			switch {
+			case s.Input.Kind == "mined" && strings.Contains(s.Case, "third note"):
+				done = s.Expect
+			case s.Case == "O replayed: not held, expired, dropped":
+				// P3R3-MON-03: the script's second payment to O is held for refund, so O is never forgotten: the
+				// replay gets its done status (the P3 file names the case so).
+				want = done
+			}
+			jsonEqual(t, s.Case, got, want)
 		}
 	}
 }

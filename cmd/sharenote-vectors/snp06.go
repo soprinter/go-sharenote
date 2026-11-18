@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -9,8 +10,34 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp05"
 	"github.com/soprinter/go-sharenote/v3/snp06"
 )
+
+// scriptPayment is a provider script's "paid" step: the provider's wallet confirms, at now, a new payment (its hash
+// from the order, settled_at and now) settled at settledAt, of the order's quoted amount (1 msat when it has none),
+// whose zap request names the order in one e. It goes through Provider.Payment, the only way an order becomes paid
+// (P3R3-MON-03); a payment that takes no order is held, which sends nothing.
+func scriptPayment(p *snp06.Provider, order string, settledAt, now int64) ([]snp06.Message, error) {
+	amount := big.NewInt(1)
+	if e, ok := p.Get(order); ok && e.Quote != nil {
+		amount = e.Quote.AmountMsat
+	}
+	z := &snp05.ZapRequest{Payee: p.PubKey(), AmountMsat: amount, Relays: []string{"wss://r.example"},
+		Tags: [][]string{{"e", order}}, CreatedAt: uint64(settledAt)}
+	zr, err := z.Sign(fmt.Sprintf("%064x", 0x5c41))
+	if err != nil {
+		return nil, err
+	}
+	dh, err := snp05.DescriptionHash(&zr)
+	if err != nil {
+		return nil, err
+	}
+	s := &snp05.Settled{PaymentHash: sha256.Sum256(fmt.Appendf(nil, "%s/%d/%d", order, settledAt, now)), AmountMsat: amount,
+		ReceivedMsat: amount, DescriptionHash: dh, SettledAt: uint64(settledAt)}
+	msgs, _, err := p.Payment(&zr, s, now)
+	return msgs, err
+}
 
 // ---------------------------------------------------------------------------------------------------- snp06
 
@@ -111,7 +138,7 @@ func providerStep(p *snp06.Provider, s scriptStep) ([]any, error) {
 			return a, nil
 		})
 	case "paid":
-		out, err = p.Paid(in.Order, in.SettledAt, in.Now)
+		out, err = scriptPayment(p, in.Order, in.SettledAt, in.Now)
 	case "start":
 		out, err = p.Start(in.Order, in.Now)
 	case "mined":

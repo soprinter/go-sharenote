@@ -77,8 +77,9 @@ type PaymentOutcome int
 
 // The outcomes of Provider.Payment.
 const (
-	// PaymentNone: not a payment the provider counts (not received by SNP-05 §Zaps, or naming no order in exactly
-	// one e): nothing changes and nothing is recorded.
+	// PaymentNone: not a payment the provider received (snp05.Received fails: a forged or invalid zap request, an
+	// invoice amount or description hash that does not match, no payment hash, less received than the invoice):
+	// nothing changes and nothing is recorded.
 	PaymentNone PaymentOutcome = iota
 	// PaymentTaken: the quote is paid — settled at or before its expiration — and the order queued. An excess the
 	// payer sent above the quote is held for refund (PaymentRecord.HeldMsat).
@@ -91,11 +92,14 @@ const (
 	PaymentAmount
 	// PaymentUnknown: naming an order the provider does not hold: held for refund.
 	PaymentUnknown
+	// PaymentNoOrder: received, but its zap request names no single order — no e tag, an empty one, or more than
+	// one: held whole for refund, its record's Order "" (P3R3-MON-04, P3F3-6).
+	PaymentNoOrder
 )
 
 // String names the outcome.
 func (o PaymentOutcome) String() string {
-	return [...]string{"none", "taken", "late", "second", "amount", "unknown"}[o]
+	return [...]string{"none", "taken", "late", "second", "amount", "unknown", "no-order"}[o]
 }
 
 // PaymentRecord is the provider's memory of one payment, by its payment hash (SNP-06 §Paying, step 6; P3F2-5): what
@@ -105,7 +109,7 @@ func (o PaymentOutcome) String() string {
 // reconciliation after a restart) changes nothing, even once it was refunded or its order forgotten.
 type PaymentRecord struct {
 	PaymentHash [32]byte
-	// Order is the order the zap request named in its one e tag.
+	// Order is the order the zap request named in its one e tag; "" for PaymentNoOrder.
 	Order   string
 	Outcome PaymentOutcome
 	// AmountMsat is the zap request's amount: what the invoice was for.
@@ -143,20 +147,25 @@ const HashKeep = 30 * 24 * time.Hour
 const hashKeepSeconds = int64(HashKeep / time.Second)
 
 // Payment applies, at now, a payment the provider's own wallet confirmed settled (snp05.Settled) for zap request
-// zr (SNP-06 §Paying, steps 3, 5 and 6): it counts only when snp05.Received holds and the request names one order in
-// exactly one e tag. A payment with the quote's amount settled at or before the quote's expiration takes the order —
+// zr (SNP-06 §Paying, steps 3, 5 and 6): it counts only when snp05.Received holds. A payment whose request names one
+// order in exactly one e tag, with the quote's amount, settled at or before the quote's expiration takes the order —
 // even when matched after it (a restart, a lookup in flight) — and queues it; anything received above the quote is
-// held for refund. A payment settled later, a second one, one of another amount, or one naming an order the
-// provider does not hold is held whole for refund, never silently kept. A zap receipt alone credits nothing.
+// held for refund. A payment settled later, a second one, one of another amount, one naming an order the provider
+// does not hold, and one naming no single order (no e, an empty one, or two) is held whole for refund, never
+// silently kept. A zap receipt alone credits nothing.
 //
-// A payment is its payment hash (P3F-4, P3F2-5): it is looked up among the provider's payment records before the
-// order is, so the same hash matched again returns the outcome it got the first time and changes nothing (no
-// message, nothing held twice) — after a restart, after it was refunded, and after its order was forgotten; a
-// payment with another hash is another payment, even for the same zap request.
+// A payment is its payment hash (P3F-4, P3F2-5): it is looked up among the provider's payment records before
+// anything else of it, so the same hash matched again returns the outcome it got the first time and changes nothing
+// (no message, nothing held twice) — after a restart, after it was refunded, and after its order was forgotten; a
+// payment with another hash is another payment, even for the same zap request. Payment is the only way an order
+// becomes paid: an order queued without a payment record would hold its own payment, matched later, as a second one.
 func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Message, PaymentOutcome, error) {
 	z, excess, err := snp05.Received(zr, s)
 	if err != nil {
 		return nil, PaymentNone, nil
+	}
+	if r, ok := p.payments[s.PaymentHash]; ok {
+		return nil, r.Outcome, nil
 	}
 	var orderID string
 	n := 0
@@ -168,18 +177,16 @@ func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Mess
 			}
 		}
 	}
-	if n != 1 || orderID == "" {
-		return nil, PaymentNone, nil
-	}
-	if r, ok := p.payments[s.PaymentHash]; ok {
-		return nil, r.Outcome, nil
-	}
 	settled := int64(s.SettledAt)
 	rec := &PaymentRecord{PaymentHash: s.PaymentHash, Order: orderID, AmountMsat: new(big.Int).Set(z.AmountMsat),
 		SettledAt: settled, ZapRequest: zr.ID, Until: now + hashKeepSeconds}
 	hold := func(o PaymentOutcome) ([]Message, PaymentOutcome, error) {
 		rec.Outcome, rec.HeldMsat = o, new(big.Int).Add(z.AmountMsat, excess)
 		return nil, o, p.savePayment(rec)
+	}
+	if n != 1 || orderID == "" {
+		rec.Order = ""
+		return hold(PaymentNoOrder)
 	}
 	e, ok := p.orders[orderID]
 	switch {
@@ -196,7 +203,7 @@ func (p *Provider) Payment(zr *nip01.Event, s *snp05.Settled, now int64) ([]Mess
 	if err := p.savePayment(rec); err != nil {
 		return nil, PaymentTaken, err
 	}
-	msgs, err := p.Paid(orderID, settled, now)
+	msgs, err := p.paid(orderID, now)
 	return msgs, PaymentTaken, err
 }
 
@@ -229,24 +236,40 @@ func (p *Provider) Held() []PaymentRecord {
 			out = append(out, cloneRecord(*r))
 		}
 	}
+	sortRecords(out)
+	return out
+}
+
+// HeldFor returns the payments held for an order and not yet refunded (Held, of that order; "" the payments naming
+// no single order), oldest settled first.
+func (p *Provider) HeldFor(order string) []PaymentRecord {
+	var out []PaymentRecord
+	for h := range p.byOrder[order] {
+		if r := p.payments[h]; r.Held() {
+			out = append(out, cloneRecord(*r))
+		}
+	}
+	sortRecords(out)
+	return out
+}
+
+// heldFor reports whether an order has a payment held and not refunded.
+func (p *Provider) heldFor(order string) bool {
+	for h := range p.byOrder[order] {
+		if p.payments[h].Held() {
+			return true
+		}
+	}
+	return false
+}
+
+func sortRecords(out []PaymentRecord) {
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].SettledAt != out[j].SettledAt {
 			return out[i].SettledAt < out[j].SettledAt
 		}
 		return bytes.Compare(out[i].PaymentHash[:], out[j].PaymentHash[:]) < 0
 	})
-	return out
-}
-
-// HeldFor returns the payments held for an order and not yet refunded (Held, of that order).
-func (p *Provider) HeldFor(order string) []PaymentRecord {
-	var out []PaymentRecord
-	for _, r := range p.Held() {
-		if r.Order == order {
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 // PaymentOf returns the provider's record of a payment hash.
@@ -262,6 +285,28 @@ func (p *Provider) savePayment(r *PaymentRecord) error {
 	if err := p.store.SavePayment(cloneRecord(*r)); err != nil {
 		return fmt.Errorf("snp06: save payment %x: %w", r.PaymentHash, err)
 	}
-	p.payments[r.PaymentHash] = r
+	p.index(r)
 	return nil
+}
+
+// index puts r in the payment records and the per-order index (LAT-02: Forget touches only a forgotten order's
+// records). A record's order never changes.
+func (p *Provider) index(r *PaymentRecord) {
+	p.payments[r.PaymentHash] = r
+	set := p.byOrder[r.Order]
+	if set == nil {
+		set = map[[32]byte]struct{}{}
+		p.byOrder[r.Order] = set
+	}
+	set[r.PaymentHash] = struct{}{}
+}
+
+func (p *Provider) unindex(r *PaymentRecord) {
+	delete(p.payments, r.PaymentHash)
+	if set := p.byOrder[r.Order]; set != nil {
+		delete(set, r.PaymentHash)
+		if len(set) == 0 {
+			delete(p.byOrder, r.Order)
+		}
+	}
 }

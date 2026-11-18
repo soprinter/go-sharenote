@@ -130,14 +130,24 @@ func TestOrderZapAndPayment(t *testing.T) {
 			t.Errorf("%s: %v %v", name, o, err)
 		}
 	}
-	// Naming no order, or two.
-	for name, tags := range map[string][][]string{"no e": nil, "two e": {{"e", q.Order}, {"e", q.Order}}} {
+	// Naming no single order (no e, an empty one, or two): received money, held whole for refund under the order ""
+	// (P3R3-MON-04), the order still quoted; the same hash again changes nothing.
+	for name, tags := range map[string][][]string{"no e": nil, "empty e": {{"e", ""}}, "two e": {{"e", q.Order}, {"e", q.Order}}} {
 		bad := *z
 		bad.Tags = tags
 		ev, s := signZap(t, &bad, payerSK)
-		if _, o, _ := p.Payment(&ev, s, 1731000100); o != PaymentNone {
-			t.Errorf("%s: %v", name, o)
+		if msgs, o, err := p.Payment(&ev, s, 1731000100); err != nil || o != PaymentNoOrder || len(msgs) != 0 {
+			t.Errorf("%s: %v %v", name, o, err)
 		}
+		if _, o, _ := p.Payment(&ev, s, 1731000101); o != PaymentNoOrder {
+			t.Errorf("%s replayed: %v", name, o)
+		}
+		if r, ok := p.PaymentOf(s.PaymentHash); !ok || r.Order != "" || !r.Held() || r.HeldMsat.Cmp(s.ReceivedMsat) != 0 {
+			t.Errorf("%s: record %+v", name, r)
+		}
+	}
+	if len(p.HeldFor("")) != 3 {
+		t.Fatal("no-order payments held", p.HeldFor(""))
 	}
 	// Another amount than the quote's: held for refund, the order still quoted.
 	wrong := *z
@@ -216,8 +226,8 @@ func TestOrderZapAndPayment(t *testing.T) {
 	if _, held := p.Get(q.Order); !held {
 		t.Fatal("forgotten with a payment held")
 	}
-	if len(p.Held()) != 3 {
-		t.Fatal("held: another amount, the second payment, and the unknown order's", p.Held())
+	if len(p.Held()) != 6 {
+		t.Fatal("held: another amount, the second payment, the unknown order's and the three naming no single order", p.Held())
 	}
 	for _, h := range p.Held() {
 		if err := p.Refunded(h.PaymentHash, far); err != nil {
