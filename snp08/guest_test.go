@@ -184,8 +184,8 @@ func view() *RigView {
 			mallory: {{Unit: types.UnitChainSat, Chain: types.Dogecoin, Earned: big.NewInt(99), Paid: big.NewInt(0), Unpaid: big.NewInt(99)}},
 		},
 		Found: []RigFound{
-			{FoundBlock{types.Dogecoin, strings.Repeat("1", 64), BlockPending}, []string{carol}},
-			{FoundBlock{types.Flokicoin, strings.Repeat("2", 64), BlockAccepted}, []string{mallory}},
+			{FoundBlock{Chain: types.Dogecoin, Hash: strings.Repeat("1", 64), State: BlockPending}, []string{carol}},
+			{FoundBlock{Chain: types.Flokicoin, Hash: strings.Repeat("2", 64), State: BlockAccepted}, []string{mallory}},
 		},
 	}
 }

@@ -280,7 +280,7 @@ func sampleReport(r *rand.Rand, scope Scope) Report {
 			Flags: []Flag{FlagCapReached}}}
 	}
 	for i := range r.IntN(5) {
-		rp.Found = append(rp.Found, FoundBlock{types.DogecoinRegtest, strings.Repeat(strconv.Itoa(i), 64), BlockAccepted})
+		rp.Found = append(rp.Found, FoundBlock{Chain: types.DogecoinRegtest, Hash: strings.Repeat(strconv.Itoa(i), 64), State: BlockAccepted})
 	}
 	return rp
 }
@@ -343,7 +343,8 @@ func TestReportCheck(t *testing.T) {
 		"balance offer twice":      func(rp *Report) { rp.Balances = append(rp.Balances, rp.Balances[0]) },
 		"two balances of one tag":  func(rp *Report) { rp.Balances = append(rp.Balances, rp.Balances[0]) },
 		"unknown flag":             func(rp *Report) { rp.Balances[0].Flags = []Flag{"frozen"} },
-		"unknown block state":      func(rp *Report) { rp.Found = []FoundBlock{{types.Dogecoin, dA, "confirmed"}} },
+		"unknown block state":      func(rp *Report) { rp.Found = []FoundBlock{{Chain: types.Dogecoin, Hash: dA, State: "confirmed"}} },
+		"a reason that is no code": func(rp *Report) { rp.Found = []FoundBlock{{Chain: types.Dogecoin, Hash: dA, State: BlockStale, Reason: "Not Sent"}} },
 		"bad reject reason": func(rp *Report) {
 			rp.Workers = []Worker{{Name: "x", Algorithm: "scrypt", Rate: big.NewInt(1), Rejects: []Reject{{"A B", 1}}}}
 		},
@@ -416,7 +417,7 @@ func TestReportPartsNeverOverProperty(t *testing.T) {
 				Rate: big.NewInt(r.Int64N(1 << 40)), LastShare: r.Int64N(1 << 31), Since: r.Int64N(9)})
 		}
 		for k := range r.IntN(4) {
-			rp.Found = append(rp.Found, FoundBlock{types.Dogecoin, strings.Repeat(strconv.Itoa(k), 64), BlockPending})
+			rp.Found = append(rp.Found, FoundBlock{Chain: types.Dogecoin, Hash: strings.Repeat(strconv.Itoa(k), 64), State: BlockPending})
 		}
 		limit := 300 + r.IntN(1500)
 		parts, err := rp.Rumors(alice, 1, limit)
@@ -445,3 +446,34 @@ func TestReportPartsNeverOverProperty(t *testing.T) {
 
 // offA is the event id of the SNP-04 offer the test balances name.
 var offA = strings.Repeat("af", 32)
+
+// P3R2-UX-02/03: period-open is a known flag; found carries the block's SNP-07 reason, written and read back; a
+// non-code reason is dropped (the state stays), and an unknown code is kept.
+func TestReportPeriodOpenAndFoundReason(t *testing.T) {
+	rp, err := ParseReport(report(guestTags(
+		[]string{"balance", strings.Repeat("bf", 32), "chain-sat", "dogecoin", "5", "0", "5", "period-open"},
+		[]string{"found", "flokicoin", dA, "stale", "not-delivered"},
+		[]string{"found", "flokicoin", strings.Repeat("c", 64), "stale", "No Code"},
+		[]string{"found", "flokicoin", strings.Repeat("d", 64), "rejected", "future-code", "x"})), ScopeGuest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := rp.Balances[2]; !slices.Equal(b.Flags, []Flag{FlagPeriodOpen}) {
+		t.Fatal(b)
+	}
+	if f := rp.Found; len(f) != 4 || f[1].Reason != ReasonNotDelivered || f[2].Reason != "" || f[2].State != BlockStale || f[3].Reason != "future-code" {
+		t.Fatalf("%+v", f)
+	}
+	rp.Found = rp.Found[:2]
+	parts, err := rp.Rumors(alice, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := ParseReport(&parts[0], ScopeGuest)
+	if err != nil || again.Found[1] != rp.Found[1] {
+		t.Fatal(again.Found, err)
+	}
+	if !slices.Contains(FoundReasons, ReasonNotDelivered) || len(FoundReasons) != 6 {
+		t.Fatal(FoundReasons)
+	}
+}

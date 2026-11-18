@@ -149,9 +149,14 @@ const (
 	FlagCapReached Flag = "cap-reached"
 	// FlagBelowMin: some unpaid amount is below the guest's Pay min (SNP-03) and carried to a later zap (SNP-05).
 	FlagBelowMin Flag = "below-min"
+	// FlagPeriodOpen: some unpaid amount is from a period not yet ended, or whose final part is not yet published:
+	// it is paid after that part (SNP-05 §Settling) — routine settlement lag, never money owed late (P3R2-UX-02).
+	FlagPeriodOpen Flag = "period-open"
 )
 
-func knownFlag(f Flag) bool { return f == FlagNoPayAddress || f == FlagCapReached || f == FlagBelowMin }
+func knownFlag(f Flag) bool {
+	return f == FlagNoPayAddress || f == FlagCapReached || f == FlagBelowMin || f == FlagPeriodOpen
+}
 
 // BlockState is a found block's state.
 type BlockState string
@@ -229,8 +234,8 @@ type Worker struct {
 }
 
 // Balance is a guest's pay under one offer in one (unit, chain): earned, paid and unpaid over every period of that
-// offer since the guest's identity first worked under it at this rig (SNP-08 §Amounts), and why some is not paid
-// yet. Amounts of different (unit, chain) are never added (Amounts gives them as sharenote.types.v1 Amounts, which
+// offer since the guest's identity first worked under it at any rig of the offer — issuer-wide, as the offer's
+// SNP-05 receipts and payouts know no rig (SNP-08 §Amounts, P3R2-UX-01) —, and why some is not paid yet. Amounts of different (unit, chain) are never added (Amounts gives them as sharenote.types.v1 Amounts, which
 // refuse to).
 type Balance struct {
 	Offer                string // the SNP-04 offer's event id, 64 lowercase hex
@@ -269,7 +274,17 @@ type FoundBlock struct {
 	Chain types.ChainID
 	Hash  string // 64 lowercase hex, the chain's display order
 	State BlockState
+	// Reason is the block's SNP-07 BlockState.reason the rig copied (SNP-08 §Found reasons, P3R2-UX-03): "" none, else
+	// a code of a-z 0-9 - (one this reader may not know: shown as an unknown reason). ReasonNotDelivered with
+	// BlockStale is shown as "not sent by the NSP", never as a lost race.
+	Reason string
 }
+
+// ReasonNotDelivered is SNP-07's reason for a block the NSP never sent: with BlockStale, "not sent by the NSP".
+const ReasonNotDelivered = "not-delivered"
+
+// FoundReasons is SNP-07's reason list, as a found tag carries it (closed and append-only there).
+var FoundReasons = []string{"aux-root-mismatch", "not-delivered", "untracked", "node-rejected", "block-malformed", "coinbase-mismatch"}
 
 // Report is a rig's answer to a request (kind:1730 with e). An owner's report (Scope ScopeOwner) carries Work, Queue
 // and, when the running ask is the requester's own, D; a guest's carries none of them, may carry Balances, and lists
@@ -338,7 +353,11 @@ func workerTags(w *Worker) [][]string {
 }
 
 func foundTag(f FoundBlock) []string {
-	return []string{"found", string(f.Chain), f.Hash, string(f.State)}
+	t := []string{"found", string(f.Chain), f.Hash, string(f.State)}
+	if f.Reason != "" {
+		t = append(t, f.Reason)
+	}
+	return t
 }
 
 func u64(v uint64) string { return strconv.FormatUint(v, 10) }
@@ -479,7 +498,7 @@ func (rp *Report) Check() error {
 	blocks := map[[2]string]bool{}
 	for _, f := range rp.Found {
 		k := [2]string{string(f.Chain), f.Hash}
-		if !f.Chain.Valid() || !evt.IsHex64(f.Hash) || !knownBlockState(string(f.State)) || blocks[k] {
+		if !f.Chain.Valid() || !evt.IsHex64(f.Hash) || !knownBlockState(string(f.State)) || blocks[k] || f.Reason != "" && !isReason(f.Reason) {
 			return bad("found")
 		}
 		blocks[k] = true
@@ -673,7 +692,11 @@ func ParseReport(r *nip01.Event, scope Scope) (Report, error) {
 				skip(t)
 				continue
 			}
-			rp.Found = append(rp.Found, FoundBlock{types.ChainID(t[1]), t[2], BlockState(t[3])})
+			fb := FoundBlock{Chain: types.ChainID(t[1]), Hash: t[2], State: BlockState(t[3])}
+			if len(t) > 4 && isReason(t[4]) { // any other value is not a reason: the state alone is shown
+				fb.Reason = t[4]
+			}
+			rp.Found = append(rp.Found, fb)
 		case "part":
 			i, ok1 := evt.ParseNumber(at(t, 1))
 			k, ok2 := evt.ParseNumber(at(t, 2))

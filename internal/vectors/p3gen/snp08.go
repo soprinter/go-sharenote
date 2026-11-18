@@ -166,6 +166,9 @@ func snp08File() *file {
 		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), []any{offB, "chain-sat", "flokicoin", "30", "0", "30", []any{}}), guestFound))
 	rep("balance: below-min (carried to a later zap)", guest, guestReport(b("chain-sat", "dogecoin", "5", "0", "5", "below-min")),
 		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", "5", "0", "5", []any{"below-min"})), guestFound))
+	// P3R2-UX-02: period-open marks unpaid amounts of a period not yet final (routine settlement lag).
+	rep("balance: period-open (paid after the period's final part)", guest, guestReport(b("chain-sat", "dogecoin", "5", "0", "5", "period-open", "below-min")),
+		rv("standby", nil, []any{"asic1"}, append(slices.Clone(guestBal), bal("chain-sat", "dogecoin", "5", "0", "5", []any{"period-open", "below-min"})), guestFound))
 	rep("balance: held is not a flag: the tag is skipped", guest, guestReport(b("chain-sat", "dogecoin", "5", "0", "5", "held")),
 		rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
 	rep("balance: the offer id in upper case", guest, guestReport(bOf(strings.ToUpper(offB), "chain-sat", "dogecoin", "1", "0", "1")), invalidReport)
@@ -178,6 +181,28 @@ func snp08File() *file {
 	rep("found: a malformed ChainId", guest, guestReport([]string{"found", "Dogecoin", h64b, "pending"}), invalidReport)
 	rep("found: a hash in uppercase", guest, guestReport([]string{"found", "flokicoin", strings.ToUpper(h64b), "pending"}), invalidReport)
 	rep("found: the same block twice", guest, guestReport([]string{"found", "dogecoin", h64a, "accepted"}), invalidReport)
+	// P3R2-UX-03: an optional 5th element, the block's SNP-07 reason, copied by the rig: stale + not-delivered is
+	// "not sent by the NSP". A well-formed code the reader does not know is kept (shown as unknown); any other value
+	// is not a reason: the state alone. A reason never makes the tag or the report unknown or invalid.
+	fr := func(st, reason string) []any {
+		v := []any{"flokicoin", h64b, st}
+		if reason != "" {
+			v = append(v, reason)
+		}
+		return append(slices.Clone(guestFound), v)
+	}
+	rep("found: stale, not-delivered", guest, guestReport([]string{"found", "flokicoin", h64b, "stale", "not-delivered"}),
+		rv("standby", nil, []any{"asic1"}, guestBal, fr("stale", "not-delivered")))
+	rep("found: rejected, coinbase-mismatch", guest, guestReport([]string{"found", "flokicoin", h64b, "rejected", "coinbase-mismatch"}),
+		rv("standby", nil, []any{"asic1"}, guestBal, fr("rejected", "coinbase-mismatch")))
+	rep("found: a reason code this reader does not know: kept", guest, guestReport([]string{"found", "flokicoin", h64b, "stale", "relay-lost"}),
+		rv("standby", nil, []any{"asic1"}, guestBal, fr("stale", "relay-lost")))
+	rep("found: a reason that is not a code: the state alone", guest, guestReport([]string{"found", "flokicoin", h64b, "stale", "Not Delivered"}),
+		rv("standby", nil, []any{"asic1"}, guestBal, fr("stale", "")))
+	rep("found: an empty reason: the state alone", guest, guestReport([]string{"found", "flokicoin", h64b, "accepted", ""}),
+		rv("standby", nil, []any{"asic1"}, guestBal, fr("accepted", "")))
+	rep("found: an element after the reason is ignored", guest, guestReport([]string{"found", "flokicoin", h64b, "stale", "not-delivered", "later"}),
+		rv("standby", nil, []any{"asic1"}, guestBal, fr("stale", "not-delivered")))
 	// extension
 	rep("an unknown tag", owner, ownerReport([]string{"temperature", "w1", "71"}), rv("mining", "ask", ownerWorkers, nil, nil, "temperature"))
 	rep("guest: 256 workers", guest, manyWorkers(256), rv("mining", nil, names(256), nil, nil))
@@ -404,6 +429,7 @@ func snp08Rig(f *file) {
 		"found": []any{
 			obj{"identities": []any{carol}, "chain": "dogecoin", "hash": strings.Repeat("1", 64), "state": "pending"},
 			obj{"identities": []any{mallory}, "chain": "flokicoin", "hash": strings.Repeat("2", 64), "state": "accepted"},
+			obj{"identities": []any{mallory}, "chain": "flokicoin", "hash": strings.Repeat("3", 64), "state": "stale", "reason": "not-delivered"},
 		},
 	}
 	carolTags := []any{
@@ -425,6 +451,18 @@ func snp08Rig(f *file) {
 		[]any{"balance", offA, "chain-sat", "dogecoin", "99", "0", "99"},
 		[]any{"worker", "mallory/asic1", "scrypt-aux", "200", "1731000100"},
 		[]any{"found", "flokicoin", strings.Repeat("2", 64), "accepted"},
+		[]any{"found", "flokicoin", strings.Repeat("3", 64), "stale", "not-delivered"},
+	})
+	// P3R2-UX-01: balances are issuer-wide per offer: a second rig of the offer, with other workers, reports the
+	// guest the same balance (its work and pay at every rig of the offer).
+	rigB := obj{"state": "mining", "since": 1731000000, "work": "usual", "queue": 0,
+		"workers":  []any{w(carol, "carol/b1", "scrypt-aux", "70", nil)},
+		"balances": obj{carol: []any{[]any{offA, "lightning-msat", "", "10", "4", "6", "no-pay-address"}}},
+		"found":    []any{}}
+	rr("a second rig of the offer reports the guest's issuer-wide balance the same", carol, "guest", rigB, []any{
+		[]any{"e", h64e}, []any{"state", "mining", "1731000000"}, []any{"rate", "scrypt-aux", "70"}, []any{"workers", "1"},
+		[]any{"balance", offA, "lightning-msat", "", "10", "4", "6", "no-pay-address"},
+		[]any{"worker", "carol/b1", "scrypt-aux", "70", "1731000100"},
 	})
 	rr("a key with no workers sees nobody's", pub(issuerSK), "guest", rig, []any{
 		[]any{"e", h64e}, []any{"state", "mining", "1731000000"}, []any{"workers", "0"}})
@@ -438,6 +476,7 @@ func snp08Rig(f *file) {
 		[]any{"worker", "carol/gpu", "sha256d-aux", "9", "1731000100"},
 		[]any{"found", "dogecoin", strings.Repeat("1", 64), "pending"},
 		[]any{"found", "flokicoin", strings.Repeat("2", 64), "accepted"},
+		[]any{"found", "flokicoin", strings.Repeat("3", 64), "stale", "not-delivered"},
 	}
 	rr("the owner running the ask sees everything and its d", alice, "owner", rig,
 		append([]any{[]any{"e", h64e}, []any{"state", "mining", "1731000000"}, []any{"work", "ask"}, []any{"d", h64a}, []any{"queue", "2"}}, ownerTail...))

@@ -39,6 +39,12 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - Vectors `snp05.json`: `check_payout` and `ln_payout` gain `signer` and `issuer`; `ln_payout` gains `ln_owed`
   (`[offer, start, end, msat]`, strings); new plan, payout and ln cases (stalls, ties, zeros, strangers, short/long
   msat, wrong end, equal/reversed range ends).
+- `snp08`: balances are issuer-wide per offer (every rig of the offer; doc, P3R2-UX-01); `FlagPeriodOpen`
+  (`period-open`, P3R2-UX-02); `FoundBlock.Reason` — the optional 5th `found` element, the block's SNP-07 reason
+  (`ReasonNotDelivered`, `FoundReasons`); a non-code reason is dropped on read, refused by `Check` (P3R2-UX-03).
+  **Breaking**: `FoundBlock` literals need field names.
+- Vectors `snp08.json`: `report` `found` entries carry a 4th element when a reason is read; `rig_report` rig views
+  take a found `reason`; new period-open, found-reason and two-rig cases.
 
 ### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
 

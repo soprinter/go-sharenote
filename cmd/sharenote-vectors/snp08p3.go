@@ -63,7 +63,11 @@ func p3SNP08Outcome(c *p3Case) (obj, error) {
 			balances = append(balances, []any{b.Offer, snp08.UnitName(b.Unit), string(b.Chain), b.Earned.String(), b.Paid.String(), b.Unpaid.String(), flags})
 		}
 		for _, f := range rp.Found {
-			found = append(found, []any{string(f.Chain), f.Hash, string(f.State)})
+			fb := []any{string(f.Chain), f.Hash, string(f.State)}
+			if f.Reason != "" {
+				fb = append(fb, f.Reason)
+			}
+			found = append(found, fb)
 		}
 		for _, t := range rp.Skipped {
 			skipped = append(skipped, t[0])
@@ -243,6 +247,7 @@ func rigView(raw json.RawMessage) (*snp08.RigView, error) {
 			Chain      string   `json:"chain"`
 			Hash       string   `json:"hash"`
 			State      string   `json:"state"`
+			Reason     string   `json:"reason"`
 		} `json:"found"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -299,7 +304,7 @@ func rigView(raw json.RawMessage) (*snp08.RigView, error) {
 	}
 	for _, f := range in.Found {
 		v.Found = append(v.Found, snp08.RigFound{FoundBlock: snp08.FoundBlock{Chain: types.ChainID(f.Chain), Hash: f.Hash,
-			State: snp08.BlockState(f.State)}, Identities: f.Identities})
+			State: snp08.BlockState(f.State), Reason: f.Reason}, Identities: f.Identities})
 	}
 	return v, nil
 }
