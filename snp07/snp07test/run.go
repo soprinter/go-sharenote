@@ -42,7 +42,8 @@ var errNames = []struct {
 	{"script-sig", snp07.ErrScriptSig}, {"too-many", snp07.ErrTooMany}, {"stream-chains", snp07.ErrStreamChains},
 	{"receipt-shape", snp07.ErrReceiptShape}, {"receipt-sig", snp07.ErrReceiptSig},
 	{"receipt-key", snp07.ErrReceiptKey}, {"receipt-other", snp07.ErrReceiptOther},
-	{"receipt-time", snp07.ErrReceiptTime},
+	{"receipt-time", snp07.ErrReceiptTime}, {"receipt-version", snp07.ErrReceiptVersion},
+	{"features", snp07.ErrFeatures},
 	{"adjust-body", snp07.ErrAdjustBody}, {"adjust-event", snp07.ErrAdjustEvent},
 	{"adjust-signer", snp07.ErrAdjustSigner}, {"access-zap", snp07.ErrAccessZap},
 	{"unmappable", snp07.ErrUnmappable}, {"overflow", snp07.ErrOverflow}, {"report", snp07.ErrReport},
@@ -174,8 +175,9 @@ func evalCheck(raw json.RawMessage) (any, error) {
 // DecodeInput is a "decode" input: a stream's messages, in wire bytes, each followed by the client checks against
 // terms when it decodes (terms absent: not checked).
 type DecodeInput struct {
-	Messages []string   `json:"messages"`
-	Terms    *TermsJSON `json:"terms"`
+	Messages  []string   `json:"messages"`
+	Terms     *TermsJSON `json:"terms"`
+	Requested []string   `json:"requested"` // the WorkRequest's features (absent: a v1 client)
 }
 
 func evalDecode(raw json.RawMessage) (any, error) {
@@ -183,7 +185,7 @@ func evalDecode(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var s snp07.Stream
+	s := snp07.Stream{Requested: in.Requested}
 	out := []any{}
 	for _, m := range in.Messages {
 		var msg snp07v1.Template
@@ -383,11 +385,12 @@ func evalTips(raw json.RawMessage) (any, error) {
 
 // NegotiationInput is a "negotiation" input: one row of the table and the value met.
 type NegotiationInput struct {
-	Row    string `json:"row"`
-	Code   string `json:"code"`
-	Reason string `json:"reason"`
-	Value  int32  `json:"value"`
-	Chain  string `json:"chain"`
+	Row    string   `json:"row"`
+	Code   string   `json:"code"`
+	Reason string   `json:"reason"`
+	Value  int32    `json:"value"`
+	Chain  string   `json:"chain"`
+	List   []string `json:"list"`
 }
 
 func evalNegotiation(raw json.RawMessage) (any, error) {
@@ -449,6 +452,8 @@ func evalNegotiation(raw json.RawMessage) (any, error) {
 		r = snp07.CreditReasonReaction(in.Reason, true)
 	case "block-reason":
 		r = snp07.BlockReasonReaction(in.Reason)
+	case "feature-list": // list: a signed WorkRequest.features
+		r = snp07.ParseFeatureList(in.List)
 	case "features": // code: the snp-features header
 		f := snp07.ParseFeatures(in.Code)
 		if f == nil {
@@ -588,13 +593,13 @@ type ReportInput struct {
 }
 
 func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion) (obj, *snp07.VerifiedReport, error) {
-	var ev nip01.Event
-	if err := json.Unmarshal(raw, &ev); err != nil {
+	ev, err := snp01.ReadEvent(raw)
+	if err != nil {
 		return nil, nil, err
 	}
 	r, err := snp07.VerifyBlockReport(&ev, versions, types.Default())
 	o := obj{"valid": err == nil, "claim_backed": !errors.Is(err, snp07.ErrReportClaim), "claims": nil,
-		"receipt_digest": nil, "author_is_submitter": nil}
+		"receipt_digest": nil, "author_is_submitter": nil, "unknown_version": errors.Is(err, snp07.ErrReceiptVersion)}
 	if err != nil {
 		return o, nil, nil
 	}

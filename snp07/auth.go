@@ -328,7 +328,7 @@ func (v *Verifier) callAuth(ctx context.Context, method string, msg any) *CallAu
 		a.Features = ParseFeatures(f[0])
 	}
 	if w, ok := msg.(*snp07v1.WorkRequest); ok {
-		a.Features = ParseFeatures(strings.Join(w.GetFeatures(), ","))
+		a.Features = ParseFeatureList(w.GetFeatures())
 	}
 	var ev *nip01.Event
 	if vals := md.Get(MetadataAuth); len(vals) == 1 {

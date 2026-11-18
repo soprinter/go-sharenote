@@ -185,9 +185,9 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	if len(p) != 1 || len(claims) == 0 {
 		return out, fmt.Errorf("%w: exactly one p and at least one claim", ErrReport)
 	}
-	var rep snp07v1.BlockReport
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(ev.Content), &rep); err != nil {
-		return out, fmt.Errorf("%w: content: %v", ErrReport, err)
+	rep, err := DecodeReportContent(ev.Content)
+	if err != nil {
+		return out, err
 	}
 	r := rep.GetReceipt()
 	b := r.GetBody()

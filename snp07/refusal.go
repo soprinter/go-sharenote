@@ -293,6 +293,22 @@ func FeatureName(s string) bool {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
+// ParseFeatureList reads a signed list of feature names (WorkRequest.features, SNP-07 §Negotiation): each element is
+// one name, never split or trimmed; an element outside the grammar (FeatureName) is skipped, a repeat counts once,
+// and only the first MaxFeatures elements are read.
+func ParseFeatureList(list []string) []string {
+	out := []string{}
+	for i, f := range list {
+		if i == MaxFeatures {
+			break
+		}
+		if FeatureName(f) && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // ParseFeatures reads the snp-features metadata header (SNP-07 §Negotiation): names separated by ",", each with
 // ASCII spaces and tabs around it dropped (no other character is trimmed); absent ⇒ the v1 set (empty). A name
 // outside the grammar (FeatureName) is skipped, a repeat counts once, and names past the first MaxFeatures distinct

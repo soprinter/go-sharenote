@@ -192,6 +192,33 @@ func genDecode(b *builder) {
 			f.Omitted = append(f.Omitted, &snp07v1.Omitted{Chain: fmt.Sprintf("c%d", i), Code: "degraded", Reason: "node-down"})
 		}
 	}, nil), fail("too-many", false))
+	// Template.features (P3 R2 EXT-02): only on the stream's first Full, a subset of the request; else the views
+	// differ — discard the template and reopen.
+	feats := func(l ...string) func(*snp07v1.Full) { return func(f *snp07v1.Full) { f.Features = l } }
+	req := []string{"snp07.client-tree", "snp07.x"}
+	seq := func(name string, requested []string, ms []*snp07v1.Template, w []map[string]any) {
+		var wire1 []string
+		for _, m := range ms {
+			wire1 = append(wire1, wire(m))
+		}
+		b.addSeq("decode", name, DecodeInput{Messages: wire1, Requested: requested}, w)
+	}
+	fok := func(fs ...string) map[string]any {
+		return map[string]any{"error": nil, "reopen": false, "template": map[string]any{"features": append([]string{}, fs...)}}
+	}
+	seq("first Full naming a requested feature: in effect", req, []*snp07v1.Template{full(feats("snp07.x"), nil)}, []map[string]any{fok("snp07.x")})
+	seq("first Full naming no feature: the v1 checks", req, []*snp07v1.Template{full(nop, nil)}, []map[string]any{fok()})
+	seq("first Full naming a feature the request lacks: discard and reopen", req,
+		[]*snp07v1.Template{full(feats("snp07.y"), nil)}, []map[string]any{fail("features", true)})
+	seq("a v1 client (no request features) given a feature: discard and reopen", nil,
+		[]*snp07v1.Template{full(feats("snp07.client-tree"), nil)}, []map[string]any{fail("features", true)})
+	seq("first Full naming a feature outside the grammar: discard and reopen", []string{"snp07.x"},
+		[]*snp07v1.Template{full(feats("snp07.X"), nil)}, []map[string]any{fail("features", true)})
+	seq("first Full naming a feature twice: discard and reopen", req,
+		[]*snp07v1.Template{full(feats("snp07.x", "snp07.x"), nil)}, []map[string]any{fail("features", true)})
+	second := full(feats("snp07.x"), func(m *snp07v1.Template) { m.Id, m.Token = []byte("tpl-0002"), []byte("token-0002") })
+	seq("features on a second Full: discard and reopen", req,
+		[]*snp07v1.Template{full(feats("snp07.x"), nil), second}, []map[string]any{fok("snp07.x"), fail("features", true)})
 	big := proto.Clone(m3).(*snp07v1.Template)
 	big.GetAuxDelta().BaseId = []byte("tpl-0001")
 	for i := range 255 {
@@ -357,6 +384,17 @@ func genNegotiation(b *builder) {
 	}
 	feat("features: 40 names, the first 32 kept", strings.Join(many, ","), many[:32])
 	feat("features: empty header, the v1 set", "", []string{})
+	// The signed list (P3 R2 EXT-02): each element one name, never split or trimmed; the first 32 elements read.
+	list := func(name string, l []string, want []string) {
+		b.add("negotiation", name, NegotiationInput{Row: "feature-list", List: l}, map[string]any{"reaction": want})
+	}
+	list("feature list: an element holding a comma is skipped, never split", []string{"snp07.a,snp07.b", "snp07.c"}, []string{"snp07.c"})
+	list("feature list: a padded element is skipped, never trimmed", []string{" snp07.a", "snp07.b	", "snp07.c"}, []string{"snp07.c"})
+	list("feature list: a repeat counts once", []string{"snp07.a", "snp07.a", "snp07.b"}, []string{"snp07.a", "snp07.b"})
+	list("feature list: an element outside the grammar is skipped", []string{"SNP07.a", "snp07.", "", "snp07.ok"}, []string{"snp07.ok"})
+	withBad := append([]string{"bad name"}, many[:32]...)
+	list("feature list: only the first 32 elements are read (a skipped one counts)", withBad, many[:31])
+	list("feature list: empty, the v1 set", []string{}, []string{})
 }
 
 // Client is the fixture's client key, which signs calls and zap requests.

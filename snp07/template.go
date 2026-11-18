@@ -135,12 +135,16 @@ var (
 	ErrFirstNotFull = errors.New("snp07: a stream's first template is not a Full with every AuxCommit in full")
 	ErrDeltaChain   = errors.New("snp07: AuxDelta removes a chain the base template lacks, or upserts and removes one chain")
 	ErrStreamChains = errors.New("snp07: a stream wrote AuxCommits for more than 255 chains")
+	// ErrFeatures: Template.features on a Full that is not the stream's first, or naming a feature the request did
+	// not list, outside the grammar, or twice — the client's and the NSP's views of the stream differ.
+	ErrFeatures = errors.New("snp07: Template.features not a subset of the requested features on the stream's first Full")
 )
 
 // Reopens reports whether a delivery error asks the client to discard the template and reopen the stream.
 func Reopens(err error) bool {
 	return errors.Is(err, ErrUnknownCase) || errors.Is(err, ErrUnknownBase) || errors.Is(err, ErrUnknownRef) ||
-		errors.Is(err, ErrFirstNotFull) || errors.Is(err, ErrDeltaChain) || errors.Is(err, ErrStreamChains)
+		errors.Is(err, ErrFirstNotFull) || errors.Is(err, ErrDeltaChain) || errors.Is(err, ErrStreamChains) ||
+		errors.Is(err, ErrFeatures)
 }
 
 func branch(hs [][]byte) (snp02.Branch, error) {
@@ -281,12 +285,37 @@ func checkIDToken(m *snp07v1.Template) error {
 // per chain, the AuxCommit last written, which an AuxRef or an AuxDelta builds on. A delivery error (Reopens) asks
 // the client to discard the template and reopen the stream with a new Stream. A shape error drops the template only.
 type Stream struct {
-	last *Template
-	aux  map[types.ChainID]AuxCommit
+	// Requested is the features the stream's WorkRequest listed, as ParseFeatureList reads them; nil for a v1
+	// client. The first Full may name only these (Template.features), and only on it; the client applies Features.
+	Requested []string
+	last      *Template
+	aux       map[types.ChainID]AuxCommit
+	features  []string
 }
 
 // Last returns the template last written on the stream, nil before the first or after one that did not decode.
 func (s *Stream) Last() *Template { return s.last }
+
+// Features returns the features in effect on the stream: those both the request and the stream's first Full name
+// (SNP-07 §Negotiation); empty before the first Full and for a v1 stream.
+func (s *Stream) Features() []string { return slices.Clone(s.features) }
+
+// checkFeatures applies SNP-07 §Negotiation to Template.features: set only on the stream's first Full, each element
+// a name of the grammar that the request listed, none twice.
+func (s *Stream) checkFeatures(first bool, list []string) error {
+	if len(list) == 0 {
+		return nil
+	}
+	if !first {
+		return fmt.Errorf("%w: features on a Full that is not the stream's first", ErrFeatures)
+	}
+	for i, f := range list {
+		if !FeatureName(f) || !slices.Contains(s.Requested, f) || slices.Contains(list[:i], f) {
+			return fmt.Errorf("%w: %q", ErrFeatures, f)
+		}
+	}
+	return nil
+}
 
 // Apply decodes the next message of the stream into the template it carries, resolving references and deltas. The
 // result still has to pass Check before it is mined.
@@ -343,6 +372,9 @@ func (s *Stream) remember(written []AuxCommit) error {
 
 func (s *Stream) full(m *snp07v1.Template, f *snp07v1.Full) (*Template, error) {
 	first := s.aux == nil
+	if err := s.checkFeatures(first, f.GetFeatures()); err != nil {
+		return nil, err
+	}
 	t := &Template{ID: m.GetId(), Token: m.GetToken()}
 	if err := decodeParent(t, f); err != nil {
 		return nil, err
@@ -378,6 +410,9 @@ func (s *Stream) full(m *snp07v1.Template, f *snp07v1.Full) (*Template, error) {
 	}
 	if err := s.remember(written); err != nil {
 		return nil, err
+	}
+	if first {
+		s.features = slices.Clone(t.Features)
 	}
 	return t, nil
 }

@@ -1537,6 +1537,13 @@
        "number": 2,
        "oneof": null,
        "type": "bytes"
+      },
+      {
+       "label": "singular",
+       "name": "tag",
+       "number": 3,
+       "oneof": null,
+       "type": "string"
       }
      ],
      "name": "sharenote.snp07.v1.SubmitReceipt"

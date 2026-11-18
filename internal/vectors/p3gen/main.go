@@ -10,6 +10,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -156,6 +157,17 @@ func nspAt(d, content string, at uint64, key uint64) nip01.Event {
 	return sign(ev, key)
 }
 
+// nspAny is nspAt for any content: content the writer refuses (not protojson an SNP reader takes) replaces the base
+// terms' content in their event, re-signed.
+func nspAny(d, content string, at uint64, key uint64) nip01.Event {
+	if _, err := snp03.NSPEventContent(d, content, at, 0, false); err == nil {
+		return nspAt(d, content, at, key)
+	}
+	ev := nspAt(d, edited(none), at, key)
+	ev.Content = content
+	return sign(ev, key)
+}
+
 func grp(m jm, id string) jm {
 	for _, g := range m["groups"].([]any) {
 		if g.(jm)["id"] == id {
@@ -194,7 +206,7 @@ func snp03File() *file {
 		if usable != nil {
 			u = unknowns
 		}
-		f.add(name, "nsp", obj{"event": nspAt("main", edited(edit), created, nspSK)}, obj{"valid": usable != nil, "usable": usable, "unknowns": u})
+		f.add(name, "nsp", obj{"event": nspAny("main", edited(edit), created, nspSK)}, obj{"valid": usable != nil, "usable": usable, "unknowns": u})
 	}
 	ann := func(name string, edit func(m jm), usable []any) { annU(name, edit, usable, []any{}) }
 	ann("the base terms: both groups usable", none, both)
@@ -210,6 +222,35 @@ func snp03File() *file {
 			[]any{"scrypt-main"})
 	}
 	ann("ppm the string \"5000\": one number token, read", func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = "5000" }, both)
+	// P3 R2 PAR-01/ATT-05 (SNP-01 §Reading JSON): every number is an integer literal, anywhere in the content; an
+	// integer field written as a string holds exactly its canonical literal; bytes are canonical standard base64.
+	for _, lit := range []string{"5000.0", "5e3", "5000e0"} {
+		ann("ppm the number "+lit+": not an integer literal, the content unparseable: invalid",
+			func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = json.Number(lit) }, nil)
+	}
+	ann("an unknown top-level key holding 1.5: the content unparseable: invalid", func(m jm) { m["sla"] = json.Number("1.5") }, nil)
+	for _, lit := range []string{"+5000", "05000", "5000.0", "5e3", "-0", "0x1388"} {
+		ann(fmt.Sprintf("ppm the string %q: not the canonical literal, that group malformed", lit),
+			func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = lit }, []any{"scrypt-main"})
+	}
+	ann("ppm the number -1 (an unsigned field): that group malformed", func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = json.Number("-1") },
+		[]any{"scrypt-main"})
+	ann("a price unit as the enum number 2 (enums by name): that group malformed", func(m jm) {
+		hourly(m)["price"].(jm)["unit"] = json.Number("2")
+	}, []any{"other"})
+	ann("a price unit as the string \"2\" (no such name): unknown, that group unusable", func(m jm) {
+		hourly(m)["price"].(jm)["unit"] = "2"
+	}, []any{"other"})
+	ann("a receipt_pubkey in base64 without padding: that group malformed", func(m jm) {
+		endpoint(m, 0)["receipt_pubkey"] = strings.TrimRight(endpoint(m, 0)["receipt_pubkey"].(string), "=")
+	}, []any{"other"})
+	ann("a receipt_pubkey in base64 with a line break: that group malformed", func(m jm) {
+		k := endpoint(m, 0)["receipt_pubkey"].(string)
+		endpoint(m, 0)["receipt_pubkey"] = k[:20] + "\n" + k[20:]
+	}, []any{"other"})
+	ann("a receipt_pubkey in URL-safe base64: that group malformed", func(m jm) {
+		endpoint(m, 0)["receipt_pubkey"] = base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{0xfb}, 32))
+	}, []any{"other"})
 	ann("min_hours the string \"24]\": that group malformed", func(m jm) { hourly(m)["min_hours"] = "24]" }, []any{"other"})
 	ann("min_hours the string \"24 1\": that group malformed", func(m jm) { hourly(m)["min_hours"] = "24 1" }, []any{"other"})
 	ann("min_hours the string \"24\": read", func(m jm) { hourly(m)["min_hours"] = "24" }, both)
