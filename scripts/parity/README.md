@@ -155,7 +155,8 @@ Generated here (`go run ./snp07/snp07test/gen`; source `snp07/snp07test`), copie
 Each section is a list of `{"case", "input", "expect"}`; a CLI prints, per section, `[{"case", "outcome"}]` with
 `outcome` computed from `input` alone, equal to `expect`. Bytes are lowercase hex, hashes in raw byte order, error
 names the stable strings of `snp07test.ErrName` (`null` = no error); integers that may pass 2^53 are decimal
-strings (`outputs`, `fee_of`). Templates, terms, receipts, prepaid entries are in the JSON shapes of
+strings (`outputs`, `fee_of`, and every integer of `order_fit` and `credits` except `min_hours` — canonical: no sign,
+no leading zero). Templates, terms, receipts, prepaid entries are in the JSON shapes of
 `snp07/snp07test/json.go` and `run_access.go`; `submission` and `messages` are protobuf wire bytes of
 `sharenote.snp07.v1` messages.
 

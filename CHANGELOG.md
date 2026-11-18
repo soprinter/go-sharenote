@@ -29,7 +29,7 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   sides (`Client` sends the bytes it signed; `Verifier` hashes the bytes it received; `CallAuth` lets `SubmitBlock`
   verify in parallel). Removed: `FromProto`, `Terms.Announcement/FeePPM/PayoutScript/Tip`, `ParseBlock`,
   `CheckSubmission`, `BlockIDFromDisplay`/`ToDisplay`, `PrepareProto`, the v0 `Client`/`Verifier`.
-- `testdata/vectors/snp07.json` is generated here (`go run ./snp07/snp07test/gen`, 275 cases in 19 sections, every
+- `testdata/vectors/snp07.json` is generated here (`go run ./snp07/snp07test/gen`, 288 cases in 19 sections, every
   case's intent asserted while generating) and flows to snps; `scripts/check-vectors.sh --sync` no longer
   overwrites it. The parity extra `submissions` (v0 NSP answers) moved into the vectors' `block_checks`.
 - **Breaking** `snp02.NewAuxTree(merkleNonce, chains, maxHeight)` takes the highest height allowed; groups of merged

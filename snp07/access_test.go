@@ -3,6 +3,7 @@ package snp07_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"math/big"
 	"math/rand/v2"
 	"testing"
@@ -223,4 +224,45 @@ func FuzzCanonical(f *testing.F) {
 		}
 		_ = sha256.Sum256(c)
 	})
+}
+
+// TestCreditNearMax: with every time and amount drawn near 2^64 − 1, Credit either refuses (ErrOverflow, account
+// unchanged) or credits with nothing lost and no paid_until wrapped below its start.
+func TestCreditNearMax(t *testing.T) {
+	r := rand.New(rand.NewPCG(15, 16))
+	near := func() uint64 {
+		if r.IntN(2) == 0 {
+			return ^uint64(0) - r.Uint64N(1<<32)
+		}
+		return r.Uint64N(1 << 40)
+	}
+	for range 20_000 {
+		price := 1 + near()%(^uint64(0)-1)
+		acc := snp07.Account{Ent: &snp07.Entitlement{Announcement: v1, PaidUntil: near()}, Carry: near() % price, CreditSeq: near()}
+		b := book(price, price, near(), r.IntN(2) == 0)
+		now, capS := near(), uint64(31*86400)+r.Uint64N(369*86400)
+		msat := near()
+		out, err := snp07.Credit(acc, snp07.Payment{Msat: msat, SettledAt: near(), Version: v1}, b, now, capS)
+		if errors.Is(err, snp07.ErrOverflow) {
+			if out.Account.Ent.PaidUntil != acc.Ent.PaidUntil || out.Account.CreditSeq != acc.CreditSeq || out.Credited {
+				t.Fatal("an overflow refusal changed the account")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Credited && out.Account.Ent.PaidUntil < out.Seconds {
+			t.Fatal("paid_until wrapped")
+		}
+		if out.Held == nil && out.Credited {
+			lhs := new(big.Int).Mul(new(big.Int).SetUint64(out.Seconds), new(big.Int).SetUint64(price))
+			lhs.Add(lhs, new(big.Int).SetUint64(out.Account.Carry))
+			rhs := new(big.Int).Mul(new(big.Int).SetUint64(msat), big.NewInt(3600))
+			rhs.Add(rhs, new(big.Int).SetUint64(acc.Carry))
+			if lhs.Cmp(rhs) != 0 {
+				t.Fatal("not conserved near 2^64")
+			}
+		}
+	}
 }

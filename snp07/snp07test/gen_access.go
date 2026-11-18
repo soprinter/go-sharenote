@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	t0   = uint64(1_800_000_000)
-	day  = uint64(86400)
+	top  = U64(^uint64(0)) // 2^64 − 1
+	t0   = 1_800_000_000
+	day  = 86400
 	cap1 = 31 * day
-	p1   = uint64(50_000) // V1's price per hour, msat
+	p1   = 50_000 // V1's price per hour, msat
 	v0   = "0000000000000000000000000000000000000000000000000000000000000000"
 	v3   = "3333333333333333333333333333333333333333333333333333333333333333"
 )
@@ -30,10 +31,12 @@ func genAccess(b *builder) {
 }
 
 func genOrderFit(b *builder) {
-	add := func(name string, o OrderJSON, w map[string]any) { b.add("order_fit", name, o, w) }
+	add := func(name string, o OrderJSON, w map[string]any) {
+		b.add("order_fit", name, o, strs(w).(map[string]any))
+	}
 	base := OrderJSON{Now: t0, CapSeconds: cap1, PriceMsat: p1, MinHours: 24, Msat: 24 * p1}
-	at := func(paid uint64) OrderJSON { o := base; o.PaidUntil = t0 + paid; return o }
-	edge := cap1 - 60 - 24*3600
+	at := func(paid U64) OrderJSON { o := base; o.PaidUntil = t0 + paid; return o }
+	edge := U64(cap1 - 60 - 24*3600)
 	add("paid + asked = cap − 60 s: pay", at(edge), map[string]any{"kind": "pay"})
 	add("paid + asked = cap − 60 s − 1 s: pay", at(edge-1), map[string]any{"kind": "pay"})
 	add("paid + asked = cap − 60 s + 1 s: refused; less than min_hours fits, renew from 1 s later",
@@ -61,18 +64,42 @@ func genOrderFit(b *builder) {
 	sub := base
 	sub.Msat = 1
 	add("a payment below one hour (pro rata) on an empty entitlement: pay", sub, map[string]any{"kind": "pay"})
+
+	// 2^64 − 1 boundaries: nothing wraps.
+	far := base
+	far.PaidUntil = top
+	add("paid_until 2^64 − 1: refused, renew from 2^64 − 1 − (cap − 60 s − min_hours), no wrap", far,
+		map[string]any{"kind": "renew-from", "renew_from": top - (cap1 - 60 - 24*3600)})
+	late := base
+	late.Now = top
+	add("now 2^64 − 1, nothing paid: pay", late, map[string]any{"kind": "pay", "paid": 0})
+	huge := base
+	huge.Msat = top
+	add("2^64 − 1 msat asked: refused, whole hours offered", huge, map[string]any{"kind": "offer", "hours": 743})
+	for _, c := range []struct {
+		name string
+		cap  U64
+	}{{"credit_cap_seconds 2^64 − 1: unknown", top}, {"credit_cap_seconds 400 d + 1 s: unknown", 400*day + 1},
+		{"credit_cap_seconds 31 d − 1 s: unknown", cap1 - 1}} {
+		o := base
+		o.CapSeconds = c.cap
+		add(c.name, o, map[string]any{"kind": "cap-unknown"})
+	}
+	edgeCap := base
+	edgeCap.CapSeconds = 400 * day
+	add("credit_cap_seconds 400 d: known", edgeCap, map[string]any{"kind": "pay"})
 }
 
-func ver(id string, created, eff, price uint64) VersionJSON {
+func ver(id string, created, eff, price U64) VersionJSON {
 	return VersionJSON{ID: id, CreatedAt: created, EffectiveAt: eff, Hourly: true, PriceMsat: price, MinHours: 24}
 }
 
-func pay(msat, settled uint64, v string, now uint64) CreditStep {
+func pay(msat, settled U64, v string, now U64) CreditStep {
 	h := fmt.Sprintf("%064x", msat^settled)
 	return CreditStep{Payment: PaymentJSON{Hash: h, Msat: msat, SettledAt: settled, Version: v}, Now: now, Cap: cap1}
 }
 
-func ent(v string, pu uint64, next *NextJSON) *EntJSON {
+func ent(v string, pu U64, next *CreditNextJSON) *EntJSON {
 	return &EntJSON{Announcement: v, PaidUntil: pu, Next: next}
 }
 
@@ -85,9 +112,14 @@ func held(reason string, extra map[string]any) map[string]any {
 }
 
 func genCredits(b *builder) {
-	add := func(name string, in CreditsInput, w ...map[string]any) { b.addSeq("credits", name, in, w) }
+	add := func(name string, in CreditsInput, w ...map[string]any) {
+		for i := range w {
+			w[i] = strs(w[i]).(map[string]any)
+		}
+		b.addSeq("credits", name, in, w)
+	}
 	raise := []VersionJSON{ver(Version1, t0-1000, t0-1000, p1), ver(Version2, t0, t0, 60_000)}
-	hist := []snp07.ZapRecord{{SettledAt: t0 - 5000, Seconds: day}}
+	hist := []ZapJSON{{SettledAt: t0 - 5000, Seconds: day}}
 	running := AccountJSON{Ent: ent(Version1, t0+3600, nil), CreditSeq: 3, Zaps: hist}
 
 	add("seconds and carry over two payments", CreditsInput{Versions: raise[:1], Steps: []CreditStep{
@@ -111,13 +143,13 @@ func genCredits(b *builder) {
 	add("judged at settled_at, not at the time of crediting", CreditsInput{Versions: raise, Account: running,
 		Steps: []CreditStep{pay(p1, t0+600, Version1, t0+86400)}}, map[string]any{"credited": true})
 	add("the grace budget shared by two payments: the second gets what the first left", CreditsInput{Versions: raise,
-		Account: AccountJSON{Ent: ent(Version1, t0+3600, nil), CreditSeq: 3, Zaps: []snp07.ZapRecord{{SettledAt: t0 - 5000, Seconds: 43200}}},
+		Account: AccountJSON{Ent: ent(Version1, t0+3600, nil), CreditSeq: 3, Zaps: []ZapJSON{{SettledAt: t0 - 5000, Seconds: 43200}}},
 		Steps:   []CreditStep{pay(18*p1, t0+60, Version1, t0+60), pay(18*p1, t0+120, Version1, t0+120)}},
 		map[string]any{"credited": true, "seconds": 64800, "held": nil},
 		map[string]any{"credited": true, "seconds": 21600, "uncredited_msat": 12 * p1,
 			"held": held("version-superseded", map[string]any{"msat": 12 * p1, "superseded_by": Version2, "whole": false})})
 	add("the grace budget: the last zap credit before the raise when larger than min_hours", CreditsInput{Versions: raise,
-		Account: AccountJSON{Ent: ent(Version1, t0+3600, nil), CreditSeq: 3, Zaps: []snp07.ZapRecord{{SettledAt: t0 - 5000, Seconds: 2 * day}}},
+		Account: AccountJSON{Ent: ent(Version1, t0+3600, nil), CreditSeq: 3, Zaps: []ZapJSON{{SettledAt: t0 - 5000, Seconds: 2 * day}}},
 		Steps:   []CreditStep{pay(48*p1, t0+60, Version1, t0+60)}}, map[string]any{"credited": true, "seconds": 2 * day, "held": nil})
 	add("a newer version auto-acceptable from e does not supersede it", CreditsInput{Versions: raise, Auto: [][2]string{{Version1, Version2}},
 		Account: running, Steps: []CreditStep{pay(p1, t0+5000, Version1, t0+5000)}}, map[string]any{"credited": true, "seconds": 3600, "held": nil})
@@ -135,34 +167,34 @@ func genCredits(b *builder) {
 		Steps:   []CreditStep{pay(60_000, t0, Version2, t0)}},
 		map[string]any{"credited": true, "seconds": 3600, "account": map[string]any{"entitlement": map[string]any{
 			"announcement": Version1, "paid_until": t0 + 7200, "next": map[string]any{"announcement": Version2, "from": t0 + 3600}},
-			"credit_seq": 3, "carry": 0, "zaps": []any{map[string]any{"SettledAt": t0, "Seconds": 3600}}, "grace_used": map[string]any{}}})
+			"credit_seq": 3, "carry": 0, "zaps": []any{map[string]any{"settled_at": t0, "seconds": 3600}}, "grace_used": map[string]any{}}})
 	add("e newer and paid time over: the entitlement moves to e", CreditsInput{Versions: newer,
 		Account: AccountJSON{Ent: ent(Version1, t0-100, nil), CreditSeq: 2},
 		Steps:   []CreditStep{pay(60_000, t0, Version2, t0)}},
 		map[string]any{"credited": true, "account": map[string]any{"entitlement": map[string]any{"announcement": Version2,
 			"paid_until": t0 + 3600, "next": nil}, "credit_seq": 3, "carry": 0,
-			"zaps": []any{map[string]any{"SettledAt": t0, "Seconds": 3600}}, "grace_used": map[string]any{}}})
+			"zaps": []any{map[string]any{"settled_at": t0, "seconds": 3600}}, "grace_used": map[string]any{}}})
 	add("a passed next is folded before the payment is judged", CreditsInput{Versions: newer,
-		Account: AccountJSON{Ent: ent(Version1, t0+3600, &NextJSON{Announcement: Version2, From: t0 - 10}), CreditSeq: 2},
+		Account: AccountJSON{Ent: ent(Version1, t0+3600, &CreditNextJSON{Announcement: Version2, From: t0 - 10}), CreditSeq: 2},
 		Steps:   []CreditStep{pay(60_000, t0, Version2, t0)}},
 		map[string]any{"credited": true, "account": map[string]any{"entitlement": map[string]any{"announcement": Version2,
 			"paid_until": t0 + 7200, "next": nil}, "credit_seq": 3, "carry": 0,
-			"zaps": []any{map[string]any{"SettledAt": t0, "Seconds": 3600}}, "grace_used": map[string]any{}}})
+			"zaps": []any{map[string]any{"settled_at": t0, "seconds": 3600}}, "grace_used": map[string]any{}}})
 	add("e older than the pending next: held version-superseded", CreditsInput{Versions: raise,
-		Account: AccountJSON{Ent: ent(Version1, t0+7200, &NextJSON{Announcement: Version2, From: t0 + 3600}), CreditSeq: 2},
+		Account: AccountJSON{Ent: ent(Version1, t0+7200, &CreditNextJSON{Announcement: Version2, From: t0 + 3600}), CreditSeq: 2},
 		Steps:   []CreditStep{pay(p1, t0+600, Version1, t0+600)}},
 		map[string]any{"credited": false, "held": held("version-superseded", map[string]any{"superseded_by": Version2, "whole": true})})
 	three := []VersionJSON{ver(Version1, t0-200_000, t0-200_000, p1), ver(Version2, t0-100_000, t0-100_000, 60_000), ver(v3, t0-50_000, t0-50_000, 70_000)}
 	add("e newer than a pending next: held next-pending", CreditsInput{Versions: three,
-		Account: AccountJSON{Ent: ent(Version1, t0+7200, &NextJSON{Announcement: Version2, From: t0 + 3600}), CreditSeq: 2},
+		Account: AccountJSON{Ent: ent(Version1, t0+7200, &CreditNextJSON{Announcement: Version2, From: t0 + 3600}), CreditSeq: 2},
 		Steps:   []CreditStep{pay(70_000, t0, v3, t0)}},
 		map[string]any{"credited": false, "held": held("next-pending", map[string]any{"whole": true, "listed": true})})
 	add("a held payment below one hour's price is not listed", CreditsInput{Versions: three,
-		Account: AccountJSON{Ent: ent(Version1, t0+7200, &NextJSON{Announcement: Version2, From: t0 + 3600}), CreditSeq: 2},
+		Account: AccountJSON{Ent: ent(Version1, t0+7200, &CreditNextJSON{Announcement: Version2, From: t0 + 3600}), CreditSeq: 2},
 		Steps:   []CreditStep{pay(69_999, t0, v3, t0)}},
 		map[string]any{"held": held("next-pending", map[string]any{"listed": false})})
-	gc := func(pu uint64) AccountJSON { return AccountJSON{Ent: ent(Version1, pu, nil), CreditSeq: 3} }
-	now := t0 + 600
+	gc := func(pu U64) AccountJSON { return AccountJSON{Ent: ent(Version1, pu, nil), CreditSeq: 3} }
+	now := U64(t0 + 600)
 	add("grace budget and cap both bind, the grace budget smaller: one held entry, version-superseded", CreditsInput{Versions: raise,
 		Account: gc(now + cap1 - 100_000), Steps: []CreditStep{pay(48*p1, now, Version1, now)}},
 		map[string]any{"seconds": day, "held": held("version-superseded", map[string]any{"msat": 24 * p1})})
@@ -178,6 +210,29 @@ func genCredits(b *builder) {
 	add("a payment naming no version of the group: unmappable", CreditsInput{Versions: raise[:1],
 		Steps: []CreditStep{pay(p1, t0, v3, t0)}}, map[string]any{"credited": false, "error": "unmappable",
 		"held": held("unmappable", map[string]any{"listed": false})})
+	// 2^64 − 1 boundaries: a credit that would wrap is refused (overflow), the account unchanged.
+	add("now + cap past 2^64 − 1: refused overflow, account unchanged", CreditsInput{Versions: raise[:1],
+		Account: AccountJSON{CreditSeq: 1, Carry: 7}, Steps: []CreditStep{pay(p1, top-cap1+1, Version1, top-cap1+1)}},
+		map[string]any{"credited": false, "error": "overflow", "held": nil, "account": map[string]any{"credit_seq": 1, "carry": 7, "entitlement": nil}})
+	add("now + cap exactly 2^64 − 1: credited", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{pay(p1, top-cap1, Version1, top-cap1)}},
+		map[string]any{"credited": true, "seconds": 3600, "error": nil})
+	add("paid_until 2^64 − 1: held whole over-cap, no wrap", CreditsInput{Versions: raise[:1],
+		Account: AccountJSON{Ent: ent(Version1, top, nil), CreditSeq: 1}, Steps: []CreditStep{pay(p1, t0, Version1, t0)}},
+		map[string]any{"credited": false, "held": held("over-cap", map[string]any{"whole": true})})
+	topV := []VersionJSON{ver(Version1, 1, 1, p1), ver(Version2, 2, top, 60_000)}
+	add("a newer version effective at 2^64 − 1, settled then: inside the grace, no wrap into a hold", CreditsInput{Versions: topV,
+		Account: AccountJSON{Ent: ent(Version1, top-cap1, nil), CreditSeq: 1},
+		Steps:   []CreditStep{pay(p1, top, Version1, top-cap1)}},
+		map[string]any{"credited": true, "error": nil})
+	add("held msat past 2^64 − 1 (2^64 − 1 msat plus a carry of 2^64 − 2 at price 2^64 − 1): refused overflow", CreditsInput{
+		Versions: []VersionJSON{ver(Version1, 1, 1, top)},
+		Account:  AccountJSON{Ent: ent(Version1, t0+cap1, nil), CreditSeq: 1, Carry: top - 1},
+		Steps:    []CreditStep{pay(top, t0, Version1, t0)}},
+		map[string]any{"credited": false, "error": "overflow", "account": map[string]any{"carry": top - 1}})
+	add("credit_seq at 2^64 − 1: refused overflow", CreditsInput{Versions: raise[:1],
+		Account: AccountJSON{Ent: ent(Version1, t0, nil), CreditSeq: top}, Steps: []CreditStep{pay(p1, t0, Version1, t0)}},
+		map[string]any{"credited": false, "error": "overflow"})
 	fo := ver(Version1, t0-1000, t0-1000, 0)
 	fo.Hourly = false
 	add("a payment naming a fee-only version: unmappable", CreditsInput{Versions: []VersionJSON{fo},
@@ -346,4 +401,32 @@ func genRefusals(b *builder) {
 		Metadata: map[string]string{}}, map[string]any{"class": "fault", "downgrade": "refused-fault", "grpc": 14})
 	b.add("refusals", "metadata.class never decides: a client's own table does", RefusalInput{Code: snp07.CodeKeyBlocked,
 		Metadata: map[string]string{"class": "fault"}}, map[string]any{"class": "ineligible"})
+}
+
+// strs writes every integer of a want as its decimal string: the credits and order_fit sections carry integers as
+// strings (U64).
+func strs(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = strs(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = strs(e)
+		}
+		return out
+	case int:
+		return fmt.Sprint(x)
+	case uint64:
+		return fmt.Sprint(x)
+	case uint32:
+		return fmt.Sprint(x)
+	case int64:
+		return fmt.Sprint(x)
+	}
+	return v
 }

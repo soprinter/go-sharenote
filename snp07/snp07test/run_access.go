@@ -15,13 +15,13 @@ import (
 
 // OrderJSON is an Order.
 type OrderJSON struct {
-	Now        uint64 `json:"now"`
-	CapSeconds uint64 `json:"cap_seconds"`
-	PaidUntil  uint64 `json:"paid_until"`
-	Expected   uint64 `json:"expected"`
-	PriceMsat  uint64 `json:"price_msat"`
+	Now        U64    `json:"now"`
+	CapSeconds U64    `json:"cap_seconds"`
+	PaidUntil  U64    `json:"paid_until"`
+	Expected   U64    `json:"expected"`
+	PriceMsat  U64    `json:"price_msat"`
 	MinHours   uint32 `json:"min_hours"`
-	Msat       uint64 `json:"msat"`
+	Msat       U64    `json:"msat"`
 }
 
 func evalOrderFit(raw json.RawMessage) (any, error) {
@@ -29,8 +29,9 @@ func evalOrderFit(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := snp07.OrderFit(snp07.Order(in))
-	return obj{"kind": string(f.Kind), "paid": f.Paid, "hours": f.Hours, "renew_from": f.RenewFrom}, nil
+	f := snp07.OrderFit(snp07.Order{Now: uint64(in.Now), CapSeconds: uint64(in.CapSeconds), PaidUntil: uint64(in.PaidUntil),
+		Expected: uint64(in.Expected), PriceMsat: uint64(in.PriceMsat), MinHours: in.MinHours, Msat: uint64(in.Msat)})
+	return obj{"kind": string(f.Kind), "paid": U64(f.Paid), "hours": U64(f.Hours), "renew_from": U64(f.RenewFrom)}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- credits
@@ -38,11 +39,23 @@ func evalOrderFit(raw json.RawMessage) (any, error) {
 // VersionJSON is a Version.
 type VersionJSON struct {
 	ID          string `json:"id"`
-	CreatedAt   uint64 `json:"created_at"`
-	EffectiveAt uint64 `json:"effective_at"`
+	CreatedAt   U64    `json:"created_at"`
+	EffectiveAt U64    `json:"effective_at"`
 	Hourly      bool   `json:"hourly"`
-	PriceMsat   uint64 `json:"price_msat"`
+	PriceMsat   U64    `json:"price_msat"`
 	MinHours    uint32 `json:"min_hours"`
+}
+
+// CreditNextJSON is a Next in the credits section.
+type CreditNextJSON struct {
+	Announcement string `json:"announcement"`
+	From         U64    `json:"from"`
+}
+
+// ZapJSON is a ZapRecord.
+type ZapJSON struct {
+	SettledAt U64 `json:"settled_at"`
+	Seconds   U64 `json:"seconds"`
 }
 
 // NextJSON is a Next.
@@ -53,40 +66,49 @@ type NextJSON struct {
 
 // EntJSON is an Entitlement.
 type EntJSON struct {
-	Announcement string    `json:"announcement"`
-	PaidUntil    uint64    `json:"paid_until"`
-	Next         *NextJSON `json:"next"`
+	Announcement string          `json:"announcement"`
+	PaidUntil    U64             `json:"paid_until"`
+	Next         *CreditNextJSON `json:"next"`
 }
 
 // AccountJSON is an Account.
 type AccountJSON struct {
-	Ent       *EntJSON          `json:"entitlement"`
-	CreditSeq uint64            `json:"credit_seq"`
-	Carry     uint64            `json:"carry"`
-	Zaps      []snp07.ZapRecord `json:"zaps"`
-	GraceUsed map[string]uint64 `json:"grace_used"`
+	Ent       *EntJSON       `json:"entitlement"`
+	CreditSeq U64            `json:"credit_seq"`
+	Carry     U64            `json:"carry"`
+	Zaps      []ZapJSON      `json:"zaps"`
+	GraceUsed map[string]U64 `json:"grace_used"`
 }
 
 func accountFromJSON(j AccountJSON) snp07.Account {
-	a := snp07.Account{CreditSeq: j.CreditSeq, Carry: j.Carry, Zaps: j.Zaps, GraceUsed: j.GraceUsed}
+	a := snp07.Account{CreditSeq: uint64(j.CreditSeq), Carry: uint64(j.Carry), GraceUsed: map[string]uint64{}}
+	for _, z := range j.Zaps {
+		a.Zaps = append(a.Zaps, snp07.ZapRecord{SettledAt: uint64(z.SettledAt), Seconds: uint64(z.Seconds)})
+	}
+	for k, v := range j.GraceUsed {
+		a.GraceUsed[k] = uint64(v)
+	}
 	if j.Ent != nil {
-		a.Ent = &snp07.Entitlement{Announcement: j.Ent.Announcement, PaidUntil: j.Ent.PaidUntil}
+		a.Ent = &snp07.Entitlement{Announcement: j.Ent.Announcement, PaidUntil: uint64(j.Ent.PaidUntil)}
 		if j.Ent.Next != nil {
-			a.Ent.Next = &snp07.Next{Announcement: j.Ent.Next.Announcement, From: j.Ent.Next.From}
+			a.Ent.Next = &snp07.Next{Announcement: j.Ent.Next.Announcement, From: uint64(j.Ent.Next.From)}
 		}
 	}
 	return a
 }
 
 func accountToJSON(a snp07.Account) AccountJSON {
-	j := AccountJSON{CreditSeq: a.CreditSeq, Carry: a.Carry, Zaps: append([]snp07.ZapRecord{}, a.Zaps...), GraceUsed: map[string]uint64{}}
+	j := AccountJSON{CreditSeq: U64(a.CreditSeq), Carry: U64(a.Carry), Zaps: []ZapJSON{}, GraceUsed: map[string]U64{}}
+	for _, z := range a.Zaps {
+		j.Zaps = append(j.Zaps, ZapJSON{SettledAt: U64(z.SettledAt), Seconds: U64(z.Seconds)})
+	}
 	for k, v := range a.GraceUsed {
-		j.GraceUsed[k] = v
+		j.GraceUsed[k] = U64(v)
 	}
 	if a.Ent != nil {
-		j.Ent = &EntJSON{Announcement: a.Ent.Announcement, PaidUntil: a.Ent.PaidUntil}
+		j.Ent = &EntJSON{Announcement: a.Ent.Announcement, PaidUntil: U64(a.Ent.PaidUntil)}
 		if a.Ent.Next != nil {
-			j.Ent.Next = &NextJSON{Announcement: a.Ent.Next.Announcement, From: a.Ent.Next.From}
+			j.Ent.Next = &CreditNextJSON{Announcement: a.Ent.Next.Announcement, From: U64(a.Ent.Next.From)}
 		}
 	}
 	return j
@@ -95,16 +117,16 @@ func accountToJSON(a snp07.Account) AccountJSON {
 // PaymentJSON is a Payment.
 type PaymentJSON struct {
 	Hash      string `json:"hash"`
-	Msat      uint64 `json:"msat"`
-	SettledAt uint64 `json:"settled_at"`
+	Msat      U64    `json:"msat"`
+	SettledAt U64    `json:"settled_at"`
 	Version   string `json:"version"`
 }
 
 // CreditStep is one payment credited at now under cap.
 type CreditStep struct {
 	Payment PaymentJSON `json:"payment"`
-	Now     uint64      `json:"now"`
-	Cap     uint64      `json:"cap_seconds"`
+	Now     U64         `json:"now"`
+	Cap     U64         `json:"cap_seconds"`
 }
 
 // CreditsInput is a "credits" input: a group's versions, the auto-acceptable pairs (old, newer), the account and
@@ -135,24 +157,24 @@ func evalCredits(raw json.RawMessage) (any, error) {
 		return false
 	}}
 	for _, v := range in.Versions {
-		book.Versions = append(book.Versions, snp07.Version{ID: v.ID, CreatedAt: v.CreatedAt, EffectiveAt: v.EffectiveAt,
-			Hourly: v.Hourly, PriceMsat: v.PriceMsat, MinHours: v.MinHours})
+		book.Versions = append(book.Versions, snp07.Version{ID: v.ID, CreatedAt: uint64(v.CreatedAt), EffectiveAt: uint64(v.EffectiveAt),
+			Hourly: v.Hourly, PriceMsat: uint64(v.PriceMsat), MinHours: v.MinHours})
 	}
 	acc := accountFromJSON(in.Account)
 	out := []any{}
 	for _, s := range in.Steps {
-		p := snp07.Payment{Msat: s.Payment.Msat, SettledAt: s.Payment.SettledAt, Version: s.Payment.Version}
+		p := snp07.Payment{Msat: uint64(s.Payment.Msat), SettledAt: uint64(s.Payment.SettledAt), Version: s.Payment.Version}
 		copy(p.Hash[:], MustHex(s.Payment.Hash))
-		r, err := snp07.Credit(acc, p, book, s.Now, s.Cap)
-		o := obj{"credited": r.Credited, "seconds": r.Seconds, "uncredited_msat": r.UncreditedMsat,
+		r, err := snp07.Credit(acc, p, book, uint64(s.Now), uint64(s.Cap))
+		o := obj{"credited": r.Credited, "seconds": U64(r.Seconds), "uncredited_msat": U64(r.UncreditedMsat),
 			"error": nullable(ErrName(err)), "held": nil, "account": accountToJSON(r.Account)}
 		if h := r.Held; h != nil {
 			by := ""
 			if h.SupersededBy != nil {
 				by = h.SupersededBy.ID
 			}
-			o["held"] = obj{"reason": HeldName(h.Reason), "msat": h.Msat, "superseded_by": nullable(by),
-				"cap_seconds": h.CapSeconds, "listed": h.Listed, "whole": h.WholePayment}
+			o["held"] = obj{"reason": HeldName(h.Reason), "msat": U64(h.Msat), "superseded_by": nullable(by),
+				"cap_seconds": U64(h.CapSeconds), "listed": h.Listed, "whole": h.WholePayment}
 		}
 		acc = r.Account
 		out = append(out, o)

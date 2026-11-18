@@ -2,6 +2,9 @@ package snp07test
 
 import (
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strconv"
 
 	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp07"
@@ -309,4 +312,30 @@ func KeysFromJSON(js []KeyJSON) []snp07.AnnouncedKey {
 		out = append(out, k)
 	}
 	return out
+}
+
+// U64 is a uint64 written as a decimal string, for the sections whose integers may pass 2^53 (order_fit,
+// credits): JSON numbers above 2^53 do not survive a JavaScript reader.
+type U64 uint64
+
+// MarshalJSON writes the decimal string.
+func (u U64) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + strconv.FormatUint(uint64(u), 10) + `"`), nil
+}
+
+// UnmarshalJSON reads a decimal string: digits, no sign, no leading zero.
+func (u *U64) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	if s == "" || (len(s) > 1 && s[0] == '0') {
+		return fmt.Errorf("snp07test: %q is not a canonical decimal", s)
+	}
+	v, err := strconv.ParseUint(s, 10, 64)
+	if err != nil {
+		return err
+	}
+	*u = U64(v)
+	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"math/big"
+	"math/bits"
 	"slices"
 	"strconv"
 
@@ -47,7 +48,7 @@ const (
 	FitOffer          FitKind = "offer"            // it does not; Hours whole hours (≥ min_hours) do
 	FitRenewFrom      FitKind = "renew-from"       // less than min_hours fits now; from RenewFrom on it does
 	FitCannotBeBought FitKind = "cannot-be-bought" // not even min_hours fits an empty entitlement: never
-	FitCapUnknown     FitKind = "cap-unknown"      // credit_cap_seconds is 0: do not pay
+	FitCapUnknown     FitKind = "cap-unknown"      // credit_cap_seconds is 0 or outside 31…400 days: do not pay
 )
 
 // Fit is OrderFit's answer.
@@ -63,8 +64,8 @@ type Fit struct {
 // else it offers ⌊(cap − paid − 60 s) / 3600 s⌋ hours when that is at least MinHours, else renewal from
 // max(PaidUntil, Expected) − cap + MinHours × 3600 s + 60 s. When ⌊(cap − 60 s) / 3600 s⌋ < MinHours nothing ever fits.
 func OrderFit(o Order) Fit {
-	if o.CapSeconds == 0 {
-		return Fit{Kind: FitCapUnknown}
+	if o.CapSeconds < MinCapSeconds || o.CapSeconds > MaxCapSeconds {
+		return Fit{Kind: FitCapUnknown} // 0, or a cap outside 31…400 days: unknown, do not pay
 	}
 	base := max(o.PaidUntil, o.Expected)
 	paid := uint64(0)
@@ -72,11 +73,12 @@ func OrderFit(o Order) Fit {
 		paid = base - o.Now
 	}
 	f := Fit{Paid: paid}
-	room := int64(0) // cap − 60 − paid, in seconds; caps are ≤ 2^63
-	if o.CapSeconds >= ClockMargin+paid {
+	fitsRoom := paid <= o.CapSeconds-ClockMargin // the cap is at least 31 d, so cap − 60 never wraps
+	room := int64(0)                             // cap − 60 − paid, in seconds, below 400 d
+	if fitsRoom {
 		room = int64(o.CapSeconds - ClockMargin - paid)
 	}
-	if o.CapSeconds < ClockMargin || o.PriceMsat == 0 || o.MinHours == 0 ||
+	if o.PriceMsat == 0 || o.MinHours == 0 ||
 		(o.CapSeconds-ClockMargin)/3600 < uint64(o.MinHours) {
 		f.Kind = FitCannotBeBought
 		return f
@@ -84,7 +86,7 @@ func OrderFit(o Order) Fit {
 	// paid + msat × 3600 / price ≤ cap − 60  ⇔  msat × 3600 ≤ room × price (room ≥ 0)
 	lhs := new(big.Int).Mul(new(big.Int).SetUint64(o.Msat), big.NewInt(3600))
 	rhs := new(big.Int).Mul(big.NewInt(room), new(big.Int).SetUint64(o.PriceMsat))
-	if o.CapSeconds >= ClockMargin+paid && lhs.Cmp(rhs) <= 0 {
+	if fitsRoom && lhs.Cmp(rhs) <= 0 {
 		f.Kind = FitPay
 		return f
 	}
@@ -93,9 +95,10 @@ func OrderFit(o Order) Fit {
 		return f
 	}
 	f.Kind, f.Hours = FitRenewFrom, uint64(room)/3600
-	from := base + uint64(o.MinHours)*3600 + ClockMargin
-	if from > o.CapSeconds {
-		f.RenewFrom = from - o.CapSeconds
+	// base − cap + min_hours × 3600 + 60 = base − d, d = cap − 60 − min_hours × 3600 ≥ 0 when buyable (checked
+	// above): never past 2^64 − 1.
+	if d := o.CapSeconds - ClockMargin - uint64(o.MinHours)*3600; base > d {
+		f.RenewFrom = base - d
 	}
 	return f
 }
@@ -182,8 +185,8 @@ func (e *Entitlement) Last() string {
 
 // ZapRecord is one zap credit of a key in a group: when it settled and the seconds it credited.
 type ZapRecord struct {
-	SettledAt uint64
-	Seconds   uint64
+	SettledAt uint64 `json:"settled_at"`
+	Seconds   uint64 `json:"seconds"`
 }
 
 // Account is the crediting state of one (key, group).
@@ -251,6 +254,10 @@ type CreditOutcome struct {
 	Account        Account
 }
 
+// ErrOverflow refuses a credit whose times or amounts would pass 2^64 − 1 (B-12: money math never wraps); the
+// account is returned unchanged and the payment is left for the operator.
+var ErrOverflow = errors.New("snp07: a time or amount of the credit passes 2^64 - 1")
+
 // ErrUnmappable marks a payment that names no hourly version of the group (HELD_REASON_UNMAPPABLE, never sent).
 var ErrUnmappable = errors.New("snp07: the payment names no hourly version of the group")
 
@@ -272,6 +279,8 @@ var ErrUnmappable = errors.New("snp07: the payment names no hourly version of th
 //     pending next ⇒ held next-pending.
 //  5. A held part is listed when worth at least one hour at e's price.
 func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOutcome, error) {
+	orig := acc
+	overflow := func() (CreditOutcome, error) { return CreditOutcome{Account: orig.clone()}, ErrOverflow }
 	acc = acc.clone()
 	acc.Ent.Fold(now)
 	out := CreditOutcome{Account: acc}
@@ -298,7 +307,7 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 		}
 	}
 	if superseding != nil {
-		if superseding.EffectiveAt+OldPriceGrace < p.SettledAt {
+		if p.SettledAt > superseding.EffectiveAt && p.SettledAt-superseding.EffectiveAt > OldPriceGrace {
 			return whole(snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED, superseding)
 		}
 		if superseding.EffectiveAt <= p.SettledAt {
@@ -345,9 +354,13 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 	if m == replace {
 		start = now
 	}
+	horizon, ok := add64(now, capSeconds)
+	if !ok {
+		return overflow()
+	}
 	capLimit := uint64(0)
-	if now+capSeconds > start {
-		capLimit = now + capSeconds - start
+	if horizon > start {
+		capLimit = horizon - start
 	}
 	limit, reason := capLimit, snp07v1.HeldReason_HELD_REASON_OVER_CAP
 	if grace != nil {
@@ -378,6 +391,9 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 		seconds = limit
 		rest := new(big.Int).Sub(total, new(big.Int).Mul(new(big.Int).SetUint64(limit), price))
 		heldMsat, carry := new(big.Int).QuoRem(rest, big.NewInt(3600), new(big.Int))
+		if !heldMsat.IsUint64() {
+			return overflow()
+		}
 		acc.Carry = carry.Uint64()
 		h := &Held{Reason: reason, Msat: heldMsat.Uint64(), Listed: heldMsat.Cmp(price) >= 0, WholePayment: limit == 0}
 		if reason == snp07v1.HeldReason_HELD_REASON_OVER_CAP {
@@ -393,22 +409,31 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 		out.UncreditedMsat = h.Msat
 	}
 	if grace != nil {
-		acc.GraceUsed[grace.ID] += seconds
+		used, ok := add64(acc.GraceUsed[grace.ID], seconds)
+		if !ok {
+			return overflow()
+		}
+		acc.GraceUsed[grace.ID] = used
 	}
 
-	// 4. Entitlement.
+	// 4. Entitlement: every new paid_until is at most now + cap (the cap limit), checked anyway.
+	until, ok := add64(start, seconds)
+	seq, ok2 := add64(acc.CreditSeq, 1)
+	if !ok || !ok2 {
+		return overflow()
+	}
 	switch m {
 	case create:
-		acc.Ent = &Entitlement{Announcement: e.ID, PaidUntil: now + seconds}
+		acc.Ent = &Entitlement{Announcement: e.ID, PaidUntil: until}
 	case extend:
-		acc.Ent.PaidUntil = start + seconds
+		acc.Ent.PaidUntil = until
 	case replace:
-		acc.Ent.Announcement, acc.Ent.Next, acc.Ent.PaidUntil = e.ID, nil, now+seconds
+		acc.Ent.Announcement, acc.Ent.Next, acc.Ent.PaidUntil = e.ID, nil, until
 	case setNext:
 		acc.Ent.Next = &Next{Announcement: e.ID, From: acc.Ent.PaidUntil}
-		acc.Ent.PaidUntil += seconds
+		acc.Ent.PaidUntil = until
 	}
-	acc.CreditSeq++
+	acc.CreditSeq = seq
 	acc.Zaps = append(acc.Zaps, ZapRecord{SettledAt: p.SettledAt, Seconds: seconds})
 	out.Credited, out.Seconds, out.Account = true, seconds, acc
 	return out, nil
@@ -478,4 +503,10 @@ func AccessZapTarget(tags [][]string, announcer string) (version, group string, 
 		return "", "", ErrAccessZap
 	}
 	return e[0], g[0], nil
+}
+
+// add64 is a + b, and false when it would pass 2^64 − 1.
+func add64(a, b uint64) (uint64, bool) {
+	s, c := bits.Add64(a, b, 0)
+	return s, c == 0
 }

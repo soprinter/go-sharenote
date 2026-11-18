@@ -9835,181 +9835,307 @@
   {
    "case": "paid + asked = cap − 60 s: pay",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 2678400,
-    "paid_until": 1802591940,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "1802591940",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 24,
-    "msat": 1200000
+    "msat": "1200000"
    },
    "expect": {
-    "hours": 0,
+    "hours": "0",
     "kind": "pay",
-    "paid": 2591940,
-    "renew_from": 0
+    "paid": "2591940",
+    "renew_from": "0"
    }
   },
   {
    "case": "paid + asked = cap − 60 s − 1 s: pay",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 2678400,
-    "paid_until": 1802591939,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "1802591939",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 24,
-    "msat": 1200000
+    "msat": "1200000"
    },
    "expect": {
-    "hours": 0,
+    "hours": "0",
     "kind": "pay",
-    "paid": 2591939,
-    "renew_from": 0
+    "paid": "2591939",
+    "renew_from": "0"
    }
   },
   {
    "case": "paid + asked = cap − 60 s + 1 s: refused; less than min_hours fits, renew from 1 s later",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 2678400,
-    "paid_until": 1802591941,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "1802591941",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 24,
-    "msat": 1200000
+    "msat": "1200000"
    },
    "expect": {
-    "hours": 23,
+    "hours": "23",
     "kind": "renew-from",
-    "paid": 2591941,
-    "renew_from": 1800000001
+    "paid": "2591941",
+    "renew_from": "1800000001"
    }
   },
   {
    "case": "paid_until 10 d in the past, cap 31 d, asking 41 d: refused, 743 h offered",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 2678400,
-    "paid_until": 1799136000,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "1799136000",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 24,
-    "msat": 49200000
+    "msat": "49200000"
    },
    "expect": {
-    "hours": 743,
+    "hours": "743",
     "kind": "offer",
-    "paid": 0,
-    "renew_from": 0
+    "paid": "0",
+    "renew_from": "0"
    }
   },
   {
    "case": "cap 31 d, min_hours 743 h: fits from paid_until − 59 min",
    "input": {
-    "now": 1799996460,
-    "cap_seconds": 2678400,
-    "paid_until": 1800000000,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1799996460",
+    "cap_seconds": "2678400",
+    "paid_until": "1800000000",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 743,
-    "msat": 37150000
+    "msat": "37150000"
    },
    "expect": {
-    "hours": 0,
+    "hours": "0",
     "kind": "pay",
-    "paid": 3540,
-    "renew_from": 0
+    "paid": "3540",
+    "renew_from": "0"
    }
   },
   {
    "case": "cap 31 d, min_hours 743 h: one second earlier it does not; renew from paid_until − 59 min",
    "input": {
-    "now": 1799996459,
-    "cap_seconds": 2678400,
-    "paid_until": 1800000000,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1799996459",
+    "cap_seconds": "2678400",
+    "paid_until": "1800000000",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 743,
-    "msat": 37150000
+    "msat": "37150000"
    },
    "expect": {
-    "hours": 742,
+    "hours": "742",
     "kind": "renew-from",
-    "paid": 3541,
-    "renew_from": 1799996460
+    "paid": "3541",
+    "renew_from": "1799996460"
    }
   },
   {
    "case": "cap 31 d, min_hours 744 h: cannot be bought",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 2678400,
-    "paid_until": 0,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 744,
-    "msat": 37200000
+    "msat": "37200000"
    },
    "expect": {
-    "hours": 0,
+    "hours": "0",
     "kind": "cannot-be-bought",
-    "paid": 0,
-    "renew_from": 0
+    "paid": "0",
+    "renew_from": "0"
    }
   },
   {
    "case": "credit_cap_seconds 0: do not pay",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 0,
-    "paid_until": 0,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "0",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 24,
-    "msat": 1200000
+    "msat": "1200000"
    },
    "expect": {
-    "hours": 0,
+    "hours": "0",
     "kind": "cap-unknown",
-    "paid": 0,
-    "renew_from": 0
+    "paid": "0",
+    "renew_from": "0"
    }
   },
   {
    "case": "the expected paid_until counts when larger than the entitlement's",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 2678400,
-    "paid_until": 1800086400,
-    "expected": 1802592000,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "1800086400",
+    "expected": "1802592000",
+    "price_msat": "50000",
     "min_hours": 24,
-    "msat": 1200000
+    "msat": "1200000"
    },
    "expect": {
-    "hours": 23,
+    "hours": "23",
     "kind": "renew-from",
-    "paid": 2592000,
-    "renew_from": 1800000060
+    "paid": "2592000",
+    "renew_from": "1800000060"
    }
   },
   {
    "case": "a payment below one hour (pro rata) on an empty entitlement: pay",
    "input": {
-    "now": 1800000000,
-    "cap_seconds": 2678400,
-    "paid_until": 0,
-    "expected": 0,
-    "price_msat": 50000,
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
     "min_hours": 24,
-    "msat": 1
+    "msat": "1"
    },
    "expect": {
-    "hours": 0,
+    "hours": "0",
     "kind": "pay",
-    "paid": 0,
-    "renew_from": 0
+    "paid": "0",
+    "renew_from": "0"
+   }
+  },
+  {
+   "case": "paid_until 2^64 − 1: refused, renew from 2^64 − 1 − (cap − 60 s − min_hours), no wrap",
+   "input": {
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "18446744073709551615",
+    "expected": "0",
+    "price_msat": "50000",
+    "min_hours": 24,
+    "msat": "1200000"
+   },
+   "expect": {
+    "hours": "0",
+    "kind": "renew-from",
+    "paid": "18446744071909551615",
+    "renew_from": "18446744073706959675"
+   }
+  },
+  {
+   "case": "now 2^64 − 1, nothing paid: pay",
+   "input": {
+    "now": "18446744073709551615",
+    "cap_seconds": "2678400",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
+    "min_hours": 24,
+    "msat": "1200000"
+   },
+   "expect": {
+    "hours": "0",
+    "kind": "pay",
+    "paid": "0",
+    "renew_from": "0"
+   }
+  },
+  {
+   "case": "2^64 − 1 msat asked: refused, whole hours offered",
+   "input": {
+    "now": "1800000000",
+    "cap_seconds": "2678400",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
+    "min_hours": 24,
+    "msat": "18446744073709551615"
+   },
+   "expect": {
+    "hours": "743",
+    "kind": "offer",
+    "paid": "0",
+    "renew_from": "0"
+   }
+  },
+  {
+   "case": "credit_cap_seconds 2^64 − 1: unknown",
+   "input": {
+    "now": "1800000000",
+    "cap_seconds": "18446744073709551615",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
+    "min_hours": 24,
+    "msat": "1200000"
+   },
+   "expect": {
+    "hours": "0",
+    "kind": "cap-unknown",
+    "paid": "0",
+    "renew_from": "0"
+   }
+  },
+  {
+   "case": "credit_cap_seconds 400 d + 1 s: unknown",
+   "input": {
+    "now": "1800000000",
+    "cap_seconds": "34560001",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
+    "min_hours": 24,
+    "msat": "1200000"
+   },
+   "expect": {
+    "hours": "0",
+    "kind": "cap-unknown",
+    "paid": "0",
+    "renew_from": "0"
+   }
+  },
+  {
+   "case": "credit_cap_seconds 31 d − 1 s: unknown",
+   "input": {
+    "now": "1800000000",
+    "cap_seconds": "2678399",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
+    "min_hours": 24,
+    "msat": "1200000"
+   },
+   "expect": {
+    "hours": "0",
+    "kind": "cap-unknown",
+    "paid": "0",
+    "renew_from": "0"
+   }
+  },
+  {
+   "case": "credit_cap_seconds 400 d: known",
+   "input": {
+    "now": "1800000000",
+    "cap_seconds": "34560000",
+    "paid_until": "0",
+    "expected": "0",
+    "price_msat": "50000",
+    "min_hours": 24,
+    "msat": "1200000"
+   },
+   "expect": {
+    "hours": "0",
+    "kind": "pay",
+    "paid": "0",
+    "renew_from": "0"
    }
   }
  ],
@@ -10020,18 +10146,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      }
     ],
     "auto_acceptable": null,
     "account": {
      "entitlement": null,
-     "credit_seq": 0,
-     "carry": 0,
+     "credit_seq": "0",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -10039,22 +10165,22 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b491151",
-       "msat": 50001,
-       "settled_at": 1800000000,
+       "msat": "50001",
+       "settled_at": "1800000000",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      },
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b491145",
-       "msat": 49999,
-       "settled_at": 1800000010,
+       "msat": "49999",
+       "settled_at": "1800000010",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000010,
-      "cap_seconds": 2678400
+      "now": "1800000010",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10063,15 +10189,15 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800003600,
+       "paid_until": "1800003600",
        "next": null
       },
-      "credit_seq": 1,
-      "carry": 3600,
+      "credit_seq": "1",
+      "carry": "3600",
       "zaps": [
        {
-        "SettledAt": 1800000000,
-        "Seconds": 3600
+        "settled_at": "1800000000",
+        "seconds": "3600"
        }
       ],
       "grace_used": {}
@@ -10079,26 +10205,26 @@
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     },
     {
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": null
       },
-      "credit_seq": 2,
-      "carry": 0,
+      "credit_seq": "2",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1800000000,
-        "Seconds": 3600
+        "settled_at": "1800000000",
+        "seconds": "3600"
        },
        {
-        "SettledAt": 1800000010,
-        "Seconds": 3600
+        "settled_at": "1800000010",
+        "seconds": "3600"
        }
       ],
       "grace_used": {}
@@ -10106,8 +10232,8 @@
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10117,18 +10243,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      }
     ],
     "auto_acceptable": null,
     "account": {
      "entitlement": null,
-     "credit_seq": 0,
-     "carry": 0,
+     "credit_seq": "0",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -10136,12 +10262,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b5b8028",
-       "msat": 1200000,
-       "settled_at": 1799999400,
+       "msat": "1200000",
+       "settled_at": "1799999400",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10150,15 +10276,15 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800086400,
+       "paid_until": "1800086400",
        "next": null
       },
-      "credit_seq": 1,
-      "carry": 0,
+      "credit_seq": "1",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799999400,
-        "Seconds": 86400
+        "settled_at": "1799999400",
+        "seconds": "86400"
        }
       ],
       "grace_used": {}
@@ -10166,8 +10292,8 @@
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 86400,
-     "uncredited_msat": 0
+     "seconds": "86400",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10177,10 +10303,10 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      }
     ],
@@ -10188,11 +10314,11 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1802592000,
+      "paid_until": "1802592000",
       "next": null
      },
-     "credit_seq": 1,
-     "carry": 0,
+     "credit_seq": "1",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -10200,12 +10326,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b6d4d00",
-       "msat": 2400000,
-       "settled_at": 1800000000,
+       "msat": "2400000",
+       "settled_at": "1800000000",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10214,15 +10340,15 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1802678400,
+       "paid_until": "1802678400",
        "next": null
       },
-      "credit_seq": 2,
-      "carry": 0,
+      "credit_seq": "2",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1800000000,
-        "Seconds": 86400
+        "settled_at": "1800000000",
+        "seconds": "86400"
        }
       ],
       "grace_used": {}
@@ -10230,15 +10356,15 @@
      "credited": true,
      "error": null,
      "held": {
-      "cap_seconds": 2678400,
+      "cap_seconds": "2678400",
       "listed": true,
-      "msat": 1200000,
+      "msat": "1200000",
       "reason": "over-cap",
       "superseded_by": null,
       "whole": false
      },
-     "seconds": 86400,
-     "uncredited_msat": 1200000
+     "seconds": "86400",
+     "uncredited_msat": "1200000"
     }
    ]
   },
@@ -10248,18 +10374,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -10267,15 +10393,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 86400
+       "settled_at": "1799995000",
+       "seconds": "86400"
       }
      ],
      "grace_used": null
@@ -10284,12 +10410,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b4915ff",
-       "msat": 50000,
-       "settled_at": 1800001199,
+       "msat": "50000",
+       "settled_at": "1800001199",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800001199,
-      "cap_seconds": 2678400
+      "now": "1800001199",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10298,30 +10424,30 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        },
        {
-        "SettledAt": 1800001199,
-        "Seconds": 3600
+        "settled_at": "1800001199",
+        "seconds": "3600"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 3600
+       "2222222222222222222222222222222222222222222222222222222222222222": "3600"
       }
      },
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10331,18 +10457,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -10350,15 +10476,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 86400
+       "settled_at": "1799995000",
+       "seconds": "86400"
       }
      ],
      "grace_used": null
@@ -10367,12 +10493,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b4915e0",
-       "msat": 50000,
-       "settled_at": 1800001200,
+       "msat": "50000",
+       "settled_at": "1800001200",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800001200,
-      "cap_seconds": 2678400
+      "now": "1800001200",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10381,30 +10507,30 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        },
        {
-        "SettledAt": 1800001200,
-        "Seconds": 3600
+        "settled_at": "1800001200",
+        "seconds": "3600"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 3600
+       "2222222222222222222222222222222222222222222222222222222222222222": "3600"
       }
      },
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10414,18 +10540,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -10433,15 +10559,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 86400
+       "settled_at": "1799995000",
+       "seconds": "86400"
       }
      ],
      "grace_used": null
@@ -10450,12 +10576,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b4915e1",
-       "msat": 50000,
-       "settled_at": 1800001201,
+       "msat": "50000",
+       "settled_at": "1800001201",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800001201,
-      "cap_seconds": 2678400
+      "now": "1800001201",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10464,15 +10590,15 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800003600,
+       "paid_until": "1800003600",
        "next": null
       },
-      "credit_seq": 3,
-      "carry": 0,
+      "credit_seq": "3",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        }
       ],
       "grace_used": {}
@@ -10480,15 +10606,15 @@
      "credited": false,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": true,
-      "msat": 50000,
+      "msat": "50000",
       "reason": "version-superseded",
       "superseded_by": "2222222222222222222222222222222222222222222222222222222222222222",
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10498,18 +10624,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -10517,15 +10643,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 86400
+       "settled_at": "1799995000",
+       "seconds": "86400"
       }
      ],
      "grace_used": null
@@ -10534,12 +10660,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b491708",
-       "msat": 50000,
-       "settled_at": 1800000600,
+       "msat": "50000",
+       "settled_at": "1800000600",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800086400,
-      "cap_seconds": 2678400
+      "now": "1800086400",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10548,30 +10674,30 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800090000,
+       "paid_until": "1800090000",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        },
        {
-        "SettledAt": 1800000600,
-        "Seconds": 3600
+        "settled_at": "1800000600",
+        "seconds": "3600"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 3600
+       "2222222222222222222222222222222222222222222222222222222222222222": "3600"
       }
      },
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10581,18 +10707,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -10600,15 +10726,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 43200
+       "settled_at": "1799995000",
+       "seconds": "43200"
       }
      ],
      "grace_used": null
@@ -10617,22 +10743,22 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b44699c",
-       "msat": 900000,
-       "settled_at": 1800000060,
+       "msat": "900000",
+       "settled_at": "1800000060",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000060,
-      "cap_seconds": 2678400
+      "now": "1800000060",
+      "cap_seconds": "2678400"
      },
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b4469d8",
-       "msat": 900000,
-       "settled_at": 1800000120,
+       "msat": "900000",
+       "settled_at": "1800000120",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000120,
-      "cap_seconds": 2678400
+      "now": "1800000120",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10641,70 +10767,70 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800068400,
+       "paid_until": "1800068400",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 43200
+        "settled_at": "1799995000",
+        "seconds": "43200"
        },
        {
-        "SettledAt": 1800000060,
-        "Seconds": 64800
+        "settled_at": "1800000060",
+        "seconds": "64800"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 64800
+       "2222222222222222222222222222222222222222222222222222222222222222": "64800"
       }
      },
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 64800,
-     "uncredited_msat": 0
+     "seconds": "64800",
+     "uncredited_msat": "0"
     },
     {
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800090000,
+       "paid_until": "1800090000",
        "next": null
       },
-      "credit_seq": 5,
-      "carry": 0,
+      "credit_seq": "5",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 43200
+        "settled_at": "1799995000",
+        "seconds": "43200"
        },
        {
-        "SettledAt": 1800000060,
-        "Seconds": 64800
+        "settled_at": "1800000060",
+        "seconds": "64800"
        },
        {
-        "SettledAt": 1800000120,
-        "Seconds": 21600
+        "settled_at": "1800000120",
+        "seconds": "21600"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 86400
+       "2222222222222222222222222222222222222222222222222222222222222222": "86400"
       }
      },
      "credited": true,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": true,
-      "msat": 600000,
+      "msat": "600000",
       "reason": "version-superseded",
       "superseded_by": "2222222222222222222222222222222222222222222222222222222222222222",
       "whole": false
      },
-     "seconds": 21600,
-     "uncredited_msat": 600000
+     "seconds": "21600",
+     "uncredited_msat": "600000"
     }
    ]
   },
@@ -10714,18 +10840,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -10733,15 +10859,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 172800
+       "settled_at": "1799995000",
+       "seconds": "172800"
       }
      ],
      "grace_used": null
@@ -10750,12 +10876,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b6d4d3c",
-       "msat": 2400000,
-       "settled_at": 1800000060,
+       "msat": "2400000",
+       "settled_at": "1800000060",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000060,
-      "cap_seconds": 2678400
+      "now": "1800000060",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10764,30 +10890,30 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800176400,
+       "paid_until": "1800176400",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 172800
+        "settled_at": "1799995000",
+        "seconds": "172800"
        },
        {
-        "SettledAt": 1800000060,
-        "Seconds": 172800
+        "settled_at": "1800000060",
+        "seconds": "172800"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 172800
+       "2222222222222222222222222222222222222222222222222222222222222222": "172800"
       }
      },
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 172800,
-     "uncredited_msat": 0
+     "seconds": "172800",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10797,18 +10923,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -10821,15 +10947,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 86400
+       "settled_at": "1799995000",
+       "seconds": "86400"
       }
      ],
      "grace_used": null
@@ -10838,12 +10964,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b4926d8",
-       "msat": 50000,
-       "settled_at": 1800005000,
+       "msat": "50000",
+       "settled_at": "1800005000",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800005000,
-      "cap_seconds": 2678400
+      "now": "1800005000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10852,19 +10978,19 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800008600,
+       "paid_until": "1800008600",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        },
        {
-        "SettledAt": 1800005000,
-        "Seconds": 3600
+        "settled_at": "1800005000",
+        "seconds": "3600"
        }
       ],
       "grace_used": {}
@@ -10872,8 +10998,8 @@
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10883,18 +11009,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 40000,
+      "price_msat": "40000",
       "min_hours": 24
      }
     ],
@@ -10902,15 +11028,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 86400
+       "settled_at": "1799995000",
+       "seconds": "86400"
       }
      ],
      "grace_used": null
@@ -10919,12 +11045,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b4915e1",
-       "msat": 50000,
-       "settled_at": 1800001201,
+       "msat": "50000",
+       "settled_at": "1800001201",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800001201,
-      "cap_seconds": 2678400
+      "now": "1800001201",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -10933,15 +11059,15 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800003600,
+       "paid_until": "1800003600",
        "next": null
       },
-      "credit_seq": 3,
-      "carry": 0,
+      "credit_seq": "3",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        }
       ],
       "grace_used": {}
@@ -10949,15 +11075,15 @@
      "credited": false,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": true,
-      "msat": 50000,
+      "msat": "50000",
       "reason": "version-superseded",
       "superseded_by": "2222222222222222222222222222222222222222222222222222222222222222",
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -10967,26 +11093,26 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      },
      {
       "id": "3333333333333333333333333333333333333333333333333333333333333333",
-      "created_at": 1800000600,
-      "effective_at": 1800000600,
+      "created_at": "1800000600",
+      "effective_at": "1800000600",
       "hourly": true,
-      "price_msat": 70000,
+      "price_msat": "70000",
       "min_hours": 24
      }
     ],
@@ -10994,15 +11120,15 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": [
       {
-       "SettledAt": 1799995000,
-       "Seconds": 86400
+       "settled_at": "1799995000",
+       "seconds": "86400"
       }
      ],
      "grace_used": null
@@ -11011,22 +11137,22 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b49151c",
-       "msat": 50000,
-       "settled_at": 1800001100,
+       "msat": "50000",
+       "settled_at": "1800001100",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800001100,
-      "cap_seconds": 2678400
+      "now": "1800001100",
+      "cap_seconds": "2678400"
      },
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b4915e1",
-       "msat": 50000,
-       "settled_at": 1800001201,
+       "msat": "50000",
+       "settled_at": "1800001201",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800001201,
-      "cap_seconds": 2678400
+      "now": "1800001201",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11035,66 +11161,66 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        },
        {
-        "SettledAt": 1800001100,
-        "Seconds": 3600
+        "settled_at": "1800001100",
+        "seconds": "3600"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 3600
+       "2222222222222222222222222222222222222222222222222222222222222222": "3600"
       }
      },
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     },
     {
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1799995000,
-        "Seconds": 86400
+        "settled_at": "1799995000",
+        "seconds": "86400"
        },
        {
-        "SettledAt": 1800001100,
-        "Seconds": 3600
+        "settled_at": "1800001100",
+        "seconds": "3600"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 3600
+       "2222222222222222222222222222222222222222222222222222222222222222": "3600"
       }
      },
      "credited": false,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": true,
-      "msat": 50000,
+      "msat": "50000",
       "reason": "version-superseded",
       "superseded_by": "2222222222222222222222222222222222222222222222222222222222222222",
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11104,18 +11230,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799800000,
-      "effective_at": 1799800000,
+      "created_at": "1799800000",
+      "effective_at": "1799800000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1799900000,
-      "effective_at": 1799900000,
+      "created_at": "1799900000",
+      "effective_at": "1799900000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -11123,11 +11249,11 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": null
      },
-     "credit_seq": 2,
-     "carry": 0,
+     "credit_seq": "2",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11135,12 +11261,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b493860",
-       "msat": 60000,
-       "settled_at": 1800000000,
+       "msat": "60000",
+       "settled_at": "1800000000",
        "version": "2222222222222222222222222222222222222222222222222222222222222222"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11149,18 +11275,18 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": {
         "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-        "from": 1800003600
+        "from": "1800003600"
        }
       },
-      "credit_seq": 3,
-      "carry": 0,
+      "credit_seq": "3",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1800000000,
-        "Seconds": 3600
+        "settled_at": "1800000000",
+        "seconds": "3600"
        }
       ],
       "grace_used": {}
@@ -11168,8 +11294,8 @@
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11179,18 +11305,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799800000,
-      "effective_at": 1799800000,
+      "created_at": "1799800000",
+      "effective_at": "1799800000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1799900000,
-      "effective_at": 1799900000,
+      "created_at": "1799900000",
+      "effective_at": "1799900000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -11198,11 +11324,11 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1799999900,
+      "paid_until": "1799999900",
       "next": null
      },
-     "credit_seq": 2,
-     "carry": 0,
+     "credit_seq": "2",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11210,12 +11336,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b493860",
-       "msat": 60000,
-       "settled_at": 1800000000,
+       "msat": "60000",
+       "settled_at": "1800000000",
        "version": "2222222222222222222222222222222222222222222222222222222222222222"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11224,15 +11350,15 @@
      "account": {
       "entitlement": {
        "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-       "paid_until": 1800003600,
+       "paid_until": "1800003600",
        "next": null
       },
-      "credit_seq": 3,
-      "carry": 0,
+      "credit_seq": "3",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1800000000,
-        "Seconds": 3600
+        "settled_at": "1800000000",
+        "seconds": "3600"
        }
       ],
       "grace_used": {}
@@ -11240,8 +11366,8 @@
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11251,18 +11377,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799800000,
-      "effective_at": 1799800000,
+      "created_at": "1799800000",
+      "effective_at": "1799800000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1799900000,
-      "effective_at": 1799900000,
+      "created_at": "1799900000",
+      "effective_at": "1799900000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -11270,14 +11396,14 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800003600,
+      "paid_until": "1800003600",
       "next": {
        "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-       "from": 1799999990
+       "from": "1799999990"
       }
      },
-     "credit_seq": 2,
-     "carry": 0,
+     "credit_seq": "2",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11285,12 +11411,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b493860",
-       "msat": 60000,
-       "settled_at": 1800000000,
+       "msat": "60000",
+       "settled_at": "1800000000",
        "version": "2222222222222222222222222222222222222222222222222222222222222222"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11299,15 +11425,15 @@
      "account": {
       "entitlement": {
        "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": null
       },
-      "credit_seq": 3,
-      "carry": 0,
+      "credit_seq": "3",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1800000000,
-        "Seconds": 3600
+        "settled_at": "1800000000",
+        "seconds": "3600"
        }
       ],
       "grace_used": {}
@@ -11315,8 +11441,8 @@
      "credited": true,
      "error": null,
      "held": null,
-     "seconds": 3600,
-     "uncredited_msat": 0
+     "seconds": "3600",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11326,18 +11452,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -11345,14 +11471,14 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800007200,
+      "paid_until": "1800007200",
       "next": {
        "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-       "from": 1800003600
+       "from": "1800003600"
       }
      },
-     "credit_seq": 2,
-     "carry": 0,
+     "credit_seq": "2",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11360,12 +11486,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b491708",
-       "msat": 50000,
-       "settled_at": 1800000600,
+       "msat": "50000",
+       "settled_at": "1800000600",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000600,
-      "cap_seconds": 2678400
+      "now": "1800000600",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11374,29 +11500,29 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": {
         "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-        "from": 1800003600
+        "from": "1800003600"
        }
       },
-      "credit_seq": 2,
-      "carry": 0,
+      "credit_seq": "2",
+      "carry": "0",
       "zaps": [],
       "grace_used": {}
      },
      "credited": false,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": true,
-      "msat": 50000,
+      "msat": "50000",
       "reason": "version-superseded",
       "superseded_by": "2222222222222222222222222222222222222222222222222222222222222222",
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11406,26 +11532,26 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799800000,
-      "effective_at": 1799800000,
+      "created_at": "1799800000",
+      "effective_at": "1799800000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1799900000,
-      "effective_at": 1799900000,
+      "created_at": "1799900000",
+      "effective_at": "1799900000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      },
      {
       "id": "3333333333333333333333333333333333333333333333333333333333333333",
-      "created_at": 1799950000,
-      "effective_at": 1799950000,
+      "created_at": "1799950000",
+      "effective_at": "1799950000",
       "hourly": true,
-      "price_msat": 70000,
+      "price_msat": "70000",
       "min_hours": 24
      }
     ],
@@ -11433,14 +11559,14 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800007200,
+      "paid_until": "1800007200",
       "next": {
        "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-       "from": 1800003600
+       "from": "1800003600"
       }
      },
-     "credit_seq": 2,
-     "carry": 0,
+     "credit_seq": "2",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11448,12 +11574,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b48c370",
-       "msat": 70000,
-       "settled_at": 1800000000,
+       "msat": "70000",
+       "settled_at": "1800000000",
        "version": "3333333333333333333333333333333333333333333333333333333333333333"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11462,29 +11588,29 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": {
         "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-        "from": 1800003600
+        "from": "1800003600"
        }
       },
-      "credit_seq": 2,
-      "carry": 0,
+      "credit_seq": "2",
+      "carry": "0",
       "zaps": [],
       "grace_used": {}
      },
      "credited": false,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": true,
-      "msat": 70000,
+      "msat": "70000",
       "reason": "next-pending",
       "superseded_by": null,
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11494,26 +11620,26 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799800000,
-      "effective_at": 1799800000,
+      "created_at": "1799800000",
+      "effective_at": "1799800000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1799900000,
-      "effective_at": 1799900000,
+      "created_at": "1799900000",
+      "effective_at": "1799900000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      },
      {
       "id": "3333333333333333333333333333333333333333333333333333333333333333",
-      "created_at": 1799950000,
-      "effective_at": 1799950000,
+      "created_at": "1799950000",
+      "effective_at": "1799950000",
       "hourly": true,
-      "price_msat": 70000,
+      "price_msat": "70000",
       "min_hours": 24
      }
     ],
@@ -11521,14 +11647,14 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1800007200,
+      "paid_until": "1800007200",
       "next": {
        "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-       "from": 1800003600
+       "from": "1800003600"
       }
      },
-     "credit_seq": 2,
-     "carry": 0,
+     "credit_seq": "2",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11536,12 +11662,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b48c36f",
-       "msat": 69999,
-       "settled_at": 1800000000,
+       "msat": "69999",
+       "settled_at": "1800000000",
        "version": "3333333333333333333333333333333333333333333333333333333333333333"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11550,29 +11676,29 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1800007200,
+       "paid_until": "1800007200",
        "next": {
         "announcement": "2222222222222222222222222222222222222222222222222222222222222222",
-        "from": 1800003600
+        "from": "1800003600"
        }
       },
-      "credit_seq": 2,
-      "carry": 0,
+      "credit_seq": "2",
+      "carry": "0",
       "zaps": [],
       "grace_used": {}
      },
      "credited": false,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": false,
-      "msat": 69999,
+      "msat": "69999",
       "reason": "next-pending",
       "superseded_by": null,
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11582,18 +11708,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -11601,11 +11727,11 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1802579000,
+      "paid_until": "1802579000",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11613,12 +11739,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b6d4b58",
-       "msat": 2400000,
-       "settled_at": 1800000600,
+       "msat": "2400000",
+       "settled_at": "1800000600",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000600,
-      "cap_seconds": 2678400
+      "now": "1800000600",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11627,33 +11753,33 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1802665400,
+       "paid_until": "1802665400",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1800000600,
-        "Seconds": 86400
+        "settled_at": "1800000600",
+        "seconds": "86400"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 86400
+       "2222222222222222222222222222222222222222222222222222222222222222": "86400"
       }
      },
      "credited": true,
      "error": null,
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": true,
-      "msat": 1200000,
+      "msat": "1200000",
       "reason": "version-superseded",
       "superseded_by": "2222222222222222222222222222222222222222222222222222222222222222",
       "whole": false
      },
-     "seconds": 86400,
-     "uncredited_msat": 1200000
+     "seconds": "86400",
+     "uncredited_msat": "1200000"
     }
    ]
   },
@@ -11663,18 +11789,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -11682,11 +11808,11 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1802629000,
+      "paid_until": "1802629000",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11694,12 +11820,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b6d4b58",
-       "msat": 2400000,
-       "settled_at": 1800000600,
+       "msat": "2400000",
+       "settled_at": "1800000600",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000600,
-      "cap_seconds": 2678400
+      "now": "1800000600",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11708,33 +11834,33 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1802679000,
+       "paid_until": "1802679000",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 2000,
+      "credit_seq": "4",
+      "carry": "2000",
       "zaps": [
        {
-        "SettledAt": 1800000600,
-        "Seconds": 50000
+        "settled_at": "1800000600",
+        "seconds": "50000"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 50000
+       "2222222222222222222222222222222222222222222222222222222222222222": "50000"
       }
      },
      "credited": true,
      "error": null,
      "held": {
-      "cap_seconds": 2678400,
+      "cap_seconds": "2678400",
       "listed": true,
-      "msat": 1705555,
+      "msat": "1705555",
       "reason": "over-cap",
       "superseded_by": null,
       "whole": false
      },
-     "seconds": 50000,
-     "uncredited_msat": 1705555
+     "seconds": "50000",
+     "uncredited_msat": "1705555"
     }
    ]
   },
@@ -11744,18 +11870,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      },
      {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
-      "created_at": 1800000000,
-      "effective_at": 1800000000,
+      "created_at": "1800000000",
+      "effective_at": "1800000000",
       "hourly": true,
-      "price_msat": 60000,
+      "price_msat": "60000",
       "min_hours": 24
      }
     ],
@@ -11763,11 +11889,11 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1802592600,
+      "paid_until": "1802592600",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11775,12 +11901,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b6d4b58",
-       "msat": 2400000,
-       "settled_at": 1800000600,
+       "msat": "2400000",
+       "settled_at": "1800000600",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000600,
-      "cap_seconds": 2678400
+      "now": "1800000600",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11789,33 +11915,33 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1802679000,
+       "paid_until": "1802679000",
        "next": null
       },
-      "credit_seq": 4,
-      "carry": 0,
+      "credit_seq": "4",
+      "carry": "0",
       "zaps": [
        {
-        "SettledAt": 1800000600,
-        "Seconds": 86400
+        "settled_at": "1800000600",
+        "seconds": "86400"
        }
       ],
       "grace_used": {
-       "2222222222222222222222222222222222222222222222222222222222222222": 86400
+       "2222222222222222222222222222222222222222222222222222222222222222": "86400"
       }
      },
      "credited": true,
      "error": null,
      "held": {
-      "cap_seconds": 2678400,
+      "cap_seconds": "2678400",
       "listed": true,
-      "msat": 1200000,
+      "msat": "1200000",
       "reason": "over-cap",
       "superseded_by": null,
       "whole": false
      },
-     "seconds": 86400,
-     "uncredited_msat": 1200000
+     "seconds": "86400",
+     "uncredited_msat": "1200000"
     }
    ]
   },
@@ -11825,10 +11951,10 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      }
     ],
@@ -11836,11 +11962,11 @@
     "account": {
      "entitlement": {
       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-      "paid_until": 1802678400,
+      "paid_until": "1802678400",
       "next": null
      },
-     "credit_seq": 3,
-     "carry": 0,
+     "credit_seq": "3",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11848,12 +11974,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
-       "msat": 50000,
-       "settled_at": 1800000000,
+       "msat": "50000",
+       "settled_at": "1800000000",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11862,26 +11988,26 @@
      "account": {
       "entitlement": {
        "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
-       "paid_until": 1802678400,
+       "paid_until": "1802678400",
        "next": null
       },
-      "credit_seq": 3,
-      "carry": 0,
+      "credit_seq": "3",
+      "carry": "0",
       "zaps": [],
       "grace_used": {}
      },
      "credited": false,
      "error": null,
      "held": {
-      "cap_seconds": 2678400,
+      "cap_seconds": "2678400",
       "listed": true,
-      "msat": 50000,
+      "msat": "50000",
       "reason": "over-cap",
       "superseded_by": null,
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11891,18 +12017,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": true,
-      "price_msat": 50000,
+      "price_msat": "50000",
       "min_hours": 24
      }
     ],
     "auto_acceptable": null,
     "account": {
      "entitlement": null,
-     "credit_seq": 0,
-     "carry": 0,
+     "credit_seq": "0",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11910,12 +12036,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
-       "msat": 50000,
-       "settled_at": 1800000000,
+       "msat": "50000",
+       "settled_at": "1800000000",
        "version": "3333333333333333333333333333333333333333333333333333333333333333"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11923,23 +12049,392 @@
     {
      "account": {
       "entitlement": null,
-      "credit_seq": 0,
-      "carry": 0,
+      "credit_seq": "0",
+      "carry": "0",
       "zaps": [],
       "grace_used": {}
      },
      "credited": false,
      "error": "unmappable",
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": false,
-      "msat": 50000,
+      "msat": "50000",
       "reason": "unmappable",
       "superseded_by": null,
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "now + cap past 2^64 − 1: refused overflow, account unchanged",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": null,
+     "credit_seq": "1",
+     "carry": "7",
+     "zaps": null,
+     "grace_used": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000ffffffffffd7e2d0",
+       "msat": "50000",
+       "settled_at": "18446744073706873216",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "18446744073706873216",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": null,
+      "credit_seq": "1",
+      "carry": "7",
+      "zaps": [],
+      "grace_used": {}
+     },
+     "credited": false,
+     "error": "overflow",
+     "held": null,
+     "seconds": "0",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "now + cap exactly 2^64 − 1: credited",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": null,
+     "credit_seq": "0",
+     "carry": "0",
+     "zaps": null,
+     "grace_used": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000ffffffffffd7e22f",
+       "msat": "50000",
+       "settled_at": "18446744073706873215",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "18446744073706873215",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "18446744073706876815",
+       "next": null
+      },
+      "credit_seq": "1",
+      "carry": "0",
+      "zaps": [
+       {
+        "settled_at": "18446744073706873215",
+        "seconds": "3600"
+       }
+      ],
+      "grace_used": {}
+     },
+     "credited": true,
+     "error": null,
+     "held": null,
+     "seconds": "3600",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "paid_until 2^64 − 1: held whole over-cap, no wrap",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": {
+      "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+      "paid_until": "18446744073709551615",
+      "next": null
+     },
+     "credit_seq": "1",
+     "carry": "0",
+     "zaps": null,
+     "grace_used": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+       "msat": "50000",
+       "settled_at": "1800000000",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1800000000",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "18446744073709551615",
+       "next": null
+      },
+      "credit_seq": "1",
+      "carry": "0",
+      "zaps": [],
+      "grace_used": {}
+     },
+     "credited": false,
+     "error": null,
+     "held": {
+      "cap_seconds": "2678400",
+      "listed": true,
+      "msat": "50000",
+      "reason": "over-cap",
+      "superseded_by": null,
+      "whole": true
+     },
+     "seconds": "0",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "a newer version effective at 2^64 − 1, settled then: inside the grace, no wrap into a hold",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1",
+      "effective_at": "1",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     },
+     {
+      "id": "2222222222222222222222222222222222222222222222222222222222222222",
+      "created_at": "2",
+      "effective_at": "18446744073709551615",
+      "hourly": true,
+      "price_msat": "60000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": {
+      "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+      "paid_until": "18446744073706873215",
+      "next": null
+     },
+     "credit_seq": "1",
+     "carry": "0",
+     "zaps": null,
+     "grace_used": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000ffffffffffff3caf",
+       "msat": "50000",
+       "settled_at": "18446744073709551615",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "18446744073706873215",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "18446744073706876815",
+       "next": null
+      },
+      "credit_seq": "2",
+      "carry": "0",
+      "zaps": [
+       {
+        "settled_at": "18446744073709551615",
+        "seconds": "3600"
+       }
+      ],
+      "grace_used": {
+       "2222222222222222222222222222222222222222222222222222222222222222": "3600"
+      }
+     },
+     "credited": true,
+     "error": null,
+     "held": null,
+     "seconds": "3600",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "held msat past 2^64 − 1 (2^64 − 1 msat plus a carry of 2^64 − 2 at price 2^64 − 1): refused overflow",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1",
+      "effective_at": "1",
+      "hourly": true,
+      "price_msat": "18446744073709551615",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": {
+      "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+      "paid_until": "1802678400",
+      "next": null
+     },
+     "credit_seq": "1",
+     "carry": "18446744073709551614",
+     "zaps": null,
+     "grace_used": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000ffffffff94b62dff",
+       "msat": "18446744073709551615",
+       "settled_at": "1800000000",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1800000000",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "1802678400",
+       "next": null
+      },
+      "credit_seq": "1",
+      "carry": "18446744073709551614",
+      "zaps": [],
+      "grace_used": {}
+     },
+     "credited": false,
+     "error": "overflow",
+     "held": null,
+     "seconds": "0",
+     "uncredited_msat": "0"
+    }
+   ]
+  },
+  {
+   "case": "credit_seq at 2^64 − 1: refused overflow",
+   "input": {
+    "versions": [
+     {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
+      "hourly": true,
+      "price_msat": "50000",
+      "min_hours": 24
+     }
+    ],
+    "auto_acceptable": null,
+    "account": {
+     "entitlement": {
+      "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+      "paid_until": "1800000000",
+      "next": null
+     },
+     "credit_seq": "18446744073709551615",
+     "carry": "0",
+     "zaps": null,
+     "grace_used": null
+    },
+    "steps": [
+     {
+      "payment": {
+       "hash": "000000000000000000000000000000000000000000000000000000006b491150",
+       "msat": "50000",
+       "settled_at": "1800000000",
+       "version": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "now": "1800000000",
+      "cap_seconds": "2678400"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "account": {
+      "entitlement": {
+       "announcement": "1111111111111111111111111111111111111111111111111111111111111111",
+       "paid_until": "1800000000",
+       "next": null
+      },
+      "credit_seq": "18446744073709551615",
+      "carry": "0",
+      "zaps": [],
+      "grace_used": {}
+     },
+     "credited": false,
+     "error": "overflow",
+     "held": null,
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   },
@@ -11949,18 +12444,18 @@
     "versions": [
      {
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
-      "created_at": 1799999000,
-      "effective_at": 1799999000,
+      "created_at": "1799999000",
+      "effective_at": "1799999000",
       "hourly": false,
-      "price_msat": 0,
+      "price_msat": "0",
       "min_hours": 24
      }
     ],
     "auto_acceptable": null,
     "account": {
      "entitlement": null,
-     "credit_seq": 0,
-     "carry": 0,
+     "credit_seq": "0",
+     "carry": "0",
      "zaps": null,
      "grace_used": null
     },
@@ -11968,12 +12463,12 @@
      {
       "payment": {
        "hash": "000000000000000000000000000000000000000000000000000000006b491150",
-       "msat": 50000,
-       "settled_at": 1800000000,
+       "msat": "50000",
+       "settled_at": "1800000000",
        "version": "1111111111111111111111111111111111111111111111111111111111111111"
       },
-      "now": 1800000000,
-      "cap_seconds": 2678400
+      "now": "1800000000",
+      "cap_seconds": "2678400"
      }
     ]
    },
@@ -11981,23 +12476,23 @@
     {
      "account": {
       "entitlement": null,
-      "credit_seq": 0,
-      "carry": 0,
+      "credit_seq": "0",
+      "carry": "0",
       "zaps": [],
       "grace_used": {}
      },
      "credited": false,
      "error": "unmappable",
      "held": {
-      "cap_seconds": 0,
+      "cap_seconds": "0",
       "listed": false,
-      "msat": 50000,
+      "msat": "50000",
       "reason": "unmappable",
       "superseded_by": null,
       "whole": true
      },
-     "seconds": 0,
-     "uncredited_msat": 0
+     "seconds": "0",
+     "uncredited_msat": "0"
     }
    ]
   }

@@ -154,7 +154,7 @@ func folded(p *snp07v1.Prepaid, now uint64) (string, string) {
 	ann, last := p.GetAnnouncement(), p.GetAnnouncement()
 	if n := p.GetNext(); n != nil {
 		last = n.GetAnnouncement()
-		if n.GetFrom() <= now+ClockMargin {
+		if n.GetFrom() <= now || n.GetFrom()-now <= ClockMargin {
 			ann = last
 		}
 	}
@@ -191,7 +191,7 @@ func AdjustmentCreditSeq(held uint64) (uint64, bool) {
 // next cleared, paid_until and credit_seq unchanged — accepted at equal credit_seq (plan §6.10 step 3).
 func IsFold(held, entry *snp07v1.Prepaid, now uint64) bool {
 	n := held.GetNext()
-	return n != nil && n.GetFrom() <= now+ClockMargin && entry.GetNext() == nil &&
+	return n != nil && (n.GetFrom() <= now || n.GetFrom()-now <= ClockMargin) && entry.GetNext() == nil &&
 		entry.GetAnnouncement() == n.GetAnnouncement() && entry.GetPaidUntil() == held.GetPaidUntil() &&
 		entry.GetCreditSeq() == held.GetCreditSeq()
 }

@@ -42,7 +42,7 @@ var errNames = []struct {
 	{"receipt-key", snp07.ErrReceiptKey}, {"receipt-other", snp07.ErrReceiptOther},
 	{"adjust-body", snp07.ErrAdjustBody}, {"adjust-event", snp07.ErrAdjustEvent},
 	{"adjust-signer", snp07.ErrAdjustSigner}, {"access-zap", snp07.ErrAccessZap},
-	{"unmappable", snp07.ErrUnmappable}, {"report", snp07.ErrReport},
+	{"unmappable", snp07.ErrUnmappable}, {"overflow", snp07.ErrOverflow}, {"report", snp07.ErrReport},
 	{"group", types.ErrGroupAlgorithm},
 }
 
