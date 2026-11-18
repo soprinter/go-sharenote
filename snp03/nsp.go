@@ -1,16 +1,17 @@
 package snp03
 
 import (
-	"net/netip"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
+	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
 )
 
 // MaxFeePPM is one million parts per million: the whole coinbase value.
@@ -389,102 +390,5 @@ func IsGroupID(s string) bool {
 // grammar itself; a general URL parser accepts spellings it does not.
 func IsEndpointURL(s string) bool {
 	rest, ok := strings.CutPrefix(s, "https://")
-	if !ok {
-		return false
-	}
-	host, port, hasPort := rest, "", false
-	if strings.HasPrefix(rest, "[") {
-		i := strings.IndexByte(rest, ']')
-		if i < 0 {
-			return false
-		}
-		host, rest = rest[1:i], rest[i+1:]
-		if rest != "" {
-			if rest[0] != ':' {
-				return false
-			}
-			port, hasPort = rest[1:], true
-		}
-		if !isCanonicalIPv6(host) {
-			return false
-		}
-	} else {
-		if i := strings.IndexByte(rest, ':'); i >= 0 {
-			host, port, hasPort = rest[:i], rest[i+1:], true
-		}
-		if !isLDHName(host) || endsInNumber(host) && !isDottedQuad(host) {
-			return false
-		}
-	}
-	return !hasPort || isPort(port)
-}
-
-// endsInNumber: the host's last label is all digits, or 0x and hex digits — a host a WHATWG URL parser (browsers,
-// Node) and inet_aton (Python) read as an IPv4 address in one of its shorthand forms (P3R3-PAR-03).
-func endsInNumber(h string) bool {
-	l := h[strings.LastIndexByte(h, '.')+1:]
-	if rest, ok := strings.CutPrefix(l, "0x"); ok {
-		return strings.Trim(rest, "0123456789abcdef") == ""
-	}
-	return strings.Trim(l, "0123456789") == ""
-}
-
-// isDottedQuad: four decimal octets 0–255 joined by dots, none with a leading zero — the one IPv4 spelling every
-// stack reads as the same address.
-func isDottedQuad(h string) bool {
-	parts := strings.Split(h, ".")
-	if len(parts) != 4 {
-		return false
-	}
-	for _, p := range parts {
-		n, ok := evt.ParseDecimal(p)
-		if !ok || n > 255 {
-			return false
-		}
-	}
-	return true
-}
-
-// isLDHName: a lowercase LDH DNS name of A-labels, at most 253 bytes.
-func isLDHName(h string) bool {
-	if h == "" || len(h) > 253 {
-		return false
-	}
-	for _, l := range strings.Split(h, ".") {
-		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
-			return false
-		}
-		for i := 0; i < len(l); i++ {
-			if c := l[i]; (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// isCanonicalIPv6: an IPv6 address written exactly as RFC 5952 writes it, without zone or embedded IPv4.
-func isCanonicalIPv6(h string) bool {
-	for i := 0; i < len(h); i++ {
-		if c := h[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') && c != ':' {
-			return false
-		}
-	}
-	a, err := netip.ParseAddr(h)
-	return err == nil && a.Is6() && !a.Is4In6() && a.Zone() == "" && a.String() == h
-}
-
-// isPort: 1 to 65535 in decimal, no sign or leading zero.
-func isPort(p string) bool {
-	if p == "" || len(p) > 5 || p[0] == '0' {
-		return false
-	}
-	n := 0
-	for i := 0; i < len(p); i++ {
-		if p[i] < '0' || p[i] > '9' {
-			return false
-		}
-		n = n*10 + int(p[i]-'0')
-	}
-	return n <= 65535
+	return ok && hostrule.Authority(rest, false)
 }

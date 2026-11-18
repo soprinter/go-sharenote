@@ -147,8 +147,8 @@ func Filter(identity, chain string) nip01.SubscriptionFilter {
 }
 
 // ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
-// pay tags (["pay", <method>, <destination>]; v1 has lightning — a Lightning address or LNURL, never a destination
-// carrying a secret such as a wallet connection —; a tag of another method is kept and skipped by payers, so an
+// pay tags (["pay", <method>, <destination>]; v1 has lightning — a Lightning address or LNURL under
+// IsLightningDestination (P3F5-10), never a destination carrying a secret such as a wallet connection —; a tag of another method is kept and skipped by payers, so an
 // announcement without a lightning destination is valid and pays nothing), at most one min (decimal amount and a
 // unit), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
 func ParsePay(ev *nip01.Event) (Pay, error) {
@@ -170,6 +170,9 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 		}
 		if isSecret(t[2]) { // whatever the method: an announcement is public
 			return Pay{}, fail(ErrPayTag, "a destination carrying a secret must not be announced")
+		}
+		if t[1] == Lightning && !IsLightningDestination(t[2]) { // P3F5-10: never a host another reader reads apart
+			return Pay{}, fail(ErrPayTag, "lightning destination %q is neither a Lightning address nor an https LNURL under the host rule", t[2])
 		}
 		p.Destinations = append(p.Destinations, Destination{Method: t[1], Destination: t[2]})
 	}

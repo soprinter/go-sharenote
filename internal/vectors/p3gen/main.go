@@ -21,10 +21,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/flokiorg/go-flokicoin/chainutil/base58"
 	"github.com/flokiorg/go-flokicoin/chainutil/bech32"
+
+	"github.com/flokiorg/go-flokicoin/chainutil/base58"
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
+
+	lnbech32 "github.com/soprinter/go-sharenote/v3/internal/bech32"
+
 	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/urlprobes"
@@ -319,6 +323,13 @@ func snp03File() *file {
 		}
 	}, []any{"other"})
 	ann("hourly without a known payment method: unusable", func(m jm) { m["payment"] = []any{jm{"bolt12": jm{"offer": "lno1"}}} }, []any{"other"})
+	// P3F4O-2 (P3R5-COR-07): the zap's lightning_address follows the DNS-name rule — never an IP address or one of its
+	// shorthand forms — so an hourly group paid only through such an address is unusable.
+	for _, a := range []string{"billing@0x7f.1", "billing@192.0.2.1", "billing@example.123"} {
+		ann("hourly paid by a zap to "+a+": unusable", func(m jm) { zap(m)["lightning_address"] = a }, []any{"other"})
+	}
+	// P3F4-11: the zap's relays follow the endpoint host rule.
+	ann("hourly paid by a zap with a relay at wss://0x7f.1: unusable", func(m jm) { zap(m)["relays"] = []any{"wss://0x7f.1"} }, []any{"other"})
 	ann("hourly priced in chain msat (zap pays Lightning msat): unusable", func(m jm) {
 		hourly(m)["price"] = jm{"unit": "UNIT_CHAIN_MSAT", "chain": "flokicoin", "value": "1"}
 	}, []any{"other"})
@@ -586,11 +597,31 @@ func snp03File() *file {
 		{"a zap to an address in upper case", [][]string{{"payment", "zap", "Orders@prov.example.com"}}, false, nil},
 		{"a zap with 9 relays", [][]string{append([]string{"payment", "zap", "a@b.example"}, strings.Split(strings.Repeat("wss://r.example ", 9), " ")[:9]...)}, false, nil},
 		{"a zap with a ws relay", [][]string{{"payment", "zap", "a@b.example", "ws://r.example"}}, false, nil},
+		// P3F4O-2 (P3R5-COR-07): the address's domain is a DNS name, never an IP address or a shorthand of one.
+		{"a zap to orders@0x7f.1", [][]string{{"payment", "zap", "orders@0x7f.1"}}, false, nil},
+		{"a zap to orders@192.0.2.1", [][]string{{"payment", "zap", "orders@192.0.2.1"}}, false, nil},
+		{"a zap to orders@example.123", [][]string{{"payment", "zap", "orders@example.123"}}, false, nil},
+		// P3F4-11: relay hosts follow the endpoint host rule.
+		{"a zap with a relay at a dotted quad", [][]string{{"payment", "zap", "a@b.example", "wss://192.0.2.1"}}, true, "a@b.example"},
+		{"a zap with a relay at a canonical IPv6 and a path", [][]string{{"payment", "zap", "a@b.example", "wss://[2001:db8::1]:443/nostr"}}, true, "a@b.example"},
+		{"a zap with a relay with a trailing slash", [][]string{{"payment", "zap", "a@b.example", "wss://r.example/"}}, true, "a@b.example"},
+		{"a zap with a relay at an IPv4 shorthand (0x7f.1)", [][]string{{"payment", "zap", "a@b.example", "wss://0x7f.1"}}, false, nil},
+		{"a zap with a relay at 2130706433", [][]string{{"payment", "zap", "a@b.example", "wss://2130706433"}}, false, nil},
+		{"a zap with a relay in upper case", [][]string{{"payment", "zap", "a@b.example", "wss://R.example"}}, false, nil},
+		{"a zap with a relay with user info", [][]string{{"payment", "zap", "a@b.example", "wss://u@r.example"}}, false, nil},
+		{"a zap with a relay with a query", [][]string{{"payment", "zap", "a@b.example", "wss://r.example?x=1"}}, false, nil},
+		{"a zap with a relay at a non-canonical IPv6", [][]string{{"payment", "zap", "a@b.example", "wss://[0:0::1]"}}, false, nil},
 	} {
 		f.add("provider: "+c.name, "provider_payment", obj{"event": prov(c.tags...)}, obj{"valid": c.valid, "zap": c.zap})
 	}
 	pay := func(d string, tags ...[]string) nip01.Event {
 		return sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: append([][]string{{"d", d}}, tags...)}, aliceSK)
+	}
+	for _, d := range []string{"alice@127.0.0.1", "alice@0x7f.1", "alice@1.2.3", "alice@4294967295", "alice@[::1]", "alice@localhost",
+		"alice@example.123", "alice@-a.com", "@example.com", "a b@example.com", "a@b@example.com", "alice@EXAMPLE.com", "Alice@example.com",
+		"alice@169.254.169.254", "https://ln.example/lnurlp/alice", "lightning:alice@ln.example"} {
+		f.add("pay: the lightning destination "+d+": invalid", "pay", obj{"event": pay("lightning", []string{"pay", "lightning", d})},
+			obj{"valid": false, "lightning": nil})
 	}
 	for _, c := range []struct {
 		name  string
@@ -609,6 +640,22 @@ func snp03File() *file {
 		{"a secret= parameter under onchain: invalid", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"},
 			[]string{"pay", "onchain", "x?secret=00"}), false, nil},
 		{"no pay tag: invalid", pay("lightning"), false, nil},
+		// P3F5-10 (P3R5-PAR-01): a lightning destination is a Lightning address (its domain a DNS name, never an IP
+		// address) or an LNURL whose https URL follows the endpoint host rule; anything else makes the announcement
+		// not valid, so no payer's LNURL lookup reaches a host another reader reads apart.
+		{"an LNURL (LUD-01's example)", pay("lightning", []string{"pay", "lightning", lud01}), true, lud01},
+		{"an LNURL in lower case", pay("lightning", []string{"pay", "lightning", strings.ToLower(lud01)}), true, strings.ToLower(lud01)},
+		{"an LNURL to a dotted quad", pay("lightning", []string{"pay", "lightning", lnurlOf("https://192.0.2.1/lnurlp/alice")}), true, lnurlOf("https://192.0.2.1/lnurlp/alice")},
+		{"an LNURL to 0x7f.1: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://0x7f.1/lnurlp/alice")}), false, nil},
+		{"an LNURL to http: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("http://ln.example/lnurlp/alice")}), false, nil},
+		{"an LNURL with user info: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://u@ln.example/p")}), false, nil},
+		{"an LNURL with a fragment: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p#x")}), false, nil},
+		{"an LNURL carrying secret=: invalid", pay("lightning", []string{"pay", "lightning", lnurlOf("https://ln.example/p?secret=00")}), false, nil},
+		{"an LNURL in mixed case: invalid", pay("lightning", []string{"pay", "lightning", "LNURL1" + strings.ToLower(lud01[6:])}), false, nil},
+		{"an LNURL with a wrong checksum: invalid", pay("lightning", []string{"pay", "lightning", lud01[:len(lud01)-1] + "T"}), false, nil},
+		{"a bech32 string of another hrp: invalid", pay("lightning", []string{"pay", "lightning", lnbech32.Encode("lnbc", []byte("https://ln.example/p"))}), false, nil},
+		{"a relay at a dotted quad", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}, []string{"relay", "wss://192.0.2.1"}), true, "alice@ln.example"},
+		{"a relay at an IPv4 shorthand: invalid", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}, []string{"relay", "wss://0x7f.1"}), false, nil},
 	} {
 		f.add("pay: "+c.name, "pay", obj{"event": c.ev}, obj{"valid": c.valid, "lightning": c.ln})
 	}
@@ -660,6 +707,17 @@ func snp04File() *file {
 		{"a stratum with a target", [][]string{g, z, {"target", strings.Repeat("ab", 32)}, st, rl}, string(snp04.RuleStratumMode), false, false},
 		{"a stratum ws:// url", [][]string{g, z, {"stratum", "ws://pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
 		{"a stratum without a port", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		// P3F4-11: a stratum host follows SNP-03's endpoint host rule.
+		{"a stratum at a dotted quad", [][]string{g, z, pn, ln, {"stratum", "stratum+tcp://192.0.2.1:3333", pub(rigSK)}, rl}, nil, true, true},
+		{"a stratum at a canonical IPv6", [][]string{g, z, pn, ln, {"stratum", "stratum+ssl://[2001:db8::1]:443", pub(rigSK)}, rl}, nil, true, true},
+		{"a stratum at an IPv4 shorthand (0x7f.1)", [][]string{g, z, {"stratum", "stratum+tcp://0x7f.1:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum at 2130706433", [][]string{g, z, {"stratum", "stratum+tcp://2130706433:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum at example.123", [][]string{g, z, {"stratum", "stratum+tcp://example.123:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum host in upper case", [][]string{g, z, {"stratum", "stratum+tcp://Pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum at a non-canonical IPv6", [][]string{g, z, {"stratum", "stratum+tcp://[0:0::1]:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum port with a leading zero", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com:03333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum with user info", [][]string{g, z, {"stratum", "stratum+tcp://u@pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a relay at an IPv4 shorthand", [][]string{g, z, pot, rw, ln, {"relay", "wss://0x7f.1"}}, string(snp04.RuleWellFormed), false, false},
 		{"a stratum rig key off the curve", [][]string{g, z, {"stratum", "stratum+ssl://pool.example.com:443", strings.Repeat("f", 64)}, rl}, string(snp04.RuleWellFormed), false, false},
 		{"9 stratum tags", append([][]string{g, z, rl}, st, st, st, st, st, st, st, st, st), string(snp04.RuleMaxStratum), false, false},
 	} {
@@ -855,6 +913,12 @@ func snp04File() *file {
 // payoutExpect is a check_payout / ln_payout expectation (P3F5-4): ok the zap-level verdict; spans (or periods) what
 // the good tags settle; refused [index, reason] per refused tag, the index counting the zap's name tags from 0;
 // paid_msat the good tags' msat (the zap's amount less the refused tags' msat; "0" for a zap refused whole).
+// lud01 is LUD-01's example LNURL (https://service.com/api?q=3fc3…).
+const lud01 = "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS"
+
+// lnurlOf is the LNURL of u (LUD-01: bech32, hrp lnurl, upper case as LNURLs are shown).
+func lnurlOf(u string) string { return strings.ToUpper(lnbech32.Encode("lnurl", []byte(u))) }
+
 func payoutExpect(ok bool, spans any, amount string, tags [][]string, name string, msatAt int, refused [][]any) obj {
 	if !ok {
 		return obj{"ok": false, "spans": nil, "refused": nil, "paid_msat": "0"}

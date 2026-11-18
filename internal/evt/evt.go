@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/ohstr/nmilat/nip01"
+
+	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
 )
 
 // Errors of CheckSigned.
@@ -226,8 +228,10 @@ func IsPositiveDecimal(s string) bool { return IsDecimal(s) && s != "0" }
 // IsHTTPS reports whether s is an absolute https URL with a host and no trailing slash (SNP-03 common rules).
 func IsHTTPS(s string) bool { return isURL(s, "https") && !strings.HasSuffix(s, "/") }
 
-// IsWSS reports whether s is an absolute wss URL with a host.
-func IsWSS(s string) bool { return isURL(s, "wss") }
+// IsWSS reports whether s is a relay URL (SNP-03 §Common rules, P3F4-11): "wss://", a host[:port] under SNP-03
+// §NSP's host rule (no IPv4 shorthand, a canonical bracketed IPv6), then nothing or a path — no user info, query,
+// fragment, whitespace or non-ASCII character. Every SDK checks this grammar itself, never a general URL parser.
+func IsWSS(s string) bool { return hostrule.URL(s, "wss", false, false) }
 
 func isURL(s, scheme string) bool {
 	u, err := url.Parse(s)
