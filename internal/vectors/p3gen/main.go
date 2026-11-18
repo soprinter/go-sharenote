@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/flokiorg/go-flokicoin/chainutil/base58"
+	"github.com/flokiorg/go-flokicoin/chainutil/bech32"
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
 	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
@@ -758,7 +760,24 @@ func snp04File() *file {
 	user("\u00c9mile@example.com", badW(snp04.WhyNIP05Local))
 	user("\u212Aelvin", badW(snp04.WhyRigName))                                                                // row 4 is ASCII only
 	user("ln:Alice@Example.com", obj{"identity": "ln", "key": nil, "name": "alice@example.com", "worker": ""}) // UX-10: ASCII-lowercased
-	user("Rig_7.b/a1", obj{"identity": "rig", "key": nil, "name": "Rig_7.b", "worker": "a1"})
+	user("Rig_7b/a.1", obj{"identity": "rig", "key": nil, "name": "Rig_7b", "worker": "a.1"})                  // "." stays allowed in <worker>
+	// P3R3-UX-04 (P3F3-8): a pool's username — <user>.<worker> (a "." in row 4), or a coin address of any chain
+	// (base58check of 25 bytes; bech32 or bech32m with a valid checksum) — is pool-username, never a rig name.
+	h20 := bytes.Repeat([]byte{0x5a}, 20)
+	prog, err := bech32.ConvertBits(append(append([]byte{}, h20...), h20[:12]...), 8, 5, true)
+	must(err)
+	b32m, err := bech32.EncodeM("bc", append([]byte{1}, prog...))
+	must(err)
+	b32fc, err := bech32.Encode("fc", append([]byte{0}, prog[:32]...))
+	must(err)
+	for _, in := range []string{"bob.rig1", "bob.rig1/asic1", "Rig_7.b/a1", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+		"BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ", b32m, b32fc, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+		base58.CheckEncode(h20, 30), base58.CheckEncode(h20, 35) + "/s19", "bob.rig 1"} {
+		user(in, badW(snp04.WhyPoolUsername))
+	}
+	// One character off: no checksum, so an ordinary rig name.
+	user("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", obj{"identity": "rig", "key": nil, "name": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", "worker": ""})
+	user("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdz", obj{"identity": "rig", "key": nil, "name": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdz", "worker": ""})
 	user(strings.Repeat("r", 64), obj{"identity": "rig", "key": nil, "name": strings.Repeat("r", 64), "worker": ""})
 	for _, c := range []struct{ in, why string }{
 		{"", snp04.WhyLength}, {"alice@example.com/a/b", snp04.WhyWorker}, {"alice@example.com/", snp04.WhyWorker},

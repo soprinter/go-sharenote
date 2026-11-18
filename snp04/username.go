@@ -39,7 +39,11 @@ const (
 	WhyScheme        = "scheme"         // a scheme other than ln:, or a ":" outside a scheme (LN: included)
 	WhyNIP05Local    = "nip05-local"    // an "@" whose local part is not ASCII a-z 0-9 - _ . (lowercased)
 	WhyLnAddress     = "ln-address"     // ln: not followed by a Lightning address
-	WhyRigName       = "rig-name"       // row 4 not 1 to 64 of A-Z a-z 0-9 . _ -
+	// WhyPoolUsername: a username of a pool, not of Sharenote — a <user>.<worker> (row 4 with a "."), or a coin
+	// address (base58check of 25 bytes, or bech32/bech32m with a valid checksum): the miner is pointed to its npub,
+	// NIP-05 name or ln: address (P3F3-8), never to a rig secret it has never heard of.
+	WhyPoolUsername = "pool-username"
+	WhyRigName      = "rig-name" // row 4 not 1 to 64 of A-Z a-z 0-9 _ -
 )
 
 // UsernameError is a refused username: bad-username with its why.
@@ -172,8 +176,9 @@ const MaxRigName = 64
 // identity is matched in the spec's order: an npub or 64 lowercase hex that is a valid x-only key; anything else that
 // looks like a key (npub1… or 64 hex, in any case) is refused (key); `<local>@<domain>` whose local part, lowercased,
 // is of a-z 0-9 - _ . — always a NIP-05 name; a scheme `^[a-z][a-z0-9-]{0,15}:` — ln:<name>@<domain> is a Lightning
-// address, ASCII-lowercased; any other scheme is refused; else a rig name of 1 to 64 of A-Z a-z 0-9 . _ -. A refusal
-// is a *UsernameError (errors.Is ErrBadUsername) naming the first rule broken (Why*).
+// address, ASCII-lowercased; any other scheme is refused; a pool's username — <user>.<worker>, or a coin address — is
+// refused (pool-username); else a rig name of 1 to 64 of A-Z a-z 0-9 _ -. A refusal is a *UsernameError
+// (errors.Is ErrBadUsername) naming the first rule broken (Why*).
 func ParseUsername(s string) (Username, error) {
 	bad := func(why string) (Username, error) { return Username{}, &UsernameError{Why: why} }
 	id, worker, hasWorker := strings.Cut(s, "/")
@@ -224,7 +229,9 @@ func ParseUsername(s string) (Username, error) {
 		return bad(WhyScheme)
 	case strings.Contains(id, "@"):
 		return bad(WhyNIP05Local)
-	case len(id) > MaxRigName || !isWorker(id):
+	case looksLikePoolUsername(id):
+		return bad(WhyPoolUsername)
+	case len(id) > MaxRigName || !isRigName(id):
 		return bad(WhyRigName)
 	}
 	u.Kind, u.Name = IdentityRig, id
@@ -275,6 +282,11 @@ func isNIP05Local(s string) bool {
 		}
 	}
 	return true
+}
+
+// isRigName reports row 4's alphabet: 1 to 64 of A-Z a-z 0-9 _ - (no "." — that is a pool's user.worker).
+func isRigName(s string) bool {
+	return len(s) <= MaxRigName && isWorker(s) && !strings.Contains(s, ".")
 }
 
 func isWorker(s string) bool {

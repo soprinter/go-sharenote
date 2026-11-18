@@ -31,7 +31,7 @@ func TestParseUsername(t *testing.T) {
 		{"ln:alice@example.com", IdentityLightning, "alice@example.com", ""},
 		{"ln:Alice@Example.com", IdentityLightning, "alice@example.com", ""}, // UX-10: ASCII-lowercased like row 2
 		{"rig-7", IdentityRig, "rig-7", ""},
-		{"Rig_7.a/a.B_c-9", IdentityRig, "Rig_7.a", "a.B_c-9"},
+		{"Rig_7a/a.B_c-9", IdentityRig, "Rig_7a", "a.B_c-9"}, // a "." stays allowed in <worker>
 		{"K@Example.com", IdentityNIP05, "k@example.com", ""}, // ASCII lowering only
 		{"x/" + strings.Repeat("w", 64), IdentityRig, "x", strings.Repeat("w", 64)},
 		{strings.Repeat("r", 64), IdentityRig, strings.Repeat("r", 64), ""},
@@ -60,6 +60,11 @@ func TestParseUsername(t *testing.T) {
 		strings.Repeat("0", 64): WhyKey, // 64 hex, not a valid x-only key
 		"rig 7":                 WhyRigName, "\u212aelvin": WhyRigName, "rig\u200b7": WhyRigName, "r\u0131g": WhyRigName, "\ufb01": WhyRigName,
 		strings.Repeat("r", 65): WhyRigName, strings.Repeat("\u00e9", 160): WhyRigName,
+		// P3R3-UX-04 (P3F3-8): a pool's username — <user>.<worker>, or a coin address — is pool-username.
+		"bob.rig1": WhyPoolUsername, "bob.rig1/asic": WhyPoolUsername, "Rig_7.a/a.B_c-9": WhyPoolUsername, ".": WhyPoolUsername,
+		"bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq": WhyPoolUsername, "BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ": WhyPoolUsername,
+		"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa": WhyPoolUsername, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa/s19": WhyPoolUsername,
+		"bob.rig 1": WhyPoolUsername,
 	} {
 		_, err := ParseUsername(in)
 		var ue *UsernameError
