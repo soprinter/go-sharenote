@@ -328,7 +328,9 @@ type PayoutVerdict struct {
 // ReadZapReceipt (P3F9-1), which checks its signature, its one description and its one bolt11. The receipt's
 // created_at and id place the payment in the judging order (PaidBefore). The payee holds the payments its wallet received, each with the
 // receipt whose bolt11 carries that payment hash; anyone else the receipts it holds, as claims. An issuer judges its
-// own payouts from its wallet instead (Sent, PlanSettles), never from receipts.
+// own payouts from its wallet instead (Sent, PlanSettles), never from receipts. The judges trust a PaidZap's fields as
+// ReadZapReceipt reads them (a payment hash of 64 lowercase hex, a created_at at most 2^53 − 1) and check neither:
+// a PaidZap built from the event's fields by hand checks none of this (P3F12F-1, P3R13-AUD-02).
 type PaidZap struct {
 	Zap              *ZapRequest
 	PaymentHash      string // the payment hash of the receipt's bolt11: 64 lowercase hex
@@ -353,8 +355,6 @@ func (e *ReceiptError) Is(target error) bool {
 // ErrReceiptSigner and ErrReceiptDuplicate, a zap request the issuer did not sign is refused at zap level
 // (ErrPayoutSigner) and never takes its payment hash's one receipt.
 var (
-	// ErrReceiptPaymentHash: its bolt11's payment hash is not 64 lowercase hex.
-	ErrReceiptPaymentHash = &ReceiptError{Reason: "payment-hash"}
 	// ErrReceiptSigner: not signed by a key the ledger's ServerKey names (P3F9-1, P3F10-4: the key is the ledger's,
 	// learned from the payee's Lightning address, never the zap request's p, which its signer chooses).
 	ErrReceiptSigner = &ReceiptError{Reason: "receipt-signer"}
@@ -373,8 +373,6 @@ type readers interface {
 // not sign (ErrReceiptDuplicate is decided over the others).
 func receiptErr(pz PaidZap, l readers) error {
 	switch {
-	case !evt.IsHex64(pz.PaymentHash):
-		return ErrReceiptPaymentHash
 	case pz.Zap == nil || pz.ReceiptPubkey == "" || !l.ServerKey(pz.ReceiptPubkey):
 		return ErrReceiptSigner
 	case pz.Zap.Signer == "" || pz.Zap.Signer != l.Issuer():
@@ -553,8 +551,8 @@ func judgeInOrder(zaps []*ZapRequest, l Ledger, done *settled) []PayoutVerdict {
 
 // JudgePayouts judges every payment of a payout zap a reader holds for the ledger's payee, as one pure function of
 // the payments and the receipts the ledger holds (SNP-05 §Settling, P3F6-4). A payment counts only through its zap
-// receipt (P3F8-2, P3F9-1), read by ReadZapReceipt (created_at at most 2^53 − 1, P3F12-1): a payment hash
-// (ErrReceiptPaymentHash), signed by a key the ledger's
+// receipt (P3F8-2, P3F9-1), read by ReadZapReceipt (created_at at most 2^53 − 1, P3F12-1; a payment hash of 64
+// lowercase hex, P3R13-AUD-02): signed by a key the ledger's
 // ServerKey names (ErrReceiptSigner), its zap request signed by the issuer (else
 // ErrPayoutSigner, before any receipt competes for its hash), and the first such receipt of its payment hash in
 // (created_at, id) (ErrReceiptDuplicate); a payment whose receipt does not count is not judged. The others are judged in the payment order (PaidBefore, P3F7-4), never in the order they arrived, and the

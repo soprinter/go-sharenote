@@ -142,8 +142,11 @@ type Flag string
 
 // The balance flags (SNP-08 §Amounts).
 const (
-	// FlagNoPayAddress: the guest has no usable Pay announcement (SNP-05 §Zaps); its pay waits until it publishes one
-	// — an action of the guest's, unlike an SNP-07 held payment.
+	// FlagNoPayAddress: every payout SNP-05 §Zaps, Paying holds at the guest's destination (P3F13-2): no lightning
+	// Pay announcement, or its first lightning destination fails a check of Paying — the server, the callback or the
+	// invoice it answers (amount, range, description hash, network, a payment hash answered again). Its pay waits
+	// until it publishes a usable one — an action of the guest's, unlike an SNP-07 held payment. Only a request the
+	// payer refuses as payout-unreadable carries no flag.
 	FlagNoPayAddress Flag = "no-pay-address"
 	// FlagCapReached: the current period's cap is spent; notes until its end are not paid (SNP-04 §Per note).
 	FlagCapReached Flag = "cap-reached"
@@ -367,7 +370,7 @@ func u64(v uint64) string { return strconv.FormatUint(v, 10) }
 // workers. When one rumor's JSON would exceed maxBytes (0: no limit), the workers and found blocks are spread over
 // several reports with the same e, each carrying ["part", i, n] and the other tags repeated, every tag of a worker in
 // the part of its worker tag; one that fits in no part alone is ErrReportItemSize, and no part exceeds maxBytes. The
-// report is checked first (Check).
+// report is checked first (Check), and every rumor written reads back by ParseReport (P3R13-UX-L03).
 func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Event, error) {
 	rp.Count = len(rp.Workers)
 	if err := rp.Check(); err != nil {
@@ -395,6 +398,9 @@ func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Eve
 	}
 	whole := build(items, 1, 1)
 	if maxBytes <= 0 || evt.RumorSize(&whole) <= maxBytes {
+		if err := readsBack(&whole, rp.Scope); err != nil { // its created_at too, which Check does not write
+			return nil, err
+		}
 		return []nip01.Event{whole}, nil
 	}
 	// Greedy packing; part numbers are written once the count is known (the trial's 99999 is never shorter).
@@ -423,6 +429,9 @@ func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Eve
 		if evt.RumorSize(&out[i]) > maxBytes {
 			return nil, tooBig
 		}
+		if err := readsBack(&out[i], rp.Scope); err != nil { // each part as a reader reads it, created_at included
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -431,87 +440,53 @@ func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Eve
 // not fit in a part of maxBytes on its own, wherever it stands: no part is ever sent above the limit.
 var ErrReportItemSize = errors.New("snp08: report-item-size")
 
-// Check reports whether rp can be written as SNP-08 defines it for its Scope: known state and work values, d only for a
-// running ask, no work/d/queue for a guest, balances only for a guest (at most MaxGuestWorkers workers), names and
-// rates well formed, one rate per algorithm, worker names unique, a balance's unpaid its earned less its paid.
+// Check reports whether rp can be written as SNP-08 defines it for its Scope (P3R13-UX-L03, COR-02: one list of
+// bounds, the reader's): what the written rumor cannot show — a workers count below the workers listed; for a guest
+// no work, d or queue; for an owner no balance; no negative worker since; no found reason that is not a code — then the whole report, written as one
+// rumor, must read back by ParseReport for its Scope with nothing skipped (every value one a reader knows: a builder
+// writes only what every reader reads, so no report a rig writes is one a reader refuses or drops a tag of).
 func (rp *Report) Check() error {
 	bad := func(why string) error { return fmt.Errorf("%w: %s", ErrReport, why) }
 	switch {
-	case !evt.IsHex64(rp.E):
-		return bad("e")
-	case rp.State != StateMining && rp.State != StateStandby, rp.Since < 0 || rp.Since > evt.MaxNumber:
-		return bad("state")
 	case rp.Count < len(rp.Workers):
 		return bad("workers count")
+	case rp.Scope == ScopeGuest && (rp.Work != "" || rp.D != "" || rp.Queue != 0):
+		return bad("a guest's report: no work, d or queue")
+	case rp.Scope == ScopeOwner && len(rp.Balances) > 0:
+		return bad("an owner's report: no balance")
 	}
-	switch rp.Scope {
-	case ScopeOwner:
-		if rp.Work != WorkAsk && rp.Work != WorkUsual || rp.Queue < 0 || len(rp.Balances) > 0 {
-			return bad("an owner's report: work, queue, no balance")
-		}
-		if rp.D != "" && (rp.Work != WorkAsk || !evt.IsHex64(rp.D)) {
-			return bad("d names a running ask")
-		}
-	case ScopeGuest:
-		if rp.Work != "" || rp.D != "" || rp.Queue != 0 || rp.Count > MaxGuestWorkers {
-			return bad("a guest's report: no work, d or queue; at most 256 workers")
-		}
-	default:
-		return bad("scope")
-	}
-	algs := map[string]bool{}
-	for _, r := range rp.Rates {
-		if r.Algorithm == "" || !snp01.ValidAlgorithmID(r.Algorithm) || algs[r.Algorithm] || !digitsAtMost(r.Rate, evt.MaxDigits) {
-			return bad("rate")
-		}
-		algs[r.Algorithm] = true
-	}
-	names := map[string]bool{}
+	items := make([][]string, 0, len(rp.Workers)+len(rp.Found))
 	for i := range rp.Workers {
-		w := &rp.Workers[i]
-		if w.Name == "" || names[w.Name] || !snp01.ValidAlgorithmID(w.Algorithm) || !digitsAtMost(w.Rate, evt.MaxDigits) ||
-			w.LastShare < 0 || w.LastShare > evt.MaxNumber || w.Since < 0 || w.Since > evt.MaxNumber {
-			return bad("worker " + strconv.Quote(w.Name))
+		if rp.Workers[i].Since < 0 {
+			return bad("worker " + strconv.Quote(rp.Workers[i].Name) + ": since")
 		}
-		names[w.Name] = true
-		reasons := map[string]bool{}
-		for _, r := range w.Rejects {
-			if !isReason(r.Reason) || reasons[r.Reason] || r.Count > evt.MaxNumber {
-				return bad("reject")
-			}
-			reasons[r.Reason] = true
-		}
-		if s := w.Shares; s != nil && (s.Accepted > evt.MaxNumber || s.Rejected > evt.MaxNumber || s.Stale > evt.MaxNumber) {
-			return bad("shares")
-		}
+		items = append(items, workerTags(&rp.Workers[i])...)
 	}
-	tags := map[balanceKey]bool{}
-	for _, b := range rp.Balances {
-		if err := checkBalance(b); err != nil {
-			return err
-		}
-		if tags[b.key()] {
-			return bad("two balances of one offer, unit and chain")
-		}
-		tags[b.key()] = true
-	}
-	blocks := map[[2]string]bool{}
 	for _, f := range rp.Found {
-		k := [2]string{string(f.Chain), f.Hash}
-		if !f.Chain.Valid() || !evt.IsHex64(f.Hash) || !knownBlockState(string(f.State)) || blocks[k] || f.Reason != "" && !isReason(f.Reason) {
-			return bad("found")
+		if f.Reason != "" && !isReason(f.Reason) { // a reader drops it silently, keeping the state alone
+			return bad("found: reason")
 		}
-		blocks[k] = true
+		items = append(items, foundTag(f))
+	}
+	whole := nip01.Event{Kind: KindReport, Tags: append(rp.globalTags(), items...)}
+	return readsBack(&whole, rp.Scope)
+}
+
+// readsBack is nil when r reads by ParseReport for scope with no tag skipped, else an ErrReport.
+func readsBack(r *nip01.Event, scope Scope) error {
+	got, err := ParseReport(r, scope)
+	switch {
+	case errors.Is(err, ErrReport):
+		return err
+	case err != nil:
+		return fmt.Errorf("%w: %w", ErrReport, err)
+	case len(got.Skipped) > 0:
+		return fmt.Errorf("%w: a value no reader knows: %v", ErrReport, got.Skipped[0])
 	}
 	return nil
 }
 
-// digitsAtMost reports whether v is a number a reader reads: not negative, at most n decimal digits (SNP-01 §Decimals;
-// P3F12-2: the builders apply the readers' bounds, so no report a rig writes is one every reader refuses).
-func digitsAtMost(v *big.Int, n int) bool {
-	return v != nil && v.Sign() >= 0 && len(v.String()) <= n
-}
-
+// checkBalance is the reader's rule on a balance whose amounts it parsed (at most 40 digits each, not negative).
 func checkBalance(b Balance) error {
 	bad := func(why string) error { return fmt.Errorf("%w: balance: %s", ErrReport, why) }
 	if !evt.IsHex64(b.Offer) {
@@ -528,11 +503,6 @@ func checkBalance(b Balance) error {
 		}
 	default:
 		return bad("unit")
-	}
-	for _, v := range []*big.Int{b.Earned, b.Paid, b.Unpaid} {
-		if !digitsAtMost(v, types.MaxAmountDigits) {
-			return bad("amounts are numbers of at most 40 digits")
-		}
 	}
 	if new(big.Int).Add(b.Paid, b.Unpaid).Cmp(b.Earned) != 0 {
 		return bad("unpaid is earned less paid")

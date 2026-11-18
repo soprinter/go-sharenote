@@ -169,10 +169,6 @@ func relays(ev *nip01.Event) ([]string, error) {
 // registered reports whether id is an algorithm of the SNP-01 registry (with the SNP-02 ids).
 func registered(id string) bool { _, ok := snp01.Lookup(id); return ok }
 
-// IsGenesisID reports whether s names a chain as a Pay announcement does: its genesis block id in 64 lowercase hex.
-// An NSP announcement names chains by registry ChainId instead (types.ChainID).
-func IsGenesisID(s string) bool { return evt.IsHex64(s) }
-
 // MaxLightningAddress is the longest Lightning address accepted, in bytes.
 const MaxLightningAddress = 320
 

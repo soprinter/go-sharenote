@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/hex"
+	"fmt"
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -82,6 +83,22 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 		}
 		f.add("invoice: "+c.name, "check_invoice", in, obj{"pay": c.pay, "error": c.reason})
 	}
+	// P3F13-1 (P3R13-MON-01): a payout of one msat past MaxZapMsat has a receipt no reader reads: ParseZapRequest
+	// refuses it, so the payer never pays it, even at a server and an invoice that would take it; MaxZapMsat itself
+	// pays.
+	for _, c := range []struct {
+		amount string
+		pay    bool
+		reason any
+	}{{"922337203685477580", true, nil}, {"922337203685477581", false, snp05.ErrZapAmount.Reason}} {
+		zr := zapReq([][]string{{"payee", pub(bobSK)}, {"e", offerO}, {"settles", settles[1], c.amount}}, "", c.amount)
+		h, err := snp05.DescriptionHash(&zr)
+		must(err)
+		f.add("invoice: a payout of "+c.amount+" msat (P3F13-1: at most MaxZapMsat)", "check_invoice",
+			obj{"zap_request": zr, "server": srv("1000", "9223372036854775807", true), "invoice": inv(c.amount, hex.EncodeToString(h[:]), "lnbc"),
+				"network": "lnbc", "tried": []any{}, "payout": true},
+			obj{"pay": c.pay, "error": c.reason})
+	}
 	// payout-unreadable comes before the server and invoice checks.
 	lnurl := payout([]string{"lnurl", strings.ToLower(lud01)})
 	f.add("invoice: a payout with an lnurl tag at a server without Nostr: payout-unreadable first", "check_invoice",
@@ -108,6 +125,14 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 		{"a first lightning tag without its address (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning"}, []string{"pay", "lightning", "b@y.example"})), nil},
 		{"a first lightning destination that is no Lightning address (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "lno1qcp4256ypq"},
 			[]string{"pay", "lightning", "b@y.example"})), nil},
+		// P3R13-MON-02: every rule of SNP-03 §Pay decides validity, not only the pay tags
+		{"a min of a leading zero (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "bob@b.example"}, []string{"min", "01", "msat"})), nil},
+		{"9 relay tags (not a valid Pay): held", ptr(payAnn(bobSK, append([][]string{{"pay", "lightning", "bob@b.example"}}, relayTags(9)...)...)), nil},
+		{"8 relay tags", ptr(payAnn(bobSK, append([][]string{{"pay", "lightning", "bob@b.example"}}, relayTags(8)...)...)), "bob@b.example"},
+		{"two expiration tags (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "bob@b.example"}, []string{"expiration", "1800000000"}, []string{"expiration", "1800000001"})), nil},
+		// P3F13-3: a chain's announcement (d its genesis id) is not a valid Pay: held, even with a lightning destination
+		{"a d of a chain's genesis id (not a valid Pay): held", ptr(sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: 1700000000,
+			Tags: [][]string{{"d", strings.Repeat("ab", 32)}, {"pay", "lightning", "bob@b.example"}}}, bobSK)), nil},
 	} {
 		in := obj{"payee": pub(bobSK), "pay": nil}
 		if c.pay != nil {
@@ -118,3 +143,12 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// relayTags returns n distinct relay tags.
+func relayTags(n int) [][]string {
+	out := make([][]string, n)
+	for i := range out {
+		out[i] = []string{"relay", fmt.Sprintf("wss://r%d.example", i)}
+	}
+	return out
+}

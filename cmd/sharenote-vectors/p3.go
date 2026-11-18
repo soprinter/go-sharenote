@@ -67,11 +67,13 @@ type p3Case struct {
 		Network         string  `json:"network"`
 		PaymentHash     string  `json:"payment_hash"`
 	} `json:"invoice"`
-	Network string        `json:"network"`
-	Payout  bool          `json:"payout"` // P3F11-4: check_invoice for a payout (CheckPayoutInvoice)
-	Bolt11  *string       `json:"bolt11"` // P3F10-2: a bolt11 read alone by SNP-05's grammar
-	Receipt *nip01.Event  `json:"receipt"`
-	Parts   []nip01.Event `json:"parts"`
+	Network string  `json:"network"`
+	Payout  bool    `json:"payout"` // P3F11-4: check_invoice for a payout (CheckPayoutInvoice)
+	Bolt11  *string `json:"bolt11"` // P3F10-2: a bolt11 read alone by SNP-05's grammar
+	// Receipt is kept as its text (P3R13-ATT-01, PAR-L01): a zap_receipt case reads it with the strict SNP-01 reader,
+	// so a created_at no uint64 holds (2^64, -1, 1e3, 1.0) is that case's receipt-invalid, never a whole-file abort.
+	Receipt json.RawMessage `json:"receipt"`
+	Parts   []nip01.Event   `json:"parts"`
 	Found   []struct {
 		Record    string  `json:"record"`
 		CreatedAt *uint64 `json:"created_at"`
@@ -168,8 +170,6 @@ type p3Case struct {
 	Every      int64           `json:"every"`
 	Own        int64           `json:"own"`
 	GuestEvery int64           `json:"guest_every"`
-
-	raw json.RawMessage // the case's text, for a kind read from text (zap_receipt, P3R12-ATT-03)
 }
 
 // paymentStep is one step of a payment_script: op "" (absent) a payment the wallet confirms — amount the invoice's,
@@ -187,6 +187,15 @@ type paymentStep struct {
 	Now        int64       `json:"now"`
 }
 
+// receiptEvent decodes a receipt or part case's receipt, a test input in the harness's own form.
+func (c *p3Case) receiptEvent() (*nip01.Event, error) {
+	var ev nip01.Event
+	if err := json.Unmarshal(c.Receipt, &ev); err != nil {
+		return nil, err
+	}
+	return &ev, nil
+}
+
 func p3File(b []byte) (obj, error) {
 	var v struct {
 		Cases []json.RawMessage `json:"cases"`
@@ -200,7 +209,6 @@ func p3File(b []byte) (obj, error) {
 		if err := json.Unmarshal(raw, &c); err != nil {
 			return nil, err
 		}
-		c.raw = raw
 		o, err := p3Outcome(&c)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", c.Case, err)
@@ -590,13 +598,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		// P3F9-1: a kind:9735 read as a reader of payouts reads it; paid is the payment in the form of a
 		// judge_payouts zaps entry. The receipt is read from its text as a relay delivers it (SNP-01 §Reading an event,
 		// P3R12-ATT-03): a text the strict reader refuses, or one past the created_at bound, is no receipt.
-		var in struct {
-			Receipt json.RawMessage `json:"receipt"`
-		}
-		if err := json.Unmarshal(c.raw, &in); err != nil {
-			return nil, err
-		}
-		ev, err := snp01.ReadEvent(in.Receipt)
+		ev, err := snp01.ReadEvent(c.Receipt)
 		if err != nil {
 			return obj{"paid": nil, "error": snp05.ErrReceiptInvalid.Reason}, nil
 		}
@@ -616,7 +618,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = snp05.ParseReceipt(c.Receipt, o)
+		rc, err := c.receiptEvent()
+		if err != nil {
+			return nil, err
+		}
+		_, err = snp05.ParseReceipt(rc, o)
 		var me *snp05.MalformedError
 		if err != nil && !errors.As(err, &me) {
 			return nil, err

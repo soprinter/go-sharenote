@@ -151,6 +151,12 @@ func snp08File() *file {
 	// value a reader ignores is never checked), only its offer.
 	rep("balance: an unknown unit with amounts of 41 and 4400 digits: skipped", guest, guestReport(b("chain-wei", "flokicoin", digits(41), "0", digits(longDigits))), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
 	rep("balance: an unknown flag with an amount of a leading zero and 41 digits: skipped", guest, guestReport(b("chain-msat", "flokicoin", "01", "0", digits(41), "frozen")), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
+	// P3R13-ATT-02: chain-sat with an unknown flag too, and the parts a reader never reads of a skipped tag: an
+	// <unpaid> that is not earned − paid, a chain that is no ChainId.
+	skipped := rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance")
+	rep("balance: chain-sat, an unknown flag, amounts of a leading zero and 41 digits: skipped", guest, guestReport(b("chain-sat", "flokicoin", "01", "0", digits(41), "frozen")), skipped)
+	rep("balance: chain-sat, an unknown flag, unpaid not earned − paid: skipped", guest, guestReport(b("chain-sat", "flokicoin", "10", "4", "7", "frozen")), skipped)
+	rep("balance: chain-sat, an unknown flag, a chain that is no ChainId: skipped", guest, guestReport(b("chain-sat", "Not A Chain", "10", "4", "6", "frozen")), skipped)
 	rep("balance: an unknown flag skips the tag", guest, guestReport(b("chain-msat", "flokicoin", "1", "0", "1", "frozen")), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
 	rep("balance: lightning-msat naming a chain (units mixed)", guest, guestReport(b("lightning-msat", "flokicoin", "1", "0", "1")), invalidReport)
 	rep("balance: chain-sat without a chain", guest, guestReport(b("chain-sat", "", "1", "0", "1")), invalidReport)

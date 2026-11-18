@@ -15,6 +15,8 @@ const MaxBolt11 = 7089
 // (10 per msat) always fit a signed 64-bit integer.
 const MaxZapMsat = 922337203685477580
 
+var maxZapMsat = big.NewInt(MaxZapMsat)
+
 // MaxBolt11Digits is the most digits of a bolt11 amount (SNP-05, P3F11-1): any longer amount without leading zeros
 // is past MaxZapMsat under every multiplier.
 const MaxBolt11Digits = 19
@@ -128,7 +130,7 @@ func bolt11Amount(a string) (*big.Int, bool) {
 	default:
 		return nil, false
 	}
-	if v.Cmp(big.NewInt(MaxZapMsat)) > 0 {
+	if v.Cmp(maxZapMsat) > 0 {
 		return nil, false
 	}
 	return v, true

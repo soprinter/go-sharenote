@@ -340,8 +340,6 @@ func TestReceiptsThatCount(t *testing.T) {
 	strangerEarly.ReceiptPubkey = strangerKey
 	serverLate := pz(a2, 4, 1700009000)
 	serverEarly := pz(a2, 5, 1700000001)
-	badHash := pz(a2, 6, 1700000001)
-	badHash.PaymentHash = "zz"
 	type want struct {
 		receipt string
 		err     error
@@ -359,8 +357,6 @@ func TestReceiptsThatCount(t *testing.T) {
 			[]want{{"b001", nil, 300}, {"b002", nil, 0}, {"b004", ErrReceiptDuplicate, 0}}, 300},
 		"the server's earlier receipt of a002's hash: only its key can reorder": {[]PaidZap{serverEarly},
 			[]want{{"b005", nil, 400}, {"b001", nil, 0}, {"b002", ErrReceiptDuplicate, 0}}, 400},
-		"a receipt without a payment hash": {[]PaidZap{badHash},
-			[]want{{"b006", ErrReceiptPaymentHash, 0}, {"b001", nil, 300}, {"b002", nil, 0}}, 300},
 	} {
 		in := append(slices.Clone(base), c.extra...)
 		for _, rev := range []bool{false, true} {
