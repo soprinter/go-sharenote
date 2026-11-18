@@ -86,6 +86,9 @@ type p3Case struct {
 		Signer    string     `json:"signer"`
 		Amount    string     `json:"amount"`
 		Tags      [][]string `json:"tags"`
+		// P3F7-4: the zap receipt of this payment, which places it in the judging order.
+		ReceiptID        string `json:"receipt_id"`
+		ReceiptCreatedAt uint64 `json:"receipt_created_at"`
 	} `json:"zaps"`
 	Receipts map[string]struct {
 		Offer  string `json:"offer"`
@@ -108,6 +111,7 @@ type p3Case struct {
 	NotFinal     []uint64        `json:"not_final"`
 	Guest        string          `json:"guest"`
 	IP           string          `json:"ip"`
+	Callback     string          `json:"callback"`
 	LnOwed       [][]any         `json:"ln_owed"`
 	Issuer       string          `json:"issuer"`
 	Price        string          `json:"price"`
@@ -490,6 +494,8 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "zap_request":
 		_, err := snp05.ParseZapRequest(c.Event)
 		return obj{"valid": err == nil, "error": zapReason(err)}, nil
+	case "lnurl_callback":
+		return obj{"usable": snp05.CheckCallback(c.Callback) == nil}, nil
 	case "check_invoice":
 		// The LNURL-pay server and the invoice are harness inputs, not SDK inputs: their numbers must be canonical
 		// decimals and the description hash 64 lowercase hex, else the harness fails (as in every SDK's CLI).
@@ -595,7 +601,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		l := &p3Ledger{c: c}
 		out, paid := []any{}, new(big.Int)
 		for _, v := range snp05.JudgePayouts(zaps, l) {
-			e := obj{"id": v.Zap.ID, "ok": v.Err == nil, "spans": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
+			e := obj{"id": v.Paid.Zap.ID, "receipt_id": v.Paid.ReceiptID, "ok": v.Err == nil, "spans": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
 			if v.Err == nil {
 				ss := []any{}
 				for _, s := range v.Spans {
@@ -614,7 +620,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		out, paid := []any{}, new(big.Int)
 		for _, v := range snp05.JudgeLnPayouts(zaps, c.Guest, &p3LnLedger{c: c}) {
-			e := obj{"id": v.Zap.ID, "ok": v.Err == nil, "periods": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
+			e := obj{"id": v.Paid.Zap.ID, "receipt_id": v.Paid.ReceiptID, "ok": v.Err == nil, "periods": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
 			if v.Err == nil {
 				ps := []any{}
 				for _, p := range v.Periods {
@@ -778,16 +784,17 @@ func zapReason(err error) any {
 	return nil
 }
 
-// p3Zaps reads a judge_payouts / judge_ln_payouts case's zaps (P3F6-4), in the order the file lists them (the order
-// a reader met them, which the judgement ignores).
-func p3Zaps(c *p3Case) ([]*snp05.ZapRequest, error) {
-	var out []*snp05.ZapRequest
+// p3Zaps reads a judge_payouts / judge_ln_payouts case's payments (P3F6-4, P3F7-4), in the order the file lists them
+// (the order a reader met them, which the judgement ignores).
+func p3Zaps(c *p3Case) ([]snp05.PaidZap, error) {
+	var out []snp05.PaidZap
 	for _, z := range c.Zaps {
 		amount, err := bigOf(z.Amount)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, &snp05.ZapRequest{ID: z.ID, CreatedAt: z.CreatedAt, Signer: z.Signer, AmountMsat: amount, Tags: z.Tags})
+		out = append(out, snp05.PaidZap{Zap: &snp05.ZapRequest{ID: z.ID, CreatedAt: z.CreatedAt, Signer: z.Signer, AmountMsat: amount, Tags: z.Tags},
+			ReceiptID: z.ReceiptID, ReceiptCreatedAt: z.ReceiptCreatedAt})
 	}
 	return out, nil
 }

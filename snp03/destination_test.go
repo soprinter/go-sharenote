@@ -1,8 +1,10 @@
 package snp03
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/soprinter/go-sharenote/v3/internal/bech32"
 )
@@ -23,6 +25,8 @@ func TestLightningDestination(t *testing.T) {
 		// P3R6-ATT-04: secret= is found once %HH escapes are decoded too.
 		lnurl("https://ln.example/?%73ecret=1"): false, lnurl("https://ln.example/p?secret%3D1"): false,
 		lnurl("https://ln.example/p?%2573ecret=1"): false, lnurl("https://ln.example/p?%41=1"): true,
+		// P3F7-1: escapes are decoded once; a %HH left after that is refused.
+		lnurl("https://ln.example/p?%2541=1"): false, lnurl("https://ln.example/p?%25zz=1"): true,
 		// P3R6-PAR-04: an LNURL's data is ASCII.
 		strings.ToUpper(bech32.Encode("lnurl", []byte("https://a.example/\xc3\xa9"))): false,
 		strings.ToUpper(bech32.Encode("lnurl", []byte("https://a.example/\xff"))):     false,
@@ -60,4 +64,41 @@ func FuzzLightningDestination(f *testing.F) {
 			t.Fatalf("%q: %q", s, u)
 		}
 	})
+}
+
+// P3F7-1 (P3R7-ATT-01): every pay element is bounded at 2048 bytes and its escapes are decoded once, so a crafted
+// "%2525…41" costs linear time: refused past the bound, refused (an escape left) within it, under any method.
+func TestPayDestinationBoundedAndDecodedOnce(t *testing.T) {
+	v := load(t)
+	ln := []string{"d", Lightning}
+	good := []string{"pay", Lightning, "alice@ln.example"}
+	for _, n := range []int{2048, 64 << 10} {
+		k := (n - 3) / 2
+		dest := "%" + strings.Repeat("25", k) + "41"
+		e := mutate(t, v.Pay, aliceSK, set(ln, []string{"pay", "bolt12", dest}, good))
+		start := time.Now()
+		_, err := ParsePay(&e)
+		if took := time.Since(start); took > 50*time.Millisecond {
+			t.Errorf("%d bytes: %v", len(dest), took)
+		}
+		if !errors.Is(err, ErrPayTag) {
+			t.Errorf("%d bytes: %v, want ErrPayTag", len(dest), err)
+		}
+	}
+	for dest, ok := range map[string]bool{
+		strings.Repeat("a", MaxPayDestination): true, strings.Repeat("a", MaxPayDestination+1): false,
+		"lno1%41": true, "lno1%2541": false, "lno1%25": true, "lno1%%41": true, "lno1%2%41": false, "lno1%%341": false, "lno1%%41x": true,
+	} {
+		e := mutate(t, v.Pay, aliceSK, set(ln, []string{"pay", "bolt12", dest}, good))
+		if _, err := ParsePay(&e); (err == nil) != ok {
+			t.Errorf("%.20q (%d bytes): %v, want valid %v", dest, len(dest), err, ok)
+		}
+	}
+}
+
+func BenchmarkIsSecretEscapes(b *testing.B) {
+	dest := "%" + strings.Repeat("25", 1022) + "41"
+	for b.Loop() {
+		isSecret(dest)
+	}
 }

@@ -34,7 +34,7 @@ type AuthRequest struct {
 }
 
 func (a *AuthRequest) nip98(records [][]byte) nip98.Request {
-	return nip98.Request{URL: a.Origin + a.Target, Method: a.Method, Body: a.Body,
+	return nip98.Request{URL: a.Origin + a.Target, Method: a.Method, Body: bodyOf(a.Body),
 		Tags: [][]string{{"sharenote", PaymentHash(records)}}}
 }
 
@@ -72,8 +72,18 @@ func ReadAuth(value string) (*nip01.Event, error) {
 
 // ErrAuthTags is a caller proof whose u, method or payload tags are not exactly what SNP-09 §Caller proof allows
 // (P3F6-1): exactly one u, exactly one method, at most one payload — exactly one with a request body —, each of exactly
-// two elements, the payload the lowercase hex SHA-256 of the body (of the empty body without one).
+// two elements, the payload the lowercase hex SHA-256 of the body (of the empty body without one; a body of 0 bytes is
+// none, P3F7-11).
 var ErrAuthTags = errors.New("snp09: caller proof u, method or payload tags")
+
+// bodyOf is the request body as SNP-09 §Caller proof reads it (P3F7-11): a body of 0 bytes is no body — a service
+// that reads every request's body (io.ReadAll gives a non-nil empty slice) and a caller that sends none agree.
+func bodyOf(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
+}
 
 // callerTags checks the tags NIP-98 readers read apart (P3R6-ATT-01): every tag named u, method or payload counts,
 // whatever its length, so no reader takes the first of two, skips a short one or folds the payload's case.
@@ -92,7 +102,7 @@ func callerTags(ev *nip01.Event, body []byte) error {
 			payload = append(payload, t)
 		}
 	}
-	if len(u) != 1 || len(u[0]) != 2 || len(method) != 1 || len(method[0]) != 2 || len(payload) > 1 || body != nil && len(payload) != 1 {
+	if len(u) != 1 || len(u[0]) != 2 || len(method) != 1 || len(method[0]) != 2 || len(payload) > 1 || len(body) > 0 && len(payload) != 1 {
 		return ErrAuthTags
 	}
 	if len(payload) == 1 {
@@ -107,13 +117,14 @@ func callerTags(ev *nip01.Event, body []byte) error {
 // VerifyAuth checks a Sharenote-Auth value against the call and the payment's records at now: read with ReadAuth,
 // then the tag shapes (callerTags: exactly one u and method, at most one payload, compared byte for byte, P3F6-1),
 // then the NIP-98 checks through nmilat's nip98.VerifyEventAnyPubkey (kind, id and signature, created_at within 60 s,
-// u, method and — with a body — the payload tag), then exactly one sharenote tag over records. It returns the signer.
+// u, method and — with a body — the payload tag), then exactly one sharenote tag, of two elements, over records. It
+// returns the signer.
 func VerifyAuth(value string, req AuthRequest, records [][]byte, now time.Time) (string, error) {
 	ev, err := ReadAuth(value)
 	if err != nil {
 		return "", err
 	}
-	if err := callerTags(ev, req.Body); err != nil {
+	if err := callerTags(ev, bodyOf(req.Body)); err != nil {
 		return "", err
 	}
 	nr := req.nip98(records)
@@ -122,7 +133,7 @@ func VerifyAuth(value string, req AuthRequest, records [][]byte, now time.Time) 
 	if err != nil {
 		return "", err
 	}
-	if v, ok := evt.Value(ev, "sharenote"); !ok || v != nr.Tags[0][1] || evt.Count(ev, "sharenote") != 1 {
+	if sn := evt.All(ev, "sharenote"); len(sn) != 1 || len(sn[0]) != 2 || sn[0][1] != nr.Tags[0][1] { // P3R7-PAR-06: two elements
 		return "", ErrAuthSharenote
 	}
 	return signer, nil

@@ -42,9 +42,12 @@ func TestParsePriceEdges(t *testing.T) {
 		t.Fatal(o2.String(), err)
 	}
 	// Optional fields.
-	o3, err := ParsePrice("g=sha256d;z=12z00;epoch=4294967295;until=10;period=1;max=16;size=4096;keyed=1;session=600")
-	if err != nil || !o3.Keyed || o3.Session != 600 || o3.Size != 4096 || o3.Epoch != 1<<32-1 {
+	o3, err := ParsePrice("g=sha256d;z=12z00;epoch=4294967295;until=10;period=1;max=16;size=4096;session=600")
+	if err != nil || o3.Keyed || o3.Session != 600 || o3.Size != 4096 || o3.Epoch != 1<<32-1 {
 		t.Fatal(o3, err)
+	}
+	if o4, err := ParsePrice("g=sha256d;z=12z00;epoch=7;until=10;period=1;max=16;keyed=1"); err != nil || !o4.Keyed || o4.Session != 0 {
+		t.Fatal(o4, err)
 	}
 	if back, err := ParsePrice(o3.String()); err != nil || back.String() != o3.String() {
 		t.Fatal(back, err)
@@ -464,6 +467,19 @@ func TestSessions(t *testing.T) {
 	if _, err := f.ver.Charge(ctx, &f.offer, w, &Call{Notes: hexes(f.note(t, 4, 7))}, "", s, now); !errors.Is(err, ErrPriceField) {
 		t.Fatal(err)
 	}
+	// P3F7-3 (P3R7-ATT-03): keyed with a session has no usable price — a copied token would serve without the caller
+	// proof — so Charge refuses it before anything is spent or covered, a live token included.
+	f.offer.Session, f.offer.Keyed = 600, true
+	if _, err := f.ver.Charge(ctx, &f.offer, w, &Call{}, ch.Session, s, now); !errors.Is(err, ErrPriceKeyedSession) {
+		t.Fatal(err)
+	}
+	if err := f.offer.Validate(); !errors.Is(err, ErrPriceKeyedSession) {
+		t.Fatal(err)
+	}
+	if _, err := ParsePrice("g=sha256d;z=12z00;epoch=7;until=1731003600;period=3600;max=16;keyed=1;session=600"); !errors.Is(err, ErrPriceKeyedSession) {
+		t.Fatal(err)
+	}
+	f.offer.Keyed = false
 	// Without session the call is Pay.
 	f.offer.Session = 0
 	if ch, err := f.ver.Charge(ctx, &f.offer, w, &Call{Notes: hexes(f.note(t, 4, 7))}, "", nil, now); err != nil || ch.Payment == nil {

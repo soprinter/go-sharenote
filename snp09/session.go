@@ -42,7 +42,7 @@ type Charge struct {
 // covers the call and its notes are ignored; with an expired, unknown or absent token, notes go through the service
 // checks and a successful payment issues a token, while a call without notes is refused with `session` when it sent
 // a token, and is unpaid (ErrUnpaid) when it sent none. An offer
-// whose session is above MaxSession gives ErrPriceField. A nil offer is a service with no price (ErrNoPrice): a valid
+// whose session is above MaxSession gives ErrPriceField; one both keyed and with a session ErrPriceKeyedSession. A nil offer is a service with no price (ErrNoPrice): a valid
 // token of s still covers the call; any other call gives ErrNoPrice, and its notes are not spent.
 func (v *Verifier) Charge(ctx context.Context, o *Offer, w Window, c *Call, token string, s Sessions, now time.Time) (*Charge, error) {
 	if o == nil {
@@ -57,6 +57,9 @@ func (v *Verifier) Charge(ctx context.Context, o *Offer, w Window, c *Call, toke
 	}
 	if o.Session > MaxSession {
 		return nil, ErrPriceField
+	}
+	if o.Keyed && o.Session > 0 {
+		return nil, ErrPriceKeyedSession // a token never replaces the caller proof (P3F7-3)
 	}
 	if o.Session == 0 || s == nil {
 		p, err := v.Pay(ctx, o, w, c, now)

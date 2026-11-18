@@ -122,6 +122,10 @@ func TestCallerTags(t *testing.T) {
 		"an empty tag is not a u":       {[][]string{{}, u, m, {"payload", pl}}, body, true},
 		"another tag named U is no u":   {[][]string{{"U", "x"}, u, m, {"payload", pl}}, body, true},
 		"a payload of the right length": {[][]string{u, m, {"payload", strings.Repeat("0", 64)}}, body, false},
+		// P3F7-11 (P3R7-PAR-02): a body of 0 bytes is no body.
+		"an empty body, no payload":        {[][]string{u, m}, []byte{}, true},
+		"an empty body, the empty payload": {[][]string{u, m, {"payload", hex.EncodeToString(empty[:])}}, []byte{}, true},
+		"an empty body, another payload":   {[][]string{u, m, {"payload", pl}}, []byte{}, false},
 	} {
 		err := callerTags(&nip01.Event{Tags: c.tags}, c.body)
 		if (err == nil) != c.ok || err != nil && !errors.Is(err, ErrAuthTags) {
@@ -154,4 +158,39 @@ func FuzzCallerTags(f *testing.F) {
 			t.Fatalf("took %v", ev.Tags)
 		}
 	})
+}
+
+// P3F7-11 (P3R7-PAR-02): a caller that sends no body and a service that reads every body (io.ReadAll gives []byte{})
+// agree; P3R7-PAR-06: the sharenote tag has exactly two elements, like u, method and payload.
+func TestEmptyBodyIsNoBody(t *testing.T) {
+	sk := strings.Repeat("01", 32)
+	recs := [][]byte{{1, 2, 3}}
+	now := time.Unix(1731000000, 0)
+	for _, sent := range [][]byte{nil, {}} {
+		for _, read := range [][]byte{nil, {}} {
+			req := AuthRequest{Origin: "https://api.example", Target: "/v1/run", Method: "POST", Body: sent}
+			a, err := BuildAuth(sk, req, recs, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Body = read
+			if _, err := VerifyAuth(a, req, recs, now); err != nil {
+				t.Errorf("sent %v, read %v: %v", sent != nil, read != nil, err)
+			}
+		}
+	}
+	req := AuthRequest{Origin: "https://api.example", Target: "/v1/run", Method: "GET"}
+	ev := nip98.NewEvent(req.nip98(recs), now)
+	for i, tg := range ev.Tags {
+		if tg[0] == "sharenote" {
+			ev.Tags[i] = append(tg, "x")
+		}
+	}
+	if err := ev.Sign(sk); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := nip98.EncodeEvent(ev)
+	if _, err := VerifyAuth(a, req, recs, now); !errors.Is(err, ErrAuthSharenote) {
+		t.Fatalf("a sharenote tag of three elements: %v", err)
+	}
 }

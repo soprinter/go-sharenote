@@ -94,10 +94,11 @@ type Due struct {
 
 // PlanSettles returns the settles tags of one payout zap over owed — the payee's periods of one offer whose final
 // part is published, oldest first, ascending — and the owed periods left for a later zap (SNP-05 §Settling). The
-// issuer leaves out of owed every period named by a zap request it signed and has not seen fail — paid, in flight, or
-// unrecorded after a crash (reconciled with its wallet) — never only the periods JudgePayouts shows settled: a tag
-// naming a period already settled is refused `paid`, but its msat is still transferred, a gift (P3F6-4); a retry
-// folding such a period into its range would have the whole range refused.
+// issuer leaves out of owed the periods JudgePayouts shows settled, plus every period named by a zap request it
+// signed whose outcome it has not judged yet — in flight, paid without its zap receipt yet, or unrecorded after a
+// crash (reconciled with its wallet) — so it never folds a period already paid into a range, which would have the
+// whole range refused (P3F7-4). Once such a zap is judged, its refused tags' periods are owed again: a refused tag
+// blocks nothing, and the issuer pays the period again in full (the refused tag's msat a gift).
 // A period with nothing owed to the payee (Msat 0) may be listed to join two runs; it is only ever named inside a
 // range, never by a single tag or as a range end (P3R2-COR-03), and is never left over. With at most MaxSettles
 // periods owed something, one tag each and nothing left. Past that, one range folds a contiguous run (periods k,
@@ -241,11 +242,11 @@ func ParsePayee(tags [][]string) (string, error) {
 // Reasons a payout tag settles nothing while the other tags of its zap are judged on their own (SNP-05 §Settling,
 // P3F5-4). They are checked in this order; the first that applies is the tag's reason.
 const (
-	TagUnknown  = "unknown"   // names no receipt the reader holds; for an ln: guest, no period of the offer by its bounds
-	TagNotFinal = "not-final" // names a period by a part that is not its final part, or a range spans such a period
-	TagRangeEnd = "range-end" // a range end is a period owing the payee nothing
-	TagPaid     = "paid"      // settles a period (or pot) a good tag of a zap earlier in the judging order settled
-	TagAmount   = "amount"    // its msat is not what the payee is owed for what it names
+	TagUnknown     = "unknown"      // names no receipt the reader holds; for an ln: guest, no period of the offer by its bounds
+	TagNotFinal    = "not-final"    // names a period by a part that is not its final part, or a range spans such a period
+	TagRangeEnd    = "range-end"    // a range end is a period owing the payee nothing
+	TagAlreadyPaid = "already-paid" // settles a period (or pot) a good tag of a zap earlier in the judging order settled
+	TagAmount      = "amount"       // its msat is not what the payee is owed for what it names
 )
 
 // TagRefusal is one payout tag that settles nothing: Index counts the zap's settles tags (for an ln: guest, its period
@@ -255,40 +256,52 @@ type TagRefusal struct {
 	Reason string
 }
 
-// PayoutVerdict is one payout zap as JudgePayouts judged it (P3F5-4, P3F6-4). Err is the zap-level refusal (the whole
-// zap settles nothing); otherwise Spans are what its good tags settle — single tags first, in tag order, then the
-// range's spans — and Refused the tags that settle nothing. PaidMsat is what it adds to the payee's SNP-08 `<paid>`:
-// the good tags' msat, each tag once (a range's msat once, never once per period; P3F4-7); 0 when Err is set.
+// PayoutVerdict is one payment of a payout zap as JudgePayouts judged it (P3F5-4, P3F7-4). Err is the zap-level
+// refusal (the whole zap settles nothing); otherwise Spans are what its good tags settle — single tags first, in tag
+// order, then the range's spans — and Refused the tags that settle nothing. PaidMsat is what it adds to the payee's
+// SNP-08 `<paid>`: the good tags' msat, each tag once (a range's msat once, never once per period; P3F4-7); 0 when
+// Err is set.
 type PayoutVerdict struct {
-	Zap      *ZapRequest
+	Paid     PaidZap
 	Err      error
 	Spans    []Span
 	Refused  []TagRefusal
 	PaidMsat *big.Int
 }
 
-// ZapBefore reports whether zap request a comes before b in the judging order of SNP-05 §Settling (P3F6-4): the lower
-// created_at, then the lower id. Both are signed by the issuer, so every reader orders a payee's zaps alike, whatever
-// order their receipts arrive in.
-func ZapBefore(a, b *ZapRequest) bool {
-	if a.CreatedAt != b.CreatedAt {
-		return a.CreatedAt < b.CreatedAt
-	}
-	return a.ID < b.ID
+// PaidZap is one payment of a payout zap as a reader holds it (SNP-05 §Settling, P3F7-4): the zap request, and the
+// zap receipt (kind:9735) published for that payment — the receipt whose description tag is the zap request. The
+// receipt's created_at and id place the payment in the judging order (PaidBefore). The payee holds the payments its
+// wallet received (one per payment hash, §Zaps), each with its receipt; anyone else the receipts it holds, as claims.
+type PaidZap struct {
+	Zap              *ZapRequest
+	ReceiptID        string
+	ReceiptCreatedAt uint64
 }
 
-// judgingOrder returns the indices of zaps in the judging order (ZapBefore; equal keys keep their input order — they
-// are one zap request paid more than once, whose verdicts do not depend on which comes first).
-func judgingOrder(zaps []*ZapRequest) []int {
-	idx := make([]int, len(zaps))
+// PaidBefore reports whether payment a comes before b in the judging order of SNP-05 §Settling (P3F7-4): the payment
+// order — the lower zap receipt created_at, then the lower receipt id (lowercase hex). The first zap actually paid
+// settles a period: an earlier zap request paid late (an invoice that failed, then paid) comes after the retry that
+// replaced it, and one zap request paid twice is two payments, each with its own receipt.
+func PaidBefore(a, b PaidZap) bool {
+	if a.ReceiptCreatedAt != b.ReceiptCreatedAt {
+		return a.ReceiptCreatedAt < b.ReceiptCreatedAt
+	}
+	return a.ReceiptID < b.ReceiptID
+}
+
+// judgingOrder returns the indices of paid in the judging order (PaidBefore; equal keys — one receipt held twice —
+// keep their input order: the second copy's good tags are refused already-paid and add nothing).
+func judgingOrder(paid []PaidZap) []int {
+	idx := make([]int, len(paid))
 	for i := range idx {
 		idx[i] = i
 	}
 	slices.SortStableFunc(idx, func(i, j int) int {
 		switch {
-		case ZapBefore(zaps[i], zaps[j]):
+		case PaidBefore(paid[i], paid[j]):
 			return -1
-		case ZapBefore(zaps[j], zaps[i]):
+		case PaidBefore(paid[j], paid[i]):
 			return 1
 		}
 		return 0
@@ -296,22 +309,33 @@ func judgingOrder(zaps []*ZapRequest) []int {
 	return idx
 }
 
-// settled is what the good tags judged so far settled: per offer, its pot and its spans of periods.
+// settled is what the good tags judged so far settled: per offer, its pot and its spans of periods. The spans of one
+// offer are disjoint — a span is added only once has found it free, and one zap's spans never overlap (its singles
+// name distinct periods, its range is cut around them) — so they are kept sorted by From and searched in O(log n)
+// (P3F7-8): judging n payments costs O(n log n), never O(n²).
 type settled struct {
 	pot   map[string]bool
 	spans map[string][]Span
+}
+
+// at is the index of the first span of xs whose To is at least from.
+func at(xs []Span, from uint64) int {
+	i, _ := slices.BinarySearchFunc(xs, from, func(x Span, from uint64) int {
+		if x.To < from {
+			return -1
+		}
+		return 1
+	})
+	return i
 }
 
 func (s *settled) has(sp Span) bool {
 	if sp.Pot {
 		return s.pot[sp.Offer]
 	}
-	for _, x := range s.spans[sp.Offer] {
-		if sp.From <= x.To && x.From <= sp.To {
-			return true
-		}
-	}
-	return false
+	xs := s.spans[sp.Offer]
+	i := at(xs, sp.From)
+	return i < len(xs) && xs[i].From <= sp.To
 }
 
 func (s *settled) add(sp Span) {
@@ -319,36 +343,38 @@ func (s *settled) add(sp Span) {
 		s.pot[sp.Offer] = true
 		return
 	}
-	s.spans[sp.Offer] = append(s.spans[sp.Offer], sp)
+	xs := s.spans[sp.Offer]
+	s.spans[sp.Offer] = slices.Insert(xs, at(xs, sp.From), sp)
 }
 
-// JudgePayouts judges every payout zap a reader holds for the ledger's payee, as one pure function of the zaps and
-// the receipts the ledger holds (SNP-05 §Settling, P3F6-4). The zaps are judged in the judging order (ZapBefore), never
-// in the order they arrived, and the verdicts come back in that order; a reader that learns a zap or a receipt
-// judges again, so every reader holding the same zaps and receipts gives the same verdicts and the same `<paid>`.
-// Give it the zaps whose payment counts: for the payee, the ones its wallet received (one per payment hash, §Zaps);
-// for anyone else, the zap receipts it holds as claims.
+// JudgePayouts judges every payment of a payout zap a reader holds for the ledger's payee, as one pure function of
+// the payments and the receipts the ledger holds (SNP-05 §Settling, P3F6-4). The payments are judged in the payment
+// order (PaidBefore, P3F7-4), never in the order they arrived, and the verdicts come back in that order; a reader
+// that learns a payment or a receipt judges again, so every reader holding the same payments and receipts gives the
+// same verdicts and the same `<paid>`. Give it the payments that count: for the payee, the ones its wallet received
+// (one per payment hash, §Zaps), each with its zap receipt; for anyone else, the zap receipts it holds as claims.
 //
 // Zap level — any failure is the verdict's Err and the whole zap settles nothing: its zap request signed by the
 // receipts' issuer (ErrPayoutSigner, P3R2-AUD-04); exactly one payee tag, the ledger's payee (ErrPayee); the settles
 // tags in form for the zap's amount (ParseSettles); every single tag a positive msat; the receipts the ledger holds
-// all of one offer; no pot or period named by two single tags; a range whose ends the ledger holds from an earlier
-// period to a strictly later one, neither a pot, and neither end's period named by a single tag of the zap. A single
+// all of one offer; no pot or period named by two single tags; a range whose two ends the ledger both holds being from
+// an earlier period to a strictly later one, neither a pot; and no range end's period named by a single tag of the
+// zap, both through the period's final part (a range end that is not final is refused TagNotFinal). A single
 // tag names a period only through the period's final part (two ids of one re-signed final part are one period); a
 // single tag through a part that is not final names nothing — it is refused TagNotFinal, never counts as naming its
 // period twice and is never cut out of a range (P3F6-4).
 //
-// Tag level — each tag on its own, the first reason that applies (TagUnknown, TagNotFinal, TagRangeEnd, TagPaid,
+// Tag level — each tag on its own, the first reason that applies (TagUnknown, TagNotFinal, TagRangeEnd, TagAlreadyPaid,
 // TagAmount): a single tag names a receipt the ledger holds, a pot or a period's final part, not settled by an
 // earlier zap's good tag, for exactly the payee's amount; a range's ends are held final parts, every period between
 // them has its final part (P3R1-COR-03), its ends owe the payee something (P3R2-COR-03), and the periods it settles —
 // those between its ends that no single tag of the zap names — are none settled before and owe the payee exactly its
 // msat. A refused tag settles nothing and blocks nothing: its periods stay open for a later zap.
-func JudgePayouts(zaps []*ZapRequest, l Ledger) []PayoutVerdict {
+func JudgePayouts(paid []PaidZap, l Ledger) []PayoutVerdict {
 	done := &settled{pot: map[string]bool{}, spans: map[string][]Span{}}
-	out := make([]PayoutVerdict, 0, len(zaps))
-	for _, i := range judgingOrder(zaps) {
-		v := judgePayout(zaps[i], l, done)
+	out := make([]PayoutVerdict, 0, len(paid))
+	for _, i := range judgingOrder(paid) {
+		v := judgePayout(paid[i], l, done)
 		v.PaidMsat = new(big.Int)
 		for _, sp := range v.Spans {
 			done.add(sp)
@@ -360,8 +386,8 @@ func JudgePayouts(zaps []*ZapRequest, l Ledger) []PayoutVerdict {
 }
 
 // judgePayout judges one zap against what the good tags of the zaps before it settled.
-func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
-	v := PayoutVerdict{Zap: z}
+func judgePayout(pz PaidZap, l Ledger, done *settled) PayoutVerdict {
+	v, z := PayoutVerdict{Paid: pz}, pz.Zap
 	if z.Signer == "" || z.Signer != l.Issuer() {
 		v.Err = ErrPayoutSigner
 		return v
@@ -459,7 +485,7 @@ func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
 		case !h.ref.Pot && !h.ref.Final:
 			reason = TagNotFinal
 		case done.has(sp):
-			reason = TagPaid
+			reason = TagAlreadyPaid
 		case l.Owed(sp).Cmp(s.Msat) != 0:
 			reason = TagAmount
 		}
@@ -516,7 +542,7 @@ func checkRange(l Ledger, done *settled, offer string, first, last ReceiptRef, h
 	owed := new(big.Int)
 	for _, sp := range cut {
 		if done.has(sp) {
-			return nil, TagPaid
+			return nil, TagAlreadyPaid
 		}
 		owed.Add(owed, l.Owed(sp))
 	}
@@ -621,25 +647,26 @@ type LnLedger interface {
 // periods its good tags settle, in tag order, and the period tags that settle nothing. PaidMsat is what it adds to
 // the guest's SNP-08 `<paid>`: the good tags' msat, each once; 0 when Err is set.
 type LnPayoutVerdict struct {
-	Zap      *ZapRequest
+	Paid     PaidZap
 	Err      error
 	Periods  []LnPeriod
 	Refused  []TagRefusal
 	PaidMsat *big.Int
 }
 
-// JudgeLnPayouts judges every payout zap a reader holds for an ln: guest, as one pure function of the zaps and the
-// ledger (SNP-05 §Settling, P3F6-4): in the judging order (ZapBefore), the verdicts in that order. Zap level — any
+// JudgeLnPayouts judges every payment of a payout zap a reader holds for an ln: guest, as one pure function of the
+// payments and the ledger (SNP-05 §Settling, P3F6-4): in the payment order (PaidBefore, P3F7-4), the verdicts in that
+// order. Zap level — any
 // failure is the verdict's Err: its zap request signed by the offer's issuer; its payee tag "ln:<guest>"; its period
 // tags in form for its amount, all of one offer (ParseLnPeriods, P3F5-5). Tag level, each period tag on its own, the
 // first reason that applies: TagUnknown when it is not one of the issuer's periods by its exact bounds (a wrong end
-// included), TagPaid when a good tag of a zap earlier in the judging order paid it, TagAmount when its msat is not
+// included), TagAlreadyPaid when a good tag of a zap earlier in the judging order paid it, TagAmount when its msat is not
 // the guest's pay for it.
-func JudgeLnPayouts(zaps []*ZapRequest, guest string, l LnLedger) []LnPayoutVerdict {
+func JudgeLnPayouts(payments []PaidZap, guest string, l LnLedger) []LnPayoutVerdict {
 	paid := map[string]bool{} // offer:start settled by a good tag
-	out := make([]LnPayoutVerdict, 0, len(zaps))
-	for _, i := range judgingOrder(zaps) {
-		v := judgeLnPayout(zaps[i], guest, l, paid)
+	out := make([]LnPayoutVerdict, 0, len(payments))
+	for _, i := range judgingOrder(payments) {
+		v := judgeLnPayout(payments[i], guest, l, paid)
 		v.PaidMsat = new(big.Int)
 		for _, p := range v.Periods {
 			paid[p.Offer+":"+strconv.FormatUint(p.Start, 10)] = true
@@ -650,8 +677,8 @@ func JudgeLnPayouts(zaps []*ZapRequest, guest string, l LnLedger) []LnPayoutVerd
 	return out
 }
 
-func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid map[string]bool) LnPayoutVerdict {
-	v := LnPayoutVerdict{Zap: z}
+func judgeLnPayout(pz PaidZap, guest string, l LnLedger, paid map[string]bool) LnPayoutVerdict {
+	v, z := LnPayoutVerdict{Paid: pz}, pz.Zap
 	if z.Signer == "" || z.Signer != l.Issuer() {
 		v.Err = ErrPayoutSigner
 		return v
@@ -672,7 +699,7 @@ func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid map[string]bool
 		case !ok || end != p.End:
 			reason = TagUnknown
 		case paid[p.Offer+":"+strconv.FormatUint(p.Start, 10)]:
-			reason = TagPaid
+			reason = TagAlreadyPaid
 		case owed == nil || owed.Cmp(p.Msat) != 0:
 			reason = TagAmount
 		}

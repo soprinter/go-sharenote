@@ -299,3 +299,26 @@ func TestPayoutDestination(t *testing.T) {
 		t.Fatal("none: held")
 	}
 }
+
+// P3F7-2 (P3R7-ATT-02): the payer calls only an https callback; an http one (an on-path attacker's invoice) or one
+// that is not a plain URL is never called.
+func TestCheckCallback(t *testing.T) {
+	for cb, ok := range map[string]bool{
+		"https://ln.example/cb": true, "https://ln.example/cb?x=1": true, "http://ln.example/cb": false, "HTTPS://ln.example/": false,
+		"https://u@ln.example/": false, "https:///cb": false, "//ln.example/": false, "https://ln.example/\x00": false, "": false,
+		"https://ln.example\\@evil.example/": false, "https://ln.example/é": false, "javascript:alert(1)": false,
+	} {
+		if err := CheckCallback(cb); (err == nil) != ok {
+			t.Errorf("%q: %v, want usable %v", cb, err, ok)
+		}
+	}
+}
+
+func FuzzCheckCallback(f *testing.F) {
+	f.Add("https://ln.example/cb")
+	f.Fuzz(func(t *testing.T, cb string) {
+		if CheckCallback(cb) == nil && (!strings.HasPrefix(cb, "https://") || strings.ContainsAny(cb, " \\")) {
+			t.Fatalf("%q usable", cb)
+		}
+	})
+}

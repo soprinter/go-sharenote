@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"testing"
 	"time"
@@ -77,4 +79,46 @@ func FuzzPublicAddr(f *testing.F) {
 			t.Fatalf("%v mapped judged apart from %v", a6, v4)
 		}
 	})
+}
+
+// P3F7-2 (P3R7-ATT-02): every connection of a payout goes through the dial guard — a lookup, a callback or a redirect
+// aimed at an internal address is never made, and a redirect is followed only to https.
+func TestPayerClient(t *testing.T) {
+	hit := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit++ }))
+	defer srv.Close()
+	c := PayerClient(2 * time.Second)
+	for _, u := range []string{srv.URL, "https://127.0.0.1:1/cb", "https://[::1]:1/", "https://169.254.169.254/latest/meta-data/"} {
+		r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, u, nil)
+		resp, err := c.Do(r)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		if !errors.Is(err, ErrNotPublic) {
+			t.Errorf("%s: %v, want ErrNotPublic", u, err)
+		}
+	}
+	if hit != 0 {
+		t.Fatalf("the internal server was reached %d times", hit)
+	}
+	if c.Transport.(*http.Transport).Proxy != nil {
+		t.Fatal("a proxy would dial for the payer")
+	}
+	req := func(u string) *http.Request {
+		r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, u, nil)
+		return r
+	}
+	for u, ok := range map[string]bool{"https://ln.example/cb": true, "http://ln.example/cb": false, "ftp://ln.example/": false,
+		"https://127.0.0.1/": true /* refused at dialling */} {
+		if err := CheckPayerRedirect(req(u), nil); (err == nil) != ok {
+			t.Errorf("redirect to %s: %v", u, err)
+		}
+	}
+	via := make([]*http.Request, MaxPayerRedirects)
+	if err := CheckPayerRedirect(req("https://ln.example/"), via[:MaxPayerRedirects-1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPayerRedirect(req("https://ln.example/"), via); !errors.Is(err, ErrPayerRedirect) {
+		t.Fatalf("redirect %d: %v", MaxPayerRedirects+1, err)
+	}
 }

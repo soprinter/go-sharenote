@@ -28,6 +28,31 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   `payload-mismatch`; nmilat's case folding no longer lets a second spelling through) (P3R7-COR-05, ATT-04, EXT-03,
   UX-L03).
 
+### Changed — P3 R7 fixes: SNP-03/05/09 (p3/fix7-other, 2026-11-18)
+
+- **Breaking** payouts are judged in **payment order** (P3F7-4; P3R7-MON-01): `JudgePayouts` / `JudgeLnPayouts` take
+  `[]PaidZap` — the zap request with its zap receipt's `ReceiptID` and `ReceiptCreatedAt` — ordered by `PaidBefore`
+  (receipt `created_at`, then receipt id); `ZapBefore` is removed and the verdicts carry `Paid` instead of `Zap`. A
+  failed zap request paid after its retry no longer takes the retry's range out of `<paid>`.
+- The issuer's "treat as paid" rule covers only zaps it has not judged yet (in flight, receipt not seen, unrecorded);
+  once judged, a refused tag's period is owed again in full (P3F7-4; P3R7-MON-02, AUD-02) — `PlanSettles` doc.
+- **Breaking** the tag reason `paid` is `already-paid` (`TagAlreadyPaid`, P3R7-UX-L02).
+- The settled spans are kept sorted and binary-searched: judging n payments is O(n log n) (P3F7-8, P3R7-LAT-01);
+  `TestJudgePayoutsScale`, `BenchmarkJudgePayouts10k` (≈ 13 ms for 10 000 one-period payouts).
+- `CheckCallback` (vector kind `lnurl_callback`) and `snp03.PayerClient` / `CheckPayerRedirect`: the LNURL-pay
+  callback is `https://` with a plain authority, and every connection of a payout — lookup, callback, redirect —
+  dials only public addresses, through no proxy, following redirects only to https (P3F7-2, P3R7-ATT-02).
+- **Breaking** Pay announcements (P3F7-1, P3R7-ATT-01): every `pay` element after the method is at most 2048 bytes
+  (`MaxPayDestination`) and its `%HH` escapes are decoded once — an escape left after that is refused — so a crafted
+  `%2525…41` costs linear time; a tag of another method is skipped whatever its other elements (P3R7-EXT-01).
+- `::8.8.8.8` (IPv4-compatible `::/96`) is a `public_addr` vector, never public (P3R7-COR-04, PAR-03).
+- Vectors: a range end through a non-final part of a period a single names, either end (P3F7-5, P3R7-COR-01); a range
+  from the pot to a receipt not held (P3R7-COR-03); period 0 of two offers (P3F7-10); one zap request paid twice with
+  a short tag (P3R7-MON-03); a range refused for its amount and repaid; a failed zap request paid after its retry.
+- **Breaking** SNP-09 (P3F7-3, P3R7-ATT-03): a price both `keyed` and with a `session` has no usable price
+  (`ErrPriceKeyedSession`, from `Validate`, `ParsePrice`, the MCP reader and `Charge`). A body of 0 bytes is no body
+  for the caller proof (P3F7-11, P3R7-PAR-02); the `sharenote` tag has exactly two elements (P3R7-PAR-06).
+
 ### Changed — P3 R6 fixes: SNP-07 (p3/fix6-snp07, 2026-11-18)
 
 - **Breaking** block reports judged by one pure function (P3F6-3; P3R6-COR-04, ATT-03, AUD-04): `ReportCounter` is
@@ -60,7 +85,7 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - **Breaking** payouts are judged as one pure function (P3F6-4; P3R6-COR-02, MON-02, AUD-02): `JudgePayouts(zaps,
   ledger)` and `JudgeLnPayouts(zaps, guest, ledger)` replace `CheckPayout`, `CheckLnGuestPayout`, `PaidMsat`,
   `LnPaidMsat` and the ledgers' `Paid`. They judge every zap in the zap requests' (created_at, id) order
-  (`ZapBefore`) and return one `PayoutVerdict` / `LnPayoutVerdict` per zap in that order, with `PaidMsat`.
+  (`ZapBefore`, replaced by the payment order in R7) and return one `PayoutVerdict` / `LnPayoutVerdict` per zap in that order, with `PaidMsat`.
   `ZapRequest.ID` (set by `ParseZapRequest`).
 - **Breaking** a single `settles` tag names a period only through its final part: a non-final part is refused
   `not-final`, never "named twice", never cut out of a range (COR-03, MON-03); a range end's period named by a single

@@ -3,8 +3,10 @@ package snp03
 import (
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"syscall"
+	"time"
 )
 
 // nonPublic are the IPv4 ranges a payer never dials besides those netip names (loopback, private, link-local,
@@ -68,7 +70,7 @@ func PublicAddr(ip netip.Addr) bool {
 // ErrNotPublic is a dial a payer refuses: the address is not one PublicAddr allows.
 var ErrNotPublic = errors.New("snp03: a payer dials only public addresses")
 
-// DialControl is a net.Dialer Control function for a payer's LNURL and Lightning-address lookups: it refuses every
+// DialControl is a net.Dialer Control function for every connection of a payout (PayerClient): it refuses every
 // connection to an address PublicAddr refuses, after DNS resolution, so DNS rebinding cannot turn a checked name into
 // an internal address (net.Dialer{Control: snp03.DialControl}).
 func DialControl(_, address string, _ syscall.RawConn) error {
@@ -81,4 +83,39 @@ func DialControl(_, address string, _ syscall.RawConn) error {
 		return ErrNotPublic
 	}
 	return nil
+}
+
+// MaxPayerRedirects is the most redirects a payer follows on one connection of a payout.
+const MaxPayerRedirects = 5
+
+// ErrPayerRedirect is a redirect a payer does not follow: to another scheme than https, or past MaxPayerRedirects.
+var ErrPayerRedirect = errors.New("snp03: a payer follows a redirect only to https, at most 5 times")
+
+// CheckPayerRedirect is the http.Client CheckRedirect of a payer (SNP-03 §Pay, P3F7-2): a redirect is followed only to
+// an https URL, at most MaxPayerRedirects times; the address it leads to is checked at dialling like every other
+// (DialControl).
+func CheckPayerRedirect(req *http.Request, via []*http.Request) error {
+	if req.URL == nil || req.URL.Scheme != "https" || len(via) >= MaxPayerRedirects {
+		return ErrPayerRedirect
+	}
+	return nil
+}
+
+// PayerClient is the dial guard a payer makes every connection of a payout with (SNP-03 §Pay, SNP-05 §Zaps,
+// P3F7-2): the destination's lookup (the LNURL or Lightning-address URL), the LNURL-pay callback and every redirect.
+// It dials only public addresses, checked after resolution (DialControl), never through a proxy (which would dial
+// for it), and follows a redirect only to https (CheckPayerRedirect). A connection it refuses fails, and the payout
+// is held.
+func PayerClient(timeout time.Duration) *http.Client {
+	d := &net.Dialer{Timeout: timeout, Control: DialControl}
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: CheckPayerRedirect,
+		Transport: &http.Transport{
+			Proxy:               nil,
+			DialContext:         d.DialContext,
+			TLSHandshakeTimeout: timeout,
+			ForceAttemptHTTP2:   true,
+		},
+	}
 }

@@ -4,6 +4,8 @@
 // rules, the audits with every finding (provably false variants, unverified, omission, late, equivocation), and the
 // payments: every payment is a NIP-57 zap whose request has one canonical serialization (CanonicalZapRequest), is
 // paid only against an invoice that matches it exactly (CheckInvoice) and counts only once the payee's own wallet
-// confirms it (Received); a payout names what it settles (settles tags, a range among them; PlanSettles,
-// JudgePayouts, JudgeLnPayouts). No message carries an invoice.
+// confirms it (Received), its LNURL-pay callback an https URL (CheckCallback) called through the payer's dial guard
+// (snp03.PayerClient); a payout names what it settles (settles tags, a range among them; PlanSettles), and its
+// payments are judged in payment order, by their zap receipts (PaidZap, JudgePayouts, JudgeLnPayouts). No message
+// carries an invoice.
 package snp05
