@@ -31,6 +31,17 @@ scripts/parity/run.sh                 # JS_DIR and PY_DIR default to ../sharenot
 JS_DIR=… PY_DIR=… PYTHON=… scripts/parity/run.sh
 ```
 
+The P3 gate (P3R6-COR-10) runs it over the integration worktrees, with a fresh JS build first (`run.sh` refuses a
+`dist` older than any file of `src`):
+
+```
+set -o pipefail
+S=/path/to/soprinter W=.claude/worktrees/p3-int
+(cd $S/sharenotejs/$W && npm run build) &&
+(cd $S/go-sharenote/$W && JS_DIR=$S/sharenotejs/$W PY_DIR=$S/sharenotelib/$W PYTHON=$S/sharenotelib/.venv/bin/python \
+  scripts/parity/run.sh)           # the last line must read "parity: N files, go = js = py"
+```
+
 CI jobs check out the sibling repositories next to the one under test and run `scripts/parity/run.sh` from a
 go-sharenote checkout (see each SDK's `.github/workflows/ci.yml`).
 

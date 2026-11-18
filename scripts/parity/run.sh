@@ -16,6 +16,9 @@ fi
 VECTORS=${VECTORS:-testdata/vectors}
 P3_VECTORS=${P3_VECTORS:-testdata/vectors-p3}
 [ -f "$JS_DIR/dist/index.js" ] || { echo "sharenotejs is not built: run npm run build in $JS_DIR" >&2; exit 2; }
+# P3R6-COR-10: a stale build would compare yesterday's JS: refuse when any source is newer than the build.
+stale=$(find "$JS_DIR/src" -type f -newer "$JS_DIR/dist/index.js" | head -n 1)
+[ -z "$stale" ] || { echo "sharenotejs dist is older than $stale: run npm run build in $JS_DIR" >&2; exit 2; }
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
