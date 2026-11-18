@@ -93,8 +93,8 @@ const (
 	WhyPayment      = "payment"
 	WhyNoEndpoint   = "no-endpoint"
 	WhyGroupIDTaken = "group-id-taken"
-	// WhyReceiptKeyShared is a version that lists one receipt_pubkey at two endpoint urls (P3F8-5): every group of it
-	// is unusable, checked after no-endpoint.
+	// WhyReceiptKeyShared is a version that lists one receipt_pubkey at two endpoint urls, or two at one url (P3F8-5,
+	// P3R9-AUD-04): every group of it is unusable, checked after no-endpoint.
 	WhyReceiptKeyShared = "receipt-key-shared"
 )
 
@@ -117,7 +117,7 @@ var unusableText = map[string]string{
 	WhyPayment:          "hourly without a known payment method that pays the price's unit",
 	WhyNoEndpoint:       "no usable endpoint",
 	WhyGroupIDTaken:     "id taken by another address of the announcer",
-	WhyReceiptKeyShared: "the version lists one receipt key at two endpoint urls",
+	WhyReceiptKeyShared: "the version lists one receipt key at two endpoint urls, or two at one url",
 }
 
 // UnusableText is the English sentence for an unusable reason code ("" for a code this SDK does not define): a UI
@@ -243,12 +243,14 @@ func (n *NSP) Usable(id string, r *Reader) (*Usable, error) {
 	return u, nil
 }
 
-// receiptKeysDistinct reports whether no receipt_pubkey of the version is listed at two endpoint urls (SNP-03 §Usable
-// groups, P3F8-5). A "same server" receipt is matched by key alone (SNP-07 §Receipts), so a key two servers share
-// would let one server's late receipt stand as the other's. Only 32-byte keys are compared, at every endpoint of every
-// group (a skipped endpoint included); one url listed with the same key in several groups is one server.
+// receiptKeysDistinct reports whether the version pairs each url with one receipt_pubkey, in both directions (SNP-03
+// §Usable groups, P3F8-5, P3R9-AUD-04): no 32-byte key at two endpoint urls, no url with two 32-byte keys. A "same
+// server" receipt is matched by key alone (SNP-07 §Receipts), so a key two servers share would let one server's late
+// receipt stand as the other's; and a url names one server, signing with one key. Only 32-byte keys are compared, at
+// every endpoint of every group that decodes (a skipped endpoint included; a malformed group lists no endpoint,
+// P3F9-8); one url listed with the same key in several groups is one server.
 func (n *NSP) receiptKeysDistinct() bool {
-	urlOf := map[string]string{}
+	urlOf, keyOf := map[string]string{}, map[string]string{}
 	for _, g := range n.Groups {
 		if g.Proto == nil {
 			continue
@@ -261,7 +263,10 @@ func (n *NSP) receiptKeysDistinct() bool {
 			if had, ok := urlOf[k]; ok && had != e.Url {
 				return false
 			}
-			urlOf[k] = e.Url
+			if had, ok := keyOf[e.Url]; ok && had != k {
+				return false
+			}
+			urlOf[k], keyOf[e.Url] = e.Url, k
 		}
 	}
 	return true

@@ -334,12 +334,20 @@ func TestUsable(t *testing.T) {
 				e.RequiredCapabilities = []string{"snp07.client-tree"}
 			}
 		}, WhyNoEndpoint},
-		// P3F8-5 (P3R8-AUD-02): no receipt key at two urls of the version.
+		// P3F8-5 (P3R8-AUD-02): no receipt key at two urls of the version; P3R9-AUD-04: no url with two keys.
 		{"one receipt key at two endpoints", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
 			g.Endpoints[1].ReceiptPubkey = key32(1)
 		}, WhyReceiptKeyShared},
-		{"one url with two receipt keys: keys distinct, not refused", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
+		{"one url with two receipt keys", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
 			g.Endpoints = append(g.Endpoints, &snp03v1.Endpoint{Url: "https://nsp1.example.com", ReceiptPubkey: key32(3)})
+		}, WhyReceiptKeyShared},
+		{"one url with two receipt keys in two groups", func(_ *snp03v1.Group, terms *snp03v1.NspTerms) {
+			o := feeOnlyGroup("other")
+			o.Endpoints[0].ReceiptPubkey = key32(3)
+			terms.Groups = append(terms.Groups, o)
+		}, WhyReceiptKeyShared},
+		{"one url with a short second key: not compared", func(g *snp03v1.Group, _ *snp03v1.NspTerms) {
+			g.Endpoints = append(g.Endpoints, &snp03v1.Endpoint{Url: "https://nsp1.example.com", ReceiptPubkey: []byte{3}})
 		}, ""},
 		{"one receipt key shared with another group's endpoint", func(_ *snp03v1.Group, terms *snp03v1.NspTerms) {
 			o := feeOnlyGroup("other")

@@ -8,6 +8,18 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R9 fixes: SNP-03 (p3/fix9-other, 2026-11-18)
+
+- `snp03.PayerClient` caps each answer at the new `MaxPayerAnswer` (64 KiB, as JS and Python; a longer body or a
+  `Content-Length` above it fails `ErrPayerAnswer`, so a caller's `io.ReadAll` never reads past it) and refuses a
+  first request that is not https (`ErrPayerScheme`), as it refuses such a redirect. New `PayerRead(resp)` reads a
+  body within the cap and closes it (P3F9-6, P3R9-UX-02, PAR-03, COR-05).
+- **Breaking** `receipt-key-shared` holds in both directions: a version that lists two 32-byte `receipt_pubkey`s at
+  one `url` has no usable group either (P3R9-AUD-04); a malformed group's endpoints are not compared, as before, now
+  stated in SNP-03 (P3F9-8, P3R9-PAR-02).
+- Vectors: `snp03-nsp.json` regenerated ("one url with two receipt_pubkeys in two groups" no group usable; two
+  malformed-group cases; the ATT-08 probe repeating `https://nsp1.example.com` carries its key).
+
 ### Changed — P3 R8 fixes: SNP-05 payouts (p3/fix8-payouts, 2026-11-18)
 
 - **Breaking** the issuer's books are its own wallet (P3F8-1, P3R8-ATT-01, MON-01, AUD-03): `PlanSettles(due, sent,

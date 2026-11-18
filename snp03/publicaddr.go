@@ -2,6 +2,8 @@ package snp03
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -103,21 +105,98 @@ func CheckPayerRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+// MaxPayerAnswer is the most body bytes a payer reads of one answer of a payout's connection — the lookup's, the
+// callback's (SNP-03 §Pay, P3F9-6): 64 KiB, as the JS and Python payers. An answer of exactly MaxPayerAnswer bytes is
+// read; one byte more, or a Content-Length above it, holds the payout (ErrPayerAnswer).
+const MaxPayerAnswer = 64 << 10
+
+// ErrPayerAnswer is an answer a payer does not read: its body is longer than MaxPayerAnswer.
+var ErrPayerAnswer = fmt.Errorf("snp03: a payer reads at most %d bytes of an answer", MaxPayerAnswer)
+
+// ErrPayerScheme is a request a payer does not make: to another scheme than https (the first request included, as
+// every redirect, CheckPayerRedirect).
+var ErrPayerScheme = errors.New("snp03: a payer calls only https URLs")
+
+// PayerRead reads resp's whole body within MaxPayerAnswer and closes it (SNP-03 §Pay, P3F9-6): ErrPayerAnswer when a
+// declared Content-Length or the body itself is longer. A payer reads every answer of a payout with it.
+func PayerRead(resp *http.Response) ([]byte, error) {
+	defer func() { _ = resp.Body.Close() }()
+	if resp.ContentLength > MaxPayerAnswer {
+		return nil, ErrPayerAnswer
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxPayerAnswer+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > MaxPayerAnswer {
+		return nil, ErrPayerAnswer
+	}
+	return b, nil
+}
+
+// payerTransport makes a payer's requests (PayerClient): https only, the first request included, and every answer's
+// body capped at MaxPayerAnswer, so a caller reading it whole (io.ReadAll) gets ErrPayerAnswer, never more bytes.
+type payerTransport struct{ base *http.Transport }
+
+func (t payerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL == nil || req.URL.Scheme != "https" {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, ErrPayerScheme
+	}
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.ContentLength > MaxPayerAnswer {
+		_ = resp.Body.Close()
+		return nil, ErrPayerAnswer
+	}
+	resp.Body = &cappedBody{rc: resp.Body, left: MaxPayerAnswer}
+	return resp, nil
+}
+
+// cappedBody reads at most left bytes of rc and fails with ErrPayerAnswer when rc holds more.
+type cappedBody struct {
+	rc   io.ReadCloser
+	left int64
+}
+
+func (c *cappedBody) Read(p []byte) (int, error) {
+	if c.left < 0 {
+		return 0, ErrPayerAnswer
+	}
+	if int64(len(p)) > c.left+1 {
+		p = p[:c.left+1]
+	}
+	n, err := c.rc.Read(p)
+	c.left -= int64(n)
+	if c.left < 0 {
+		return n + int(c.left), ErrPayerAnswer
+	}
+	return n, err
+}
+
+func (c *cappedBody) Close() error { return c.rc.Close() }
+
 // PayerClient is the dial guard a payer makes every connection of a payout with (SNP-03 §Pay, SNP-05 §Zaps,
-// P3F7-2): the destination's lookup (the LNURL or Lightning-address URL), the LNURL-pay callback and every redirect.
-// It dials only public addresses, checked after resolution (DialControl), never through a proxy (which would dial
-// for it), and follows a redirect only to https (CheckPayerRedirect). A connection it refuses fails, and the payout
+// P3F7-2, P3F9-6): the destination's lookup (the LNURL or Lightning-address URL), the LNURL-pay callback and every
+// redirect. It calls only https URLs (ErrPayerScheme), dials only public addresses, checked after resolution
+// (DialControl), never through a proxy (which would dial for it), follows a redirect only to https
+// (CheckPayerRedirect), and reads at most MaxPayerAnswer bytes of an answer (ErrPayerAnswer; read it with PayerRead).
+// The whole fetch, redirects and body included, is bounded by timeout. A connection it refuses fails, and the payout
 // is held.
 func PayerClient(timeout time.Duration) *http.Client {
 	d := &net.Dialer{Timeout: timeout, Control: DialControl}
 	return &http.Client{
 		Timeout:       timeout,
 		CheckRedirect: CheckPayerRedirect,
-		Transport: &http.Transport{
+		Transport: payerTransport{base: &http.Transport{
 			Proxy:               nil,
 			DialContext:         d.DialContext,
 			TLSHandshakeTimeout: timeout,
 			ForceAttemptHTTP2:   true,
-		},
+		}},
 	}
 }
