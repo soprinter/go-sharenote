@@ -181,12 +181,29 @@ func TestPeriods(t *testing.T) {
 	if _, ok := late.PeriodOf(MaxNumber + 1); ok {
 		t.Fatal("created after 2^53 - 1: PeriodOf")
 	}
+	// PY-3b: a period that would end past 2^53 − 1 does not exist; one ending exactly there does.
 	last := perNoteOffer(t, MaxNumber, nil, 3600)
-	if s, _, ok := last.Period(0); !ok || s != MaxNumber {
-		t.Fatal("created at 2^53 - 1: period 0 starts there")
+	if _, _, ok := last.Period(0); ok {
+		t.Fatal("created at 2^53 - 1: period 0 would end past it")
 	}
-	if _, _, ok := last.Period(1); ok {
-		t.Fatal("period 1 starts past 2^53 - 1")
+	edge := perNoteOffer(t, MaxNumber-3600, nil, 3600)
+	if s, e, ok := edge.Period(0); !ok || s != MaxNumber-3600 || e != MaxNumber {
+		t.Fatal("period 0 ends exactly at 2^53 - 1")
+	}
+	if _, ok := edge.PeriodOf(MaxNumber - 1); !ok {
+		t.Fatal("the last second of the last period")
+	}
+	if _, ok := edge.PeriodOf(MaxNumber); ok {
+		t.Fatal("period 1 would end past 2^53 - 1")
+	}
+	edge2 := perNoteOffer(t, MaxNumber-3601, nil, 3600)
+	if _, _, ok := edge2.Period(1); ok {
+		t.Fatal("period 1 starts at 2^53 - 2, ends past 2^53 - 1")
+	}
+	closesAt := uint64(MaxNumber)
+	cut := perNoteOffer(t, MaxNumber-100, &closesAt, 3600)
+	if s, e, ok := cut.Period(0); !ok || s != MaxNumber-100 || e != MaxNumber {
+		t.Fatal("cut at closes = 2^53 - 1")
 	}
 	pot := &Offer{Pricing: &Pricing{Name: PricingPot}}
 	if _, _, ok := pot.Period(0); ok {

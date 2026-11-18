@@ -30,7 +30,7 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   pricing (any method name; `onchain` gone); per_note needs a stratum and exactly one method. `Offer.Pays`,
   `PerNote`, `W`, `Period`, `PeriodOf`, `IsPeriod`; `SpendCap`, `Spent`, `PartAmounts`, `LnGuestPay`;
   `ParseUsername` (`bad-username`; lowering is ASCII only, no Unicode case folding — PY-2), `ParseOptions`
-  (`bad-option`). An offer created after 2^53 − 1 has no period (PY-3).
+  (`bad-option`). An offer created after 2^53 − 1 has no period (PY-3), nor does a period that would end past 2^53 − 1 (PY-3b).
 - **Breaking** `snp05` receipts are pot receipts or per_note parts (`period`, `part`, `final`, `cap_applied`, at most
   700 `n`): `NewPart`, `AuditPeriod` (cap_applied, order, amounts in list order, omission by the minter's claim),
   `Equivocates` for parts. Zaps: `CanonicalZapRequest`, `DescriptionHash`, `ZapRequest`, `ParseZapRequest`,

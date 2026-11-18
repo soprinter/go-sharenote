@@ -1397,11 +1397,11 @@
   },
   {
    "at": 9007199254740991,
-   "case": "period: an offer created at 2^53 - 1: period 0 starts there",
+   "case": "period: an offer created at 2^53 - 1: period 0 would end past it, no period",
    "expect": {
-    "end": 9007199254744591,
-    "period": 0,
-    "start": 9007199254740991
+    "end": null,
+    "period": null,
+    "start": null
    },
    "kind": "period_of",
    "offer": {
@@ -1441,6 +1441,102 @@
     ],
     "content": "",
     "sig": "cb063ccfe27a2951ad09a8184cc690abfd52484987ddae55486c6b22772d48ce9fd23a6532fcad1e74e38fa34700abf4b48ad53bc854a7e3f9492eefed39e1a5"
+   }
+  },
+  {
+   "at": 9007199254740990,
+   "case": "period: the last period ends exactly at 2^53 - 1",
+   "expect": {
+    "end": 9007199254740991,
+    "period": 0,
+    "start": 9007199254737391
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "6c7d132f300d80331d7a5125f06a18f7b1f3571878fb7fe8b19de1a237fecb0d",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 9007199254737391,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "7d1367a47b1cb75a5b184b97db565d0062cd13a38b6f528974df20838dac8524ce5eddedbeab05be182ff5900eb4b7d8cd7dfd2ad56fde964df0098a7ca4107d"
+   }
+  },
+  {
+   "at": 9007199254740991,
+   "case": "period: after the last period that ends by 2^53 - 1: none",
+   "expect": {
+    "end": null,
+    "period": null,
+    "start": null
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "6c7d132f300d80331d7a5125f06a18f7b1f3571878fb7fe8b19de1a237fecb0d",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 9007199254737391,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "7d1367a47b1cb75a5b184b97db565d0062cd13a38b6f528974df20838dac8524ce5eddedbeab05be182ff5900eb4b7d8cd7dfd2ad56fde964df0098a7ca4107d"
    }
   },
   {

@@ -555,8 +555,13 @@ func snp04File() *file {
 	}
 	f.add("period: an offer created at 2^53: no period", "period_of", obj{"offer": offerAt(max53 + 1), "at": max53 + 1},
 		obj{"period": nil, "start": nil, "end": nil})
-	f.add("period: an offer created at 2^53 - 1: period 0 starts there", "period_of", obj{"offer": offerAt(max53), "at": max53},
-		obj{"period": 0, "start": max53, "end": max53 + 3600})
+	// PY-3b: no period starts or ends past 2^53 − 1.
+	f.add("period: an offer created at 2^53 - 1: period 0 would end past it, no period", "period_of", obj{"offer": offerAt(max53), "at": max53},
+		obj{"period": nil, "start": nil, "end": nil})
+	f.add("period: the last period ends exactly at 2^53 - 1", "period_of", obj{"offer": offerAt(max53 - 3600), "at": max53 - 1},
+		obj{"period": 0, "start": max53 - 3600, "end": max53})
+	f.add("period: after the last period that ends by 2^53 - 1: none", "period_of", obj{"offer": offerAt(max53 - 3600), "at": max53},
+		obj{"period": nil, "start": nil, "end": nil})
 	alice, bob, carol := pub(aliceSK), pub(bobSK), pub(carolSK)
 	w := snp01.MustParseZBit("20z00").Weight()
 	units := func(n int64) string { return new(big.Int).Mul(big.NewInt(n), w).String() }
