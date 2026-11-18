@@ -12,7 +12,7 @@ import (
 // The list bounds of a block report's content (SNP-07 §Block report, P3F4-8).
 const (
 	MaxReportChains = 255 // aux headers, and the receipt's chains
-	MaxReportBranch = 32  // hashes in any branch of the template
+	MaxReportBranch = 30  // hashes in any branch of the template: a CheckedTemplate's own bound (P3R6-COR-06)
 )
 
 var reportLimits = func() pjson.Limits {

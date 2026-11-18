@@ -244,10 +244,8 @@ func TestBlockReport(t *testing.T) {
 	if err != nil || other.AuthorIsSubmitter {
 		t.Fatal("a report by another key:", err)
 	}
-	var cnt snp07.ReportCounter
-	// withheld and late over an accepted answer did not land (P3F4-3, P3F5-2), whatever the order
-	if cnt.Add(v, nil) != 0 || cnt.Count(v.Announcer, snp07.StandingNotLanded) != 2 || cnt.Add(other, nil) != 0 || cnt.Add(v, nil) != 0 ||
-		cnt.Against(v.Announcer) != 0 || cnt.Count(v.Announcer, snp07.StandingNotLanded) != 2 {
+	// withheld and late over an accepted answer did not land (P3F4-3, P3F5-2): two blocks, whatever the events
+	if j := snp07.Judge([]snp07.VerifiedReport{v, other, v}, nil); j.Against(v.Announcer) != 0 || j.Count(v.Announcer, snp07.StandingNotLanded) != 2 {
 		t.Fatal("reports counted by event, not by receipt and block")
 	}
 	if _, err := snp07.NewBlockReport(r, nil, nil, map[types.ChainID]string{snp07test.Parent: "lost"}, time.Now()); err == nil {

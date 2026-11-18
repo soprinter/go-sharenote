@@ -47,7 +47,7 @@ func TestReceiptV1Values(t *testing.T) {
 		}
 	}
 	for st := snp07v1.State_STATE_UNSPECIFIED; st <= snp07v1.State_STATE_ORPHANED; st++ {
-		for _, reason := range snp07.ReasonCodes {
+		for _, reason := range snp07.ReasonCodes() {
 			body := proto.Clone(r.Body).(*snp07v1.ReceiptBody)
 			body.Chains[0].State, body.Chains[0].Reason = st, reason
 			if _, err := snp07.ReceiptBytes(body); err != nil {
@@ -86,24 +86,23 @@ func TestLateFollowsWithheld(t *testing.T) {
 	pending := snp07v1.State_STATE_PENDING
 	for _, claim := range []string{snp07.ClaimWithheld, snp07.ClaimLate} {
 		for _, c := range []struct {
-			name      string
-			first     *snp07v1.SubmitReceipt
-			later     *snp07v1.SubmitReceipt
-			view      snp07.ChainView
-			want      snp07.Standing
-			willCount bool
+			name  string
+			first *snp07v1.SubmitReceipt
+			later *snp07v1.SubmitReceipt
+			view  snp07.ChainView
+			want  snp07.Standing
 		}{
-			{"accepted, delivered", r, nil, viewNo, snp07.StandingNotLanded, false},
-			{"accepted, delivered, a later pending one", r, answered(t, r, 5000, pending, false, ""), viewNo, snp07.StandingNotLanded, false},
-			{"pending, said delivered", answered(t, r, 0, pending, true, ""), nil, viewNo, snp07.StandingNotLanded, false},
-			{"pending, undelivered, alone", answered(t, r, 0, pending, false, ""), nil, viewNo, snp07.StandingUnconfirmed, false},
-			{"pending twice 5 s apart, lost", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewNo, snp07.StandingAccusation, true},
-			{"pending twice, view unknown", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewUnknown, snp07.StandingUnverified, true},
-			{"pending twice, nil view", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), nil, snp07.StandingUnverified, true},
-			{"pending twice, landed", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewYes, snp07.StandingLanded, true},
-			{"later says delivered", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, true, ""), viewNo, snp07.StandingUnconfirmed, false},
-			{"later says accepted", answered(t, r, 0, pending, false, ""), answered(t, r, 9000, snp07v1.State_STATE_ACCEPTED, true, ""), viewNo, snp07.StandingUnconfirmed, false},
-			{"later untracked", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, snp07.ReasonUntracked), viewNo, snp07.StandingUnconfirmed, false},
+			{"accepted, delivered", r, nil, viewNo, snp07.StandingNotLanded},
+			{"accepted, delivered, a later pending one", r, answered(t, r, 5000, pending, false, ""), viewNo, snp07.StandingNotLanded},
+			{"pending, said delivered", answered(t, r, 0, pending, true, ""), nil, viewNo, snp07.StandingNotLanded},
+			{"pending, undelivered, alone", answered(t, r, 0, pending, false, ""), nil, viewNo, snp07.StandingUnconfirmed},
+			{"pending twice 5 s apart, lost", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewNo, snp07.StandingAccusation},
+			{"pending twice, view unknown", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewUnknown, snp07.StandingUnverified},
+			{"pending twice, nil view", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), nil, snp07.StandingUnverified},
+			{"pending twice, landed", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, ""), viewYes, snp07.StandingLanded},
+			{"later says delivered", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, true, ""), viewNo, snp07.StandingUnconfirmed},
+			{"later says accepted", answered(t, r, 0, pending, false, ""), answered(t, r, 9000, snp07v1.State_STATE_ACCEPTED, true, ""), viewNo, snp07.StandingUnconfirmed},
+			{"later untracked", answered(t, r, 0, pending, false, ""), answered(t, r, 5000, pending, false, snp07.ReasonUntracked), viewNo, snp07.StandingUnconfirmed},
 		} {
 			v, err := claimReport(t, c.first, c.later, claim)
 			if err != nil {
@@ -112,18 +111,12 @@ func TestLateFollowsWithheld(t *testing.T) {
 			if got := v.Claims[0].Standing(c.view); got != c.want {
 				t.Errorf("%s %s: %s, want %s", claim, c.name, got, c.want)
 			}
-			if got := snp07.WillCount(c.first, c.later, snp07test.Parent, claim); got != c.willCount {
-				t.Errorf("%s %s: WillCount %v", claim, c.name, got)
-			}
-			var cnt snp07.ReportCounter
-			n := cnt.Add(v, c.view)
-			if (n == 1) != (c.want == snp07.StandingAccusation) || cnt.Count(v.Announcer, c.want) != 1 {
-				t.Errorf("%s %s: counted %d", claim, c.name, n)
+			j := snp07.Judge([]snp07.VerifiedReport{v}, c.view)
+			if len(j) != 1 || j[0].Standing != c.want || (j.Against(v.Announcer) == 1) != (c.want == snp07.StandingAccusation) ||
+				j[0].Text != v.Claims[0].Text(c.view) {
+				t.Errorf("%s %s: judged %+v", claim, c.name, j)
 			}
 		}
-	}
-	if !snp07.WillCount(r, nil, snp07test.Parent, snp07.ClaimFalseRefusal) {
-		t.Fatal("a false-refusal can always count")
 	}
 }
 
@@ -150,43 +143,6 @@ func TestLaterReceiptChecks(t *testing.T) {
 	} {
 		if _, err := claimReport(t, first, later, snp07.ClaimWithheld); !errors.Is(err, snp07.ErrReport) || errors.Is(err, snp07.ErrReportClaim) {
 			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
-// The counter keeps each block's strongest standing, so the order reports arrive in never changes a count.
-func TestReportCounterStandingOrder(t *testing.T) {
-	an := [32]byte{9}
-	mk := func(blk byte, claim string, st snp07v1.State, delivered, held bool) snp07.VerifiedReport {
-		return snp07.VerifiedReport{Announcer: an, Claims: []snp07.ReportClaim{{Chain: "c", Block: [32]byte{blk}, Claim: claim,
-			State: st, Delivered: delivered, StillHeld: held}}}
-	}
-	P, A := snp07v1.State_STATE_PENDING, snp07v1.State_STATE_ACCEPTED
-	reps := []snp07.VerifiedReport{
-		mk(1, snp07.ClaimWithheld, A, true, false), mk(1, snp07.ClaimLate, P, false, false), mk(1, snp07.ClaimWithheld, P, false, true),
-		mk(2, snp07.ClaimLate, A, true, false), mk(2, snp07.ClaimWithheld, P, false, false),
-		mk(3, snp07.ClaimLate, P, true, false),
-		mk(4, snp07.ClaimFalseRefusal, snp07v1.State_STATE_REJECTED, false, false), mk(4, snp07.ClaimWithheld, A, true, false),
-	}
-	view := func(_ types.ChainID, b [32]byte) snp07.Landed {
-		if b[0] == 3 {
-			return snp07.LandedYes
-		}
-		return snp07.LandedNo
-	}
-	rng := rand.New(rand.NewPCG(5, 8))
-	for range 200 {
-		rng.Shuffle(len(reps), func(i, j int) { reps[i], reps[j] = reps[j], reps[i] })
-		var c snp07.ReportCounter
-		total := 0
-		for _, r := range reps {
-			total += c.Add(r, view)
-		}
-		// 1: accusation; 2: unconfirmed; 3: landed; 4: accusation (false-refusal).
-		if total != 2 || c.Against(an) != 2 || c.Count(an, snp07.StandingUnconfirmed) != 1 || c.Count(an, snp07.StandingLanded) != 1 ||
-			c.Count(an, snp07.StandingNotLanded) != 0 {
-			t.Fatalf("total %d against %d unconfirmed %d landed %d not-landed %d", total, c.Against(an),
-				c.Count(an, snp07.StandingUnconfirmed), c.Count(an, snp07.StandingLanded), c.Count(an, snp07.StandingNotLanded))
 		}
 	}
 }

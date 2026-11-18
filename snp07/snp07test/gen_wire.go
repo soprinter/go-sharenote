@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,10 +105,44 @@ func genDecode(b *builder) {
 	nop := func(*snp07v1.Full) {}
 	// "In full" means the v1 fields (P3F5-9, P3R5-EXT-01): an unknown field in a delivered AuxCommit is dropped, so the
 	// template — its CheckedTemplate digest and the submission built from it — is the one without it.
-	first("an AuxCommit carrying an unknown field (99): decodes, the field dropped; the template, its digest and its submission are those without it",
-		full(func(f *snp07v1.Full) {
-			f.Aux[0].GetCommit().ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1))
-		}, nil), map[string]any{"error": nil, "template": TemplateToJSON(fx.Template)})
+	// The decode outputs carry the template digest and a fixed share's submission bytes (P3R6-EXT-01, P3F6-7):
+	// protojson cannot show an unknown field, these do; each case has a twin without the field, with equal outputs.
+	rec := Record()
+	share := &ShareJSON{Record: RecordJSON{Algorithm: rec.Algorithm, Identity: hx(rec.Identity[:]), ZBit: rec.ZBit.String(), Binding: hx(rec.Binding)},
+		Extranonce: "0001020304050607", Nonce: 7, Group: Group}
+	field99 := func(c *snp07v1.AuxCommit) {
+		c.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1))
+	}
+	pinned := func(t *snp07.Template) map[string]any {
+		d, err := snp07.TemplateDigestOf(t)
+		if err != nil {
+			panic(err)
+		}
+		sb := shareSubmission(t, share)
+		if sb == nil {
+			panic("snp07test: no submission of the fixed share")
+		}
+		return map[string]any{"error": nil, "template": TemplateToJSON(t), "template_digest": hx(d[:]), "submission": sb}
+	}
+	firstShare := func(name string, m proto.Message, w map[string]any) {
+		b.addSeq("decode", name, DecodeInput{Messages: []string{wire(m)}, Share: share}, []map[string]any{w})
+	}
+	firstShare("an AuxCommit carrying an unknown field (99): decodes, the field dropped; the template, its digest and its submission are those without it",
+		full(func(f *snp07v1.Full) { field99(f.Aux[0].GetCommit()) }, nil), pinned(fx.Template))
+	firstShare("the same Full without the unknown field (the twin): the same template, digest and submission",
+		full(nop, nil), pinned(fx.Template))
+	upsert99 := proto.Clone(m3).(*snp07v1.Template)
+	field99(upsert99.GetAuxDelta().GetUpsert()[0])
+	for _, c := range []struct {
+		name string
+		m    *snp07v1.Template
+	}{
+		{"an AuxDelta upsert carrying an unknown field (99): the field dropped; the template, its digest and its submission are those without it", upsert99},
+		{"the same AuxDelta without the unknown field (the twin): the same template, digest and submission", m3},
+	} {
+		b.addSeq("decode", c.name, DecodeInput{Messages: []string{wire(m1), wire(m2), wire(c.m)}, Share: share},
+			[]map[string]any{{"error": nil}, {"error": nil}, pinned(t3)})
+	}
 	first("first message an AuxDelta", m3, fail("first-not-full", true))
 	first("first Full with an AuxRef", full(func(f *snp07v1.Full) {
 		f.Aux[0] = &snp07v1.AuxEntry{Entry: &snp07v1.AuxEntry_Ref{Ref: &snp07v1.AuxRef{Chain: string(Aux)}}}
@@ -484,6 +519,42 @@ func genAuth(b *builder) {
 	ev.Sig = ev.Sig[:len(ev.Sig)-2] + "00"
 	forged, _ := json.Marshal(&ev)
 	add("a forged signature: bad-sig", in(forged, body), map[string]any{"code": "auth-invalid", "why": "bad-sig"})
+
+	// A readable event that is no NIP-98 event of a call (P3F6-6, P3R6-UX-01): shape, never bad-sig — the signature
+	// is fine, the client built the wrong event.
+	shape := map[string]any{"code": "auth-invalid", "why": "shape", "key": nil}
+	tagged := func(f func([][]string) [][]string) json.RawMessage {
+		return signedAuth(m, body, now, func(e *nip01.Event) { e.Tags = f(e.Tags) })
+	}
+	drop := func(name string) func([][]string) [][]string {
+		return func(ts [][]string) [][]string {
+			return slices.DeleteFunc(ts, func(t []string) bool { return t[0] == name })
+		}
+	}
+	twice := func(name string) func([][]string) [][]string {
+		return func(ts [][]string) [][]string {
+			for _, t := range ts {
+				if t[0] == name {
+					return append(ts, slices.Clone(t))
+				}
+			}
+			panic("snp07test: no " + name + " tag")
+		}
+	}
+	add("kind 1, signed: shape", in(signedAuth(m, body, now, func(e *nip01.Event) { e.Kind = 1 }), body), shape)
+	add("kind 27234, signed: shape", in(signedAuth(m, body, now, func(e *nip01.Event) { e.Kind = 27234 }), body), shape)
+	add("no u tag, signed: shape", in(tagged(drop("u")), body), shape)
+	add("no method tag, signed: shape", in(tagged(drop("method")), body), shape)
+	add("the u tag twice (the same value), signed: shape", in(tagged(twice("u")), body), shape)
+	add("the method tag twice (the same value), signed: shape", in(tagged(twice("method")), body), shape)
+	add("a u tag without a value, signed: shape", in(tagged(func(ts [][]string) [][]string {
+		for i, t := range ts {
+			if t[0] == "u" {
+				ts[i] = t[:1]
+			}
+		}
+		return ts
+	}), body), shape)
 
 	// The authorization header as sent (P3R4-COR-01, P3F4-5): base64 then the strict event reader of SNP-01, never a
 	// lenient decoder that folds key case, keeps the last of two keys or reads a bad byte as U+FFFD.

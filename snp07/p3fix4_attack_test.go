@@ -212,42 +212,6 @@ func TestReportParentIsTemplateChain(t *testing.T) {
 	}
 }
 
-// P3R4-ATT-03 (P3F4-3): withheld counts only over a pending, undelivered answer; the order of reports never
-// changes the counts.
-func TestReportCounterOrder(t *testing.T) {
-	an := [32]byte{1}
-	other := [32]byte{2}
-	mk := func(a [32]byte, chain string, blk byte, claim string, st snp07v1.State, delivered bool) snp07.VerifiedReport {
-		return snp07.VerifiedReport{Announcer: a, Claims: []snp07.ReportClaim{{Chain: types.ChainID(chain), Block: [32]byte{blk}, Claim: claim,
-			State: st, Delivered: delivered, StillHeld: st == snp07v1.State_STATE_PENDING && !delivered}}}
-	}
-	out := func(types.ChainID, [32]byte) snp07.Landed { return snp07.LandedNo }
-	reps := []snp07.VerifiedReport{
-		mk(an, "a", 1, snp07.ClaimWithheld, snp07v1.State_STATE_ACCEPTED, true),
-		mk(an, "a", 1, snp07.ClaimWithheld, snp07v1.State_STATE_PENDING, false),
-		mk(an, "a", 2, snp07.ClaimWithheld, snp07v1.State_STATE_PENDING, true),
-		mk(an, "a", 3, snp07.ClaimWithheld, snp07v1.State_STATE_ACCEPTED, false),
-		mk(an, "b", 3, snp07.ClaimLate, snp07v1.State_STATE_ACCEPTED, true),
-		mk(an, "a", 4, snp07.ClaimFalseRefusal, snp07v1.State_STATE_REJECTED, false),
-		mk(other, "a", 1, snp07.ClaimWithheld, snp07v1.State_STATE_ACCEPTED, true),
-	}
-	rng := rand.New(rand.NewPCG(1, 2))
-	for range 200 {
-		rng.Shuffle(len(reps), func(i, j int) { reps[i], reps[j] = reps[j], reps[i] })
-		var c snp07.ReportCounter
-		total := 0
-		for _, r := range reps {
-			total += c.Add(r, out)
-		}
-		// accused: a/1 (pending undelivered, still held), a/4 (false-refusal); did not land: a/2, a/3, b/3 (late over
-		// accepted, P3F5-2); other: a/1.
-		nl := func(a [32]byte) int { return c.Count(a, snp07.StandingNotLanded) }
-		if c.Against(an) != 2 || nl(an) != 3 || c.Against(other) != 0 || nl(other) != 1 || total != 2 {
-			t.Fatalf("against %d, not landed %d, other %d/%d, total %d", c.Against(an), nl(an), c.Against(other), nl(other), total)
-		}
-	}
-}
-
 // P3R4-EXT-02 (P3F4-9): a claim tag has exactly three elements.
 func TestClaimTagExactlyThree(t *testing.T) {
 	r, keys, _, f, b := receiptSetup(t)

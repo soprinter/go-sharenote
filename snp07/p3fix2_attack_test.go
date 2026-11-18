@@ -350,7 +350,7 @@ func TestReportCountedByBlock(t *testing.T) {
 	aux := []*snp07v1.ChainHeader{reportFor(t, f, b)}
 	parent := &snp07v1.ChainHeader{Chain: string(snp07test.Parent), Header: bytes.Clone(b.Header[:])}
 	claim := map[types.ChainID]string{snp07test.Parent: snp07.ClaimWithheld}
-	var cnt snp07.ReportCounter
+	var reps []snp07.VerifiedReport
 	out := func(types.ChainID, [32]byte) snp07.Landed { return snp07.LandedNo }
 	for i := range 20 {
 		held := func(at uint64) *snp07v1.SubmitReceipt {
@@ -365,9 +365,9 @@ func TestReportCountedByBlock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cnt.Add(v, out)
+		reps = append(reps, v)
 	}
-	if n := cnt.Against(snp07test.XOnly(snp07test.Announcer)); n != 1 {
+	if n := snp07.Judge(reps, out).Against(snp07test.XOnly(snp07test.Announcer)); n != 1 {
 		t.Fatalf("one block, 20 receipts: counted %d", n)
 	}
 }
