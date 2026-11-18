@@ -11,6 +11,7 @@ import (
 // names (INT-2), so testdata/vectors holds a copy that must equal the source byte for byte. The other files of
 // testdata/vectors (snp01, snp02-merged, snp03, snp09) are built in snps and copied here.
 var generated = map[string]string{
+	"descriptors.json":  filepath.Join("testdata", "vectors-p3", "descriptors.json"),
 	"snp01-events.json": filepath.Join("testdata", "vectors-p3", "snp01-events.json"),
 	"snp03-nsp.json":    filepath.Join("testdata", "vectors-p3", "snp03-nsp.json"),
 	"snp04.json":        filepath.Join("testdata", "vectors-p3", "snp04-pricing.json"),

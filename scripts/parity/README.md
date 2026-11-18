@@ -235,6 +235,14 @@ An error class is the name of the refusal in `types.json`'s `error` (`address`, 
 `group_duplicate`, `group_network`, `group_algorithm`, `chain_id_alias`, `aux_separation`); an error outside the list
 fails the run.
 
+### `descriptors.json`
+
+- `files`: the SDK's **own** descriptors of `sharenote.types.v1`, `sharenote.snp03.v1` and `sharenote.snp07.v1`, in
+  the file's layout (per file `path`, `package`, `messages` with `fields` — `name`, `number`, `label`
+  `singular`/`optional`/`repeated`, `type` a scalar's proto name or a full name, `oneof` or `null` —, `enums` with
+  `values` `[name, number]`, `services` with `methods`), never read from the file: a JS or Python table that drifts
+  from the protos differs here.
+
 ### `extra.json`
 
 `{"cases": [{"case", "kind", …inputs}]}`; the output is `{"cases": [{"case", "kind", …outcome}]}` in input order:

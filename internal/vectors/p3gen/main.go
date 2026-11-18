@@ -20,6 +20,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
+	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -83,6 +84,7 @@ func main() {
 	if len(os.Args) > 1 {
 		dir = os.Args[1]
 	}
+	writeDescriptors(dir)
 	snp01EventsFile().write(dir, "snp01-events.json")
 	snp03File().write(dir, "snp03-nsp.json")
 	snp04File().write(dir, "snp04-pricing.json")
@@ -975,4 +977,19 @@ func snp06File() *file {
 		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "paid": true})
 	legacySNP06(f)
 	return f
+}
+
+// writeDescriptors writes descriptors.json: the shared protos' descriptors (internal/descriptors), which SDKs with
+// hand-written message tables must equal exactly (P3 R1 EXT-04).
+func writeDescriptors(dir string) {
+	var buf bytes.Buffer
+	e := json.NewEncoder(&buf)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", " ")
+	d := descriptors.All()
+	must(e.Encode(obj{"about": "the descriptors of sharenote.types.v1, sharenote.snp03.v1 and sharenote.snp07.v1 as the " +
+		"reference SDK compiles them: per file its messages (fields: name, number, label, type, oneof), enums (values) " +
+		"and services (methods). An SDK with hand-written message tables equals it exactly; snps check.py compares it " +
+		"with the .proto text.", "files": d["files"]}))
+	must(os.WriteFile(filepath.Join(dir, "descriptors.json"), buf.Bytes(), 0o600))
 }

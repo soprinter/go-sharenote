@@ -423,3 +423,12 @@ func TestTypesOutcomes(t *testing.T) {
 		t.Error("registry section differs from the SDK's registry")
 	}
 }
+
+// TestDescriptorsOutcome: the CLI prints the SDK's own descriptors, equal to the generated file; a field added to a
+// shared proto without regenerating the file fails here.
+func TestDescriptorsOutcome(t *testing.T) {
+	got, want := outcomes(t, filepath.Join(vectors.Dir(), "descriptors.json")), expected(t, "descriptors.json")
+	if !reflect.DeepEqual(got["files"], want["files"]) || len(list(got, "files")) != 3 {
+		t.Fatal("descriptors differ from descriptors.json")
+	}
+}

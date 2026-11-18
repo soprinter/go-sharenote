@@ -28,4 +28,10 @@ func TestP3UpToDate(t *testing.T) {
 			t.Errorf("testdata/vectors-p3/%s is stale: go run ./internal/vectors/p3gen testdata/vectors-p3", name)
 		}
 	}
+	writeDescriptors(dir)
+	got, _ := os.ReadFile(filepath.Join(dir, "descriptors.json"))
+	have, err := os.ReadFile(filepath.Join(vectors.P3Dir(), "descriptors.json"))
+	if err != nil || !bytes.Equal(got, have) {
+		t.Errorf("testdata/vectors-p3/descriptors.json is stale: go run ./internal/vectors/p3gen testdata/vectors-p3 (%v)", err)
+	}
 }

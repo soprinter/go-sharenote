@@ -12,7 +12,7 @@ src="${1:-../snps/vectors}"
 protos="$src/../proto"
 # The files generated here flow the other way (snps ships them under these names, INT-2): --sync refreshes their
 # copies in testdata/vectors from the generators' outputs and never takes them from snps; copy them to snps instead.
-generated="snp01-events.json:testdata/vectors-p3/snp01-events.json snp03-nsp.json:testdata/vectors-p3/snp03-nsp.json snp04.json:testdata/vectors-p3/snp04-pricing.json
+generated="descriptors.json:testdata/vectors-p3/descriptors.json snp01-events.json:testdata/vectors-p3/snp01-events.json snp03-nsp.json:testdata/vectors-p3/snp03-nsp.json snp04.json:testdata/vectors-p3/snp04-pricing.json
 snp05.json:testdata/vectors-p3/snp05-zaps.json snp06.json:testdata/vectors-p3/snp06-zap.json
 snp07.json:testdata/vectors/snp07.json snp08.json:testdata/vectors-p3/snp08-reports.json
 snp08-asks.json:testdata/vectors-p3/snp08-asks.json types.json:types/testdata/vectors/types.json"

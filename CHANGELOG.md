@@ -10,6 +10,9 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Changed
 
+- `internal/descriptors` and `testdata/vectors-p3/descriptors.json` (snps `vectors/descriptors.json`): the shared
+  protos' fields, enum values and methods, which sharenotejs' and sharenotelib's hand-written tables must equal; the
+  CLI's `descriptors` outcome prints the SDK's own (P3 R1 EXT-04).
 - **Breaking** `snp08` balance: `Balance.Offer` (the SNP-04 offer's event id) leads the tag
   (`["balance", <offer id>, <unit>, <chain>, …]`), one per (offer, unit, chain), cumulative over the offer's periods;
   `FlagHeld` is `FlagNoPayAddress` (`no-pay-address`), and `FlagBelowMin` (`below-min`) is new (P3 R1 UX-05/13).
