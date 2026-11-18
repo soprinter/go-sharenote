@@ -60,7 +60,33 @@ func zapReceiptCases(f *file) {
 
 	ok("the server's receipt: read, every field from the event", base)
 	ok("an invoice with feature bits no reader may know: read", func() snp05test.Receipt { r := base; r.Features = []uint16{14, 100}; return r }())
-	ok("created_at 2^53: read (JudgePayouts places it, created-at-range)", func() snp05test.Receipt { r := base; r.CreatedAt = 1 << 53; return r }())
+	// P3F12-1 (P3R12-ATT-01): a receipt whose created_at is above 2^53 − 1 is not valid (SNP-01 §Reading an event), as
+	// every event of every SNP: receipt-invalid, read from its text in every SDK whatever the literal's length.
+	ok("created_at 2^53 − 1: read", func() snp05test.Receipt { r := base; r.CreatedAt = 1<<53 - 1; return r }())
+	for _, c := range []struct {
+		name string
+		at   uint64
+	}{{"2^53", 1 << 53}, {"2^53 + 1", 1<<53 + 1}, {"10^16", 1e16}, {"2^63", 1 << 63}, {"2^64 − 1", 1<<64 - 1}} {
+		bad("created_at "+c.name+": not valid (SNP-01's bound)", edited(func(r *snp05test.Receipt) { r.CreatedAt = c.at }))
+	}
+	// P3R12-ATT-02: the receipt's own P is never read (only the request's): two, upper case, not hex or 1-element.
+	ok("two P on the receipt: read (the receipt's own P is not read)", func() snp05test.Receipt {
+		r := base
+		r.Tags = func(ts [][]string) [][]string {
+			return append(ts, []string{"P", pub(carolSK)}, []string{"P", pub(aliceSK)})
+		}
+		return r
+	}())
+	ok("a P on the receipt not 64 hex: read", func() snp05test.Receipt {
+		r := base
+		r.Tags = func(ts [][]string) [][]string { return append(ts, []string{"P", "zz"}) }
+		return r
+	}())
+	// P3R12-PAR-L01: an empty tag [] in the zap request reads and is not echoed in the payment's tags.
+	emptyReq, _ := request("100", []string{})
+	emptyZ, err := snp05.ParseZapRequest(&emptyReq)
+	must(err)
+	okOf("an empty tag [] in the zap request: read, not among the payment's tags", snp05test.Receipt{Request: emptyReq, ServerKey: server, PaymentHash: ph, CreatedAt: 1700000005}, emptyReq, emptyZ)
 
 	bad("two bolt11 tags", tagsEdit(func(ts [][]string) [][]string { return append(ts, named(ts, "bolt11")) }))
 	bad("two description tags", tagsEdit(func(ts [][]string) [][]string { return append(ts, named(ts, "description")) }))

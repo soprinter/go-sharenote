@@ -74,6 +74,10 @@ func genReportContent(b *builder, fx *Fixture, blk *Block, honest *snp07v1.Submi
 	// Outside the receipt: unknown keys ignored; the JSON rules still hold everywhere.
 	row("an unknown top-level key: ignored, valid", func(s string) string { return `{"note":"x",` + s[1:] }, valid)
 	row("an unknown key in the parent header: ignored, valid", replace(`"parent":{`, `"parent":{"source":"rig-7",`), valid)
+	// P3R12-EXT-01 (SNP-01 §Decimals): a value a reader ignores is never checked or converted — a 4400-digit integer
+	// literal under an unknown key.
+	row("an unknown key in the parent header holding a 4400-digit integer: ignored, valid",
+		replace(`"parent":{`, `"parent":{"n":1`+strings.Repeat("0", 4399)+`,`), valid)
 	row("an unknown top-level key nested 60 deep: ignored, valid", func(s string) string {
 		return `{"deep":` + strings.Repeat("[", 60) + strings.Repeat("]", 60) + "," + s[1:]
 	}, valid)

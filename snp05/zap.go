@@ -323,38 +323,76 @@ func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network strin
 // payer MUST NOT pay it, and the payout is held — still owed, paid by a request that reads.
 var ErrPayoutUnreadable = &ZapError{Reason: "payout-unreadable"}
 
-// CheckPayoutRequest reports whether a reader would read the receipt of payout zap request zr (SNP-05 §Settling,
-// P3F11-4): no lnurl and no nonce tag, exactly one e tag — 64 lowercase hex, the offer it pays — and at most one P
-// tag of 2 or more elements, 64 hex. ErrPayoutUnreadable otherwise. It is the payout's rule only: ParseZapRequest,
-// which order and access payments share (SNP-06/07, whose payers may be generic NIP-57 wallets writing lnurl), never
-// applies it. PayoutZap and LnGuestZap always build a request that passes.
+// CheckPayoutRequest reports whether every reader would count payout zap request zr (SNP-05 §Settling, P3F11-4,
+// P3F12-3): zr read as a payee counts it (ParseZapRequest, whose error it returns as is), then read as a reader reads
+// it, ErrPayoutUnreadable on any failure — its receipt one a reader reads (no lnurl and no nonce tag, at most one P tag
+// of 2 or more elements, 64 hex) and the zap level of JudgePayouts / JudgeLnPayouts as far as it needs no ledger
+// (PayoutRead). It is the payout's rule only: ParseZapRequest, which order and access payments share (SNP-06/07, whose
+// payers may be generic NIP-57 wallets writing lnurl), never applies it. PayoutZap and LnGuestZap always build a
+// request that passes.
 func CheckPayoutRequest(zr *nip01.Event) error {
-	if len(evt.All(zr, "lnurl")) != 0 || len(evt.All(zr, "nonce")) != 0 {
-		return ErrPayoutUnreadable
+	_, err := payoutRequest(zr)
+	return err
+}
+
+// PayoutRead is the zap level of a payout judgement that needs no ledger (SNP-05 §Settling, P3F12-3), the same
+// functions JudgePayouts and JudgeLnPayouts run: exactly one payee tag (ParsePayee), 64 lowercase hex (ErrPayee) or an
+// ln: guest's ln:<address>; for a key payee its settles tags (ParseSettles), each single tag of a positive msat, and
+// exactly one e tag (ErrPayoutOffer); for an ln: guest its period tags and their one e (ParseLnPeriods). A zap that
+// fails it settles nothing for any reader.
+func PayoutRead(z *ZapRequest) error {
+	p, err := ParsePayee(z.Tags)
+	if err != nil {
+		return err
 	}
-	if _, err := payoutOffer(zr.Tags); err != nil {
-		return ErrPayoutUnreadable
+	if strings.HasPrefix(p, "ln:") {
+		if p == "ln:" {
+			return ErrPayee
+		}
+		_, err := ParseLnPeriods(z.Tags, z.AmountMsat)
+		return err
+	}
+	if !evt.IsHex64(p) {
+		return ErrPayee
+	}
+	ss, err := ParseSettles(z.Tags, z.AmountMsat)
+	if err != nil {
+		return err
+	}
+	for _, s := range ss {
+		if !s.IsRange() && s.Msat.Sign() == 0 {
+			return errZeroSingle
+		}
+	}
+	_, err = payoutOffer(z.Tags)
+	return err
+}
+
+func payoutRequest(zr *nip01.Event) (*ZapRequest, error) {
+	z, err := ParseZapRequest(zr)
+	if err != nil {
+		return nil, err
+	}
+	if len(evt.All(zr, "lnurl")) != 0 || len(evt.All(zr, "nonce")) != 0 || PayoutRead(z) != nil {
+		return nil, ErrPayoutUnreadable
 	}
 	ps := 0
 	for _, t := range zr.Tags {
 		if len(t) >= 2 && t[0] == "P" {
 			if ps++; ps > 1 || len(t[1]) != 64 || !evt.IsLowerHex(strings.ToLower(t[1])) {
-				return ErrPayoutUnreadable
+				return nil, ErrPayoutUnreadable
 			}
 		}
 	}
-	return nil
+	return z, nil
 }
 
-// CheckPayoutInvoice is CheckInvoice for a payout (SNP-05 §Zaps, Paying, and §Settling): the request read as a payee
-// counts it (ParseZapRequest), then one a reader reads the receipt of (CheckPayoutRequest, payout-unreadable), then
-// every check of CheckInvoice. Any failure: the payer MUST NOT pay, and the payout is held.
+// CheckPayoutInvoice is CheckInvoice for a payout (SNP-05 §Zaps, Paying, and §Settling): a request every reader
+// counts (CheckPayoutRequest: ParseZapRequest's error, then payout-unreadable), then every check of CheckInvoice. Any
+// failure: the payer MUST NOT pay, and the payout is held.
 func CheckPayoutInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string, tried func(paymentHash string) bool) error {
-	z, err := ParseZapRequest(zr)
+	z, err := payoutRequest(zr)
 	if err != nil {
-		return err
-	}
-	if err := CheckPayoutRequest(zr); err != nil {
 		return err
 	}
 	return checkInvoice(zr, z, server, inv, network, tried)
@@ -437,7 +475,10 @@ func Received(zr *nip01.Event, s *Settled) (*ZapRequest, *big.Int, error) {
 // key), and only that one — never a later one when it does not answer, so a reader learns exactly one server key per
 // announcement version, the one the payer used. ok is false when the payee has no such announcement or it has no
 // lightning destination. When that destination's server is not zappable, or fails any other check of Paying, the
-// payout is held as well: still owed, paid once the payee publishes a usable one.
+// payout is held as well: still owed, paid once the payee publishes a usable one. pay is the payee's current valid
+// version (SNP-03: the newest version at the address, not expired, not withdrawn — snp03 resolves it), which this
+// function does not check (P3R12-COR-03); an older, expired or withdrawn one is never paid by, so pass nil and the
+// payout is held.
 func PayoutDestination(payee string, pay *snp03.Pay) (string, bool) {
 	if pay == nil || pay.PubKey != payee || pay.D != snp03.Lightning {
 		return "", false

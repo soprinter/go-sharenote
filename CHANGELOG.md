@@ -8,6 +8,26 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R12 fixes (p3/fix12-all, 2026-11-18)
+
+- **Breaking** (P3F12-1, deletion) a zap receipt whose `created_at` is above 2^53 − 1 is `receipt-invalid`:
+  `ReadZapReceipt` uses `evt.CheckSigned`; `evt.CheckSignature`, `snp05.ErrReceiptCreatedAt` and the "receipts past
+  2^53 − 1 last, by receipt id" judging order are deleted.
+- **Breaking** (P3F12-3) `CheckPayoutRequest` / `CheckPayoutInvoice` hold (`payout-unreadable`) every payout the
+  zap level of `JudgePayouts` / `JudgeLnPayouts` refuses without a ledger: new `snp05.PayoutRead` (one `payee` of
+  64 lowercase hex or `ln:<address>`, `ParseSettles` with no single of 0 msat or `ParseLnPeriods`, one `e`).
+- **Breaking** (P3F12-2) the SNP-08 builders apply the readers' digit bounds: `Report.Check` (and so `Rumors`)
+  refuses a rate past 20 digits and a balance amount past 40; `Status.Rumor` returns `(nip01.Event, error)`,
+  refusing any status `ParseStatus` refuses.
+- `PayoutDestination` documents that `pay` is the current valid version (P3R12-COR-03).
+- Vectors: `zap_receipt` read from the receipt's JSON text by the CLI (P3R12-ATT-03), `created_at` 2^53 … 2^64 − 1
+  `receipt-invalid`, receipt-level `P` not read, an empty request tag; `check_invoice` payout variants (payee,
+  settles, `ln:`); `payout_destination` of a non-valid Pay → `null` (the CLI passes none on a refusal,
+  P3R12-MON-01); 4400-digit cases in `snp03-nsp` (`price`), `snp06` (`count`, `expiration`, `from`); an ignored
+  4400-digit literal in an SNP-07 report and long amounts in SNP-08 balances skipped for an unknown unit or flag
+  (P3R12-EXT-01). `genreceipts` writes receipt `created_at` values at and past 2^53 − 1; `run.sh` names a Python
+  without sharenotelib's dependencies once (P3R12-PAR-L04).
+
 ### Changed — P3 R11 fixes: the SNP-01 decimal bound (p3/fix11-decimals, 2026-11-18)
 
 - **Breaking** every SNP decimal is at most 20 digits, refused by its length before it is converted (SNP-01

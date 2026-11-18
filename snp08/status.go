@@ -96,9 +96,20 @@ type Status struct {
 	Reason   Reason
 }
 
-// Rumor returns the status as a kind:1729 rumor from rig. A Progress that reads back as no Z-bit (Progress.ZBit) is
-// no progress tag, so the rumor is always one ParseStatus accepts for a well-formed status.
-func (s Status) Rumor(rig string, createdAt uint64) nip01.Event {
+// Rumor returns the status as a kind:1729 rumor from rig, checked as every owner reads it (P3F12-2, P3R12-UX-01): a
+// status ParseStatus refuses — a rate of more than 20 digits (SNP-01 §Decimals) among the rest — is an error wrapping
+// ErrStatus (or ErrCreatedAt), never a rumor no reader reads. A Progress that reads back as no Z-bit (Progress.ZBit)
+// is no progress tag.
+func (s Status) Rumor(rig string, createdAt uint64) (nip01.Event, error) {
+	r := s.rumor(rig, createdAt)
+	if _, err := ParseStatus(&r); err != nil {
+		return nip01.Event{}, err
+	}
+	return r, nil
+}
+
+// rumor writes the status's tags as they stand, unchecked.
+func (s Status) rumor(rig string, createdAt uint64) nip01.Event {
 	r := nip01.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindStatus, Content: "",
 		Tags: [][]string{{"d", s.D}}}
 	if s.E != "" {

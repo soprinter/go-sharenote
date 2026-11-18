@@ -461,7 +461,7 @@ func (rp *Report) Check() error {
 	}
 	algs := map[string]bool{}
 	for _, r := range rp.Rates {
-		if r.Algorithm == "" || !snp01.ValidAlgorithmID(r.Algorithm) || algs[r.Algorithm] || r.Rate == nil || r.Rate.Sign() < 0 {
+		if r.Algorithm == "" || !snp01.ValidAlgorithmID(r.Algorithm) || algs[r.Algorithm] || !digitsAtMost(r.Rate, evt.MaxDigits) {
 			return bad("rate")
 		}
 		algs[r.Algorithm] = true
@@ -469,7 +469,7 @@ func (rp *Report) Check() error {
 	names := map[string]bool{}
 	for i := range rp.Workers {
 		w := &rp.Workers[i]
-		if w.Name == "" || names[w.Name] || !snp01.ValidAlgorithmID(w.Algorithm) || w.Rate == nil || w.Rate.Sign() < 0 ||
+		if w.Name == "" || names[w.Name] || !snp01.ValidAlgorithmID(w.Algorithm) || !digitsAtMost(w.Rate, evt.MaxDigits) ||
 			w.LastShare < 0 || w.LastShare > evt.MaxNumber || w.Since < 0 || w.Since > evt.MaxNumber {
 			return bad("worker " + strconv.Quote(w.Name))
 		}
@@ -506,6 +506,12 @@ func (rp *Report) Check() error {
 	return nil
 }
 
+// digitsAtMost reports whether v is a number a reader reads: not negative, at most n decimal digits (SNP-01 §Decimals;
+// P3F12-2: the builders apply the readers' bounds, so no report a rig writes is one every reader refuses).
+func digitsAtMost(v *big.Int, n int) bool {
+	return v != nil && v.Sign() >= 0 && len(v.String()) <= n
+}
+
 func checkBalance(b Balance) error {
 	bad := func(why string) error { return fmt.Errorf("%w: balance: %s", ErrReport, why) }
 	if !evt.IsHex64(b.Offer) {
@@ -524,8 +530,8 @@ func checkBalance(b Balance) error {
 		return bad("unit")
 	}
 	for _, v := range []*big.Int{b.Earned, b.Paid, b.Unpaid} {
-		if v == nil || v.Sign() < 0 {
-			return bad("amounts are numbers")
+		if !digitsAtMost(v, types.MaxAmountDigits) {
+			return bad("amounts are numbers of at most 40 digits")
 		}
 	}
 	if new(big.Int).Add(b.Paid, b.Unpaid).Cmp(b.Earned) != 0 {

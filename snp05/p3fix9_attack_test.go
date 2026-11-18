@@ -143,8 +143,14 @@ func TestReadZapReceipt(t *testing.T) {
 	}
 	// Any feature bit is read: two readers knowing different features must agree.
 	read(t, snp05test.Receipt{Request: zr, ServerKey: serverSK, PaymentHash: hash(1), CreatedAt: 1, Features: []uint16{14, 100}})
-	// created_at above 2^53 − 1 reads: JudgePayouts places it (created-at-range).
-	read(t, snp05test.Receipt{Request: zr, ServerKey: serverSK, PaymentHash: hash(1), CreatedAt: 1 << 53})
+	// P3F12-1: created_at 2^53 − 1 reads; above it the receipt is not valid (SNP-01), whatever the value.
+	read(t, snp05test.Receipt{Request: zr, ServerKey: serverSK, PaymentHash: hash(1), CreatedAt: 1<<53 - 1})
+	for _, at := range []uint64{1 << 53, 1<<53 + 1, 1 << 63, 1<<64 - 1} {
+		ev := snp05test.Receipt{Request: zr, ServerKey: serverSK, PaymentHash: hash(1), CreatedAt: at}.Event()
+		if _, err := snp05.ReadZapReceipt(&ev); !errors.Is(err, snp05.ErrReceiptInvalid) {
+			t.Fatalf("created_at %d: %v, want receipt-invalid", at, err)
+		}
+	}
 
 	pretty, _ := json.MarshalIndent(zr, "", " ")
 	canonB, _ := snp05.CanonicalZapRequest(&zr)
@@ -489,7 +495,7 @@ func FuzzReadZapReceipt(f *testing.F) {
 			}
 			return
 		}
-		if pz.ReceiptID != ev.ID || pz.ReceiptPubkey != ev.PubKey || pz.ReceiptCreatedAt != ev.CreatedAt || pz.Zap == nil ||
+		if pz.ReceiptID != ev.ID || pz.ReceiptPubkey != ev.PubKey || pz.ReceiptCreatedAt != ev.CreatedAt || pz.ReceiptCreatedAt > 1<<53-1 || pz.Zap == nil ||
 			len(pz.PaymentHash) != 64 || strings.ToLower(pz.PaymentHash) != pz.PaymentHash {
 			t.Fatalf("%+v", pz)
 		}

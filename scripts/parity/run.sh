@@ -13,6 +13,12 @@ PY_DIR=$(cd "${PY_DIR:-../sharenotelib}" && pwd) || exit 2
 if [ -z "${PYTHON:-}" ]; then
 	if [ -x "$PY_DIR/.venv/bin/python" ]; then PYTHON="$PY_DIR/.venv/bin/python"; else PYTHON=python3; fi
 fi
+# P3R12-PAR-L04: one setup error (a Python without sharenotelib's dependencies, e.g. a worktree with no .venv) is
+# named once, never reported as every file mismatched.
+(cd "$PY_DIR" && "$PYTHON" -c 'import sharenotelib.vectors_cli') 2>/dev/null || {
+	echo "$PYTHON cannot import sharenotelib from $PY_DIR: set PYTHON to a venv with its dependencies (e.g. the main checkout's .venv/bin/python)" >&2
+	exit 2
+}
 VECTORS=${VECTORS:-testdata/vectors}
 P3_VECTORS=${P3_VECTORS:-testdata/vectors-p3}
 [ -f "$JS_DIR/dist/index.js" ] || { echo "sharenotejs is not built: run npm run build in $JS_DIR" >&2; exit 2; }

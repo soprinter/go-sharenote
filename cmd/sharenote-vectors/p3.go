@@ -168,6 +168,8 @@ type p3Case struct {
 	Every      int64           `json:"every"`
 	Own        int64           `json:"own"`
 	GuestEvery int64           `json:"guest_every"`
+
+	raw json.RawMessage // the case's text, for a kind read from text (zap_receipt, P3R12-ATT-03)
 }
 
 // paymentStep is one step of a payment_script: op "" (absent) a payment the wallet confirms — amount the invoice's,
@@ -198,6 +200,7 @@ func p3File(b []byte) (obj, error) {
 		if err := json.Unmarshal(raw, &c); err != nil {
 			return nil, err
 		}
+		c.raw = raw
 		o, err := p3Outcome(&c)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", c.Case, err)
@@ -555,14 +558,13 @@ func p3Outcome(c *p3Case) (obj, error) {
 		err = check(c.ZapRequest, srv, inv, c.Network, func(h string) bool { return tried[h] })
 		return obj{"pay": err == nil, "error": zapReason(err)}, nil
 	case "payout_destination":
-		// P3F11-5: the one destination a payout to payee pays at, from its lightning Pay announcement (null: held).
+		// P3F11-5: the one destination a payout to payee pays at, from its lightning Pay announcement (null: held). An
+		// announcement that is not a valid SNP-03 Pay gives none (P3R12-MON-01): the payout is held.
 		var pay *snp03.Pay
 		if c.Pay != nil {
-			pp, err := snp03.ParsePay(c.Pay)
-			if err != nil {
-				return nil, err
+			if pp, err := snp03.ParsePay(c.Pay); err == nil {
+				pay = &pp
 			}
-			pay = &pp
 		}
 		d, ok := snp05.PayoutDestination(c.Payee, pay)
 		if !ok {
@@ -586,8 +588,19 @@ func p3Outcome(c *p3Case) (obj, error) {
 		return obj{"amount_msat": amount, "payment_hash": b.PaymentHash}, nil
 	case "zap_receipt":
 		// P3F9-1: a kind:9735 read as a reader of payouts reads it; paid is the payment in the form of a
-		// judge_payouts zaps entry.
-		pz, err := snp05.ReadZapReceipt(c.Receipt)
+		// judge_payouts zaps entry. The receipt is read from its text as a relay delivers it (SNP-01 §Reading an event,
+		// P3R12-ATT-03): a text the strict reader refuses, or one past the created_at bound, is no receipt.
+		var in struct {
+			Receipt json.RawMessage `json:"receipt"`
+		}
+		if err := json.Unmarshal(c.raw, &in); err != nil {
+			return nil, err
+		}
+		ev, err := snp01.ReadEvent(in.Receipt)
+		if err != nil {
+			return obj{"paid": nil, "error": snp05.ErrReceiptInvalid.Reason}, nil
+		}
+		pz, err := snp05.ReadZapReceipt(&ev)
 		if err != nil {
 			return obj{"paid": nil, "error": receiptReason(err)}, nil
 		}

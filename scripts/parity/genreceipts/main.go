@@ -46,6 +46,9 @@ var digitsPool = []string{"", "0", "1", "10", "001", "1000", "1001", "25", "9223
 // longPool: decimals past SNP-01's 20-digit bound, written into a zap request's amount or a settles msat.
 var longPool = []string{"1" + strings.Repeat("0", 20), "1" + strings.Repeat("0", 4399), strings.Repeat("9", 5000)}
 
+// createdAtPool: a receipt's created_at at SNP-01's bound and past it, in literals of 16 to 20 digits.
+var createdAtPool = []uint64{1<<53 - 1, 1 << 53, 1<<53 + 1, 1e16, 1 << 63, 1<<64 - 1}
+
 const multPool = "\x00munpx"
 
 var currencyPool = []string{"bc", "tb", "bcrt", "tbs", "fc", "b-c", "bc_", "", "b.c", "BC", "bc1", "b\u00e9"}
@@ -207,6 +210,9 @@ func receipt(r *rand.Rand, i int, s string, b snp05.Bolt11, ok bool) obj {
 		desc = string(c)
 	}
 	rc := snp05test.Receipt{Request: ev, ServerKey: serverSK, CreatedAt: 1700000005 + uint64(i), Bolt11: s, Description: desc}
+	if r.IntN(12) == 0 { // P3F12-1, P3R12-ATT-03: a receipt created_at at and past 2^53 − 1, read from text by every CLI
+		rc.CreatedAt = pick(r, createdAtPool)
+	}
 	switch r.IntN(10) {
 	case 0:
 		rc.Tags = func(ts [][]string) [][]string { return append(ts, []string{"nonce", "1", "0"}) }

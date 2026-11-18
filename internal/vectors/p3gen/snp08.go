@@ -147,6 +147,10 @@ func snp08File() *file {
 	bOf := func(offer string, t ...string) []string { return append([]string{"balance", offer}, t...) }
 	bal := func(t ...any) []any { return append([]any{offA}, t...) }
 	rep("balance: an unknown unit is skipped, never summed", guest, guestReport(b("chain-wei", "flokicoin", "999", "0", "999")), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
+	// P3R12-EXT-01: a tag skipped for an unknown unit or flag has its amounts and chain unread (SNP-01 §Decimals: a
+	// value a reader ignores is never checked), only its offer.
+	rep("balance: an unknown unit with amounts of 41 and 4400 digits: skipped", guest, guestReport(b("chain-wei", "flokicoin", digits(41), "0", digits(longDigits))), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
+	rep("balance: an unknown flag with an amount of a leading zero and 41 digits: skipped", guest, guestReport(b("chain-msat", "flokicoin", "01", "0", digits(41), "frozen")), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
 	rep("balance: an unknown flag skips the tag", guest, guestReport(b("chain-msat", "flokicoin", "1", "0", "1", "frozen")), rv("standby", nil, []any{"asic1"}, guestBal, guestFound, "balance"))
 	rep("balance: lightning-msat naming a chain (units mixed)", guest, guestReport(b("lightning-msat", "flokicoin", "1", "0", "1")), invalidReport)
 	rep("balance: chain-sat without a chain", guest, guestReport(b("chain-sat", "", "1", "0", "1")), invalidReport)

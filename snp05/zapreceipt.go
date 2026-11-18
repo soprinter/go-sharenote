@@ -14,8 +14,9 @@ const KindZapReceipt = nip57.KindZapReceipt
 var ErrReceiptInvalid = &ReceiptError{Reason: "receipt-invalid"}
 
 // ReadZapReceipt reads a kind:9735 as a reader of payouts does (SNP-05 §Settling, P3F9-1, P3F10, P3F11): a valid id
-// and signature as SNP-01 writes them (evt.CheckSignature, evt.CheckSigned without the created_at bound: id and
-// pubkey 64, sig 128 lowercase hex — P3F10-3, since sig is outside the id and anyone can re-case it); exactly one p, one bolt11 and one description tag; the description an
+// and signature as SNP-01 writes them (evt.CheckSigned: created_at at most 2^53 − 1 — P3F12-1: a receipt past it is
+// not valid, as every SNP-01 event —, id and pubkey 64, sig 128 lowercase hex — P3F10-3, since sig is outside the id
+// and anyone can re-case it); exactly one p, one bolt11 and one description tag; the description an
 // event text SNP-01 reads (evt.Read, the strict event reader: P3F10-3) and a validly signed zap request that a
 // Sharenote payee counts (ParseZapRequest), written in its canonical serialization byte for byte
 // (CanonicalZapRequest), with no lnurl tag (P3F10-1: no Sharenote payer writes one, so no URL is ever parsed), at
@@ -29,8 +30,7 @@ var ErrReceiptInvalid = &ReceiptError{Reason: "receipt-invalid"}
 // nmilat is used only for parsing that never decodes a bolt11 (nip57.ParseZapReceipt: the receipt's tags, the
 // description's JSON, the request's e, P and relays forms, P3F11-6): nip57.ValidateZapReceiptForRelay decodes the
 // bolt11 through nip57.DecodeBolt11, a process-wide var any linked package may swap, so no Go reading would be the
-// spec's alone. The receipt's created_at is not bounded here: JudgePayouts refuses one above 2^53 − 1
-// (ErrReceiptCreatedAt) in its place in the verdicts. Which key may sign it, and whose zap request it carries, is the
+// spec's alone. Which key may sign it, and whose zap request it carries, is the
 // ledger's to say (Ledger.ServerKey, Ledger.Issuer). The cheap checks come first, the signatures last. A PaidZap
 // comes from here: one built from the event's fields by hand checks none of this.
 func ReadZapReceipt(ev *nip01.Event) (PaidZap, error) {
@@ -69,7 +69,7 @@ func ReadZapReceipt(ev *nip01.Event) (PaidZap, error) {
 	if canon, err := CanonicalZapRequest(req); err != nil || string(canon) != zr.Description {
 		return PaidZap{}, ErrReceiptInvalid
 	}
-	if evt.CheckSignature(ev) != nil {
+	if evt.CheckSigned(ev) != nil {
 		return PaidZap{}, ErrReceiptInvalid
 	}
 	z, err := ParseZapRequest(req)
