@@ -85,8 +85,12 @@ func Wrap(rumor nip01.Event, senderKey, recipient string, opt WrapOptions) (nip0
 // UnwrapWith opens a gift wrap addressed to recipient (nmilat's nip59.Unwrap) and returns the rumor with its id
 // computed: the wrap must be a kind 1059, name recipient in a p tag and be signed; the seal signed and of kind 13; the
 // rumor's id, when it has one, its hash; and — SNP-08 §Transport — the seal's pubkey must equal the rumor's, else
-// ErrAuthorMismatch (the message is dropped). Other failures wrap ErrWrap, ErrSeal or ErrRumor by the layer that
-// failed, and recipient's error (such as a locked keyring) when it is the cause.
+// ErrAuthorMismatch (the message is dropped). The seal's and the rumor's JSON are read under SNP-01 §Reading an
+// event (snp01.ReadEvent), so a text another SDK reads differently — keys in another case or twice, a non-integer
+// number, upper-case hex — is never a rumor here: a malformed seal is ErrSeal, a malformed rumor ErrRumor. A rumor
+// whose created_at is past 2^53 − 1 (up to and past 2^64) is returned without an id and with CreatedAt saturated, so
+// a rig can refuse it created-at-range naming no rumor; every other reader drops it. Other failures wrap ErrWrap,
+// ErrSeal or ErrRumor by the layer that failed, and recipient's error (such as a locked keyring) when it is the cause.
 func UnwrapWith(ctx context.Context, wrap *nip01.Event, recipient keys.Sealer) (nip01.Event, error) {
 	if wrap.Kind != KindGiftWrap {
 		return nip01.Event{}, ErrWrap
@@ -94,9 +98,24 @@ func UnwrapWith(ctx context.Context, wrap *nip01.Event, recipient keys.Sealer) (
 	if !addressedTo(wrap, recipient.PubKey()) {
 		return nip01.Event{}, fmt.Errorf("%w: not addressed to this key", ErrWrap)
 	}
-	opened, err := nip59.Unwrap(ctx, recipient, wrap, nip59.OpenOptions{})
+	strict := &strictOpener{Opener: recipient}
+	opened, err := nip59.Unwrap(ctx, strict, wrap, nip59.OpenOptions{})
 	switch {
 	case err == nil:
+	case errors.Is(err, errRangeRumor):
+		// The seal verified and is of kind 13 (nip59 checks both before it opens the rumor); nip59 cannot hold the
+		// rumor's created_at, so the author check is made here on the texts read.
+		rumor := strict.rumor
+		if rumor.PubKey != strict.seal.PubKey {
+			return nip01.Event{}, ErrAuthorMismatch
+		}
+		rumor.ID = ""
+		return rumor, nil
+	case errors.Is(err, errStrict):
+		if strict.opened < 2 {
+			return nip01.Event{}, fmt.Errorf("%w: %w", ErrSeal, err)
+		}
+		return nip01.Event{}, fmt.Errorf("%w: %w", ErrRumor, err)
 	case errors.Is(err, nip59.ErrRumorAuthor):
 		return nip01.Event{}, ErrAuthorMismatch
 	case errors.Is(err, nip59.ErrBadRumor):
@@ -115,6 +134,45 @@ func UnwrapWith(ctx context.Context, wrap *nip01.Event, recipient keys.Sealer) (
 		rumor.ID = evt.ID(&rumor)
 	}
 	return rumor, nil
+}
+
+// errStrict is a seal or rumor plaintext that is not an event under SNP-01 §Reading an event; errRangeRumor stops
+// nip59 at a well-formed rumor whose created_at is past 2^53 − 1, which its decoder cannot hold above 2^64 − 1.
+var (
+	errStrict     = errors.New("snp08: not an event under SNP-01 §Reading an event")
+	errRangeRumor = errors.New("snp08: rumor created_at past 2^53 - 1")
+)
+
+// strictOpener is recipient as nip59.Unwrap opens a gift wrap with it: the first plaintext is the seal, the second
+// the rumor, and each must read under SNP-01 §Reading an event before nip59 decodes it (a text strictly read decodes
+// to the same event in encoding/json, so nip59 sees what every SDK sees).
+type strictOpener struct {
+	nip59.Opener
+	opened      int
+	seal, rumor nip01.Event
+}
+
+func (o *strictOpener) Decrypt(ctx context.Context, scheme, peer, ciphertext string) (string, error) {
+	plain, err := o.Opener.Decrypt(ctx, scheme, peer, ciphertext)
+	if err != nil {
+		return "", err
+	}
+	o.opened++
+	ev, rerr := evt.Read([]byte(plain))
+	switch {
+	case rerr == nil:
+	case o.opened == 2 && errors.Is(rerr, evt.ErrCreatedAt):
+		o.rumor = ev
+		return "", errRangeRumor
+	default:
+		return "", fmt.Errorf("%w: %w", errStrict, rerr)
+	}
+	if o.opened == 1 {
+		o.seal = ev
+	} else {
+		o.rumor = ev
+	}
+	return plain, nil
 }
 
 // Unwrap is UnwrapWith for a recipient's secret key given as 64 hex digits.

@@ -208,8 +208,8 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "event_id":
 		// The event as the SDK reads JSON text (an unpaired surrogate escape becomes U+FFFD), its NIP-01
 		// serialization and id, and whether it verifies (evt.CheckSigned).
-		var ev nip01.Event
-		if err := json.Unmarshal([]byte(c.EventJSON), &ev); err != nil {
+		ev, err := snp01.ReadEvent([]byte(c.EventJSON))
+		if err != nil {
 			return nil, err
 		}
 		ser, err := ev.Serialize()
@@ -217,6 +217,14 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		return obj{"id": evt.ID(&ev), "serialized": string(ser), "valid": evt.CheckSigned(&ev) == nil}, nil
+	case "event_read":
+		// SNP-01 §Reading an event: malformed, created-at-range (no id computed), or the event read: its id, its
+		// content and whether it verifies.
+		ev, err := snp01.ReadEvent([]byte(c.EventJSON))
+		if code := evt.ReadCode(err); code != "" {
+			return obj{"read": code}, nil
+		}
+		return obj{"read": "ok", "id": evt.ID(&ev), "content": ev.Content, "valid": evt.CheckSigned(&ev) == nil}, nil
 	// ---------------------------------------------------------------- SNP-03
 	case "nsp":
 		n, err := snp03.ParseNSP(c.Event)

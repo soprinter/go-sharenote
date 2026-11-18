@@ -86,7 +86,7 @@ func (p Progress) ZBit() (snp01.ZBit, bool) {
 // is set on every status once the ask has notes, Rate only while running, optional.
 type Status struct {
 	D        string
-	E        string // rumor id of the version applied
+	E        string // rumor id of the version applied; empty (no e tag) exactly for a created-at-range refusal
 	State    State
 	G        string
 	Z        string
@@ -100,7 +100,11 @@ type Status struct {
 // no progress tag, so the rumor is always one ParseStatus accepts for a well-formed status.
 func (s Status) Rumor(rig string, createdAt uint64) nip01.Event {
 	r := nip01.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindStatus, Content: "",
-		Tags: [][]string{{"d", s.D}, {"e", s.E}, {"state", string(s.State)}}}
+		Tags: [][]string{{"d", s.D}}}
+	if s.E != "" {
+		r.Tags = append(r.Tags, []string{"e", s.E})
+	}
+	r.Tags = append(r.Tags, []string{"state", string(s.State)})
 	if s.G != "" {
 		r.Tags = append(r.Tags, []string{"g", s.G})
 	}
@@ -135,7 +139,8 @@ type ParsedStatus struct {
 	ProgressZ     string
 }
 
-// ParseStatus reads a kind:1729 rumor: d, e, state required; g and z present exactly for queued and running; queue
+// ParseStatus reads a kind:1729 rumor: d and state required, e required except on a created-at-range refusal, which
+// has none; g and z present exactly for queued and running; queue
 // exactly for queued; progress (at least one note, a Z-bit) in any state; rate only for running; reason exactly for
 // refused and failed, from the state's codes.
 func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
@@ -162,7 +167,8 @@ func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 	if p.D, ok = one("d"); !ok {
 		return bad("d")
 	}
-	if p.E, ok = one("e"); !ok || !evt.IsHex64(p.E) {
+	var hasE bool
+	if p.E, hasE = one("e"); evt.Count(r, "e") > 1 || hasE && !evt.IsHex64(p.E) {
 		return bad("e")
 	}
 	st, ok := one("state")
@@ -222,6 +228,11 @@ func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 	needReason := p.State == Refused || p.State == Failed
 	if needReason != has || has && !p.Reason.valid(p.State) {
 		return bad("reason")
+	}
+	// SNP-08 §The status: e names the version applied, except for a created-at-range refusal, which names none (no
+	// id is computed over such a created_at).
+	if hasE == (p.Reason == ReasonCreatedAtRange) {
+		return bad("e")
 	}
 	return p, nil
 }

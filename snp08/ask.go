@@ -63,15 +63,17 @@ var ErrCreatedAt = evt.ErrCreatedAt
 // valid x-only key, priority a number (a decimal without sign or leading zeros, at most 2^53 − 1; b at most 65535
 // bytes, empty for unbound notes); d, expiration and b are required and each tag but relay appears at most
 // once. The rumor's id is computed, not read. A rumor whose created_at is above 2^53 − 1 returns ErrCreatedAt before
-// any tag is read, with Owner, ID and CreatedAt set.
+// any tag is read, with Owner and CreatedAt set and no ID: SNP-01 computes no id over such a created_at, so the
+// created-at-range refusal names no rumor (SNP-08 §Transport).
 func ParseAsk(r *nip01.Event) (Ask, error) {
 	if r.Kind != KindAsk {
 		return Ask{}, ErrKind
 	}
-	a := Ask{Owner: r.PubKey, ID: evt.ID(r), CreatedAt: int64(min(r.CreatedAt, 1<<63-1))}
+	a := Ask{Owner: r.PubKey, CreatedAt: int64(min(r.CreatedAt, 1<<63-1))}
 	if evt.CheckCreatedAt(r) != nil {
-		return a, ErrCreatedAt // the owner and rumor id are set, so the refusal names the rumor (created-at-range)
+		return a, ErrCreatedAt // no id: the refusal names the ask by d only (created-at-range)
 	}
+	a.ID = evt.ID(r)
 	bad := func(format string, args ...any) (Ask, error) {
 		return a, fmt.Errorf("%w: "+format, append([]any{ErrInvalidTag}, args...)...)
 	}

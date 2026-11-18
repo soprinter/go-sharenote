@@ -98,3 +98,17 @@ func AcceptEvent(ev *nip01.Event) (Note, error) {
 	}
 	return n, nil
 }
+
+// ErrMalformedEvent is an event text ReadEvent refuses for any reason but the created_at bound.
+var ErrMalformedEvent = evt.ErrMalformed
+
+// ErrCreatedAtRange is an event text that is well formed but has created_at above 2^53 − 1.
+var ErrCreatedAtRange = evt.ErrCreatedAt
+
+// ReadEvent reads an event or rumor from its JSON text under SNP-01 §Reading an event — the one reading every SNP
+// reader uses, so one text is never two events: keys exact and each once (id and sig optional, "" read as absent),
+// integer literals only, kind 0…65535, tags an array of arrays of strings (an empty tag allowed), pubkey/id/sig
+// lowercase hex of their length, nesting at most 64. A text breaking any rule returns ErrMalformedEvent; a well-formed
+// one with created_at above 2^53 − 1 returns the event with ErrCreatedAtRange (CreatedAt saturated at 2^64 − 1), and
+// no id may be computed from it.
+func ReadEvent(text []byte) (nip01.Event, error) { return evt.Read(text) }
