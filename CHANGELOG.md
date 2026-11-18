@@ -10,6 +10,14 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Changed
 
+- `testdata/vectors` holds exactly snps' `vectors/` set (INT-2): the pre-P3 copies of `snp04`–`snp06` and `snp08`
+  (still frozen in `internal/vectors/legacy`) replaced by the generated `snp04-pricing`, `snp05-zaps`, `snp06-zap`
+  and `snp08-reports` under snps' names, plus `snp03-nsp.json`, `snp08-asks.json` and `types.json`; `snp03.json`
+  synced with snps' P3 file (NSP announcement with `NspTerms` content, no `fee` tag edges). `TestGeneratedCopies`
+  keeps each generated copy equal to its source; `TestInSyncWithSNPs` and `scripts/check-vectors.sh` name the
+  generated files as flowing to snps, and the script compares every proto with snps `proto/` (the old
+  `proto/snp07.proto` path is gone).
+
 - **Breaking** `snp03` NSP announcement (`kind:31725`) is the SNP-03 terms: content `sharenote.snp03.v1.NspTerms` in
   protojson (proto `snp03/proto/sharenote/snp03/v1/snp03.proto`, generated `snp03/snp03v1`), tags `d`, `c`
   (ChainId), `g`, `m` (`fee-only` / `hourly`) checked against the content as sets. `ParseNSP` reads the content

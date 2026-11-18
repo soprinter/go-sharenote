@@ -65,14 +65,17 @@ amounts, _ := snp01.Split(big.NewInt(1000), []snp01.Recipient{
 
 ## Conformance vectors
 
-`testdata/vectors/` is a copy of `snps/vectors/*.json` — except `snp07.json`, generated here (`go run
-./snp07/snp07test/gen`) and copied to snps; `snp07/proto/sharenote/snp07/v1/snp07.proto` is the source of
-`snps/proto/snp07.proto`. Every package is tested against its file. With the `snps` repository checked out next to
-this one:
+`testdata/vectors/` holds exactly the files of `snps/vectors/`, byte for byte. `snp01.json`, `snp02-merged.json`,
+`snp03.json` and `snp09.json` are built in snps and copied here; the others are generated here and copied to snps
+under these names: `snp03-nsp.json`, `snp04.json`, `snp05.json`, `snp06.json`, `snp08.json` and `snp08-asks.json`
+from `testdata/vectors-p3` (`snp04-pricing`, `snp05-zaps`, `snp06-zap`, `snp08-reports`), `snp07.json` (`go run
+./snp07/snp07test/gen`) and `types.json` (`types/testdata/vectors`). The protos under `snp03/proto`, `snp07/proto`
+and `types/proto` are the source of snps `proto/`. Every package is tested against its file. With the `snps`
+repository checked out next to this one:
 
 ```bash
 scripts/check-vectors.sh            # fails when the copies differ from snps
-scripts/check-vectors.sh --sync     # copy them over (then: go generate ./snp07)
+scripts/check-vectors.sh --sync     # copy snps' files over and refresh the generated copies
 go vet ./... && go test -race ./...
 ```
 
