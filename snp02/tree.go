@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/soprinter/go-sharenote/v3/internal/pow"
 )
@@ -127,7 +129,13 @@ func FindCommitment(script []byte) (Commitment, error) {
 	return c, nil
 }
 
-// AuxTree is an aux merkle tree holding several merged chains' hashes, each at its slot.
+// MaxAuxHeight is the highest aux tree a group of merged chains may need: 8, at most 256 leaves and an aux branch of
+// at most 256 bytes. Today's chains with the z-chain need height 4; a chain set that cannot be separated within 8 is
+// refused when it is configured, never when a template is built.
+const MaxAuxHeight = 8
+
+// AuxTree is an aux merkle tree holding several merged chains' hashes, each at its slot. Replace changes a leaf in
+// place; a tree read by several goroutines is cloned first (Clone).
 type AuxTree struct {
 	Height      int
 	MerkleNonce uint32
@@ -135,50 +143,139 @@ type AuxTree struct {
 	slots       map[uint32]uint32
 }
 
-// ErrSlotsCollide is returned when no height up to MaxBranch separates the chains' slots.
-var ErrSlotsCollide = errors.New("snp02: chain ids share their lowest bits at every height")
+// ErrSlotsCollide is matched (errors.Is) by every *CollisionError.
+var ErrSlotsCollide = errors.New("snp02: chain ids share their lowest bits at every allowed height")
 
-// NewAuxTree builds the smallest tree in which every chain's slot differs (SNP-02 §Building step 2): chains maps a
-// chain id to its block hash; empty leaves hold zero bytes. With the z-chain alone the height is 0 and its hash is
-// the root.
-func NewAuxTree(merkleNonce uint32, chains map[uint32][32]byte) (*AuxTree, error) {
-	if len(chains) == 0 {
-		return nil, fmt.Errorf("snp02: an aux tree needs at least one chain")
+// CollisionError names two chain ids no aux tree of height up to Max separates: a slot depends on the merkle nonce
+// and the id's lowest h bits only, and the nonce shifts every slot alike, so two ids equal in their lowest Max bits
+// share a slot at every height up to Max, whatever the nonce.
+type CollisionError struct {
+	A, B uint32 // A < B, or A == B for an id listed twice
+	Max  int
+}
+
+func (e *CollisionError) Error() string {
+	if e.A == e.B {
+		return fmt.Sprintf("snp02: chain id 0x%X is listed twice", e.A)
 	}
-	for h := 0; h <= MaxBranch; h++ {
-		slots := make(map[uint32]uint32, len(chains))
-		used := make(map[uint32]bool, len(chains))
+	return fmt.Sprintf("snp02: chain ids 0x%X and 0x%X share their lowest %d bits: no aux tree up to height %d gives them separate slots",
+		e.A, e.B, e.Max, e.Max)
+}
+
+// Is makes errors.Is(err, ErrSlotsCollide) hold.
+func (e *CollisionError) Is(target error) bool { return target == ErrSlotsCollide }
+
+// HeightFor returns the smallest aux tree height, at most maxHeight (0 to MaxBranch), at which every id has its own
+// slot (SNP-02 §Building step 2). Slots differ at height h exactly when the ids differ in their lowest h bits, for
+// every merkle nonce, so the height depends on the ids alone. Ids no height up to maxHeight separates — or an id
+// listed twice — give a *CollisionError naming the first such pair in sorted order.
+func HeightFor(ids []uint32, maxHeight int) (int, error) {
+	if maxHeight < 0 || maxHeight > MaxBranch {
+		return 0, fmt.Errorf("snp02: maximum aux tree height %d is outside 0 to %d", maxHeight, MaxBranch)
+	}
+	if len(ids) == 0 {
+		return 0, errors.New("snp02: an aux tree needs at least one chain")
+	}
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+	for i := 1; i < len(sorted); i++ {
+		if sorted[i] == sorted[i-1] {
+			return 0, &CollisionError{A: sorted[i], B: sorted[i], Max: maxHeight}
+		}
+	}
+	seen := make(map[uint32]uint32, len(ids))
+	for h := 0; h <= maxHeight; h++ {
+		clear(seen)
+		mask := uint32(1)<<uint(h) - 1
 		ok := true
-		for id := range chains {
-			s := SlotOf(id, merkleNonce, h)
-			if used[s] {
+		for _, id := range sorted {
+			if _, dup := seen[id&mask]; dup {
 				ok = false
 				break
 			}
-			used[s], slots[id] = true, s
+			seen[id&mask] = id
 		}
-		if !ok {
-			continue
+		if ok {
+			return h, nil
 		}
-		leaves := make([][32]byte, 1<<uint(h))
-		for id, hash := range chains {
-			leaves[slots[id]] = hash
-		}
-		t := &AuxTree{Height: h, MerkleNonce: merkleNonce, levels: [][][32]byte{leaves}, slots: slots}
-		var buf [64]byte
-		for lvl := leaves; len(lvl) > 1; {
-			next := make([][32]byte, len(lvl)/2)
-			for i := range next {
-				copy(buf[:32], lvl[2*i][:])
-				copy(buf[32:], lvl[2*i+1][:])
-				pow.Sha256d(&next[i], buf[:])
-			}
-			t.levels = append(t.levels, next)
-			lvl = next
-		}
-		return t, nil
 	}
-	return nil, ErrSlotsCollide
+	mask := uint32(1)<<uint(maxHeight) - 1
+	clear(seen)
+	for _, id := range sorted {
+		if first, dup := seen[id&mask]; dup {
+			return 0, &CollisionError{A: first, B: id, Max: maxHeight}
+		}
+		seen[id&mask] = id
+	}
+	panic("snp02: HeightFor found no colliding pair") // the loop above returned unless one exists
+}
+
+// NewAuxTree builds the smallest tree, of height at most maxHeight (MaxAuxHeight for a group of merged chains), in
+// which every chain's slot differs (SNP-02 §Building step 2; HeightFor): chains maps a chain id to its block hash;
+// empty leaves hold zero bytes. With the z-chain alone the height is 0 and its hash is the root. Chains no height up
+// to maxHeight separates give a *CollisionError.
+func NewAuxTree(merkleNonce uint32, chains map[uint32][32]byte, maxHeight int) (*AuxTree, error) {
+	ids := make([]uint32, 0, len(chains))
+	for id := range chains {
+		ids = append(ids, id)
+	}
+	h, err := HeightFor(ids, maxHeight)
+	if err != nil {
+		return nil, err
+	}
+	slots := make(map[uint32]uint32, len(chains))
+	leaves := make([][32]byte, 1<<uint(h))
+	for id, hash := range chains {
+		s := SlotOf(id, merkleNonce, h)
+		slots[id] = s
+		leaves[s] = hash
+	}
+	t := &AuxTree{Height: h, MerkleNonce: merkleNonce, levels: [][][32]byte{leaves}, slots: slots}
+	var buf [64]byte
+	for lvl := leaves; len(lvl) > 1; {
+		next := make([][32]byte, len(lvl)/2)
+		for i := range next {
+			copy(buf[:32], lvl[2*i][:])
+			copy(buf[32:], lvl[2*i+1][:])
+			pow.Sha256d(&next[i], buf[:])
+		}
+		t.levels = append(t.levels, next)
+		lvl = next
+	}
+	return t, nil
+}
+
+// ErrNotInTree is returned by Replace for a chain id the tree does not hold.
+var ErrNotInTree = errors.New("snp02: the chain id has no slot in this aux tree")
+
+// Replace sets chainID's leaf to hash and rehashes its path to the root: Height hashes, no allocation. Branches taken
+// before it are stale for every chain whose path crosses the changed one.
+func (t *AuxTree) Replace(chainID uint32, hash [32]byte) error {
+	slot, ok := t.slots[chainID]
+	if !ok {
+		return ErrNotInTree
+	}
+	t.levels[0][slot] = hash
+	var buf [64]byte
+	idx := slot
+	for lvl := 0; lvl < t.Height; lvl++ {
+		pair := idx &^ 1
+		copy(buf[:32], t.levels[lvl][pair][:])
+		copy(buf[32:], t.levels[lvl][pair+1][:])
+		idx >>= 1
+		pow.Sha256d(&t.levels[lvl+1][idx], buf[:])
+	}
+	return nil
+}
+
+// Clone returns a deep copy of t, for a caller that replaces leaves while others read t.
+func (t *AuxTree) Clone() *AuxTree {
+	c := &AuxTree{Height: t.Height, MerkleNonce: t.MerkleNonce, levels: make([][][32]byte, len(t.levels)),
+		slots: maps.Clone(t.slots)}
+	for i, l := range t.levels {
+		c.levels[i] = slices.Clone(l)
+	}
+	return c
 }
 
 // Root returns the tree's root.

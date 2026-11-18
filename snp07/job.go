@@ -93,7 +93,8 @@ func newJob(t *Template, rec snp01.Record, id snp01.ValidatedIdentity, zh [32]by
 
 // Coinbase assembles the coinbase for an extra-nonce of the template's size. It refuses an extra-nonce that puts a
 // second commitment marker in the coinbase (ErrExtranonceMarker); the template must have passed Check, which rules
-// out a marker anywhere else.
+// out a marker anywhere else and a partial one beside the extra-nonce, so only an extra-nonce holding the whole
+// marker is refused.
 func (j *Job) Coinbase(extranonce []byte) ([]byte, error) {
 	cb, err := j.Template.Coinbase(j.Commitment, extranonce)
 	if err != nil {

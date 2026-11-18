@@ -6,6 +6,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
+
+### Changed
+
+- **Breaking** `snp02.NewAuxTree(merkleNonce, chains, maxHeight)` takes the highest height allowed; groups of merged
+  chains use `snp02.MaxAuxHeight` (8, N-14). A chain set no height up to the cap separates gives a
+  `*snp02.CollisionError` naming the two ids (`errors.Is(err, snp02.ErrSlotsCollide)`), never a 2^30-leaf tree.
+- `snp07.Check` (client check 2) refuses a template whose bytes beside the extra-nonce begin or end a partial
+  `FA BE 6D 6D` (`snp07.ErrMarkerEdge`): some extra-nonces would otherwise form a second marker. `Job.Coinbase`
+  then refuses only an extra-nonce holding the whole marker.
+- `snp07.Template.Proto` reuses the branch hash slices of a prepared template (`PrepareProto`; `FromProto` prepares
+  what it decodes): one allocation per message instead of two slices per call.
+
+### Added
+
+- `snp02.HeightFor(ids, maxHeight)`: the smallest separating height, from the ids alone (slots at height h differ
+  exactly when the ids differ in their lowest h bits, whatever the merkle nonce).
+- `snp02.AuxTree.Replace(chainID, hash)` (a leaf replaced and its path rehashed, no allocation) and `Clone`.
+
 ## [3.6.0] - unreleased, pending the nmilat release
 
 Not released, as 3.5.0. Follows snps review round R5, the spec track (snps `r5-spec`: SNP-07 client check 3 bounds

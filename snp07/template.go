@@ -36,6 +36,10 @@ type Template struct {
 	MerkleNonce    uint32
 	Slot           uint32
 	AuxBranch      snp02.Branch
+
+	// views are the branches split into 32-byte hashes, computed once (FromProto, PrepareProto) and put in every
+	// message Proto builds, so Proto allocates no branch slices.
+	coinbaseViews, auxViews [][]byte
 }
 
 // MaxTimeRoll is how far past the template's time a client may roll the header time, in seconds (SNP-07
@@ -85,6 +89,7 @@ func FromProto(m *snp07v1.Template) (Template, error) {
 	if t.AuxBranch, err = branch(m.GetAuxBranch()); err != nil {
 		return Template{}, err
 	}
+	t.PrepareProto()
 	return t, nil
 }
 
@@ -102,22 +107,46 @@ func branch(hs [][]byte) (snp02.Branch, error) {
 	return b, nil
 }
 
-// Proto encodes t as a message.
+// PrepareProto splits the branches into their 32-byte hashes once, so every later Proto reuses them instead of
+// allocating: an NSP serving one template to many clients, each with its own coinbase, prepares it once. Call it after
+// the branches are final and before t is shared between goroutines; FromProto prepares the templates it decodes.
+func (t *Template) PrepareProto() {
+	t.coinbaseViews = split(t.CoinbaseBranch)
+	t.auxViews = split(t.AuxBranch)
+}
+
+// Proto encodes t as a message. Its branch hashes alias t's branches (read-only); when t was prepared
+// (PrepareProto) and its branches are still those it was prepared with, the message reuses the prepared slices and
+// Proto allocates only the message. It never writes t, so concurrent calls are safe.
 func (t *Template) Proto() *snp07v1.Template {
-	split := func(b snp02.Branch) [][]byte {
-		out := make([][]byte, b.Len())
-		for i := range out {
-			out[i] = b[32*i : 32*i+32]
-		}
-		return out
-	}
 	return &snp07v1.Template{
 		Id: t.ID, Announcement: t.Announcement, Height: t.Height, Version: t.Version, PrevBlock: t.PrevBlock[:],
 		Time: t.Time, Bits: t.Bits, VersionMask: t.VersionMask, Clean: t.Clean, CoinbaseHead: t.CoinbaseHead,
 		CoinbaseMiddle: t.CoinbaseMiddle, CoinbaseTail: t.CoinbaseTail, ExtranonceSize: uint32(t.ExtranonceSize),
-		CoinbaseBranch: split(t.CoinbaseBranch), TreeSize: t.TreeSize, MerkleNonce: t.MerkleNonce, Slot: t.Slot,
-		AuxBranch: split(t.AuxBranch),
+		CoinbaseBranch: views(t.coinbaseViews, t.CoinbaseBranch), TreeSize: t.TreeSize, MerkleNonce: t.MerkleNonce,
+		Slot: t.Slot, AuxBranch: views(t.auxViews, t.AuxBranch),
 	}
+}
+
+// split returns b's hashes as slices of b.
+func split(b snp02.Branch) [][]byte {
+	if b.Len() == 0 {
+		return nil
+	}
+	out := make([][]byte, b.Len())
+	for i := range out {
+		out[i] = b[32*i : 32*i+32 : 32*i+32]
+	}
+	return out
+}
+
+// views returns the prepared hashes when they still cover b — the same backing array and length — else splits b
+// afresh. Hashes changed in place stay correct: the views alias them.
+func views(prepared [][]byte, b snp02.Branch) [][]byte {
+	if len(prepared) == b.Len() && (b.Len() == 0 || &prepared[0][0] == &b[0]) {
+		return prepared
+	}
+	return split(b)
 }
 
 // Coinbase assembles coinbase_head ‖ commitment ‖ coinbase_middle ‖ extranonce ‖ coinbase_tail. The extra-nonce
