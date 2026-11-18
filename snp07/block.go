@@ -180,13 +180,20 @@ func CheckBlock(t *Template, reg *types.Registry, alg string, m *snp07v1.BlockSu
 		committed[i] = cb[t.commitAt()+4+31-i]
 	}
 	rootOK := err == nil && root == committed
+	var sent map[string][]*snp07v1.AuxCommit // the submission's AuxCommits by chain, indexed once (P3F5-6)
 	for i := range bc.Chains {
 		c := &bc.Chains[i]
 		if c.Chain == t.Chain {
 			continue
 		}
+		if sent == nil {
+			sent = make(map[string][]*snp07v1.AuxCommit, len(m.GetAux()))
+			for _, a := range m.GetAux() {
+				sent[a.GetChain()] = append(sent[a.GetChain()], a)
+			}
+		}
 		want, _ := t.AuxOf(c.Chain)
-		if !rootOK || !submittedAux(m, want) {
+		if !rootOK || !submittedAux(sent[string(c.Chain)], want) {
 			c.Reason = ReasonAuxRootMismatch
 		}
 	}
@@ -236,19 +243,13 @@ func coinbaseMatches(t *Template, cb []byte) bool {
 		bytes.Equal(cb[ea+t.ExtranonceSize:], t.CoinbaseTail)
 }
 
-// submittedAux reports whether the submission carries want exactly once, equal field for field.
-func submittedAux(m *snp07v1.BlockSubmission, want *AuxCommit) bool {
-	n := 0
-	ok := false
-	for _, a := range m.GetAux() {
-		if a.GetChain() != string(want.Chain) {
-			continue
-		}
-		n++
-		d, err := DecodeAuxCommit(a)
-		ok = err == nil && d.Equal(want)
+// submittedAux reports whether the submission's AuxCommits for want's chain are exactly one, equal field for field.
+func submittedAux(sent []*snp07v1.AuxCommit, want *AuxCommit) bool {
+	if want == nil || len(sent) != 1 {
+		return false
 	}
-	return n == 1 && ok
+	d, err := DecodeAuxCommit(sent[0])
+	return err == nil && d.Equal(want)
 }
 
 // SubmissionDigestOf is SHA-256 of a submission's bytes as received: with the block id, the key an NSP dedupes
@@ -282,8 +283,10 @@ var ErrSubmissionForm = errors.New("snp07: submission bytes are not a canonical 
 // ReadSubmission is step 1 of the NSP's block check on the bytes as received — the protobuf message inside the gRPC
 // frame, uncompressed, binary codec (SNP-07 §Blocks, P3F4-1): at most MaxSubmission bytes, a BlockSubmission, and
 // byte for byte that message's canonical protobuf — every field once and in number order, minimal varints, no
-// default value written, no unknown field or group at any depth. Anything else is block-malformed, before the proof
-// of work, so never signed: each submission has exactly one parse, the one every reader of a report re-runs.
+// default value written, no unknown field or group at any depth — and its lists within MaxSubmissionAux and
+// MaxSubmissionBranch (P3F5-6). Anything else is block-malformed, before the proof of work, so never signed: each
+// submission has exactly one parse, the one every reader of a report re-runs. The form is checked on the wire before
+// any message is built (CanonicalSubmissionWire: one pass, no allocation).
 func ReadSubmission(raw []byte) (*snp07v1.BlockSubmission, *Refusal) {
 	if r := CheckSubmissionSize(len(raw)); r != nil {
 		return nil, r
@@ -299,16 +302,20 @@ func errNotCanonical() *Refusal {
 	return NewRefusal(CodeBlockMalformed, "submission is not a canonical BlockSubmission")
 }
 
-// IsCanonicalSubmission reports whether raw, the bytes m was decoded from, are m's canonical protobuf (step 1): what
-// a server that already decoded the request checks, without parsing it again.
+// IsCanonicalSubmission reports whether raw, the bytes m was decoded from, are m's canonical protobuf, by re-encoding
+// m: the reference CanonicalSubmissionWire is tested against (it does not check the list bounds). The submit path uses
+// CanonicalSubmissionWire, which builds nothing.
 func IsCanonicalSubmission(m *snp07v1.BlockSubmission, raw []byte) bool {
 	c, err := Canonical(m)
 	return err == nil && bytes.Equal(c, raw)
 }
 
 func readSubmission(raw []byte) (*snp07v1.BlockSubmission, error) {
+	if !CanonicalSubmissionWire(raw) {
+		return nil, ErrSubmissionForm
+	}
 	var m snp07v1.BlockSubmission
-	if err := proto.Unmarshal(raw, &m); err != nil || !IsCanonicalSubmission(&m, raw) {
+	if err := proto.Unmarshal(raw, &m); err != nil {
 		return nil, ErrSubmissionForm
 	}
 	return &m, nil

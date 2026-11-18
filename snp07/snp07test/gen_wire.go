@@ -102,6 +102,12 @@ func genDecode(b *builder) {
 		return m
 	}
 	nop := func(*snp07v1.Full) {}
+	// "In full" means the v1 fields (P3F5-9, P3R5-EXT-01): an unknown field in a delivered AuxCommit is dropped, so the
+	// template — its CheckedTemplate digest and the submission built from it — is the one without it.
+	first("an AuxCommit carrying an unknown field (99): decodes, the field dropped; the template, its digest and its submission are those without it",
+		full(func(f *snp07v1.Full) {
+			f.Aux[0].GetCommit().ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1))
+		}, nil), map[string]any{"error": nil, "template": TemplateToJSON(fx.Template)})
 	first("first message an AuxDelta", m3, fail("first-not-full", true))
 	first("first Full with an AuxRef", full(func(f *snp07v1.Full) {
 		f.Aux[0] = &snp07v1.AuxEntry{Entry: &snp07v1.AuxEntry_Ref{Ref: &snp07v1.AuxRef{Chain: string(Aux)}}}
@@ -499,25 +505,42 @@ func genAuth(b *builder) {
 		}
 		return bytes.Replace(t, []byte(from), []byte(to), 1)
 	}
-	badSig := map[string]any{"code": "auth-invalid", "why": "bad-sig", "key": nil}
+	// An unreadable value is why header (P3F5-8, P3R5-UX-02): the encoding is at fault, not the key or the signature.
+	badHeader := map[string]any{"code": "auth-invalid", "why": "header", "key": nil}
 	add("header: the event as base64 of its text: accepted", header(withContent("")), map[string]any{"key": key, "code": nil})
-	add("header: a case-variant key (content empty, Content the signed x): bad-sig",
-		header(swap(withContent("x"), `"content":"x"`, `"content":"","Content":"x"`)), badSig)
-	add("header: content twice (the signed value last): bad-sig",
-		header(swap(withContent("x"), `"content":"x"`, `"content":"","content":"x"`)), badSig)
-	add("header: a content byte FF (signed over U+FFFD): bad-sig",
-		header(swap(withContent("\uFFFD"), "\uFFFD", "\xff")), badSig)
-	add("header: an overlong C0 AF in content (signed over U+FFFD U+FFFD): bad-sig",
-		header(swap(withContent("\uFFFD\uFFFD"), "\uFFFD\uFFFD", "\xc0\xaf")), badSig)
+	add("header: a case-variant key (content empty, Content the signed x): header",
+		header(swap(withContent("x"), `"content":"x"`, `"content":"","Content":"x"`)), badHeader)
+	add("header: content twice (the signed value last): header",
+		header(swap(withContent("x"), `"content":"x"`, `"content":"","content":"x"`)), badHeader)
+	add("header: a content byte FF (signed over U+FFFD): header",
+		header(swap(withContent("\uFFFD"), "\uFFFD", "\xff")), badHeader)
+	add("header: an overlong C0 AF in content (signed over U+FFFD U+FFFD): header",
+		header(swap(withContent("\uFFFD\uFFFD"), "\uFFFD\uFFFD", "\xc0\xaf")), badHeader)
 	unpadded := header(withContent(""))
 	unpadded.Header = nip98.AuthScheme + base64.RawStdEncoding.EncodeToString(withContent(""))
 	if strings.HasSuffix(header(withContent("")).Header, "=") {
-		add("header: base64 without its padding: bad-sig", unpadded, badSig)
+		add("header: base64 without its padding: header", unpadded, badHeader)
 	}
 	broken := header(withContent(""))
 	broken.Header = broken.Header[:40] + "\n" + broken.Header[40:]
-	add("header: base64 with a line break inside: bad-sig", broken, badSig)
+	add("header: base64 with a line break inside: header", broken, badHeader)
 	lower := header(withContent(""))
 	lower.Header = "nostr " + strings.TrimPrefix(lower.Header, nip98.AuthScheme)
-	add("header: the scheme written nostr: bad-sig", lower, badSig)
+	add("header: the scheme written nostr: header", lower, badHeader)
+	urlSafe := header(withContent(""))
+	urlSafe.Header = nip98.AuthScheme + base64.URLEncoding.EncodeToString(withContent(""))
+	if urlSafe.Header != header(withContent("")).Header {
+		add("header: URL-safe base64: header", urlSafe, badHeader)
+	}
+	none := in(nil, body)
+	none.Header = ""
+	add("no authorization value at all: header", none, badHeader)
+	// A readable event whose signature fails stays bad-sig.
+	add("header: a readable event with a forged signature: bad-sig", header(func() []byte {
+		var e nip01.Event
+		_ = json.Unmarshal(withContent("x"), &e)
+		e.Sig = e.Sig[:len(e.Sig)-2] + "00"
+		t, _ := json.Marshal(&e)
+		return t
+	}()), map[string]any{"code": "auth-invalid", "why": "bad-sig", "key": nil})
 }

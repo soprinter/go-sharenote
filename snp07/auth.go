@@ -54,7 +54,8 @@ var ErrAuthHeader = errors.New("snp07: authorization header not read")
 // "Nostr " then the canonical padded standard base64 (no line break, no other alphabet, the length at most
 // nip98.MaxHeader), whose bytes are read as an event text (snp01.ReadEvent: strict UTF-8, each key once and spelled
 // exactly, the value budget) — never by a lenient decoder that folds key case, keeps the last of two keys or reads an
-// invalid byte as U+FFFD. Anything else is ErrAuthHeader: the call is auth-invalid (why bad-sig).
+// invalid byte as U+FFFD. Anything else is ErrAuthHeader: the call is auth-invalid with why header (P3F5-8), never
+// bad-sig — the client's fault is the encoding, not its key or signature.
 func ReadAuthHeader(v string) (*nip01.Event, error) {
 	enc, ok := strings.CutPrefix(v, nip98.AuthScheme)
 	if !ok || enc == "" || len(v) > nip98.MaxHeader {
@@ -76,6 +77,7 @@ const (
 	WhyClockSkew       = "clock-skew"
 	WhyPayloadMismatch = "payload-mismatch"
 	WhyBadSig          = "bad-sig"
+	WhyHeader          = "header" // the authorization value missing, or not "Nostr " + canonical padded base64 of an event text SNP-01 reads
 	WhyURL             = "url"
 	WhyMethod          = "method"
 )
@@ -104,15 +106,15 @@ func (a *AuthCheck) refusal(code, why string, now time.Time) *Refusal {
 }
 
 // Verify checks one call's auth event over the exact request bytes received (SNP-07 §Auth) and returns the client
-// key, or auth-invalid (why: clock-skew, payload-mismatch, bad-sig, url, method) or auth-replayed — each with
-// server_time in unix ms.
+// key, or auth-invalid (why: header for a nil event — no value, or one ReadAuthHeader does not read — clock-skew,
+// payload-mismatch, bad-sig, url, method) or auth-replayed — each with server_time in unix ms.
 func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) (string, *Refusal) {
 	now := a.now()
 	if received == nil {
 		received = []byte{}
 	}
-	if ev == nil {
-		return "", a.refusal(CodeAuthInvalid, WhyBadSig, now)
+	if ev == nil { // no authorization value, or one ReadAuthHeader does not read
+		return "", a.refusal(CodeAuthInvalid, WhyHeader, now)
 	}
 	if !a.Started.IsZero() && int64(ev.CreatedAt) < a.Started.Unix() && ev.CreatedAt <= uint64(1)<<62 {
 		return "", a.refusal(CodeAuthReplayed, "", now)
@@ -314,14 +316,15 @@ func (serverCodec) Marshal(v any) ([]byte, error) {
 	return proto.Marshal(v.(proto.Message))
 }
 func (s serverCodec) Unmarshal(data []byte, v any) error {
-	if err := proto.Unmarshal(data, v.(proto.Message)); err != nil {
-		sub, ok := v.(*snp07v1.BlockSubmission)
-		if !ok {
-			return err
+	if sub, ok := v.(*snp07v1.BlockSubmission); ok {
+		// Step 1 on the wire, before any message is built (P3F5-6): bytes that are not a canonical submission within
+		// its list bounds — bytes no parser reads included — are left an empty message, refused block-malformed by the
+		// interceptor, never a transport error (P3F4-1, P3F4S7-2).
+		if !CanonicalSubmissionWire(data) || proto.Unmarshal(data, sub) != nil {
+			proto.Reset(sub)
 		}
-		// Bytes no protobuf parser reads are no canonical submission: left empty, they are refused block-malformed
-		// at step 1 by the interceptor, as every other non-canonical spelling is (P3F4-1) — never a transport error.
-		proto.Reset(sub)
+	} else if err := proto.Unmarshal(data, v.(proto.Message)); err != nil {
+		return err
 	}
 	s.v.digests.Store(v, append([]byte{}, data...))
 	return nil
@@ -398,7 +401,7 @@ func (v *Verifier) ServerOptions() []grpc.ServerOption {
 				// Step 1: a server run with a larger limit still refuses the submission by its size, and bytes that
 				// are not the canonical BlockSubmission are refused unsigned, before the proof of work (P3F4-1).
 				r := CheckSubmissionSize(a.size)
-				if m, ok := req.(*snp07v1.BlockSubmission); r == nil && (!ok || !IsCanonicalSubmission(m, a.received)) {
+				if _, ok := req.(*snp07v1.BlockSubmission); r == nil && (!ok || !CanonicalSubmissionWire(a.received)) {
 					r = errNotCanonical()
 				}
 				if r != nil {

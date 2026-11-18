@@ -304,9 +304,13 @@ var (
 // Credit applies the crediting rule of SNP-07 §Crediting to one payment for (key, group) at the time of crediting
 // now, under the cap capSeconds. It is a pure function of its inputs; acc is not modified.
 //
-// A cap outside MinCapSeconds…MaxCapSeconds is ErrCapRange. A payment is taken once, by payment hash (P3F2-5): a hash
-// the account holds is ErrDuplicate, whatever its age (P3F4-4), then a payment settled a cap or more before now is
-// ErrPaymentHorizon, each with the account unchanged. The account keeps each hash until MaxCapSeconds (400 d) after
+// The refusals come in one order, SNP-07 §Crediting's (P3F5-7): cap-range (a cap outside MinCapSeconds…MaxCapSeconds),
+// overflow (an input outside 0…2^64−1, which a Go caller cannot pass), duplicate, payment-horizon, unmappable, then
+// received. A payment is taken once, by payment hash (P3F2-5): a hash the account holds is ErrDuplicate, whatever its
+// age (P3F4-4), then a payment settled a cap or more before now is ErrPaymentHorizon, each with the account
+// unchanged. A payment naming no hourly version is ErrUnmappable before the received amount is weighed: it is held
+// whole at what the wallet received, at most the request's amount; a mappable one received short is ErrReceived. An
+// overflow of a result comes only from the arithmetic of the steps below, after every refusal. The account keeps each hash until MaxCapSeconds (400 d) after
 // its settled_at — a fixed horizon, so a cap raised later
 // never reopens a replay (P3F3-6). Received msat above the zap request's amount is the Excess, held for refund
 // (overpaid) whatever the payment's fate — unmappable and whole holds included; below it, ErrReceived. On
@@ -338,9 +342,6 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 	if capSeconds < MinCapSeconds || capSeconds > MaxCapSeconds {
 		return refuse(ErrCapRange)
 	}
-	if p.ReceivedMsat < p.Msat {
-		return refuse(ErrReceived)
-	}
 	// A hash the account holds first, whatever its age (P3F4-4): a re-delivery past the horizon is a duplicate, never
 	// a payment left for a manual credit, which would pay it twice.
 	for _, r := range acc.Payments {
@@ -351,6 +352,11 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 	if horizon, ok := add64(p.SettledAt, capSeconds); ok && horizon <= now {
 		return refuse(ErrPaymentHorizon)
 	}
+	e, mappable := book.find(p.Version)
+	mappable = mappable && e.Hourly && e.PriceMsat != 0
+	if mappable && p.ReceivedMsat < p.Msat {
+		return refuse(ErrReceived)
+	}
 	acc = acc.clone()
 	keep := uint64(MaxCapSeconds) // capSeconds ≤ MaxCapSeconds
 	acc.Payments = slices.DeleteFunc(acc.Payments, func(r PaymentRecord) bool {
@@ -360,12 +366,12 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 	acc.Payments = append(acc.Payments, PaymentRecord{Hash: p.Hash, SettledAt: p.SettledAt})
 	acc.Ent.Fold(now)
 	out := CreditOutcome{Account: acc}
-	if x := p.ReceivedMsat - p.Msat; x > 0 {
-		out.Excess = &Held{Reason: snp07v1.HeldReason_HELD_REASON_OVERPAID, Msat: x}
+	if p.ReceivedMsat > p.Msat { // an unmappable payment may arrive short: never a wrapped excess
+		out.Excess = &Held{Reason: snp07v1.HeldReason_HELD_REASON_OVERPAID, Msat: p.ReceivedMsat - p.Msat}
 	}
-	e, ok := book.find(p.Version)
-	if !ok || !e.Hourly || e.PriceMsat == 0 {
-		out.Held = &Held{Reason: snp07v1.HeldReason_HELD_REASON_UNMAPPABLE, Msat: p.Msat, WholePayment: true}
+	if !mappable {
+		// Held whole at what the wallet received, at most the request's amount: never more than arrived (P3F5-7).
+		out.Held = &Held{Reason: snp07v1.HeldReason_HELD_REASON_UNMAPPABLE, Msat: min(p.Msat, p.ReceivedMsat), WholePayment: true}
 		return out, ErrUnmappable // the excess, if any, is not listed: there is no price to weigh it by
 	}
 	if out.Excess != nil {

@@ -26,7 +26,7 @@ const TemplateTag = "snp07-template-v1"
 
 // Receipt errors.
 var (
-	ErrReceiptShape = errors.New("snp07: receipt body has no canonical encoding (a field of the wrong size, a chain twice, or an unknown field)")
+	ErrReceiptShape = errors.New("snp07: receipt body has no canonical encoding (a field of the wrong size, a chain twice, an unknown field, a state or reason not of v1)")
 	ErrReceiptSig   = errors.New("snp07: receipt signature does not verify under receipt_pubkey")
 	ErrReceiptKey   = errors.New("snp07: no newest version at received_at of an announcer's service holding the receipt's group lists receipt_pubkey")
 	ErrReceiptOther = errors.New("snp07: the receipt names another submission")
@@ -48,13 +48,15 @@ const ReceiptSlack = 2000
 // without one (a field of the wrong size or too long, a chain twice) gives ErrReceiptShape.
 //
 // The body never gains a field under ReceiptTag: one carrying an unknown field, at any depth, has no v1 encoding and
-// is refused (SNP-07 §Receipts). A chain's state is its enum number as an int32 sign-extended to 64 bits.
+// is refused (SNP-07 §Receipts), and so is a chain whose state is not a v1 State (0–6) or whose reason is neither
+// empty nor a v1 reason code (P3F5-9): a value a feature adds comes under a new tag, never inside a v1 receipt. A
+// chain's state is its enum number as an int32 sign-extended to 64 bits.
 func ReceiptBytes(b *snp07v1.ReceiptBody) ([]byte, error) {
 	if b == nil || len(b.ProtoReflect().GetUnknown()) > 0 {
 		return nil, ErrReceiptShape
 	}
 	for _, c := range b.GetChains() {
-		if c == nil || len(c.ProtoReflect().GetUnknown()) > 0 {
+		if c == nil || len(c.ProtoReflect().GetUnknown()) > 0 || !v1State(c.GetState()) || !ReasonKnown(c.GetReason()) {
 			return nil, ErrReceiptShape
 		}
 	}
@@ -319,4 +321,9 @@ func AnswerCounts(r *snp07v1.SubmitReceipt, versions []AnnouncedVersion, s *Subm
 		return err
 	}
 	return ReceiptNames(r, s)
+}
+
+// v1State reports whether st is a State value of snp07-receipt-v1: STATE_UNSPECIFIED … STATE_ORPHANED (0–6).
+func v1State(st snp07v1.State) bool {
+	return st >= snp07v1.State_STATE_UNSPECIFIED && st <= snp07v1.State_STATE_ORPHANED
 }
