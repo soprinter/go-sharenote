@@ -344,7 +344,9 @@ func TestReportCheck(t *testing.T) {
 		"two balances of one tag":  func(rp *Report) { rp.Balances = append(rp.Balances, rp.Balances[0]) },
 		"unknown flag":             func(rp *Report) { rp.Balances[0].Flags = []Flag{"frozen"} },
 		"unknown block state":      func(rp *Report) { rp.Found = []FoundBlock{{Chain: types.Dogecoin, Hash: dA, State: "confirmed"}} },
-		"a reason that is no code": func(rp *Report) { rp.Found = []FoundBlock{{Chain: types.Dogecoin, Hash: dA, State: BlockStale, Reason: "Not Sent"}} },
+		"a reason that is no code": func(rp *Report) {
+			rp.Found = []FoundBlock{{Chain: types.Dogecoin, Hash: dA, State: BlockStale, Reason: "Not Sent"}}
+		},
 		"bad reject reason": func(rp *Report) {
 			rp.Workers = []Worker{{Name: "x", Algorithm: "scrypt", Rate: big.NewInt(1), Rejects: []Reject{{"A B", 1}}}}
 		},

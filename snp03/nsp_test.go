@@ -716,7 +716,7 @@ func FuzzIsEndpointURL(f *testing.F) {
 		}
 		for i := 0; i < len(s); i++ {
 			c := s[i]
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte(".-:/[]", c) >= 0) {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && strings.IndexByte(".-:/[]", c) < 0 {
 				t.Fatalf("%q accepted with %q", s, c)
 			}
 		}
