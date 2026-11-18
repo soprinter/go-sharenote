@@ -75,10 +75,10 @@ func NewJobFromHash(t *Template, rec snp01.Record, zchainHash [32]byte) (*Job, e
 }
 
 func newJob(t *Template, rec snp01.Record, id snp01.ValidatedIdentity, zh [32]byte) (*Job, error) {
-	root := t.AuxBranch.Root(zh, t.Slot)
+	root := t.Tree.AuxBranch.Root(zh, t.Tree.Slot)
 	j := &Job{
 		Template: t, Record: rec, ZChainHash: zh, AuxRoot: root,
-		Commitment: snp02.Commitment{Root: root, TreeSize: t.TreeSize, MerkleNonce: t.MerkleNonce}.Bytes(),
+		Commitment: snp02.Commitment{Root: root, TreeSize: t.Tree.TreeSize, MerkleNonce: t.Tree.MerkleNonce}.Bytes(),
 		id:         id,
 	}
 	// The root (32 bytes after the commitment's marker) with the bytes around it must not form a marker: one that
@@ -138,7 +138,7 @@ func (j *Job) HeaderAt(merkleRoot [32]byte, version int32, time, nonce uint32) (
 func (j *Job) Note(coinbase []byte, header snp02.Header) ([]byte, error) {
 	p := snp02.Proof{
 		Header: header, Coinbase: coinbase, CoinbaseBranch: j.Template.CoinbaseBranch,
-		AuxBranch: j.Template.AuxBranch, AuxMask: j.Template.Slot,
+		AuxBranch: j.Template.Tree.AuxBranch, AuxMask: j.Template.Tree.Slot,
 	}
 	nonce, err := p.MarshalBinary()
 	if err != nil {

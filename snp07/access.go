@@ -1,0 +1,512 @@
+package snp07
+
+import (
+	"cmp"
+	"errors"
+	"math/big"
+	"math/bits"
+	"slices"
+	"strconv"
+
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+)
+
+// Access constants (SNP-07 §Access).
+const (
+	// ClockMargin is the margin an order keeps below the cap, and the skew allowed for a fold (seconds).
+	ClockMargin = 60
+	// OldPriceGrace is how long after a newer version's effective time a payment at the older one is still credited
+	// at its price (seconds; U-4).
+	OldPriceGrace = 20 * 60
+	// AdjustmentHeadroom is what an adjustment adds to the held credit_seq: room for the credits that arrive while it
+	// is signed.
+	AdjustmentHeadroom = 1 << 16
+	// MinCapSeconds and MaxCapSeconds bound credit_cap_seconds when it is known (31 to 400 days).
+	MinCapSeconds = 31 * 86400
+	MaxCapSeconds = 400 * 86400
+)
+
+// ---------------------------------------------------------------------------------------------------- order fit
+
+// Order is a purchase a client considers (SNP-07 §Paying): times in unix seconds on the NSP's clock.
+type Order struct {
+	Now        uint64
+	CapSeconds uint64 // ChainInfo.credit_cap_seconds; 0 = unknown
+	PaidUntil  uint64 // the entitlement's paid_until (0 = none)
+	Expected   uint64 // the paid_until the client expects from payments not yet credited (0 = none)
+	PriceMsat  uint64 // the version's price per hour
+	MinHours   uint32
+	Msat       uint64 // what the client would pay
+}
+
+// FitKind is the verdict of OrderFit.
+type FitKind string
+
+// The order-fit verdicts.
+const (
+	FitPay            FitKind = "pay"              // the order fits: pay it
+	FitOffer          FitKind = "offer"            // it does not; Hours whole hours (≥ min_hours) do
+	FitRenewFrom      FitKind = "renew-from"       // less than min_hours fits now; from RenewFrom on it does
+	FitCannotBeBought FitKind = "cannot-be-bought" // not even min_hours fits an empty entitlement: never
+	FitCapUnknown     FitKind = "cap-unknown"      // credit_cap_seconds is 0 or outside 31…400 days: do not pay
+)
+
+// Fit is OrderFit's answer.
+type Fit struct {
+	Kind      FitKind
+	Paid      uint64 // time already paid, seconds
+	Hours     uint64 // the whole hours that fit now (FitOffer: at least min_hours; FitRenewFrom: fewer)
+	RenewFrom uint64 // FitRenewFrom: unix seconds
+}
+
+// OrderFit is the order-fit rule (SNP-07 §Paying, U-2): with paid = max(0, max(PaidUntil, Expected) − Now) and
+// asked = Msat × 3600 / PriceMsat, a client pays only when paid + asked ≤ cap − 60 s (compared exactly, on integers);
+// else it offers ⌊(cap − paid − 60 s) / 3600 s⌋ hours when that is at least MinHours, else renewal from
+// max(PaidUntil, Expected) − cap + MinHours × 3600 s + 60 s. When ⌊(cap − 60 s) / 3600 s⌋ < MinHours nothing ever fits.
+func OrderFit(o Order) Fit {
+	if o.CapSeconds < MinCapSeconds || o.CapSeconds > MaxCapSeconds {
+		return Fit{Kind: FitCapUnknown} // 0, or a cap outside 31…400 days: unknown, do not pay
+	}
+	base := max(o.PaidUntil, o.Expected)
+	paid := uint64(0)
+	if base > o.Now {
+		paid = base - o.Now
+	}
+	f := Fit{Paid: paid}
+	fitsRoom := paid <= o.CapSeconds-ClockMargin // the cap is at least 31 d, so cap − 60 never wraps
+	room := int64(0)                             // cap − 60 − paid, in seconds, below 400 d
+	if fitsRoom {
+		room = int64(o.CapSeconds - ClockMargin - paid)
+	}
+	if o.PriceMsat == 0 || o.MinHours == 0 ||
+		(o.CapSeconds-ClockMargin)/3600 < uint64(o.MinHours) {
+		f.Kind = FitCannotBeBought
+		return f
+	}
+	// paid + msat × 3600 / price ≤ cap − 60  ⇔  msat × 3600 ≤ room × price (room ≥ 0)
+	lhs := new(big.Int).Mul(new(big.Int).SetUint64(o.Msat), big.NewInt(3600))
+	rhs := new(big.Int).Mul(big.NewInt(room), new(big.Int).SetUint64(o.PriceMsat))
+	if fitsRoom && lhs.Cmp(rhs) <= 0 {
+		f.Kind = FitPay
+		return f
+	}
+	if h := uint64(room) / 3600; h >= uint64(o.MinHours) {
+		f.Kind, f.Hours = FitOffer, h
+		return f
+	}
+	f.Kind, f.Hours = FitRenewFrom, uint64(room)/3600
+	// base − cap + min_hours × 3600 + 60 = base − d, d = cap − 60 − min_hours × 3600 ≥ 0 when buyable (checked
+	// above): never past 2^64 − 1.
+	if d := o.CapSeconds - ClockMargin - uint64(o.MinHours)*3600; base > d {
+		f.RenewFrom = base - d
+	}
+	return f
+}
+
+// ---------------------------------------------------------------------------------------------------- crediting
+
+// Version is one version of a group's terms as the crediting rule needs it: its order (created_at, then the lower
+// event id), the time the NSP published it (its effective time) and its hourly price.
+type Version struct {
+	ID          string
+	CreatedAt   uint64
+	EffectiveAt uint64
+	Hourly      bool
+	PriceMsat   uint64
+	MinHours    uint32
+	Event       string // the signed kind:31725 event, as JSON, for HeldPayment.superseded_by
+}
+
+// Before reports whether a is older than b in the version order of SNP-03 §Versions.
+func (a *Version) Before(b *Version) bool {
+	return a.CreatedAt < b.CreatedAt || (a.CreatedAt == b.CreatedAt && a.ID < b.ID)
+}
+
+// Book is a group's versions, as the NSP's billing holds them, and the auto-accept relation between them for the
+// group (snp03.AutoAcceptable).
+type Book struct {
+	Versions []Version
+	// AutoAcceptable reports whether newer is auto-acceptable from old for the group. Nil: never.
+	AutoAcceptable func(old, newer string) bool
+}
+
+func (b *Book) find(id string) (*Version, bool) {
+	for i := range b.Versions {
+		if b.Versions[i].ID == id {
+			return &b.Versions[i], true
+		}
+	}
+	return nil, false
+}
+
+// Order compares two version ids by the version order; an unknown id sorts first.
+func (b *Book) Order(x, y string) int {
+	vx, okx := b.find(x)
+	vy, oky := b.find(y)
+	switch {
+	case x == y:
+		return 0
+	case !okx || !oky:
+		return cmp.Compare(boolInt(okx), boolInt(oky))
+	case vx.Before(vy):
+		return -1
+	}
+	return 1
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// Next is a newer version bought while paid time ran, in force from From.
+type Next struct {
+	Announcement string
+	From         uint64
+}
+
+// Entitlement is a key's paid time in a group: the version it runs under, its end, and a newer version in force from
+// Next.From.
+type Entitlement struct {
+	Announcement string
+	PaidUntil    uint64
+	Next         *Next
+}
+
+// Last is the version a renewal extends: Next's when set, else Announcement.
+func (e *Entitlement) Last() string {
+	if e.Next != nil {
+		return e.Next.Announcement
+	}
+	return e.Announcement
+}
+
+// ZapRecord is one zap credit of a key in a group: when it settled and the seconds it credited.
+type ZapRecord struct {
+	SettledAt uint64 `json:"settled_at"`
+	Seconds   uint64 `json:"seconds"`
+}
+
+// Account is the crediting state of one (key, group).
+type Account struct {
+	Ent       *Entitlement // nil: no entitlement yet
+	CreditSeq uint64
+	Carry     uint64 // units of 1/3600 msat, applied at the next credit whatever its price
+	Zaps      []ZapRecord
+	GraceUsed map[string]uint64 // seconds credited in the grace of each superseding version
+}
+
+func (a Account) clone() Account {
+	if a.Ent != nil {
+		e := *a.Ent
+		if e.Next != nil {
+			n := *e.Next
+			e.Next = &n
+		}
+		a.Ent = &e
+	}
+	a.Zaps = slices.Clone(a.Zaps)
+	g := make(map[string]uint64, len(a.GraceUsed))
+	for k, v := range a.GraceUsed {
+		g[k] = v
+	}
+	a.GraceUsed = g
+	return a
+}
+
+// Fold folds a passed next into the entitlement: from Next.From ≤ now on, Next.Announcement is the version in force.
+// It reports whether it changed anything; paid_until and credit_seq never change.
+func (e *Entitlement) Fold(now uint64) bool {
+	if e == nil || e.Next == nil || e.Next.From > now {
+		return false
+	}
+	e.Announcement, e.Next = e.Next.Announcement, nil
+	return true
+}
+
+// Payment is a settled zap for access: its hash, amount, the payee wallet's settlement time and the version its
+// zap request's e names.
+type Payment struct {
+	Hash      [32]byte
+	Msat      uint64
+	SettledAt uint64
+	Version   string
+}
+
+// Held is the part of a payment not credited.
+type Held struct {
+	Reason       snp07v1.HeldReason
+	Msat         uint64
+	SupersededBy *Version // version-superseded: the superseding version
+	CapSeconds   uint64   // over-cap: the cap applied
+	Listed       bool     // worth at least one hour at the price of the payment's version: listed in held[]
+	WholePayment bool     // no credit for this hash
+}
+
+// CreditOutcome is what crediting one payment does.
+type CreditOutcome struct {
+	Credited       bool   // a CreditEntry is added (credit_seq + 1)
+	Seconds        uint64 // the seconds credited
+	UncreditedMsat uint64 // the held part of a credited payment
+	Held           *Held  // nil when all of it is credited
+	Account        Account
+}
+
+// ErrOverflow refuses a credit whose times or amounts would pass 2^64 − 1 (B-12: money math never wraps); the
+// account is returned unchanged and the payment is left for the operator.
+var ErrOverflow = errors.New("snp07: a time or amount of the credit passes 2^64 - 1")
+
+// ErrUnmappable marks a payment that names no hourly version of the group (HELD_REASON_UNMAPPABLE, never sent).
+var ErrUnmappable = errors.New("snp07: the payment names no hourly version of the group")
+
+// Credit applies the crediting rule of SNP-07 §Crediting to one payment for (key, group) at the time of crediting
+// now, under the cap capSeconds. It is a pure function of its inputs; acc is not modified.
+//
+//  0. A passed next is folded first.
+//  1. Version: among the group's versions newer than e and not auto-acceptable from it, one effective earlier than
+//     settled_at − 20 min holds the payment version-superseded (superseded_by the earliest-effective such version);
+//     otherwise it is credited at e's price, and when such a version is already effective at settled_at, at most
+//     the grace budget max(seconds of the key's last zap credit settled before that version's effective time,
+//     min_hours × 3600), shared by every payment in that grace.
+//  2. Seconds: s = ⌊(msat × 3600 + carry) / price⌋, carry ← the remainder.
+//  3. Cap: paid_until never passes now + cap. A limit that binds credits the smaller limit: rest = msat × 3600 +
+//     carry − s × price, ⌊rest / 3600⌋ msat held (over-cap, or version-superseded when the grace budget is the smaller),
+//     carry ← rest mod 3600. A payment left 0 s is held whole.
+//  4. Entitlement: e = last ⇒ paid_until grows from max(paid_until, now); e older ⇒ held version-superseded; e newer
+//     and paid_until passed ⇒ announcement = e; e newer, running, no next ⇒ next = {e, paid_until}; e newer than a
+//     pending next ⇒ held next-pending.
+//  5. A held part is listed when worth at least one hour at e's price.
+func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOutcome, error) {
+	orig := acc
+	overflow := func() (CreditOutcome, error) { return CreditOutcome{Account: orig.clone()}, ErrOverflow }
+	acc = acc.clone()
+	acc.Ent.Fold(now)
+	out := CreditOutcome{Account: acc}
+	e, ok := book.find(p.Version)
+	if !ok || !e.Hourly || e.PriceMsat == 0 {
+		out.Held = &Held{Reason: snp07v1.HeldReason_HELD_REASON_UNMAPPABLE, Msat: p.Msat, WholePayment: true}
+		return out, ErrUnmappable
+	}
+	whole := func(reason snp07v1.HeldReason, by *Version) (CreditOutcome, error) {
+		out.Held = &Held{Reason: reason, Msat: p.Msat, SupersededBy: by, WholePayment: true, Listed: p.Msat >= e.PriceMsat}
+		return out, nil
+	}
+
+	// 1. Version.
+	var superseding, grace *Version
+	for i := range book.Versions {
+		v := &book.Versions[i]
+		if !e.Before(v) || (book.AutoAcceptable != nil && book.AutoAcceptable(e.ID, v.ID)) {
+			continue
+		}
+		if superseding == nil || v.EffectiveAt < superseding.EffectiveAt ||
+			(v.EffectiveAt == superseding.EffectiveAt && v.Before(superseding)) {
+			superseding = v
+		}
+	}
+	if superseding != nil {
+		if p.SettledAt > superseding.EffectiveAt && p.SettledAt-superseding.EffectiveAt > OldPriceGrace {
+			return whole(snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED, superseding)
+		}
+		if superseding.EffectiveAt <= p.SettledAt {
+			grace = superseding
+		}
+	}
+
+	// 4, the holds: decided before any seconds are counted.
+	type move int
+	const (
+		create move = iota
+		extend
+		replace
+		setNext
+	)
+	m := create
+	if ent := acc.Ent; ent != nil {
+		last, _ := book.find(ent.Last())
+		switch {
+		case ent.Last() == e.ID:
+			m = extend
+		case last != nil && e.Before(last):
+			return whole(snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED, last)
+		case ent.PaidUntil <= now:
+			m = replace
+		case ent.Next == nil:
+			m = setNext
+		default:
+			return whole(snp07v1.HeldReason_HELD_REASON_NEXT_PENDING, nil)
+		}
+	}
+
+	// 2. Seconds.
+	price := new(big.Int).SetUint64(e.PriceMsat)
+	total := new(big.Int).Mul(new(big.Int).SetUint64(p.Msat), big.NewInt(3600))
+	total.Add(total, new(big.Int).SetUint64(acc.Carry))
+	s, rem := new(big.Int).QuoRem(total, price, new(big.Int))
+
+	// 3. Cap and grace budget.
+	start := now
+	if acc.Ent != nil && acc.Ent.PaidUntil > now {
+		start = acc.Ent.PaidUntil
+	}
+	if m == replace {
+		start = now
+	}
+	horizon, ok := add64(now, capSeconds)
+	if !ok {
+		return overflow()
+	}
+	capLimit := uint64(0)
+	if horizon > start {
+		capLimit = horizon - start
+	}
+	limit, reason := capLimit, snp07v1.HeldReason_HELD_REASON_OVER_CAP
+	if grace != nil {
+		budget := uint64(e.MinHours) * 3600
+		var last *ZapRecord
+		for i := range acc.Zaps {
+			z := &acc.Zaps[i]
+			if z.SettledAt < grace.EffectiveAt && (last == nil || z.SettledAt >= last.SettledAt) {
+				last = z
+			}
+		}
+		if last != nil {
+			budget = max(budget, last.Seconds)
+		}
+		left := uint64(0)
+		if used := acc.GraceUsed[grace.ID]; used < budget {
+			left = budget - used
+		}
+		if left < limit {
+			limit, reason = left, snp07v1.HeldReason_HELD_REASON_VERSION_SUPERSEDED
+		}
+	}
+	seconds := uint64(0)
+	if s.IsUint64() && s.Uint64() <= limit {
+		seconds = s.Uint64()
+		acc.Carry = rem.Uint64()
+	} else {
+		seconds = limit
+		rest := new(big.Int).Sub(total, new(big.Int).Mul(new(big.Int).SetUint64(limit), price))
+		heldMsat, carry := new(big.Int).QuoRem(rest, big.NewInt(3600), new(big.Int))
+		if !heldMsat.IsUint64() {
+			return overflow()
+		}
+		acc.Carry = carry.Uint64()
+		h := &Held{Reason: reason, Msat: heldMsat.Uint64(), Listed: heldMsat.Cmp(price) >= 0, WholePayment: limit == 0}
+		if reason == snp07v1.HeldReason_HELD_REASON_OVER_CAP {
+			h.CapSeconds = capSeconds
+		} else {
+			h.SupersededBy = grace
+		}
+		out.Held = h
+		if limit == 0 {
+			out.Account = acc
+			return out, nil
+		}
+		out.UncreditedMsat = h.Msat
+	}
+	if grace != nil {
+		used, ok := add64(acc.GraceUsed[grace.ID], seconds)
+		if !ok {
+			return overflow()
+		}
+		acc.GraceUsed[grace.ID] = used
+	}
+
+	// 4. Entitlement: every new paid_until is at most now + cap (the cap limit), checked anyway.
+	until, ok := add64(start, seconds)
+	seq, ok2 := add64(acc.CreditSeq, 1)
+	if !ok || !ok2 {
+		return overflow()
+	}
+	switch m {
+	case create:
+		acc.Ent = &Entitlement{Announcement: e.ID, PaidUntil: until}
+	case extend:
+		acc.Ent.PaidUntil = until
+	case replace:
+		acc.Ent.Announcement, acc.Ent.Next, acc.Ent.PaidUntil = e.ID, nil, until
+	case setNext:
+		acc.Ent.Next = &Next{Announcement: e.ID, From: acc.Ent.PaidUntil}
+		acc.Ent.PaidUntil = until
+	}
+	acc.CreditSeq = seq
+	acc.Zaps = append(acc.Zaps, ZapRecord{SettledAt: p.SettledAt, Seconds: seconds})
+	out.Credited, out.Seconds, out.Account = true, seconds, acc
+	return out, nil
+}
+
+// HeldListed reports whether a held payment of msat is listed in Prepaid.held[]: worth at least one hour at the
+// price of the version it names (decided once).
+func HeldListed(msat, priceMsat uint64) bool { return priceMsat > 0 && msat >= priceMsat }
+
+// CreditPlausible is a payer's check of a ZapCredit (plan §6.10 step 1): |seconds × price − (msat − uncredited) ×
+// 3600| < max(price, prevPrice), price that of the version the payment names.
+func CreditPlausible(seconds int64, priceMsat, msat, uncredited, prevPriceMsat uint64) bool {
+	if uncredited > msat || priceMsat == 0 {
+		return false
+	}
+	a := new(big.Int).Mul(big.NewInt(seconds), new(big.Int).SetUint64(priceMsat))
+	b := new(big.Int).Mul(new(big.Int).SetUint64(msat-uncredited), big.NewInt(3600))
+	d := a.Sub(a, b)
+	return d.Abs(d).Cmp(new(big.Int).SetUint64(max(priceMsat, prevPriceMsat))) < 0
+}
+
+// ---------------------------------------------------------------------------------------------------- access zaps
+
+// AccessZapTags returns the tags of an access zap request (SNP-07 §Paying, SNP-05 §Zaps): p = the announcer, amount,
+// relays (the Zap's relays first, then the payer's, at most 8 of those), e = the accepted version, group.
+func AccessZapTags(announcer, version, group string, msat uint64, zapRelays, own []string) [][]string {
+	relays := append([]string{"relays"}, zapRelays...)
+	n := 0
+	for _, r := range own {
+		if n == 8 || slices.Contains(relays[1:], r) {
+			continue
+		}
+		relays = append(relays, r)
+		n++
+	}
+	return [][]string{
+		{"p", announcer},
+		{"amount", strconv.FormatUint(msat, 10)},
+		relays,
+		{"e", version},
+		{"group", group},
+	}
+}
+
+// ErrAccessZap is returned for a zap request that does not pay for access: not exactly one p (the announcer), one e
+// and one group.
+var ErrAccessZap = errors.New("snp07: an access zap request has exactly one p (the announcer), e and group")
+
+// AccessZapTarget reads what an access zap request pays for: its e and group, when it has exactly one p equal to
+// announcer and exactly one e and one group.
+func AccessZapTarget(tags [][]string, announcer string) (version, group string, err error) {
+	var p, e, g []string
+	for _, t := range tags {
+		if len(t) < 2 {
+			continue
+		}
+		switch t[0] {
+		case "p":
+			p = append(p, t[1])
+		case "e":
+			e = append(e, t[1])
+		case "group":
+			g = append(g, t[1])
+		}
+	}
+	if len(p) != 1 || p[0] != announcer || len(e) != 1 || len(g) != 1 {
+		return "", "", ErrAccessZap
+	}
+	return e[0], g[0], nil
+}
+
+// add64 is a + b, and false when it would pass 2^64 − 1.
+func add64(a, b uint64) (uint64, bool) {
+	s, c := bits.Add64(a, b, 0)
+	return s, c == 0
+}

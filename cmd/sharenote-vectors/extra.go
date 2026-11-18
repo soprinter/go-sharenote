@@ -67,8 +67,6 @@ type extraCase struct {
 	Address      string          `json:"address"`
 	Events       []nip01.Event   `json:"events"`
 	Payment      [2]string       `json:"payment"`
-	Templates    json.RawMessage `json:"templates"`
-	Submissions  json.RawMessage `json:"submissions"`
 }
 
 // callerProofOK reports whether the notes share one identity and auth is a valid Sharenote-Auth for that identity
@@ -307,19 +305,6 @@ func extraCaseOut(c extraCase) (obj, error) {
 			return nil, fmt.Errorf("payment amount %q", c.Payment[0])
 		}
 		return obj{"due": p.Due(amount, c.Payment[1]).String()}, nil
-	case "submissions":
-		var v nspVectors
-		if err := json.Unmarshal(c.Templates, &v.Templates); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(c.Submissions, &v.Submissions); err != nil {
-			return nil, err
-		}
-		out, err := nspOutcomes(v)
-		if err != nil {
-			return nil, err
-		}
-		return obj{"submissions": out}, nil
 	case "time_roll":
 		t := snp07.Template{Time: c.TemplateTime}
 		return obj{"in_range": t.CheckTime(c.Time) == nil}, nil

@@ -165,19 +165,22 @@ func TestVectorOutcomes(t *testing.T) {
 	})
 	t.Run("snp07", func(t *testing.T) {
 		got, want := outcomes(t, filepath.Join(dir, "snp07.json")), expected(t, "snp07.json")
-		for i, r := range list(want, "dropped") {
-			if g := list(got, "dropped")[i].(map[string]any); g["check"] != r.(map[string]any)["check"] {
-				t.Errorf("%v", g)
+		n := 0
+		for sec, cases := range want {
+			l, ok := cases.([]any)
+			if !ok {
+				continue
+			}
+			for i, c := range l {
+				g := list(got, sec)[i].(map[string]any)
+				if w := c.(map[string]any); g["case"] != w["case"] || !reflect.DeepEqual(g["outcome"], w["expect"]) {
+					t.Errorf("%s %v: %v", sec, w["case"], g["outcome"])
+				}
+				n++
 			}
 		}
-		j, wj := got["job"].(map[string]any), want["job"].(map[string]any)
-		for _, k := range []string{"coinbase", "header", "merkle_root", "commitment"} {
-			if j[k] != wj[k] {
-				t.Errorf("job %s", k)
-			}
-		}
-		if j["note"] != want["note"].(map[string]any)["record"] || got["template"].(map[string]any)["check"] != nil {
-			t.Error("note or template")
+		if n < 200 {
+			t.Fatalf("only %d SNP-07 cases", n)
 		}
 	})
 	t.Run("snp08", func(t *testing.T) {

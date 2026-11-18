@@ -1,3 +1,5 @@
 package snp07
 
-//go:generate protoc --proto_path=proto --go_out=snp07v1 --go_opt=paths=source_relative --go_opt=Msnp07.proto=github.com/soprinter/go-sharenote/v3/snp07/snp07v1 --go-grpc_out=snp07v1 --go-grpc_opt=paths=source_relative --go-grpc_opt=Msnp07.proto=github.com/soprinter/go-sharenote/v3/snp07/snp07v1 snp07.proto
+// The proto's import path is sharenote/snp07/v1/snp07.proto (proto_path proto, plus types/proto for
+// sharenote.types.v1); proto/google/rpc/error_details.proto is a compile-only copy of googleapis' ErrorInfo.
+//go:generate protoc --proto_path=proto --proto_path=../types/proto --go_out=. --go_opt=module=github.com/soprinter/go-sharenote/v3/snp07 --go_opt=Msharenote/types/v1/types.proto=github.com/soprinter/go-sharenote/v3/types/typesv1 --go-grpc_out=. --go-grpc_opt=module=github.com/soprinter/go-sharenote/v3/snp07 --go-grpc_opt=Msharenote/types/v1/types.proto=github.com/soprinter/go-sharenote/v3/types/typesv1 sharenote/snp07/v1/snp07.proto

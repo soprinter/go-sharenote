@@ -1,4 +1,4 @@
-package snp07
+package snp07_test
 
 import (
 	"bytes"
@@ -7,21 +7,40 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v3/snp07"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"google.golang.org/protobuf/proto"
 )
 
-// Attack and misuse cases of plan-nspd §17 (ErrMarkerEdge, Proto reuse).
+// Attack and misuse cases of plan-nspd §17 (ErrMarkerEdge, shared templates encoded for many clients).
 
-var edgeRecord = snp01.Record{Algorithm: snp02.AlgSHA256DAux, Identity: [32]byte{0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87, 0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16, 0xf8, 0x17, 0x98}, ZBit: snp01.ZBit{Z: 1}}
+// withEdges returns a copy of f's template with the merkle nonce (the commitment's last 4 bytes), the middle's last
+// byte and the tail's first 3 bytes (the input's sequence) set; the slots follow the nonce and the aux branch is
+// recomputed.
+func withEdges(f *snp07test.Fixture, nonce uint32, midLast byte, tailHead [3]byte) *snp07.Template {
+	t := snp07test.TemplateFromJSON(snp07test.TemplateToJSON(f.Template))
+	h := t.Tree.AuxBranch.Len()
+	t.Tree.MerkleNonce = nonce
+	t.Tree.Slot = snp02.Slot(nonce, h)
+	for i := range t.Aux {
+		c, _ := f.Registry.Lookup(t.Aux[i].Chain)
+		t.Aux[i].Slot = snp02.SlotOf(c.AuxChainID, nonce, h)
+	}
+	snp07test.Rebranch(f.Registry, t)
+	t.CoinbaseMiddle = append([]byte{}, t.CoinbaseMiddle...)
+	t.CoinbaseMiddle[len(t.CoinbaseMiddle)-1] = midLast
+	t.CoinbaseTail = append([]byte{}, t.CoinbaseTail...)
+	copy(t.CoinbaseTail, tailHead[:])
+	return t
+}
 
 // TestMarkerEdgeBothSidesAndAcross: a template with a partial marker on both sides of the extra-nonce is refused
 // (one side is enough); every way an extra-nonce of the template's size could complete a marker across its left edge,
 // its right edge, or inside it is either refused by Check (edges) or by Coinbase (inside) — never mined.
 func TestMarkerEdgeBothSidesAndAcross(t *testing.T) {
-	base, terms := good(t)
+	f := honest(t)
 	nonce := func(b2, b3 byte) uint32 { return binary.LittleEndian.Uint32([]byte{3, 0, b2, b3}) }
 	for k := 1; k < 4; k++ {
 		for j := 1; j < 4; j++ {
@@ -37,24 +56,21 @@ func TestMarkerEdgeBothSidesAndAcross(t *testing.T) {
 			case 3:
 				n, mid = nonce(left[0], left[1]), left[2]
 			}
-			var tailHead [3]byte = [3]byte{0xff, 0xff, 0xff}
+			tailHead := [3]byte{0xff, 0xff, 0xff}
 			copy(tailHead[:], snp02.Marker[4-j:])
-			m := withEdges(base, n, mid, tailHead)
-			if err := Check(m, terms); !errors.Is(err, ErrMarkerEdge) || CheckOf(err) != 2 {
+			m := withEdges(f, n, mid, tailHead)
+			if _, err := snp07.Check(m, f.Terms); !errors.Is(err, snp07.ErrMarkerEdge) || snp07.CheckOf(err) != 2 {
 				t.Errorf("left %d right %d: %v", k, j, err)
 			}
 		}
 	}
 	// A clean template: every placement of the whole marker inside the extra-nonce is refused by Coinbase, and every
 	// partial marker at either end of it leaves exactly one marker.
-	tpl, err := FromProto(base)
-	if err != nil {
+	tpl := f.Template
+	if _, err := snp07.Check(tpl, f.Terms); err != nil {
 		t.Fatal(err)
 	}
-	if err := tpl.Check(terms); err != nil {
-		t.Fatal(err)
-	}
-	job, err := NewJob(&tpl, edgeRecord)
+	job, err := snp07.NewJob(tpl, snp07test.Record())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +78,7 @@ func TestMarkerEdgeBothSidesAndAcross(t *testing.T) {
 	for at := 0; at+4 <= size; at++ {
 		en := make([]byte, size)
 		copy(en[at:], snp02.Marker[:])
-		if _, err := job.Coinbase(en); !errors.Is(err, ErrExtranonceMarker) {
+		if _, err := job.Coinbase(en); !errors.Is(err, snp07.ErrExtranonceMarker) {
 			t.Errorf("marker at %d: %v", at, err)
 		}
 	}
@@ -82,29 +98,26 @@ func TestMarkerEdgeBothSidesAndAcross(t *testing.T) {
 // FuzzMarkerEdge: whatever the bytes beside the extra-nonce and the extra-nonce itself, a template passing Check gives
 // a coinbase with exactly one marker, or Coinbase refuses an extra-nonce holding the whole marker.
 func FuzzMarkerEdge(f *testing.F) {
-	base, terms := good(f)
+	fx := honest(f)
 	f.Add(uint32(3), byte(0xFA), []byte{0xBE, 0x6D, 0x6D}, []byte{0, 0, 0, 0, 0, 0, 0, 0})
 	f.Add(uint32(3), byte(0x08), []byte{0x6D, 0xff, 0xff}, []byte{0, 0, 0, 0, 0xFA, 0xBE, 0x6D, 0x6D})
+	f.Add(uint32(7), byte(0x08), []byte{0xff, 0xff, 0xff}, []byte{0xBE, 0x6D, 0x6D, 0, 0, 0, 0xFA, 0xBE})
 	f.Fuzz(func(t *testing.T, nonce uint32, midLast byte, tailHead, en []byte) {
 		var th [3]byte
 		copy(th[:], tailHead)
-		m := withEdges(base, nonce, midLast, th)
-		if Check(m, terms) != nil {
+		m := withEdges(fx, nonce, midLast, th)
+		if _, err := snp07.Check(m, fx.Terms); err != nil {
 			return
 		}
-		tpl, err := FromProto(m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		job, err := NewJob(&tpl, edgeRecord)
+		job, err := snp07.NewJob(m, snp07test.Record())
 		if err != nil {
 			return // the aux root met the edges: the client's to skip (ErrAuxRootMarker)
 		}
-		ext := make([]byte, tpl.ExtranonceSize)
+		ext := make([]byte, m.ExtranonceSize)
 		copy(ext, en)
 		cb, err := job.Coinbase(ext)
 		if bytes.Contains(ext, snp02.Marker[:]) {
-			if !errors.Is(err, ErrExtranonceMarker) {
+			if !errors.Is(err, snp07.ErrExtranonceMarker) {
 				t.Fatalf("extra-nonce %x holds the marker: %v", ext, err)
 			}
 			return
@@ -115,42 +128,43 @@ func FuzzMarkerEdge(f *testing.F) {
 	})
 }
 
-// TestProtoConcurrent: a prepared template shared by many goroutines encodes the same bytes from each (run with
-// -race), and a caller appending to a message's branch slices does not reach the template or other messages.
-func TestProtoConcurrent(t *testing.T) {
-	m, _ := good(t)
-	tpl, err := FromProto(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, _ := proto.Marshal(m)
+// TestEncoderSharedTemplate: one template shared by many goroutines, each encoding it on its own stream (an NSP
+// serving one template to many clients), encodes the same bytes from each (run with -race), and a caller appending to
+// a message's branch slices does not reach the template or other messages.
+func TestEncoderSharedTemplate(t *testing.T) {
+	tpl := honest(t).Template
+	want, _ := proto.Marshal((&snp07.Encoder{}).Full(tpl))
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
 			for range 200 {
-				p := tpl.Proto()
+				p := (&snp07.Encoder{}).Full(tpl)
 				if b, err := proto.Marshal(p); err != nil || !bytes.Equal(b, want) {
-					t.Error("concurrent Proto differs")
+					t.Error("concurrent Full differs")
 					return
 				}
-				// Appends reallocate: the prepared slices are full (len = cap), so a caller extending its message
+				// Appends reallocate: the branch slices are full (len = cap), so a caller extending its message
 				// gets its own array.
-				p.AuxBranch = append(p.AuxBranch, make([]byte, 32))
-				p.CoinbaseBranch = append(p.CoinbaseBranch, make([]byte, 32))
-				if len(p.AuxBranch) > 0 {
-					p.AuxBranch[0] = append(p.AuxBranch[0], 0xEE)
+				full := p.GetFull()
+				full.CoinbaseBranch = append(full.CoinbaseBranch, make([]byte, 32))
+				full.CoinbaseBranch[0] = append(full.CoinbaseBranch[0], 0xEE)
+				tree := full.GetTree()
+				tree.AuxBranch = append(tree.AuxBranch, make([]byte, 32))
+				tree.AuxBranch[0] = append(tree.AuxBranch[0], 0xEE)
+				if c := full.GetAux()[0].GetCommit(); c != nil && len(c.CoinbaseBranch) > 0 {
+					c.CoinbaseBranch[0] = append(c.CoinbaseBranch[0], 0xEE)
 				}
 			}
 		})
 	}
 	wg.Wait()
-	if b, _ := proto.Marshal(tpl.Proto()); !bytes.Equal(b, want) {
+	if b, _ := proto.Marshal((&snp07.Encoder{}).Full(tpl)); !bytes.Equal(b, want) {
 		t.Fatal("a caller's appends reached the template")
 	}
 	// Merging into a message builds new slices too.
-	dst := tpl.Proto()
-	proto.Merge(dst, &snp07v1.Template{AuxBranch: [][]byte{make([]byte, 32)}})
-	if b, _ := proto.Marshal(tpl.Proto()); !bytes.Equal(b, want) {
+	dst := (&snp07.Encoder{}).Full(tpl)
+	proto.Merge(dst, &snp07v1.Template{Body: &snp07v1.Template_Full{Full: &snp07v1.Full{CoinbaseBranch: [][]byte{make([]byte, 32)}}}})
+	if b, _ := proto.Marshal((&snp07.Encoder{}).Full(tpl)); !bytes.Equal(b, want) {
 		t.Fatal("Merge reached the template")
 	}
 }

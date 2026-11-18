@@ -40,14 +40,39 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   `Provider.Receive` takes a `PriceFunc` (`ErrAsk` for a price ≤ 0 or above a sat/msat cap); `WhereToPay`,
   `OrderZap`, `Provider.Payment` (taken, or held for refund: late, second, another amount), `Provider.Refunded`.
   `invoice.go` (BOLT11 expiry) is gone.
+- **Breaking** `snp07` rewritten for the SNP-07 v1 Template Service (plan-nspd P3.6, R-0: the v0 surface is gone).
+  The proto is `sharenote.snp07.v1` (`snp07/proto/sharenote/snp07/v1/snp07.proto`, the source of
+  `snps/proto/snp07.proto`): `WorkRequest` with per-chain payouts, `Template{id, token, oneof body {Full, AuxDelta}}`
+  with `AuxCommit`/`AuxRef`/`Omitted`, `BlockSubmission` with every field, `BlockResult`/`ChainResult` with
+  `delivered` and `auth_error`, `SubmitReceipt`/`ReceiptBody`, `BlockReport`, `BlockStatus`, `ChainEvents`,
+  `ChainInfo`, `Account` with `Prepaid`/`next`/`credits`/`held`/`carry`, `AdjustmentBody`, `HeldReason`. In Go:
+  `Stream` and `Encoder` (delivery: Full, AuxRef, AuxDelta, coalescing-safe), `Check` (client checks 1–7, returns
+  the version taken as accepted) with `TipTracker` (the tip rule), `CheckOutputs`/`FeeOf` (§Outputs, the parent's
+  one-unit shift), `Template.Cleared` and `Job.Submission` (a client tests every chain), `CheckBlock` (the NSP's
+  block check, B-5, separate from the note check; `Refusal.Signable`), `ReceiptBytes`/`SignReceipt`/`VerifyReceipt`/
+  `ReceiptNames`/`AnswerCounts`, `NewBlockReport`/`VerifyBlockReport` (kind:1736), `OrderFit`, `Credit` (version rule
+  with the 20-minute grace and its shared budget, seconds and carry, cap, entitlement moves, held reasons),
+  `Entitlement.Fold`/`IsFold`, `AdjustmentBytes`/`NewAdjustmentEvent`/`VerifyAdjustment`/`CheckAdjustment`,
+  `Canonical` (fields in number order at every depth — Go's deterministic encoder writes a oneof last),
+  `EntryHash`/`StateDigest`, `AccessZapTags`/`AccessZapTarget`, the refusal table (`ClassOf`, `Downgrade`,
+  `Refusal.GRPCStatus`, `ParseRefusal`), negotiation reactions, and NIP-98 over the exact request bytes on both
+  sides (`Client` sends the bytes it signed; `Verifier` hashes the bytes it received; `CallAuth` lets `SubmitBlock`
+  verify in parallel). Removed: `FromProto`, `Terms.Announcement/FeePPM/PayoutScript/Tip`, `ParseBlock`,
+  `CheckSubmission`, `BlockIDFromDisplay`/`ToDisplay`, `PrepareProto`, the v0 `Client`/`Verifier`.
+- `snp07.Credit` and `OrderFit` never wrap (B-12): a credit whose times or amounts would pass 2^64 − 1 is refused
+  `ErrOverflow` with the account unchanged; a `credit_cap_seconds` outside 31…400 days reads as unknown.
+- `testdata/vectors/snp07.json` is generated here (`go run ./snp07/snp07test/gen`, 288 cases in 19 sections, every
+  case's intent asserted while generating) and flows to snps; `scripts/check-vectors.sh --sync` no longer
+  overwrites it. The parity extra `submissions` (v0 NSP answers) moved into the vectors' `block_checks`.
 - **Breaking** `snp02.NewAuxTree(merkleNonce, chains, maxHeight)` takes the highest height allowed; groups of merged
   chains use `snp02.MaxAuxHeight` (8, N-14). A chain set no height up to the cap separates gives a
   `*snp02.CollisionError` naming the two ids (`errors.Is(err, snp02.ErrSlotsCollide)`), never a 2^30-leaf tree.
 - `snp07.Check` (client check 2) refuses a template whose bytes beside the extra-nonce begin or end a partial
   `FA BE 6D 6D` (`snp07.ErrMarkerEdge`): some extra-nonces would otherwise form a second marker. `Job.Coinbase`
   then refuses only an extra-nonce holding the whole marker.
-- `snp07.Template.Proto` reuses the branch hash slices of a prepared template (`PrepareProto`; `FromProto` prepares
-  what it decodes): one allocation per message instead of two slices per call.
+- `snp07.Encoder` messages alias the template's branch hashes as full slices (len = cap), so one template is
+  encoded for many clients without copying and a caller appending to a message gets its own array (this replaces
+  the interim `Template.Proto` / `PrepareProto` reuse, removed with the v0 surface).
 
 ### Added
 
@@ -83,7 +108,7 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   their arithmetic, group validation, errors by class) for sharenotejs and sharenotelib; regenerate with
   `go test ./types -run TestTypesVectors -update-types-vectors`. Attack tests (cross-chain paste, script-hash
   addresses, marker in a payout, amount overflow and mixing, chain-id homoglyphs, crafted mask aliasing and slot
-  collisions, aux height cap exhaustion, marker edges, Replace/Clone misuse, concurrent Proto) and fuzz targets
+  collisions, aux height cap exhaustion, marker edges, Replace/Clone misuse, one template encoded concurrently) and fuzz targets
   `FuzzCheckPayoutScript`, `FuzzCheckGroup`, `FuzzAliases`, `FuzzAmountArith`, `FuzzReplace`, `FuzzMarkerEdge`.
 
 ### Fixed

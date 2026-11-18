@@ -139,21 +139,36 @@ migrated. The current rules are in `snp06-zap.json`.
 
 ### `snp07.json`
 
-- `template`: `{"check"}` — the client checks on the good template (`null` = mine it).
-- `dropped`: per case, `{"case", "check"}`.
-- `job`: `{"zchain_hash", "aux_root", "commitment", "coinbase", "merkle_root", "header", "note", "verdict", "H",
-  "is_block", "share_target"}` — built for the job's identity, Z-bit, binding and algorithm with its extra-nonce; the header nonce is
-  the last 4 bytes of the vector's header (little-endian), an input of the miner; `share_target` 64 hex digits.
-- `share_targets`: per case, `{"case", "share_target", "block_target"}` — for `zbit` under `bits`: the easier of
-  T(z) and the parent target, and the parent target, each 64 hex digits.
-- `headers`: per case, `{"case", "share", "block", "submit"}` — the header's `H` against T(`zbit`) and the parent
-  target of `bits`; `submit` whether the client submits it (every block).
-- `nsp`: per submission, `{"case", "answer", "block", "share"}` — one NSP answering `nsp.submissions` in order:
-  `INVALID_ARGUMENT` for a record that is not a merged record (SNP-01 checks 1–4, SNP-02 checks 1–3); `earlier`
-  for a block (by id) it already submitted, whatever its template; `NOT_FOUND` when `template_id` is not in `served`
-  (or has no template); `INVALID_ARGUMENT` when the header does not clear the template's `bits` or its time is outside
-  the rolling range; else `submit`. `block` the block id (display order) and `share` whether it is also a share, for
-  `submit` and `earlier`, else `null`.
+Generated here (`go run ./snp07/snp07test/gen`; source `snp07/snp07test`), copied to `snps/vectors` at the gate.
+Each section is a list of `{"case", "input", "expect"}`; a CLI prints, per section, `[{"case", "outcome"}]` with
+`outcome` computed from `input` alone, equal to `expect`. Bytes are lowercase hex, hashes in raw byte order, error
+names the stable strings of `snp07test.ErrName` (`null` = no error); integers that may pass 2^53 are decimal
+strings (`outputs`, `fee_of`, and every integer of `order_fit` and `credits` except `min_hours` — canonical: no sign,
+no leading zero). Templates, terms, receipts, prepaid entries are in the JSON shapes of
+`snp07/snp07test/json.go` and `run_access.go`; `submission` and `messages` are protobuf wire bytes of
+`sharenote.snp07.v1` messages.
+
+| Section | Function | Outcome |
+|---|---|---|
+| `job` | the job of `record` on `template`, its coinbase with `extranonce`, the header at `version`, `time`, `nonce` | `zchain_hash`, `aux_root`, `commitment`, `coinbase`, `merkle_root`, `header`, `pow`, `cleared` [{chain, block, height}], `note`, `note_valid`, `submission` (wire) |
+| `checks` | client checks 1–7 of `template` under `terms` (tips per chain: `tip` and `known` blocks) | `check` (1–7 or `null`), `error`, `version` (the version taken as accepted) |
+| `decode` | a Stream applying `messages` in order (each then checked under `terms` when given) | per message `error`, `reopen`, `template` (resolved) or `null`, `check` (error name) |
+| `outputs` | SNP-07 §Outputs on `outputs` against `payout`, `fee`, `parent` | `error` |
+| `fee_of` | ⌊V × ppm / 10⁶⌋ | `fee` |
+| `tips` | the tip rule over `events`, then `ask` | `mineable` [bool], `reopen` (a tip unconfirmed ≥ 10 s at `at`) |
+| `negotiation` | the reaction to an unknown value of `row` | `reaction` |
+| `auth` | NIP-98 check of `event` over `request` bytes for `endpoint` + `method` at `now` (NSP started at `started`, `seen` ids accepted) | `key`, `code`, `why`, `payload` |
+| `block_checks` | the NSP's block check (size, template, proof of work, parent, each aux) of `submission` for `template` | `code`, `signable`, `chains` [{chain, block, height, reason}] |
+| `receipts` | canonical encoding, `VerifyReceipt` under `keys`, `ReceiptNames` against `submitted` | `canonical`, `digest`, `valid`, `names` |
+| `reports` | `VerifyBlockReport` of the kind:1736 `event` under `keys` | `valid`, `claim` |
+| `order_fit` | the order-fit rule | `kind`, `paid`, `hours`, `renew_from` |
+| `credits` | the crediting rule, `steps` in order from `account` over `versions` and `auto_acceptable` pairs | per step `credited`, `seconds`, `uncredited_msat`, `error`, `held` {reason, msat, superseded_by, cap_seconds, listed, whole}, `account` |
+| `adjust` | `VerifyAdjustment` of `event` over `body` | `error`, `adjust_id`, `credit_seq` |
+| `adjust_check` | `CheckAdjustment` (versions ordered by `order`) | `verdict`, `body` (canonical) |
+| `fold` | `IsFold(held, entry, now)`; hashubd's fold of `held` at `now` | `is_fold`, `folds_at_now`, `announcement` |
+| `digest` | `EntryHash` of each entry, their sum, then one removed | `entries` [{prepaid (canonical), hash}], `digest`, `after_remove` |
+| `zap` | access zap request tags; `AccessZapTarget` of `read` (or the built tags) | `tags`, `e`, `group`, `error` |
+| `refusals` | class, gRPC code, v1 downgrade, status round trip | `class`, `grpc`, `downgrade`, `round_trip` |
 
 ### `snp08.json`
 
@@ -227,7 +242,6 @@ migrated. The current rules are in `snp06-zap.json`.
 | `block_zbit` | `bits` (compact, a number), `zbit` | `max` — the largest Z-bit whose target is at least the parent target of `bits`, `clamped` — `zbit` clamped to it (SNP-07 §Blocks); each `null` when no Z-bit reaches the target |
 | `versions` | `address`, `events` | `newest`, `valid` — as `versions` of `snp03.json` |
 | `min_due` | `announcement` (a Pay), `payment` (`[amount, unit]`) | `due` — as `min_payments` of `snp03.json` |
-| `submissions` | `templates` (id → template, as in snp07.json), `submissions` (as in snp07.json's `nsp`) | `submissions` — as `nsp` of `snp07.json` |
 | `time_roll` | `template_time`, `time` | `in_range` — whether `time` lies in the rolling range, `template_time` to `template_time` + 600 |
 | `epochs` | `e0`, `period`, `steps`: each `{"now"}` (Unix seconds) or `{"recover": h}` | `valid` — the schedule; `steps` (none when invalid): per step, fed in order to one fresh epoch state, `{"ok", "highest"}` for a recovery — whether it was taken (a floor `h + 2` that cannot be advertised is refused, the floor unchanged) — or `{"advertised", "highest"}` for the window at `now`: `{"epoch", "until", "accepting"}`, `null` when there is none to advertise (nothing changes); `highest` the highest epoch issued after the step |
 | `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |
