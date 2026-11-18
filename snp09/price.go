@@ -62,6 +62,9 @@ var (
 	ErrPriceDisagree = errors.New("snp09: service fields differ between prices: no usable price")
 	ErrPriceAuxSize  = errors.New("snp09: an -aux price needs size at least 2048")
 	ErrPriceTwice    = errors.New("snp09: two prices for one algorithm")
+	// ErrPriceKeyedSession is a price both keyed and with a session (P3F7-3): a session token is a bearer credential
+	// that would serve calls without the caller proof keyed exists for, so the price is not usable.
+	ErrPriceKeyedSession = errors.New("snp09: keyed and session together: no usable price")
 )
 
 // Price returns the price in algorithm alg.
@@ -75,8 +78,8 @@ func (o *Offer) Price(alg string) (Price, bool) {
 }
 
 // Validate checks the offer as a service must send it: at least one price, distinct valid algorithms, the field
-// ranges (numbers at most MaxNumber, session at most MaxSession), and size at least 2048 when an -aux algorithm is
-// priced.
+// ranges (numbers at most MaxNumber, session at most MaxSession), size at least 2048 when an -aux algorithm is
+// priced, and never keyed together with a session (ErrPriceKeyedSession, P3F7-3).
 func (o *Offer) Validate() error {
 	if len(o.Prices) == 0 {
 		return ErrPriceField
@@ -100,6 +103,9 @@ func (o *Offer) Validate() error {
 		if snp02.IsAux(p.Algorithm) && s.Size < MinAuxSize {
 			return ErrPriceAuxSize
 		}
+	}
+	if s.Keyed && s.Session > 0 {
+		return ErrPriceKeyedSession
 	}
 	return nil
 }
