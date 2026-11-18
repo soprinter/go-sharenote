@@ -577,6 +577,13 @@ func snp08Found(f *file) {
 	fe("aux: the parent's work misses the aux bits", aux(func(a *foundtest.Aux) {
 		a.Parent = foundtest.MineFails(doge.Algorithm, a.Parent, foundtest.RegtestBits)
 	}), rigSK, nil, "work")
+	sized := func(n int) snp08.Found {
+		a, err := foundtest.AuxBlock(&doge, 0x20, foundtest.AuxOptions{ParentChain: &floki, ProofSize: n})
+		must(err)
+		return auxFound(a, doge.ID)
+	}
+	fe("aux: a proof of 65535 bytes, the cap", sized(snp08.MaxAuxPoW), rigSK, nil, nil)
+	fe("aux: a proof of 65536 bytes, past the cap", sized(snp08.MaxAuxPoW+1), rigSK, nil, "auxpow-size")
 	onLit := aux(nil)
 	onLit.Chain = lit.ID
 	fe("an auxpow on a parent-only chain (litecoin-regtest)", onLit, rigSK, nil, "auxpow")

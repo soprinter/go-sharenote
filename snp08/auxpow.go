@@ -23,8 +23,14 @@ type AuxPoW struct {
 	Parent         snp02.Header
 }
 
+// MaxAuxPoW is the largest serialized AuxPoW proof a reader takes, in bytes: SNP-02's proof bound (snp02.MaxProof,
+// 65 535 — a merged note's proof has a u16 length), each branch at most snp02.MaxBranch (30) hashes. A larger one is
+// refused before it is decoded (ErrAuxPoWTooLarge, "auxpow-size").
+const MaxAuxPoW = snp02.MaxProof
+
 // AuxPoW errors.
 var (
+	ErrAuxPoWTooLarge = errors.New("snp08: AuxPoW larger than 65535 bytes (auxpow-size)")
 	ErrAuxPoWEncoding = errors.New("snp08: AuxPoW is not in the merge scheme's encoding")
 	ErrAuxPoWIndex    = errors.New("snp08: AuxPoW coinbase index is not 0")
 	ErrAuxPoWBranch   = errors.New("snp08: AuxPoW coinbase branch does not reach the parent's merkle root")
@@ -34,10 +40,13 @@ var (
 	ErrAuxPoWParentID = errors.New("snp08: AuxPoW parent header carries the aux chain's own chain id")
 )
 
-// ParseAuxPoW reads a serialized AuxPoW: compact sizes minimally encoded, each branch at most 30 hashes, nothing left
+// ParseAuxPoW reads a serialized AuxPoW: at most MaxAuxPoW bytes, compact sizes minimally encoded, each branch at most 30 hashes, nothing left
 // over. Its slices alias b.
 func ParseAuxPoW(b []byte) (AuxPoW, error) {
 	var a AuxPoW
+	if len(b) > MaxAuxPoW {
+		return a, ErrAuxPoWTooLarge
+	}
 	cb, rest, err := snp02.SplitCoinbase(b)
 	if err != nil {
 		return a, fmt.Errorf("%w: coinbase: %w", ErrAuxPoWEncoding, err)
@@ -122,7 +131,11 @@ func (a *AuxPoW) MarshalBinary() ([]byte, error) {
 	out = snp02.AppendCompactSize(out, uint64(a.AuxBranch.Len()))
 	out = append(out, a.AuxBranch...)
 	out = binary.LittleEndian.AppendUint32(out, a.AuxIndex)
-	return append(out, a.Parent[:]...), nil
+	out = append(out, a.Parent[:]...)
+	if len(out) > MaxAuxPoW {
+		return nil, ErrAuxPoWTooLarge
+	}
+	return out, nil
 }
 
 // Link checks that the proof links the aux block whose hash (raw byte order) is auxHash to its parent header, as the

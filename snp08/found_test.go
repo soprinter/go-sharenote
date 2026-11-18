@@ -360,3 +360,35 @@ func BenchmarkVerifyFoundAux(b *testing.B) {
 		}
 	}
 }
+
+// TestFoundAuxPoWCap: a proof of exactly MaxAuxPoW bytes verifies; one byte more is refused as auxpow-size, at parse,
+// at marshal and in the event — a megabyte proof before it is decoded.
+func TestFoundAuxPoWCap(t *testing.T) {
+	at := auxParts(t, foundtest.AuxOptions{ProofSize: MaxAuxPoW})
+	if len(at.Proof()) != MaxAuxPoW {
+		t.Fatal(len(at.Proof()))
+	}
+	ev := signed(t, auxFound(at))
+	if _, err := VerifyFound(&ev, reg); err != nil {
+		t.Fatal("proof at the cap:", err)
+	}
+	over := auxParts(t, foundtest.AuxOptions{ProofSize: MaxAuxPoW + 1})
+	if _, err := ParseAuxPoW(over.Proof()); !errors.Is(err, ErrAuxPoWTooLarge) {
+		t.Fatal(err)
+	}
+	ev = signed(t, auxFound(over))
+	if _, err := VerifyFound(&ev, reg); !errors.Is(err, ErrAuxPoWTooLarge) || !errors.Is(err, ErrFoundAuxPoW) || FoundErrorCode(err) != "auxpow-size" {
+		t.Fatal(err)
+	}
+	p, _ := ParseAuxPoW(at.Proof())
+	p.Coinbase = foundtest.PaddedCoinbase([]byte("x"), MaxAuxPoW)
+	if _, err := p.MarshalBinary(); !errors.Is(err, ErrAuxPoWTooLarge) {
+		t.Fatal("marshal past the cap", err)
+	}
+	huge := auxFound(at)
+	huge.AuxPoW = make([]byte, 1<<20)
+	ev = signed(t, huge)
+	if _, err := ParseFound(&ev); !errors.Is(err, ErrAuxPoWTooLarge) {
+		t.Fatal(err)
+	}
+}

@@ -76,7 +76,10 @@ func ParentHeader(chain *types.Chain, bits uint32, seed byte, mine bool) snp02.H
 
 // Coinbase returns a coinbase (no witness) whose one input script is the height push 0x01 0x07 then script, with one
 // output of 50 coins to an empty script.
-func Coinbase(script []byte) []byte {
+func Coinbase(script []byte) []byte { return PaddedCoinbase(script, 0) }
+
+// PaddedCoinbase is Coinbase whose output script is pad bytes of OP_RETURN data instead of empty, to size a proof.
+func PaddedCoinbase(script []byte, pad int) []byte {
 	b := binary.LittleEndian.AppendUint32(nil, 1)
 	b = append(b, 1)
 	b = append(b, make([]byte, 32)...)
@@ -87,7 +90,8 @@ func Coinbase(script []byte) []byte {
 	b = binary.LittleEndian.AppendUint32(b, 0xffffffff)
 	b = append(b, 1)
 	b = binary.LittleEndian.AppendUint64(b, 50_0000_0000)
-	b = append(b, 0)
+	b = snp02.AppendCompactSize(b, uint64(pad))
+	b = append(b, bytes.Repeat([]byte{0x6a}, pad)...)
 	return binary.LittleEndian.AppendUint32(b, 0)
 }
 
@@ -107,6 +111,7 @@ type Aux struct {
 type AuxOptions struct {
 	Bits        uint32 // the aux header's bits; 0: RegtestBits
 	NoMine      bool   // leave the parent unmined
+	ProofSize   int    // when above 0, the coinbase's output is padded so the serialized proof is this many bytes
 	ParentChain *types.Chain
 	MerkleNonce uint32
 }
@@ -133,6 +138,19 @@ func AuxBlock(aux *types.Chain, seed byte, opt AuxOptions) (Aux, error) {
 	}
 	c := tree.Commitment().Bytes()
 	a.Coinbase = Coinbase(c[:])
+	if opt.ProofSize > 0 {
+		// proof = coinbase + 32 + (1 + 32 + 4) + (compact + 32h + 4) + 80; pad the coinbase until it is exact.
+		rest := 32 + 37 + len(snp02.AppendCompactSize(nil, uint64(a.AuxBranch.Len()))) + len(a.AuxBranch) + 4 + 80
+		for pad := opt.ProofSize - rest - len(a.Coinbase); pad >= 0; pad-- {
+			if cb := PaddedCoinbase(c[:], pad); len(cb)+rest <= opt.ProofSize {
+				a.Coinbase = cb
+				break
+			}
+		}
+		if len(a.Coinbase)+rest != opt.ProofSize {
+			return a, fmt.Errorf("foundtest: no padding gives a %d-byte proof", opt.ProofSize)
+		}
+	}
 	var cbid [32]byte
 	pow.Sha256d(&cbid, a.Coinbase)
 	a.CoinbaseBranch = snp02.CoinbaseBranch([][32]byte{filled(seed + 4)})

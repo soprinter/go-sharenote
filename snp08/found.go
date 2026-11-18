@@ -38,11 +38,14 @@ var (
 	ErrFoundAuxPoW = errors.New("snp08: found event's AuxPoW does not link its block to the parent header")
 )
 
-// FoundErrorCode names a found-event failure for the vectors: created-at-range, malformed, signature, chain, hash,
+// FoundErrorCode names a found-event failure for the vectors: created-at-range, auxpow-size, malformed, signature, chain, hash,
 // work, auxpow; "" for nil.
 func FoundErrorCode(err error) string {
 	if errors.Is(err, ErrCreatedAt) {
 		return evt.CreatedAtRange
+	}
+	if errors.Is(err, ErrAuxPoWTooLarge) {
+		return "auxpow-size"
 	}
 	for _, c := range []struct {
 		err  error
@@ -79,8 +82,8 @@ func (f *Found) Sign(secret string) (nip01.Event, error) {
 }
 
 // ParseFound reads a kind:1732 event: created_at at most 2^53 − 1 (else ErrCreatedAt), signed by its pubkey (the rig's key), exactly one c (a ChainId), one block (64
-// lowercase hex), one header (lowercase hex, not empty) and at most one auxpow (lowercase hex, not empty). Unknown
-// tags are ignored. It does not check the block (Check).
+// lowercase hex), one header (lowercase hex, not empty) and at most one auxpow (lowercase hex, not empty, at most
+// MaxAuxPoW bytes — else ErrAuxPoWTooLarge, checked before decoding). Unknown tags are ignored. It does not check the block (Check).
 func ParseFound(ev *nip01.Event) (Found, error) {
 	if ev.Kind != KindFound {
 		return Found{}, ErrKind
@@ -115,6 +118,9 @@ func ParseFound(ev *nip01.Event) (Found, error) {
 	case 0:
 	case 1:
 		a, _ := evt.Value(ev, "auxpow")
+		if len(a) > 2*MaxAuxPoW {
+			return f, fmt.Errorf("%w: %w", ErrFoundAuxPoW, ErrAuxPoWTooLarge)
+		}
 		if f.AuxPoW, ok = lowerHex(a, true); !ok {
 			return bad("auxpow")
 		}

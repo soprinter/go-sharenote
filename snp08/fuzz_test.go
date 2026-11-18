@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -91,6 +92,7 @@ func FuzzParseReport(f *testing.F) {
 func FuzzParseFound(f *testing.F) {
 	f.Add("flokicoin-regtest", strings.Repeat("ab", 32), strings.Repeat("00", 80), "")
 	f.Add("dogecoin-regtest", strings.Repeat("ab", 32), strings.Repeat("00", 80), strings.Repeat("01", 200))
+	f.Add("dogecoin-regtest", strings.Repeat("ab", 32), strings.Repeat("00", 80), strings.Repeat("fd", MaxAuxPoW+1)) // a huge proof
 	reg := types.Default()
 	f.Fuzz(func(t *testing.T, c, block, header, aux string) {
 		fd := Found{Chain: types.ChainID(c), Block: block}
@@ -106,7 +108,9 @@ func FuzzParseFound(f *testing.F) {
 			t.Fatal("verified a different block")
 		}
 		if fd.AuxPoW != nil {
-			if a, err := ParseAuxPoW(fd.AuxPoW); err == nil {
+			if a, err := ParseAuxPoW(fd.AuxPoW); len(fd.AuxPoW) > MaxAuxPoW && !errors.Is(err, ErrAuxPoWTooLarge) {
+				t.Fatal("a proof past the cap parsed")
+			} else if err == nil {
 				b, err := a.MarshalBinary()
 				if err != nil || !bytes.Equal(b, fd.AuxPoW) {
 					t.Fatalf("AuxPoW round trip: %v", err)
