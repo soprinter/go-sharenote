@@ -1,12 +1,15 @@
 package snp09
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip98"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
@@ -84,6 +87,71 @@ func FuzzReadAuth(f *testing.F) {
 			if (err == nil) != (werr == nil) || (err == nil && ev.ID != want.ID) {
 				t.Fatalf("%q: ReadAuth %v, evt.Read %v", s, err, werr)
 			}
+		}
+	})
+}
+
+// P3F6-1 (P3R6-ATT-01): the caller proof's u, method and payload tags are counted whatever their length and compared
+// byte for byte: a second u or method, a short one, a third element, a second or upper-case payload, a payload without
+// a body over another body — each refused before nmilat's NIP-98 checks, which would take some of them.
+func TestCallerTags(t *testing.T) {
+	body := []byte(`{"q":1}`)
+	sum := sha256.Sum256(body)
+	pl := hex.EncodeToString(sum[:])
+	empty := sha256.Sum256(nil)
+	u, m := []string{"u", "https://api.example/v1/run"}, []string{"method", "POST"}
+	for name, c := range map[string]struct {
+		tags [][]string
+		body []byte
+		ok   bool
+	}{
+		"one each, with a body":         {[][]string{u, m, {"payload", pl}}, body, true},
+		"no body, no payload":           {[][]string{u, m}, nil, true},
+		"no body, the empty payload":    {[][]string{u, m, {"payload", hex.EncodeToString(empty[:])}}, nil, true},
+		"no body, another payload":      {[][]string{u, m, {"payload", pl}}, nil, false},
+		"a body, no payload":            {[][]string{u, m}, body, false},
+		"u twice":                       {[][]string{u, u, m, {"payload", pl}}, body, false},
+		"a short u before u":            {[][]string{{"u"}, u, m, {"payload", pl}}, body, false},
+		"u with a third element":        {[][]string{{"u", u[1], "x"}, m, {"payload", pl}}, body, false},
+		"no u":                          {[][]string{m, {"payload", pl}}, body, false},
+		"method twice":                  {[][]string{u, m, m, {"payload", pl}}, body, false},
+		"a short method":                {[][]string{u, {"method"}, {"payload", pl}}, body, false},
+		"payload twice":                 {[][]string{u, m, {"payload", pl}, {"payload", pl}}, body, false},
+		"payload upper case":            {[][]string{u, m, {"payload", strings.ToUpper(pl)}}, body, false},
+		"payload with a third element":  {[][]string{u, m, {"payload", pl, "x"}}, body, false},
+		"an empty tag is not a u":       {[][]string{{}, u, m, {"payload", pl}}, body, true},
+		"another tag named U is no u":   {[][]string{{"U", "x"}, u, m, {"payload", pl}}, body, true},
+		"a payload of the right length": {[][]string{u, m, {"payload", strings.Repeat("0", 64)}}, body, false},
+	} {
+		err := callerTags(&nip01.Event{Tags: c.tags}, c.body)
+		if (err == nil) != c.ok || err != nil && !errors.Is(err, ErrAuthTags) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// FuzzCallerTags: any tags never panic, and a set callerTags takes has exactly one two-element u and method and at
+// most one payload, the body's lowercase hex SHA-256.
+func FuzzCallerTags(f *testing.F) {
+	f.Add("u", "x", "method", "POST", "payload", "", true)
+	f.Fuzz(func(t *testing.T, n1, v1, n2, v2, n3, v3 string, withBody bool) {
+		var body []byte
+		if withBody {
+			body = []byte(v3)
+		}
+		ev := &nip01.Event{Tags: [][]string{{n1, v1}, {n2, v2}, {n3, v3}, {n1}}}
+		if callerTags(ev, body) != nil {
+			return
+		}
+		count := map[string]int{}
+		for _, tg := range ev.Tags {
+			count[tg[0]]++
+			if (tg[0] == "u" || tg[0] == "method" || tg[0] == "payload") && len(tg) != 2 {
+				t.Fatalf("took %v", ev.Tags)
+			}
+		}
+		if count["u"] != 1 || count["method"] != 1 || count["payload"] > 1 {
+			t.Fatalf("took %v", ev.Tags)
 		}
 	})
 }
