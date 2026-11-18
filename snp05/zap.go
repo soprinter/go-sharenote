@@ -82,8 +82,8 @@ func DescriptionHash(ev *nip01.Event) ([32]byte, error) {
 	return sha256.Sum256(b), nil
 }
 
-// ZapRequest is what a zap request carries for a Sharenote payment (SNP-05 §Zaps): the payee's key (for a bare
-// Lightning address, its server's nostrPubkey), the amount in msat, the relays (the payee's announced ones, then at
+// ZapRequest is what a zap request carries for a Sharenote payment (SNP-05 §Zaps): Payee, its p — always the payee's
+// LNURL-pay server's nostrPubkey (P3F9-2), the key that signs its receipt —, the amount in msat, the relays (the payee's announced ones, then at
 // most 8 of the payer's), and the tags of what it pays for (settles, an order's e, access).
 type ZapRequest struct {
 	// Signer is the key that signed the zap request (set by ParseZapRequest; ignored by Event and Sign). Any key may
@@ -174,6 +174,13 @@ var (
 	ErrInvoiceHash    = &ZapError{Reason: "invoice description hash is not the SHA-256 of the canonical serialization"}
 	ErrInvoiceNetwork = &ZapError{Reason: "invoice on another network"}
 	ErrServerNostr    = &ZapError{Reason: "the LNURL-pay server does not answer allowsNostr with a nostrPubkey"}
+	// ErrZapServerKey is a zap request whose p is not the server's nostrPubkey (P3F9-2): its receipt would be signed
+	// by a key p does not name, so no reader would ever judge the payment.
+	ErrZapServerKey = &ZapError{Reason: "the zap request's p is not the server's nostrPubkey"}
+	// ErrInvoicePaymentHash is an invoice without a payment hash (64 lowercase hex), or whose payment hash the payer
+	// already paid or tried for any zap request, whatever the outcome (P3F9-2): one hash is one payment, so the payout
+	// is held and retried with a fresh invoice.
+	ErrInvoicePaymentHash = &ZapError{Reason: "invoice payment hash missing, or already paid or tried"}
 )
 
 // ParseZapRequest reads a zap request as a Sharenote payee counts it: a kind:9734 with a valid id and signature (any
@@ -291,24 +298,30 @@ func callbackChars(s, allowed string) bool {
 }
 
 // Invoice is what a payer reads from the invoice the server returned: its amount in msat (nil without one), its
-// description hash and its network (the BOLT11 prefix: lnbc, lntb, lnbcrt, …).
+// description hash, its network (the BOLT11 prefix: lnbc, lntb, lnbcrt, …) and its payment hash (64 lowercase hex).
 type Invoice struct {
 	AmountMsat      *big.Int
 	DescriptionHash [32]byte
 	Network         string
+	PaymentHash     string
 }
 
 // CheckInvoice is the payer's check before paying the invoice returned for zap request zr (SNP-05 §Zaps, Paying):
-// the server zappable, the invoice's amount exactly the request's amount and within minSendable and maxSendable,
-// its description hash the SHA-256 of the request's canonical serialization, and its network the one the payer pays
-// on. Any failure: the payer MUST NOT pay.
-func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string) error {
+// the server zappable, the request's p the server's nostrPubkey (P3F9-2), the invoice's amount exactly the request's
+// amount and within minSendable and maxSendable, its description hash the SHA-256 of the request's canonical
+// serialization, its network the one the payer pays on, and its payment hash one the payer never paid nor tried —
+// tried reports whether the payer's books hold a hash, for any zap request and any outcome (nil: none). Any failure:
+// the payer MUST NOT pay.
+func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string, tried func(paymentHash string) bool) error {
 	z, err := ParseZapRequest(zr)
 	if err != nil {
 		return err
 	}
 	if !server.Zappable() {
 		return ErrServerNostr
+	}
+	if z.Payee != server.NostrPubkey {
+		return ErrZapServerKey
 	}
 	if inv.AmountMsat == nil || inv.AmountMsat.Cmp(z.AmountMsat) != 0 {
 		return ErrInvoiceAmount
@@ -323,6 +336,9 @@ func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network strin
 	}
 	if inv.Network == "" || inv.Network != network {
 		return ErrInvoiceNetwork
+	}
+	if !evt.IsHex64(inv.PaymentHash) || tried != nil && tried(inv.PaymentHash) {
+		return ErrInvoicePaymentHash
 	}
 	return nil
 }

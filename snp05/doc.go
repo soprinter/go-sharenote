@@ -7,6 +7,6 @@
 // confirms it (Received), its LNURL-pay callback an https URL (CheckCallback) called through the payer's dial guard
 // (snp03.PayerClient); a payout names what it settles (settles tags, a range among them), the issuer planning it from
 // its own wallet's payments, never from zap receipts (Sent, PlanSettles, PlanLnPeriods); readers judge the payments in
-// payment order, each by its one counting zap receipt (PaidZap, JudgePayouts, JudgeLnPayouts). No message carries an
-// invoice.
+// payment order, each by its one counting zap receipt (ReadZapReceipt, PaidZap, JudgePayouts, JudgeLnPayouts),
+// signed by the payee's LNURL server key the ledger holds. No message carries an invoice.
 package snp05

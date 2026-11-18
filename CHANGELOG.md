@@ -8,6 +8,32 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R9 fixes: SNP-05 payouts (p3/fix9-payouts, 2026-11-18)
+
+- **Breaking** a zap receipt counts only after the full NIP-57 read and only signed by the payee's LNURL-pay server
+  key, a ledger input (P3F9-1, P3R9-COR-01, PAR-01, AUD-02, ATT-03): new `ReadZapReceipt(ev)` builds a `PaidZap` on
+  nmilat's `nip57.ValidateZapReceipt` / `ParseZapReceipt` and `nip57/bolt11` (exactly one `p`, `bolt11` and
+  `description`; the description the request's canonical serialization; no `nonce` tag; any feature bit), else
+  `ErrReceiptInvalid` (`receipt-invalid`). `Ledger` and `LnLedger` gain `ServerKey(key) bool`; `receipt-signer` now
+  means "not a server key, or not the request's `p`", and a zap request the issuer did not sign is refused
+  (`ErrPayoutSigner`) before it can take its payment hash's one receipt — a stranger copying a payout's hash, or an
+  issuer signing its own receipts, no longer changes any reader's `<paid>`. New `snp05/snp05test` builds real
+  receipts over real BOLT 11 invoices.
+- **Breaking** `CheckInvoice(zr, server, inv, network, tried)` (P3F9-2, P3R9-COR-02, ATT-01): refuses a request whose
+  `p` is not the server's `nostrPubkey` (`ErrZapServerKey`) and an invoice whose `PaymentHash` (new field) is missing
+  or already paid or tried (`ErrInvoicePaymentHash`).
+- `SentFailed` is final; a pay error or timeout is `SentPending` until the wallet shows the outcome (P3F9-3,
+  P3R9-ATT-02). `SettledAt` 0 is a real time (P3R9-AUD-03).
+- **Breaking** (deletion) `Due.Msat` is gone: `PlanSettles` takes every amount from `Ledger.Owed`, refuses due
+  periods not ascending and a pot owing no msat (P3F9-4, P3R9-MON-01, AUD-01).
+- **Breaking** (deletion) nothing owed is no error: `PlanSettles` / `PlanLnPeriods` return empty tags and rest
+  (P3F9-5, P3R9-UX-01); errors are only refused input (`ErrSent`, `ErrSettles`). Vectors give `{"tags":[],"rest":[]}`
+  and `{"error":"sent"|"settles"}`.
+- A tag refused `already-paid` is a gift only at the msat its periods owe; a short or over one reopens (P3R9-COR-03).
+- 20 000-payment `PlanSettles` scale test (P3F9-7, P3R9-LAT-01); attack tests and `FuzzReadZapReceipt`.
+- Vectors: `snp05-zaps.json` regenerated — `zap_receipt` (new kind), `server_keys`, `check_invoice` `payment_hash` /
+  `tried`, `plan_settles` `owed` without `msat`, hash-steal and self-signed receipts.
+
 ### Changed — P3 R8 fixes: SNP-05 payouts (p3/fix8-payouts, 2026-11-18)
 
 - **Breaking** the issuer's books are its own wallet (P3F8-1, P3R8-ATT-01, MON-01, AUD-03): `PlanSettles(due, sent,

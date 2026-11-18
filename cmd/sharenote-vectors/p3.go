@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -64,6 +65,7 @@ type p3Case struct {
 		Amount          *string `json:"amount"`
 		DescriptionHash string  `json:"description_hash"`
 		Network         string  `json:"network"`
+		PaymentHash     string  `json:"payment_hash"`
 	} `json:"invoice"`
 	Network string        `json:"network"`
 	Receipt *nip01.Event  `json:"receipt"`
@@ -75,12 +77,16 @@ type p3Case struct {
 		Shown     *uint64 `json:"shown"`
 	} `json:"found"`
 	Pair []nip01.Event `json:"pair"`
+	// P3F9-4: a due period is its receipt and index; what it pays is the ledger's (period_owed, pot_owed).
 	Owed []struct {
 		Receipt string `json:"receipt"`
 		Period  uint64 `json:"period"`
-		Msat    string `json:"msat"`
 	} `json:"owed"`
-	Zaps []struct {
+	// P3F9-1: the nostrPubkeys of the LNURL-pay servers the payee's (or the ln: guest's) payouts are paid at.
+	ServerKeys []string `json:"server_keys"`
+	// P3F9-2: the payment hashes the payer already paid or tried (check_invoice).
+	Tried []string `json:"tried"`
+	Zaps  []struct {
 		ID        string     `json:"id"`
 		CreatedAt uint64     `json:"created_at"`
 		Signer    string     `json:"signer"`
@@ -525,7 +531,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		srv := &snp05.LNURLPay{MinSendable: mn, MaxSendable: mx, AllowsNostr: c.Server.AllowsNostr, NostrPubkey: c.Server.NostrPubkey}
-		inv := &snp05.Invoice{Network: c.Invoice.Network}
+		inv := &snp05.Invoice{Network: c.Invoice.Network, PaymentHash: c.Invoice.PaymentHash}
 		if c.Invoice.Amount != nil {
 			if inv.AmountMsat, err = harnessDecimal("invoice amount", *c.Invoice.Amount); err != nil {
 				return nil, err
@@ -536,8 +542,26 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		h, _ := hex.DecodeString(c.Invoice.DescriptionHash)
 		copy(inv.DescriptionHash[:], h)
-		err = snp05.CheckInvoice(c.ZapRequest, srv, inv, c.Network)
+		tried := map[string]bool{}
+		for _, h := range c.Tried {
+			tried[h] = true
+		}
+		err = snp05.CheckInvoice(c.ZapRequest, srv, inv, c.Network, func(h string) bool { return tried[h] })
 		return obj{"pay": err == nil, "error": zapReason(err)}, nil
+	case "zap_receipt":
+		// P3F9-1: a kind:9735 read as a reader of payouts reads it; paid is the payment in the form of a
+		// judge_payouts zaps entry.
+		pz, err := snp05.ReadZapReceipt(c.Receipt)
+		if err != nil {
+			return obj{"paid": nil, "error": receiptReason(err)}, nil
+		}
+		tags := []any{}
+		for _, t := range pz.Zap.Tags {
+			tags = append(tags, strs(t))
+		}
+		return obj{"paid": obj{"id": pz.Zap.ID, "created_at": pz.Zap.CreatedAt, "signer": pz.Zap.Signer, "p": pz.Zap.Payee,
+			"amount": pz.Zap.AmountMsat.String(), "tags": tags, "payment_hash": pz.PaymentHash, "receipt_id": pz.ReceiptID,
+			"receipt_pubkey": pz.ReceiptPubkey, "receipt_created_at": pz.ReceiptCreatedAt}, "error": nil}, nil
 	case "part":
 		o, err := snp04.ParseOffer(c.Offer)
 		if err != nil {
@@ -592,11 +616,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 	case "plan_settles":
 		var owed []snp05.Due
 		for _, d := range c.Owed {
-			m, err := bigOf(d.Msat)
-			if err != nil {
-				return nil, err
-			}
-			owed = append(owed, snp05.Due{Receipt: d.Receipt, Period: d.Period, Msat: m})
+			owed = append(owed, snp05.Due{Receipt: d.Receipt, Period: d.Period})
 		}
 		sent, err := p3Sent(c)
 		if err != nil {
@@ -604,7 +624,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		ss, rest, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c})
 		if err != nil {
-			return obj{"tags": nil, "rest": nil}, nil
+			return planError(err), nil
 		}
 		tags, left := []any{}, []any{}
 		for _, s := range ss {
@@ -668,7 +688,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		ps, rest, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c})
 		if err != nil {
-			return obj{"periods": nil, "rest": nil}, nil
+			return planError(err), nil
 		}
 		list := func(xs []snp05.LnPeriod) []any {
 			out := []any{}
@@ -845,6 +865,15 @@ func p3Zaps(c *p3Case) ([]snp05.PaidZap, error) {
 	return out, nil
 }
 
+// planError is a planner's refusal of its input (P3F9-5): {"error": "sent"} for books that are not a wallet's,
+// {"error": "settles"} for a due list that is not the ledger's. Nothing owed is no error.
+func planError(err error) obj {
+	if errors.Is(err, snp05.ErrSent) {
+		return obj{"error": "sent"}
+	}
+	return obj{"error": "settles"}
+}
+
 // receiptReason is a verdict's "receipt" outcome (P3F8-2): null when the payment's zap receipt counts (it is judged),
 // otherwise the reason it does not.
 func receiptReason(err error) any {
@@ -906,11 +935,15 @@ func (l *p3Ledger) Payee() string { return l.c.Payee }
 
 func (l *p3Ledger) Issuer() string { return l.c.Issuer }
 
+func (l *p3Ledger) ServerKey(k string) bool { return slices.Contains(l.c.ServerKeys, k) }
+
 // p3LnLedger is a judge_ln_payouts case's ledger: ln_owed lists the issuer's periods [offer, start, end, msat] the
 // guest is owed.
 type p3LnLedger struct{ c *p3Case }
 
 func (l *p3LnLedger) Issuer() string { return l.c.Issuer }
+
+func (l *p3LnLedger) ServerKey(k string) bool { return slices.Contains(l.c.ServerKeys, k) }
 
 func (l *p3LnLedger) Owed(offer string, start uint64) (uint64, *big.Int, bool) {
 	for _, o := range l.c.LnOwed {

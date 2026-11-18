@@ -35,6 +35,25 @@ var issuerKey, strangerKey = fmt.Sprintf("%064x", 0x155e), fmt.Sprintf("%064x", 
 
 func (l *ledger) Issuer() string { return issuerKey }
 
+func (l *ledger) ServerKey(k string) bool { return k == serverKey }
+
+// owing is a ledger whose periods (each a final part rid(k)) owe the msat given, and the dues over them, ascending.
+func owing(msat map[uint64]int64) (*ledger, []Due) {
+	l := &ledger{refs: map[string]ReceiptRef{}, owed: map[uint64]int64{}, notFinal: map[uint64]bool{}}
+	var ks []uint64
+	for k, m := range msat {
+		l.refs[rid(k)] = ReceiptRef{Offer: "o", Period: k, Final: true}
+		l.owed[k] = m
+		ks = append(ks, k)
+	}
+	slices.Sort(ks)
+	var due []Due
+	for _, k := range ks {
+		due = append(due, Due{Receipt: rid(k), Period: k})
+	}
+	return l, due
+}
+
 // AllFinal: a period is final when some receipt id names it as its final part (notFinal lists exceptions).
 func (l *ledger) AllFinal(s Span) bool {
 	for p := range l.notFinal {
@@ -117,7 +136,7 @@ func judge(l Ledger, z *ZapRequest, prior ...*ZapRequest) PayoutVerdict {
 func TestPlanSettles72(t *testing.T) {
 	var owed []Due
 	for k := uint64(0); k < 72; k++ {
-		owed = append(owed, Due{Receipt: rid(k), Period: k, Msat: big.NewInt(100)})
+		owed = append(owed, Due{Receipt: rid(k), Period: k})
 	}
 	ss, rest, err := PlanSettles(owed, nil, hourly(200))
 	if err != nil || len(rest) != 0 || len(ss) != 1 || !ss[0].IsRange() || ss[0].First != rid(0) || ss[0].Last != rid(71) || ss[0].Msat.Int64() != 7200 {
@@ -131,29 +150,26 @@ func TestPlanSettles72(t *testing.T) {
 	if len(ss) != 24 || ss[0].IsRange() {
 		t.Fatal(ss)
 	}
-	if _, _, err := PlanSettles(nil, nil, hourly(200)); err == nil {
-		t.Fatal("nothing owed")
+	// P3F9-5: nothing owed is no error.
+	if ss, rest, err := PlanSettles(nil, nil, hourly(200)); err != nil || len(ss) != 0 || len(rest) != 0 {
+		t.Fatal("nothing owed", ss, rest, err)
 	}
-	if _, _, err := PlanSettles([]Due{owed[1], owed[0]}, nil, hourly(200)); err == nil {
+	if _, _, err := PlanSettles([]Due{owed[1], owed[0]}, nil, hourly(200)); !errors.Is(err, ErrSettles) {
 		t.Fatal("not ascending")
 	}
-	if _, _, err := PlanSettles([]Due{{Receipt: rid(0), Period: 0, Msat: big.NewInt(-1)}}, nil, hourly(200)); err == nil {
+	neg := hourly(2)
+	neg.owed[0] = -1
+	if _, _, err := PlanSettles([]Due{owed[0]}, nil, neg); !errors.Is(err, ErrSettles) {
 		t.Fatal("below 0")
 	}
 	// P3R2-COR-01: owed {3, 31…102}: the isolated oldest period does not stall the plan; the run behind it folds.
 	// One zap: a range over 31…102 and a single for 3, nothing left.
-	l := hourly(103)
-	gap := []Due{{Receipt: rid(3), Period: 3, Msat: big.NewInt(1)}}
+	gapOwed := map[uint64]int64{3: 1}
 	for k := uint64(31); k <= 102; k++ {
-		gap = append(gap, Due{Receipt: rid(k), Period: k, Msat: big.NewInt(1)})
+		gapOwed[k] = 1
 	}
-	for k := range l.owed {
-		l.owed[k] = 0
-	}
-	for _, d := range gap {
-		l.owed[d.Period] = 1
-	}
-	ss, rest, err = PlanSettles(gap, nil, hourly(200))
+	l, gap := owing(gapOwed)
+	ss, rest, err = PlanSettles(gap, nil, l)
 	if err != nil || len(rest) != 0 || len(ss) != 2 || ss[0].First != rid(31) || ss[0].Last != rid(102) || ss[1].First != rid(3) {
 		t.Fatal(ss, rest, err)
 	}
@@ -161,14 +177,15 @@ func TestPlanSettles72(t *testing.T) {
 		t.Fatal(v)
 	}
 	// 30 isolated periods then a run of 40: the run folds, the 23 oldest isolated ones follow, 7 left.
-	var iso []Due
+	isoOwed := map[uint64]int64{}
 	for k := uint64(0); k < 60; k += 2 {
-		iso = append(iso, Due{Receipt: rid(k), Period: k, Msat: big.NewInt(5)})
+		isoOwed[k] = 5
 	}
 	for k := uint64(100); k < 140; k++ {
-		iso = append(iso, Due{Receipt: rid(k), Period: k, Msat: big.NewInt(5)})
+		isoOwed[k] = 5
 	}
-	ss, rest, err = PlanSettles(iso, nil, hourly(200))
+	isoL, iso := owing(isoOwed)
+	ss, rest, err = PlanSettles(iso, nil, isoL)
 	if err != nil || len(ss) != 24 || ss[0].First != rid(100) || ss[0].Last != rid(139) || ss[0].Msat.Int64() != 200 ||
 		ss[23].First != rid(44) || len(rest) != 7 || rest[0].Period != 46 {
 		t.Fatal(ss, rest, err)
@@ -188,20 +205,21 @@ func TestPlanSettles72(t *testing.T) {
 // P3R2-COR-03: periods owing the payee nothing join runs only inside a range: never a single tag, never a range end,
 // never left over.
 func TestPlanSettlesZeros(t *testing.T) {
-	var owed []Due
+	zs := map[uint64]int64{}
 	for k := uint64(0); k < 40; k++ {
 		m := int64(10)
 		if k%5 == 0 || k == 39 { // 0, 5, …, 35 and the newest owe nothing
 			m = 0
 		}
-		owed = append(owed, Due{Receipt: rid(k), Period: k, Msat: big.NewInt(m)})
+		zs[k] = m
 	}
-	ss, rest, err := PlanSettles(owed, nil, hourly(200))
+	l, owed := owing(zs)
+	ss, rest, err := PlanSettles(owed, nil, l)
 	if err != nil || len(rest) != 0 || len(ss) != 1 || ss[0].First != rid(1) || ss[0].Last != rid(38) || ss[0].Msat.Int64() != 310 {
 		t.Fatal(ss, rest, err)
 	}
 	// ≤ 24 owed something: singles only, the zeros dropped.
-	ss, _, _ = PlanSettles(owed[:10], nil, hourly(200))
+	ss, _, _ = PlanSettles(owed[:10], nil, l)
 	for _, s := range ss {
 		if s.Msat.Sign() == 0 || s.IsRange() {
 			t.Fatal(ss)
@@ -210,8 +228,8 @@ func TestPlanSettlesZeros(t *testing.T) {
 	if len(ss) != 8 {
 		t.Fatal(len(ss))
 	}
-	if _, _, err := PlanSettles([]Due{{Receipt: rid(0), Period: 0, Msat: new(big.Int)}}, nil, hourly(200)); err == nil {
-		t.Fatal("nothing owed")
+	if ss, rest, err := PlanSettles(owed[:1], nil, l); err != nil || len(ss) != 0 || len(rest) != 0 {
+		t.Fatal("only a period owing nothing: no tag, no error (P3F9-5)", ss, rest, err)
 	}
 }
 
@@ -229,7 +247,7 @@ func FuzzPlanSettles(f *testing.F) {
 		for i, g := range gaps {
 			p += uint64(g%3) + 1 // 1: next, 2–3: a gap
 			m := int64(g>>2) % 4
-			owed = append(owed, Due{Receipt: rid(p), Period: p, Msat: big.NewInt(m)})
+			owed = append(owed, Due{Receipt: rid(p), Period: p})
 			l.refs[rid(p)] = ReceiptRef{Offer: "o", Period: p, Final: true}
 			l.owed[p] = m
 			_ = i
@@ -237,13 +255,13 @@ func FuzzPlanSettles(f *testing.F) {
 		ss, rest, err := PlanSettles(owed, nil, l)
 		some := 0
 		for _, d := range owed {
-			if d.Msat.Sign() > 0 {
+			if l.owed[d.Period] > 0 {
 				some++
 			}
 		}
 		if some == 0 {
-			if err == nil {
-				t.Fatal("nothing owed planned")
+			if err != nil || len(ss) != 0 || len(rest) != 0 {
+				t.Fatal("nothing owed: no tag, no error", ss, rest, err)
 			}
 			return
 		}
@@ -567,6 +585,8 @@ type lnLedger struct {
 }
 
 func (l *lnLedger) Issuer() string { return issuerKey }
+
+func (l *lnLedger) ServerKey(k string) bool { return k == serverKey }
 func (l *lnLedger) Owed(o string, start uint64) (uint64, *big.Int, bool) {
 	p, ok := l.periods[start]
 	if o != l.offer || !ok {
@@ -586,7 +606,7 @@ func judgeLn(z *ZapRequest, guest string, l LnLedger, prior ...*ZapRequest) LnPa
 func TestLnGuestPayout(t *testing.T) {
 	offer := rid(500)
 	ps := []LnPeriod{{offer, 0, 3600, big.NewInt(1200)}, {offer, 3600, 7200, big.NewInt(800)}}
-	z, err := LnGuestZap("alice@ln.example", payeeKey, ps, []string{"wss://r.example"}, 10)
+	z, err := LnGuestZap("alice@ln.example", serverKey, ps, []string{"wss://r.example"}, 10)
 	if err != nil || z.AmountMsat.Int64() != 2000 {
 		t.Fatal(z, err)
 	}
@@ -601,7 +621,7 @@ func TestLnGuestPayout(t *testing.T) {
 		t.Fatal(got.Err)
 	}
 	// P3F5-4: a crash retry pays the new period and refuses the one paid before (by an earlier zap).
-	before, _ := LnGuestZap("alice@ln.example", payeeKey, ps[1:], []string{"wss://r.example"}, 5)
+	before, _ := LnGuestZap("alice@ln.example", serverKey, ps[1:], []string{"wss://r.example"}, 5)
 	before.Signer, before.ID = issuerKey, fmt.Sprintf("%064x", 1)
 	for _, order := range [][]*ZapRequest{{before, z}, {z, before}} {
 		vs := JudgeLnPayouts(paidOf(order...), "alice@ln.example", ledger())
