@@ -57,7 +57,7 @@ func ParseSettles(tags [][]string, amount *big.Int) ([]Settles, error) {
 			return nil, settlesErr("%v not in form", t)
 		}
 		s := Settles{First: t[1]}
-		s.Msat, _ = new(big.Int).SetString(t[2], 10)
+		s.Msat, _ = evt.ParseBig(t[2], evt.MaxDigits) // IsDecimal above: at most 20 digits
 		if len(t) > 3 {
 			s.Last = t[3]
 			ranges++
@@ -853,7 +853,7 @@ func ParseLnPeriods(tags [][]string, amount *big.Int) ([]LnPeriod, error) {
 			return nil, settlesErr("period %s named twice", k)
 		}
 		seen[k] = true
-		m, _ := new(big.Int).SetString(t[4], 10)
+		m, _ := evt.ParseBig(t[4], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
 		sum.Add(sum, m)
 		out = append(out, LnPeriod{Offer: t[1], Start: start, End: end, Msat: m})
 	}

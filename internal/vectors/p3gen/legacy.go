@@ -365,6 +365,34 @@ func legacySNP05(f *file) {
 		}
 		f.add("pot receipt: "+c.Case, "receipt", obj{"offer": of, "receipt": m.receipt(c.Receipt)}, obj{"malformed": c.Malformed})
 	}
+	// P3F11-1 (SNP-01 §Decimals): reward and pay amounts at most 20 digits, a pay weight at most 160, each refused by
+	// its length before it is converted.
+	good := m.receipt(v.Receipts[0].Receipt)
+	for _, c := range []struct {
+		name      string
+		tag       string
+		i         int
+		v         string
+		malformed bool
+	}{
+		{"a reward of 21 digits", "reward", 1, digits(21), true},
+		{"a reward of 4400 digits", "reward", 1, digits(longDigits), true},
+		{"a pay amount of 21 digits", "pay", 2, digits(21), true},
+		{"a pay amount of 4400 digits", "pay", 2, digits(longDigits), true},
+		{"a pay weight of 161 digits", "pay", 3, digits(161), true},
+		{"a pay weight of 4400 digits", "pay", 3, digits(longDigits), true},
+	} {
+		ev := good
+		ev.Tags = append([][]string{}, good.Tags...)
+		for k, t := range ev.Tags {
+			if t[0] == c.tag {
+				ev.Tags[k] = append([]string{}, t...)
+				ev.Tags[k][c.i] = c.v
+				break
+			}
+		}
+		f.add("pot receipt: "+c.name, "receipt", obj{"offer": offer, "receipt": sign(ev, issuerSK)}, obj{"malformed": c.malformed})
+	}
 	a, b := m.receipt(v.Equivocation.Receipts[0]), m.receipt(v.Equivocation.Receipts[1])
 	pb, err := snp05.ParseReceipt(&b, o)
 	must(err)

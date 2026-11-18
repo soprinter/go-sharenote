@@ -158,7 +158,13 @@ func zapReceiptCases(f *file) {
 	rawCase("a field of a type no reader knows: read", "100", raw("lnbc1n", snp05test.Field{Type: 31, Data: []byte{1, 2, 3}}, pf), true)
 	rawCase("an empty field: read", "100", raw("lnbc1n", pf, snp05test.Field{Type: 13}), true)
 	rawCase("100 msat as 1000p: read", "100", raw("lnbc1000p", pf), true)
-	rawCase("100 msat as 001n (leading zeros): read", "100", raw("lnbc001n", pf), true)
+	// P3F11-1 (SNP-01 §Decimals): an amount has no leading zeros and at most 19 digits, refused by its length before
+	// it is converted — 4400 digits fit the 7089-character bound.
+	rawCase("100 msat as 001n (leading zeros): not read", "100", raw("lnbc001n", pf), false)
+	rawCase("100 msat as 01n (a leading zero): not read", "100", raw("lnbc01n", pf), false)
+	rawCase("20 digits (10000000000000000000p): not read", "1000000000000000000", raw("lnbc"+digits(20)+"p", pf), false)
+	rawCase("4400 digits: not read", "100", raw("lnbc"+digits(longDigits)+"n", pf), false)
+	rawCase("4400 leading zeros then 1n: not read", "100", raw("lnbc"+strings.Repeat("0", longDigits)+"1n", pf), false)
 	rawCase("1u: 100000 msat, read", "100000", raw("lnbc1u", pf), true)
 	rawCase("1m: 100000000 msat, read", "100000000", raw("lnbc1m", pf), true)
 	rawCase("1 (no multiplier): 100000000000 msat, read", "100000000000", raw("lnbc1", pf), true)

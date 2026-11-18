@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -151,8 +151,8 @@ func ReactionOf(method, code string, md map[string]string) RefusalReaction {
 		return r
 	}
 	if code == CodeRateLimited || code == CodeDraining {
-		n, err := strconv.ParseUint(md["retry_after"], 10, 64)
-		if err != nil {
+		n, ok := evt.ParseDecimal(md["retry_after"]) // SNP-01 §Decimals: by length first (P3F11-1)
+		if !ok {
 			n = 1
 		}
 		if method == "WorkStream" || code == CodeDraining {

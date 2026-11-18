@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/url"
 	"strconv"
 	"strings"
@@ -187,15 +188,19 @@ func IsLowerHex(s string) bool {
 	return true
 }
 
-// ParseDecimal parses a base-10 integer without sign or leading zeros ("0" itself is canonical).
+// MaxDigits is SNP-01's decimal bound (§Decimals, P3F11-1): a decimal in any SNP tag, content or field is at most 20
+// digits unless its SNP names another bound. Every reader checks the length on the text before it converts it.
+const MaxDigits = 20
+
+// MaxWeightDigits bounds the SNP-05 decimals that count weights: a `pay` tag's `<weight>` and a part's `cap_applied`
+// (units of 1/W of the method's unit). A weight sum is below 2^401 and a cap_applied below 2^448 (136 digits).
+const MaxWeightDigits = 160
+
+// ParseDecimal parses a base-10 integer without sign or leading zeros ("0" itself is canonical), at most MaxDigits
+// digits and at most 2^64 − 1.
 func ParseDecimal(s string) (uint64, bool) {
-	if s == "" || len(s) > 1 && s[0] == '0' {
+	if !IsDecimal(s) {
 		return 0, false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return 0, false
-		}
 	}
 	v, err := strconv.ParseUint(s, 10, 64)
 	return v, err == nil
@@ -212,9 +217,13 @@ func ParseNumber(s string) (uint64, bool) {
 	return v, ok && v <= MaxNumber
 }
 
-// IsDecimal reports whether s is a base-10 integer of any size, without sign or leading zeros.
-func IsDecimal(s string) bool {
-	if s == "" || len(s) > 1 && s[0] == '0' {
+// IsDecimal reports whether s is a base-10 integer without sign or leading zeros, of at most MaxDigits digits.
+func IsDecimal(s string) bool { return IsDecimalN(s, MaxDigits) }
+
+// IsDecimalN reports whether s is a base-10 integer without sign or leading zeros, of at most n digits. The length
+// is checked first, so no longer text is scanned or converted.
+func IsDecimalN(s string, n int) bool {
+	if s == "" || len(s) > n || len(s) > 1 && s[0] == '0' {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
@@ -225,8 +234,25 @@ func IsDecimal(s string) bool {
 	return true
 }
 
-// IsPositiveDecimal reports whether s is a canonical decimal above 0.
+// IsPositiveDecimal reports whether s is a canonical decimal above 0, of at most MaxDigits digits.
 func IsPositiveDecimal(s string) bool { return IsDecimal(s) && s != "0" }
+
+// ParseBig parses a canonical decimal of at most n digits (IsDecimalN) into a big.Int; ok is false for any other s.
+func ParseBig(s string, n int) (*big.Int, bool) {
+	if !IsDecimalN(s, n) {
+		return nil, false
+	}
+	v, _ := new(big.Int).SetString(s, 10)
+	return v, true
+}
+
+// ParsePositiveBig is ParseBig for a value above 0.
+func ParsePositiveBig(s string, n int) (*big.Int, bool) {
+	if s == "0" {
+		return nil, false
+	}
+	return ParseBig(s, n)
+}
 
 // IsHTTPS reports whether s is an absolute https URL with a host and no trailing slash (SNP-03 common rules).
 func IsHTTPS(s string) bool { return isURL(s, "https") && !strings.HasSuffix(s, "/") }

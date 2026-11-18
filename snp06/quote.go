@@ -16,7 +16,7 @@ type Quote struct {
 	Provider   string
 	CreatedAt  uint64
 	Order      string   // the order's id (e)
-	AmountMsat *big.Int // positive, unbounded
+	AmountMsat *big.Int // positive, at most 20 digits (SNP-01 §Decimals)
 	Expiration int64
 }
 
@@ -33,7 +33,7 @@ func (q *Quote) Rumor() nip01.Event {
 var ErrQuote = errors.New("snp06: not a valid quote")
 
 // ParseQuote reads a kind:1725 rumor: exactly one e (64 lowercase hex), one amount (a positive decimal of msat
-// without leading zeros, unbounded) and one valid expiration.
+// without leading zeros, at most 20 digits) and one valid expiration.
 func ParseQuote(r *nip01.Event) (Quote, error) {
 	if r.Kind != KindQuote {
 		return Quote{}, ErrKind
@@ -47,7 +47,7 @@ func ParseQuote(r *nip01.Event) (Quote, error) {
 	if !okE || !evt.IsHex64(e) || !okA || !evt.IsPositiveDecimal(a) || err != nil {
 		return Quote{}, ErrQuote
 	}
-	amount, _ := new(big.Int).SetString(a, 10)
+	amount, _ := evt.ParseBig(a, evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
 	return Quote{ID: evt.ID(r), Provider: r.PubKey, CreatedAt: r.CreatedAt, Order: e, AmountMsat: amount, Expiration: exp}, nil
 }
 

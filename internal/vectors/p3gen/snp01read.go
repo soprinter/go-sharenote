@@ -152,6 +152,9 @@ func eventReadCases(f *file) {
 		malformed("kind "+strconv.FormatUint(k, 10)+" (signed)", render(fields(ev, jnum(created)), ""))
 	}
 	malformed("kind 2^64", render(set(base, "kind", "18446744073709551616"), ""))
+	// P3F11-1 (SNP-01 §Decimals): a literal past its bound is refused by its length, never converted.
+	malformed("kind of 21 digits", render(set(base, "kind", digits(21)), ""))
+	malformed("kind of 4400 digits", render(set(base, "kind", digits(longDigits)), ""))
 	malformed("kind -1", render(set(base, "kind", "-1"), ""))
 	k0 := signed(created, 0, nil, "")
 	ok("kind 0 (signed): valid", render(fields(k0, jnum(created)), ""), k0, true)
@@ -179,6 +182,7 @@ func eventReadCases(f *file) {
 	for _, c := range []struct{ name, lit string }{
 		{"2^53", "9007199254740992"}, {"2^53 + 1", "9007199254740993"}, {"2^63 + 5", "9223372036854775813"},
 		{"2^64 - 1", "18446744073709551615"}, {"2^64", "18446744073709551616"}, {"10^30", "1000000000000000000000000000000"},
+		{"of 21 digits", digits(21)}, {"of 4400 digits (P3F11-1: by its length)", digits(longDigits)},
 	} {
 		refused("created_at "+c.name+": created-at-range", render(set(base, "created_at", c.lit), ""), evt.CreatedAtRange)
 	}

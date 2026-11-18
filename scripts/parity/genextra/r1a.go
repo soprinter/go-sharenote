@@ -17,8 +17,13 @@ const (
 	max53 = "9007199254740991"
 	two63 = "9223372036854775808"
 	two64 = "18446744073709551616"
-	digit = "999999999999999999999999999999" // 30 digits: an amount has no upper bound
+	digit = "99999999999999999999"  // 20 digits: an amount's bound (SNP-01 §Decimals, P3F11-1)
+	d21   = "100000000000000000000" // 21 digits: one past it
 )
+
+// long is a decimal of 4400 digits, past CPython's 4300-digit int() limit: every SDK refuses it by its length
+// (SNP-01 §Decimals, P3F11-1).
+var long = "1" + strings.Repeat("0", 4399)
 
 // r1a adds the cases of review round R1 part A: the number rules, duplicate g, closes, priority, b, every, receipt
 // malformations and caller proofs, where the SDKs once disagreed.
@@ -40,7 +45,10 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, _ fu
 		{"horizon 2^53", [][]string{{"max", "10"}, {"horizon", two53}}},
 		{"horizon 2^64", [][]string{{"max", "10"}, {"horizon", two64}}},
 		{"two horizon tags", [][]string{{"max", "10"}, {"horizon", "60"}, {"horizon", "60"}}},
-		{"price amount of 30 digits", [][]string{{"max", "10"}, {"price", digit, "msat", "sha256d", "16z00"}}},
+		{"price amount of 20 digits", [][]string{{"max", "10"}, {"price", digit, "msat", "sha256d", "16z00"}}},
+		{"price amount of 21 digits", [][]string{{"max", "10"}, {"price", d21, "msat", "sha256d", "16z00"}}},
+		{"price amount of 4400 digits", [][]string{{"max", "10"}, {"price", long, "msat", "sha256d", "16z00"}}},
+		{"max of 4400 digits", [][]string{{"max", long}}},
 		{"price amount with a leading zero", [][]string{{"max", "10"}, {"price", "01", "sat", "sha256d", "16z00"}}},
 		{"price amount -0", [][]string{{"max", "10"}, {"price", "-0", "sat", "sha256d", "16z00"}}},
 	} {
@@ -96,7 +104,10 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, _ fu
 		{"closes 2^64", offer([]string{"closes", two64})},
 		{"closes -0", offer([]string{"closes", "-0"})},
 		{"closes with a leading zero", offer([]string{"closes", "01731003600"})},
-		{"reward of 30 digits", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", digit, "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, "")},
+		{"reward of 21 digits", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", d21, "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, "")},
+		{"reward of 4400 digits", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", long, "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, "")},
+		{"closes of 4400 digits", offer([]string{"closes", long})},
+		{"reward of 20 digits", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", digit, "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, "")},
 		{"reward -0", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "pot"}, {"reward", "-0", "sat"}, {"method", "lightning"}, {"relay", "wss://relay.example"}}, "")},
 		{"reward without pricing", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"reward", "1000", "sat"}, {"relay", "wss://relay.example"}}, "")},
 		{"per_note at its bounds", signed(1726, 0x155E, [][]string{{"g", "sha256d"}, {"z", "8z00"}, {"pricing", "per_note", "1", digit, "3600"}, {"method", "lightning"}, {"stratum", "stratum+tcp://pool.example.com:3333", pub(0x919)}, {"relay", "wss://relay.example"}}, "")},
@@ -203,7 +214,10 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, _ fu
 		ev   nip01.Event
 	}{
 		{"as built", report("1", "0", "1000", "999")},
-		{"a rate of 30 digits", report("1", "0", digit, "999")},
+		{"a rate of 20 digits", report("1", "0", digit, "999")},
+		{"a rate of 21 digits", report("1", "0", d21, "999")},
+		{"a rate of 4400 digits", report("1", "0", long, "999")},
+		{"queue of 4400 digits", report("1", long, "1000", "999")},
 		{"queue 2^53 - 1", report("1", max53, "1000", "999")},
 		{"queue 2^53", report("1", two53, "1000", "999")},
 		{"queue 2^63", report("1", two63, "1000", "999")},

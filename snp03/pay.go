@@ -116,7 +116,7 @@ func (p *Pay) Due(amount *big.Int, unit string) Due {
 	if p.Min == nil {
 		return DuePay
 	}
-	m, ok := new(big.Int).SetString(p.Min.Amount, 10)
+	m, ok := evt.ParseBig(p.Min.Amount, evt.MaxDigits)
 	if !ok {
 		return DueNone // ParsePay never yields one
 	}

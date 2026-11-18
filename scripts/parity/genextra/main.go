@@ -428,7 +428,9 @@ func generate(w io.Writer) error {
 		{"an amount with a leading zero", "01000"},
 		{"an amount -0", "-0"},
 		{"an amount in exponent form", "1e3"},
-		{"an amount of 30 digits: over the cap", strings.Repeat("9", 30)},
+		{"an amount of 20 digits: over the cap", strings.Repeat("9", 20)},
+		{"an amount of 21 digits: not a quote (SNP-01 §Decimals)", "1" + strings.Repeat("0", 20)},
+		{"an amount of 4400 digits: not a quote", "1" + strings.Repeat("0", 4399)},
 	} {
 		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.amount, "1731000600"), "order": baseOrder, "announcement": provAnn,
 			"now": 1731000000, "margin": 60, "paid_before": false})

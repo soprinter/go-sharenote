@@ -238,7 +238,7 @@ func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 		if !evt.IsDecimal(v) {
 			return bad("rate")
 		}
-		p.Rate, _ = new(big.Int).SetString(v, 10)
+		p.Rate, _ = evt.ParseBig(v, evt.MaxDigits) // IsDecimal above: at most 20 digits
 	}
 	rs, has := one("reason")
 	p.Reason = Reason(rs)

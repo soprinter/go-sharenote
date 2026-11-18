@@ -177,10 +177,16 @@ func TestParseZapRequest(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
-	// An amount past 2^64 is a number: unbounded.
-	huge := resign(set("amount", []string{"amount", strings.Repeat("9", 30)}))
+	// P3F11-1 (SNP-01 §Decimals): an amount of 20 digits (past 2^64) is read; 21 and 4400 digits are refused by length.
+	huge := resign(set("amount", []string{"amount", strings.Repeat("9", 20)}))
 	if z, err := ParseZapRequest(&huge); err != nil || z.AmountMsat.BitLen() < 64 {
 		t.Fatal(err)
+	}
+	for _, n := range []int{21, 4400} {
+		long := resign(set("amount", []string{"amount", "1" + strings.Repeat("0", n-1)}))
+		if _, err := ParseZapRequest(&long); !errors.Is(err, ErrZapAmount) {
+			t.Fatalf("an amount of %d digits: %v", n, err)
+		}
 	}
 }
 

@@ -3511,7 +3511,7 @@
    "valid": false
   },
   {
-   "case": "a rate of 30 digits (rates are unbounded)",
+   "case": "a rate of 20 digits, the most (SNP-01 §Decimals)",
    "rumor": {
     "pubkey": "a697ed2989eedf5e0f135616a8fef39cfa59287228ddf5f08597a0cc0aa8e38e",
     "created_at": 1731000001,
@@ -3524,7 +3524,7 @@
      [
       "rate",
       "scrypt-aux",
-      "999999999999999999999999999999"
+      "99999999999999999999"
      ],
      [
       "workers",
@@ -4465,5 +4465,5 @@
    "valid": false
   }
  ],
- "reports_note": "kind:1730 reports as the owner reads them, each valid or not: numbers (workers, queue, last share, part) at most 2^53 - 1, rates unbounded; workers equals the worker tags, or counts every part's when split"
+ "reports_note": "kind:1730 reports as the owner reads them, each valid or not: numbers (workers, queue, last share, part) at most 2^53 - 1, rates at most 20 digits; workers equals the worker tags, or counts every part's when split"
 }

@@ -183,8 +183,8 @@ var (
 )
 
 // ParseZapRequest reads a zap request as a Sharenote payee counts it: a kind:9734 with a valid id and signature (any
-// key may sign), exactly one p (64 lowercase hex), exactly one amount (a positive decimal without leading zeros,
-// unbounded), one relays tag of 1 to MaxZapRelays wss:// values, and a canonical serialization.
+// key may sign), exactly one p (64 lowercase hex), exactly one amount (a positive decimal without leading zeros, at
+// most 20 digits: SNP-01 §Decimals), one relays tag of 1 to MaxZapRelays wss:// values, and a canonical serialization.
 func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
 	if ev.Kind == KindZapRequest && evt.CheckCreatedAt(ev) != nil {
 		return nil, ErrZapCreatedAt
@@ -212,7 +212,7 @@ func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
 	if _, err := CanonicalZapRequest(ev); err != nil {
 		return nil, ErrZapCanonical
 	}
-	amount, _ := new(big.Int).SetString(as[0][1], 10)
+	amount, _ := evt.ParseBig(as[0][1], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
 	z := &ZapRequest{Signer: ev.PubKey, ID: ev.ID, Payee: ps[0][1], AmountMsat: amount, Relays: append([]string{}, rs[0][1:]...), Content: ev.Content, CreatedAt: ev.CreatedAt}
 	for _, t := range ev.Tags {
 		if len(t) > 0 && t[0] != "p" && t[0] != "amount" && t[0] != "relays" {

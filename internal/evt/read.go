@@ -101,9 +101,10 @@ func Read(text []byte) (nip01.Event, error) {
 	if !ok || !strictjson.IsUint(string(at)) {
 		return bad("created_at")
 	}
-	n, err := strconv.ParseUint(string(at), 10, 64)
-	if err != nil { // only a range error is left: the literal is above 2^64 − 1
-		n = math.MaxUint64
+	// SNP-01 §Decimals: a literal longer than 2^53 − 1's 16 digits is past the bound; it is never converted (P3F11-1).
+	n := uint64(math.MaxUint64)
+	if len(at) <= 16 {
+		n, _ = strconv.ParseUint(string(at), 10, 64)
 	}
 	ev.CreatedAt = n
 	if n > MaxCreatedAt {
