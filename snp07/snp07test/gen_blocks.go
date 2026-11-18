@@ -48,9 +48,10 @@ type NonCanonical struct {
 	Raw  []byte
 }
 
-// NonCanonicalOf returns the non-canonical spellings of m: unknown fields (a varint, groups nested 100, 101 and 150
-// deep, a varint above 64 bits, field 19000 twice), a field written twice (header; coinbase with a broken copy first
-// or last), fields out of number order and a length in an overlong varint.
+// NonCanonicalOf returns the spellings of m that step 1 refuses: unknown fields (a varint, groups nested 100, 101 and
+// 150 deep, a varint above 64 bits, field 19000 twice), a field written twice (header; coinbase with a broken copy
+// first or last), fields out of number order, a length in an overlong varint — and canonical bytes past the list
+// bounds (P3F5-6): 256 AuxCommits, 32 768 empty ones filling 64 KiB, 31 coinbase_branch hashes, an AuxCommit with 31.
 func NonCanonicalOf(m *snp07v1.BlockSubmission) []NonCanonical {
 	good, err := snp07.SubmissionBytes(m)
 	if err != nil {
@@ -75,7 +76,28 @@ func NonCanonicalOf(m *snp07v1.BlockSubmission) []NonCanonical {
 	// template_id's length as a two-byte varint
 	id := m.GetTemplateId()
 	overlong := cat(tag(1, protowire.BytesType), []byte{byte(len(id)) | 0x80, 0x00}, id, good[n1:])
+	emptyAux := field(10, nil)
+	fill := (snp07.MaxSubmission - len(good)) / len(emptyAux)
+	branch31 := proto.Clone(m).(*snp07v1.BlockSubmission)
+	for len(branch31.CoinbaseBranch) < snp07.MaxSubmissionBranch+1 {
+		branch31.CoinbaseBranch = append(branch31.CoinbaseBranch, bytes.Repeat([]byte{0x11}, 32))
+	}
+	auxBranch31 := proto.Clone(m).(*snp07v1.BlockSubmission)
+	for len(auxBranch31.Aux[0].CoinbaseBranch) < snp07.MaxSubmissionBranch+1 {
+		auxBranch31.Aux[0].CoinbaseBranch = append(auxBranch31.Aux[0].CoinbaseBranch, bytes.Repeat([]byte{0x22}, 32))
+	}
+	canon := func(x *snp07v1.BlockSubmission) []byte {
+		raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(x)
+		if err != nil {
+			panic(err)
+		}
+		return raw
+	}
 	return []NonCanonical{
+		{"256 AuxCommits (at most 255; canonical, past the bound)", cat(good, bytes.Repeat(emptyAux, snp07.MaxSubmissionAux+1-len(m.GetAux())))},
+		{"32 768 empty AuxCommits filling 64 KiB (canonical, past the bound)", cat(good, bytes.Repeat(emptyAux, fill))},
+		{"31 coinbase_branch hashes (at most 30)", canon(branch31)},
+		{"an AuxCommit with 31 coinbase_branch hashes (at most 30)", canon(auxBranch31)},
 		{"an unknown varint field appended", cat(good, tag(99, protowire.VarintType), []byte{1})},
 		{"an unknown group nested 100 deep appended", cat(good, groups(100))},
 		{"an unknown group nested 101 deep appended", cat(good, groups(101))},
@@ -193,9 +215,21 @@ func genBlocks(b *builder) {
 		m.Aux[0].Coinbase = append(bytes.Clone(m.Aux[0].Coinbase), 0)
 	}), map[string]any{"code": nil})
 	for _, nc := range NonCanonicalOf(blk.Submission) {
-		add("not the canonical protobuf ("+nc.Name+"): block-malformed at step 1, never signed", hx(nc.Raw),
+		add("not a step-1 submission ("+nc.Name+"): block-malformed at step 1, never signed", hx(nc.Raw),
 			map[string]any{"code": "block-malformed", "signable": false, "chains": []any{}})
 	}
+	// At the bounds, step 1 passes (P3F5-6): 255 AuxCommits (the extra ones name no chain of the template, ignored);
+	// 30 coinbase_branch hashes reach step 4, which refuses the branch signed.
+	add("255 AuxCommits (the bound): past step 1, the block checked", sub(func(m *snp07v1.BlockSubmission) {
+		for len(m.Aux) < snp07.MaxSubmissionAux {
+			m.Aux = append(m.Aux, &snp07v1.AuxCommit{})
+		}
+	}), map[string]any{"code": nil})
+	add("30 coinbase_branch hashes (the bound): past step 1, refused at step 4 (signed)", sub(func(m *snp07v1.BlockSubmission) {
+		for len(m.CoinbaseBranch) < snp07.MaxSubmissionBranch {
+			m.CoinbaseBranch = append(m.CoinbaseBranch, bytes.Repeat([]byte{0x11}, 32))
+		}
+	}), map[string]any{"code": "block-malformed", "signable": true})
 }
 
 func blkHash(h snp02.Header) []byte {
@@ -302,7 +336,7 @@ func genReceipts(b *builder) {
 	alter("journal_seq altered", func(b *snp07v1.ReceiptBody) { b.JournalSeq++ })
 	alter("a chain's state altered (pending → accepted claim forged)", func(b *snp07v1.ReceiptBody) { b.Chains[0].State = snp07v1.State_STATE_PENDING })
 	alter("a chain's delivered flag altered", func(b *snp07v1.ReceiptBody) { b.Chains[1].Delivered = false })
-	alter("a chain's reason altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].Reason = "x" })
+	alter("a chain's reason altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].Reason = snp07.ReasonUntracked })
 	alter("a chain's tip_height altered", func(b *snp07v1.ReceiptBody) { b.Chains[0].TipHeight++ })
 	sigAlterShape := func(name string, f func(r *snp07v1.SubmitReceipt), valid, names string) {
 		r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
@@ -414,8 +448,17 @@ func genReceipts(b *builder) {
 	unknownChain := proto.Clone(honest).(*snp07v1.SubmitReceipt)
 	unknownChain.Body.Chains[0].ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1))
 	add("a chain result carrying an unknown field (99): no v1 encoding, not valid", unknownChain, keys, submitted, "receipt-shape", "")
-	neg := signed(func(b *snp07v1.ReceiptBody) { b.Chains[0].State = snp07v1.State(-1) }, ReceiptKey)
-	add("a state of -1: encoded as an int32 sign-extended to 64 bits", neg, keys, submitted, "", "")
+	// Under snp07-receipt-v1 a state is a v1 State (0-6) and a reason a v1 code or empty (P3F5-9): a value a feature
+	// adds comes under a new tag. No v1 encoding exists, so the shape is refused before the signature is read.
+	v1Only := func(name string, f func(c *snp07v1.ChainResult)) {
+		r := proto.Clone(honest).(*snp07v1.SubmitReceipt)
+		f(r.Body.Chains[0])
+		add(name+": not of v1, no encoding (receipt-shape)", r, keys, submitted, "receipt-shape", "")
+	}
+	v1Only("a state of -1", func(c *snp07v1.ChainResult) { c.State = snp07v1.State(-1) })
+	v1Only("a state of 7 (a value a feature would add)", func(c *snp07v1.ChainResult) { c.State = 7 })
+	v1Only("a reason not of the v1 list (future-reason)", func(c *snp07v1.ChainResult) { c.Reason = "future-reason" })
+	v1Only("a reason that is a refusal code but no reason (target-not-met)", func(c *snp07v1.ChainResult) { c.Reason = snp07.CodeTargetNotMet })
 
 	// A valid receipt for another submission.
 	other := submitted
@@ -530,6 +573,21 @@ func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitRecei
 			}
 		}
 	}), keys, false, map[string]any{"why": "report"})
+	// x exactly three elements, p exactly two (P3R5-EXT-03, PAR-04): no further element a v1 reader would ignore.
+	grown := func(tag string) func(*nip01.Event) {
+		return func(e *nip01.Event) {
+			for i, t := range e.Tags {
+				if t[0] == tag {
+					e.Tags[i] = append(t, "extra")
+					return
+				}
+			}
+		}
+	}
+	add("an x tag of four elements: not valid (exactly three)", reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, grown("x")), keys, false,
+		map[string]any{"why": "report"})
+	add("a p tag of three elements: not valid (exactly two)", reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, grown("p")), keys, false,
+		map[string]any{"why": "report"})
 	add("a claim of a newer version alone, on a chain not in the receipt: unknown-version, decided from the tags before the content", reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, func(e *nip01.Event) {
 		e.Tags = slices.DeleteFunc(e.Tags, func(t []string) bool { return t[0] == "claim" })
 		e.Tags = append(e.Tags, []string{"claim", "litecoin-regtest", "lost"})
@@ -833,49 +891,163 @@ func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitRecei
 	add("an aux header whose bits the parent proof of work does not meet", reportEvent(r, blk.Header[:],
 		[]*snp07v1.ChainHeader{{Chain: string(Aux), Header: hardHdr[:], Auxpow: proof}}, one(Aux, snp07.ClaimWithheld), Client, nil), keys, false, nil)
 
-	// Counting (P3F2-4, P3F4-3): by distinct (announcer, chain, block), never by event or receipt; withheld counts
-	// only on a pending, not-delivered answer — over an accepted or said-delivered one it is "did not land", tallied
-	// apart and never an accusation; a counting claim on the same block makes it one, whichever report came first.
+	// Counting (P3F2-4, P3F4-3, P3F5-2, P3F5-3): by distinct (announcer, chain, block), never by event or receipt. A
+	// withheld or late claim is an accusation only over a pending, not-delivered answer that a later receipt for the
+	// same submission, received at least 5 s on, still answers so, and whose block the reader's main chain does not
+	// hold; over an accepted or said-delivered answer it is "did not land", without the later receipt "unconfirmed",
+	// with an unknown chain view "unverified", a block in the main chain "landed" — each tallied apart and never an
+	// accusation. Each block keeps its strongest standing, whichever report came first.
 	an := XOnly(Announcer)
-	withholding := resign(func(b *snp07v1.ReceiptBody) {
-		for _, c := range b.Chains {
-			c.State, c.Delivered = snp07v1.State_STATE_PENDING, false
-		}
-	})
-	later := resign(func(b *snp07v1.ReceiptBody) {
-		for _, c := range b.Chains {
-			c.State, c.Delivered = snp07v1.State_STATE_PENDING, false
-		}
-		b.ReceivedAt += 300
-		b.JournalSeq++
-	})
-	count := func(name string, evs []json.RawMessage, counted []any, against, notLanded int) {
-		b.add("reports", name, ReportInput{Events: evs, Versions: keys, Against: hx(an[:])},
-			map[string]any{"counted": counted, "against": against, "not_landed": notLanded})
+	heldAt := func(dt uint64, f func(*snp07v1.ChainResult)) *snp07v1.SubmitReceipt {
+		return resign(func(b *snp07v1.ReceiptBody) {
+			for _, c := range b.Chains {
+				c.State, c.Delivered = snp07v1.State_STATE_PENDING, false
+				if f != nil {
+					f(c)
+				}
+			}
+			b.ReceivedAt += dt
+			b.JournalSeq += dt
+		})
 	}
+	withholding := heldAt(0, nil)
+	later := heldAt(300, nil) // a resubmission 300 ms on: its own receipt, too soon to confirm
+	held5 := heldAt(snp07.LaterReceiptGap, nil)
+	held5b := heldAt(snp07.LaterReceiptGap+300, nil)
+	pr := func(r, l *snp07v1.SubmitReceipt) *snp07v1.BlockReport {
+		return &snp07v1.BlockReport{Receipt: r, LaterReceipt: l, Parent: &snp07v1.ChainHeader{Chain: string(Parent), Header: bytes.Clone(blk.Header[:])}, Aux: auxH}
+	}
+	view := func(landed string, chains ...types.ChainID) []LandedJSON {
+		out := []LandedJSON{}
+		for _, c := range chains {
+			for _, x := range withholding.Body.Chains {
+				if x.Chain == string(c) {
+					out = append(out, LandedJSON{Chain: x.Chain, Block: hx(x.Block), Landed: landed})
+				}
+			}
+		}
+		return out
+	}
+	lost := view("no", Parent, Aux) // the reader's main chain holds another block at each height
+	count := func(name string, evs []json.RawMessage, v []LandedJSON, counted []any, tally map[string]any) {
+		tally["counted"] = counted
+		b.add("reports", name, ReportInput{Events: evs, Versions: keys, Against: hx(an[:]), ChainView: v}, tally)
+	}
+	tl := func(against, notLanded, unconfirmed, unverified, landed int) map[string]any {
+		return map[string]any{"against": against, "not_landed": notLanded, "unconfirmed": unconfirmed, "unverified": unverified, "landed": landed}
+	}
+	one1 := func(c string) map[types.ChainID]string { return one(Parent, c) }
 	count("one block, resubmitted: two receipts (another received_at), counted once per block", []json.RawMessage{
-		reportEvent(withholding, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
-		reportEvent(later, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
-		reportEvent(later, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
-	}, []any{1, 0, 1}, 2, 0)
+		reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Client, nil),
+		reportEventOf(pr(later, held5b), one1(snp07.ClaimWithheld), Client, nil),
+		reportEventOf(pr(later, held5b), both(snp07.ClaimWithheld), Client, nil),
+	}, lost, []any{1, 0, 1}, tl(2, 0, 0, 0, 0))
 	count("one receipt re-published under three keys: counted once per accused block", []json.RawMessage{
-		reportEvent(withholding, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
-		reportEvent(withholding, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
-		reportEvent(withholding, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), OtherKey, nil),
+		reportEventOf(pr(withholding, held5), both(snp07.ClaimWithheld), Client, nil),
+		reportEventOf(pr(withholding, held5), both(snp07.ClaimWithheld), Miner, nil),
+		reportEventOf(pr(withholding, held5), one1(snp07.ClaimLate), OtherKey, nil),
 		reportEvent(refused, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
-	}, []any{2, 0, 0, 0}, 2, 0)
+	}, lost, []any{2, 0, 0, 0}, tl(2, 0, 0, 0, 0))
 	count("withheld over an accepted, delivered answer (a block lost in a race reads the same): did not land, never counted (P3F4-3)", []json.RawMessage{
 		reportEvent(honest, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
 		reportEvent(honest, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
-	}, []any{0, 0}, 0, 2)
+	}, lost, []any{0, 0}, tl(0, 2, 0, 0, 0))
 	count("withheld over a pending answer the NSP said it delivered: did not land, never counted", []json.RawMessage{
-		reportEvent(pendingSent, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
-	}, []any{0}, 0, 1)
-	count("an engineered orphan (accepted at tip + 1, the rival block pushed first) reported withheld, then the same block withheld over a pending, undelivered receipt: one accusation, nothing left did not land", []json.RawMessage{
-		reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
-		reportEvent(later, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
-	}, []any{0, 1}, 1, 0)
-	count("late over an accepted answer: counted (late is about when, not whether)", []json.RawMessage{
-		reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), Client, nil),
-	}, []any{1}, 1, 0)
+		reportEvent(pendingSent, blk.Header[:], auxH, one1(snp07.ClaimWithheld), Client, nil),
+	}, lost, []any{0}, tl(0, 1, 0, 0, 0))
+	count("an engineered orphan (accepted at tip + 1, the rival block pushed first) reported withheld, then the same block withheld over a pending, undelivered receipt and its later one: one accusation, nothing left did not land", []json.RawMessage{
+		reportEvent(honest, blk.Header[:], auxH, one1(snp07.ClaimWithheld), Client, nil),
+		reportEventOf(pr(later, held5b), one1(snp07.ClaimWithheld), Client, nil),
+	}, lost, []any{0, 1}, tl(1, 0, 0, 0, 0))
+	// late follows withheld (P3F5-2, P3R5-ATT-01): the engineered orphan by one changed word.
+	count("late over an accepted, delivered answer (the engineered orphan, P3R5-ATT-01): did not land, never counted", []json.RawMessage{
+		reportEvent(honest, blk.Header[:], auxH, one1(snp07.ClaimLate), Client, nil),
+	}, lost, []any{0}, tl(0, 1, 0, 0, 0))
+	count("late over a pending answer the NSP said it delivered: did not land, never counted", []json.RawMessage{
+		reportEvent(pendingSent, blk.Header[:], auxH, one1(snp07.ClaimLate), Client, nil),
+	}, lost, []any{0}, tl(0, 1, 0, 0, 0))
+	count("withheld over an accepted answer, then late on the same block over the same answer: 0 accusations", []json.RawMessage{
+		reportEvent(honest, blk.Header[:], auxH, one1(snp07.ClaimWithheld), Client, nil),
+		reportEvent(honest, blk.Header[:], auxH, one1(snp07.ClaimLate), Miner, nil),
+	}, lost, []any{0, 0}, tl(0, 1, 0, 0, 0))
+	count("late over a pending, undelivered answer still pending 5 s on, the block out of the main chain: an accusation", []json.RawMessage{
+		reportEventOf(pr(withholding, held5), one1(snp07.ClaimLate), Client, nil),
+	}, lost, []any{1}, tl(1, 0, 0, 0, 0))
+	// Two receipts 5 s apart and the reader's chain view (P3F5-3, P3R5-AUD-01, ATT-03).
+	count("withheld over one pending, undelivered receipt (a node slower than 2 s answers the same): unconfirmed, never counted", []json.RawMessage{
+		reportEvent(withholding, blk.Header[:], auxH, one1(snp07.ClaimWithheld), Client, nil),
+	}, lost, []any{0}, tl(0, 0, 1, 0, 0))
+	count("withheld with a later receipt that says delivered (the honest slow NSP): unconfirmed, never counted", []json.RawMessage{
+		reportEventOf(pr(withholding, heldAt(snp07.LaterReceiptGap, func(c *snp07v1.ChainResult) { c.Delivered = true })), one1(snp07.ClaimWithheld), Client, nil),
+	}, lost, []any{0}, tl(0, 0, 1, 0, 0))
+	count("withheld with a later receipt that says accepted: unconfirmed, never counted", []json.RawMessage{
+		reportEventOf(pr(withholding, heldAt(snp07.LaterReceiptGap, func(c *snp07v1.ChainResult) { c.State, c.Delivered = snp07v1.State_STATE_ACCEPTED, true })), one1(snp07.ClaimWithheld), Client, nil),
+	}, lost, []any{0}, tl(0, 0, 1, 0, 0))
+	count("withheld with a later receipt still pending but reason untracked: unconfirmed", []json.RawMessage{
+		reportEventOf(pr(withholding, heldAt(snp07.LaterReceiptGap, func(c *snp07v1.ChainResult) { c.Reason = snp07.ReasonUntracked })), one1(snp07.ClaimWithheld), Client, nil),
+	}, lost, []any{0}, tl(0, 0, 1, 0, 0))
+	count("withheld with both receipts pending, the reader's chain view unknown: unverified, never counted", []json.RawMessage{
+		reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Client, nil),
+	}, nil, []any{0}, tl(0, 0, 0, 1, 0))
+	count("withheld with both receipts pending, the block in the reader's main chain (it landed): landed, never counted", []json.RawMessage{
+		reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Client, nil),
+	}, view("yes", Parent), []any{0}, tl(0, 0, 0, 0, 1))
+	count("unverified first, then the same report under a view that sees it lost: upgraded to one accusation", []json.RawMessage{
+		reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Client, nil),
+		reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Miner, nil),
+	}, lost, []any{1, 0}, tl(1, 0, 0, 0, 0))
+	count("a false-refusal counts whatever the chain view (its evidence is the re-run)", []json.RawMessage{
+		reportEventOf(withSub(refused, ct, good, blk.Header, auxH), one1(snp07.ClaimFalseRefusal), Client, nil),
+	}, view("yes", Parent), []any{1}, tl(1, 0, 0, 0, 0))
+	// The later receipt's own validity: the same submission, received at least 5 s on, a valid receipt.
+	laterBad := func(name string, l *snp07v1.SubmitReceipt) {
+		add("withheld with a later receipt "+name+": not valid", reportEventOf(pr(withholding, l), one1(snp07.ClaimWithheld), Client, nil), keys, false,
+			map[string]any{"why": "report", "claim_backed": true})
+	}
+	laterBad("received 4 999 ms after the first", heldAt(snp07.LaterReceiptGap-1, nil))
+	laterBad("received before the first", resign(func(b *snp07v1.ReceiptBody) {
+		b.ReceivedAt -= snp07.LaterReceiptGap
+		b.Chains[0].State, b.Chains[0].Delivered = snp07v1.State_STATE_PENDING, false
+	}))
+	laterBad("for another submission (submission_digest)", resign(func(b *snp07v1.ReceiptBody) {
+		b.ReceivedAt += snp07.LaterReceiptGap
+		b.SubmissionDigest = bytes.Repeat([]byte{7}, 32)
+		b.Chains[0].State, b.Chains[0].Delivered = snp07v1.State_STATE_PENDING, false
+	}))
+	laterBad("under another group", resign(func(b *snp07v1.ReceiptBody) {
+		b.ReceivedAt += snp07.LaterReceiptGap
+		b.Group = "scrypt-other"
+	}))
+	ck := XOnly(OtherKey)
+	laterBad("from another submitter", resign(func(b *snp07v1.ReceiptBody) {
+		b.ReceivedAt += snp07.LaterReceiptGap
+		b.Submitter = ck[:]
+	}))
+	forged := proto.Clone(held5).(*snp07v1.SubmitReceipt)
+	forged.Sig = bytes.Clone(withholding.Sig)
+	add("withheld with a later receipt whose signature does not verify: not valid", reportEventOf(pr(withholding, forged), one1(snp07.ClaimWithheld), Client, nil), keys, false,
+		map[string]any{"why": "receipt-sig"})
+	unlistedLater, _ := snp07.SignReceipt(func() *snp07v1.ReceiptBody {
+		b := proto.Clone(held5.Body).(*snp07v1.ReceiptBody)
+		b.ReceiptPubkey = ck[:]
+		return b
+	}(), OtherKey)
+	add("withheld with a later receipt signed by a key no version lists: not valid", reportEventOf(pr(withholding, unlistedLater), one1(snp07.ClaimWithheld), Client, nil), keys, false,
+		map[string]any{"why": "receipt-key"})
+	add("withheld with a later receipt under an unknown tag: unknown-version", reportEventOf(pr(withholding, func() *snp07v1.SubmitReceipt {
+		r := proto.Clone(held5).(*snp07v1.SubmitReceipt)
+		r.Tag = "snp07-receipt-v9"
+		return r
+	}()), one1(snp07.ClaimWithheld), Client, nil), keys, false, map[string]any{"why": "receipt-version", "unknown_version": true})
+	add("withheld with a later receipt carrying a lowerCamel key: not valid (signed bytes)", reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Client, func(e *nip01.Event) {
+		if strings.Count(e.Content, `"later_receipt":{"body":{`) != 1 {
+			panic("report content: later_receipt")
+		}
+		e.Content = strings.Replace(e.Content, `"later_receipt":{"body":{`, `"later_receipt":{"body":{"journalSeq":"1",`, 1)
+	}), keys, false, map[string]any{"why": "report"})
+	add("withheld with both receipts pending, one report: valid, the claim still held", reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Client, nil), keys, true,
+		map[string]any{"claims": []any{map[string]any{"chain": string(Parent), "claim": "withheld", "still_held": true, "standing": "unverified"}}})
+	b.add("reports", "withheld with both receipts pending, the reader's view says lost: valid, an accusation", ReportInput{
+		Event: reportEventOf(pr(withholding, held5), one1(snp07.ClaimWithheld), Client, nil), Versions: keys, ChainView: lost},
+		map[string]any{"valid": true, "claims": []any{map[string]any{"chain": string(Parent), "still_held": true, "standing": "accusation"}}})
 }

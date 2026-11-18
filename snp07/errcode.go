@@ -50,8 +50,8 @@ var errorCodes = []struct {
 	// Auth replay memory.
 	{"key-quota", ErrKeyQuota}, {"nearly-full", ErrMemoryNearlyFull},
 	// Crediting.
-	{"unmappable", ErrUnmappable}, {"overflow", ErrOverflow}, {"duplicate", ErrDuplicate},
-	{"payment-horizon", ErrPaymentHorizon}, {"received", ErrReceived}, {"cap-range", ErrCapRange},
+	{"cap-range", ErrCapRange}, {"overflow", ErrOverflow}, {"duplicate", ErrDuplicate},
+	{"payment-horizon", ErrPaymentHorizon}, {"unmappable", ErrUnmappable}, {"received", ErrReceived},
 	// Adjustments and access zaps.
 	{"adjust-body", ErrAdjustBody}, {"adjust-event", ErrAdjustEvent}, {"adjust-signer", ErrAdjustSigner},
 	{"access-zap", ErrAccessZap},

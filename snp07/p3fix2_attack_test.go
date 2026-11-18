@@ -351,17 +351,21 @@ func TestReportCountedByBlock(t *testing.T) {
 	parent := &snp07v1.ChainHeader{Chain: string(snp07test.Parent), Header: bytes.Clone(b.Header[:])}
 	claim := map[types.ChainID]string{snp07test.Parent: snp07.ClaimWithheld}
 	var cnt snp07.ReportCounter
+	out := func(types.ChainID, [32]byte) snp07.Landed { return snp07.LandedNo }
 	for i := range 20 {
-		ri := resign(t, r, func(body *snp07v1.ReceiptBody) {
-			body.ReceivedAt += uint64(i)
-			body.JournalSeq += uint64(i)
-			body.Chains[0].State, body.Chains[0].Delivered = snp07v1.State_STATE_PENDING, false // the withholding answer (P3F4-3)
-		})
-		v, err := snp07.VerifyBlockReport(signedReport(t, &snp07v1.BlockReport{Receipt: ri, Parent: parent, Aux: aux}, claim, nil), keys, f.Registry)
+		held := func(at uint64) *snp07v1.SubmitReceipt {
+			return resign(t, r, func(body *snp07v1.ReceiptBody) {
+				body.ReceivedAt += at
+				body.JournalSeq += uint64(i)
+				body.Chains[0].State, body.Chains[0].Delivered = snp07v1.State_STATE_PENDING, false // the withholding answer (P3F4-3)
+			})
+		}
+		rep := &snp07v1.BlockReport{Receipt: held(uint64(i)), LaterReceipt: held(uint64(i) + snp07.LaterReceiptGap), Parent: parent, Aux: aux}
+		v, err := snp07.VerifyBlockReport(signedReport(t, rep, claim, nil), keys, f.Registry)
 		if err != nil {
 			t.Fatal(err)
 		}
-		cnt.Add(v)
+		cnt.Add(v, out)
 	}
 	if n := cnt.Against(snp07test.XOnly(snp07test.Announcer)); n != 1 {
 		t.Fatalf("one block, 20 receipts: counted %d", n)

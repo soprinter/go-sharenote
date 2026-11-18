@@ -454,8 +454,8 @@ func evalAuth(raw json.RawMessage) (any, error) {
 	}
 	var evp *nip01.Event
 	if in.Header != "" {
-		evp, _ = snp07.ReadAuthHeader(in.Header) // a header no SNP reader takes: no event, bad-sig
-	} else {
+		evp, _ = snp07.ReadAuthHeader(in.Header) // a header no SNP reader takes: no event, why header
+	} else if len(in.Event) != 0 && string(in.Event) != "null" { // neither a header nor an event: no value at all
 		var ev nip01.Event
 		if err := json.Unmarshal(in.Event, &ev); err != nil {
 			return nil, err
@@ -569,15 +569,41 @@ func evalReceipt(raw json.RawMessage) (any, error) {
 	return o, nil
 }
 
-// ReportInput is a "reports" input: one report event, or several (counted by ReportCounter).
+// ReportInput is a "reports" input: one report event, or several (counted by ReportCounter), judged under the
+// reader's main-chain view (ChainView: a block not listed is unknown).
 type ReportInput struct {
-	Event    json.RawMessage   `json:"event"`
-	Events   []json.RawMessage `json:"events"`
-	Versions []AnnouncedJSON   `json:"versions"`
-	Against  string            `json:"against"` // with events: the announcer whose count is asked
+	Event     json.RawMessage   `json:"event"`
+	Events    []json.RawMessage `json:"events"`
+	Versions  []AnnouncedJSON   `json:"versions"`
+	Against   string            `json:"against"` // with events: the announcer whose count is asked
+	ChainView []LandedJSON      `json:"chain_view"`
 }
 
-func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion) (obj, *snp07.VerifiedReport, error) {
+// LandedJSON is one block of a reader's main-chain view: landed "yes" (in the main chain) or "no" (another block holds
+// its height); a block not listed is unknown.
+type LandedJSON struct {
+	Chain  string `json:"chain"`
+	Block  string `json:"block"` // raw byte order, as a claim's block
+	Landed string `json:"landed"`
+}
+
+// ChainViewOf is the ChainView a reports input describes.
+func ChainViewOf(in []LandedJSON) snp07.ChainView {
+	m := map[string]snp07.Landed{}
+	for _, l := range in {
+		v := snp07.LandedUnknown
+		switch l.Landed {
+		case "yes":
+			v = snp07.LandedYes
+		case "no":
+			v = snp07.LandedNo
+		}
+		m[l.Chain+"/"+l.Block] = v
+	}
+	return func(chain types.ChainID, block [32]byte) snp07.Landed { return m[string(chain)+"/"+hx(block[:])] }
+}
+
+func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion, view snp07.ChainView) (obj, *snp07.VerifiedReport, error) {
 	ev, err := snp01.ReadEvent(raw)
 	if err != nil {
 		return nil, nil, err
@@ -592,7 +618,8 @@ func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion) (obj,
 	cl, uc := []any{}, []any{}
 	for _, c := range r.Claims {
 		cl = append(cl, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim, "state": c.State.String(),
-			"delivered": c.Delivered, "counts": c.Counts()})
+			"delivered": c.Delivered, "still_held": c.StillHeld,
+			"standing": string(c.Standing(view))})
 	}
 	for _, c := range r.Unknown {
 		uc = append(uc, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim})
@@ -607,26 +634,29 @@ func evalReport(raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	versions := AnnouncedFromJSON(in.Versions)
+	view := ChainViewOf(in.ChainView)
 	if in.Events == nil {
-		o, _, err := reportOutcome(in.Event, versions)
+		o, _, err := reportOutcome(in.Event, versions, view)
 		return o, err
 	}
 	var c snp07.ReportCounter
 	counted := []any{}
 	for _, e := range in.Events {
-		_, r, err := reportOutcome(e, versions)
+		_, r, err := reportOutcome(e, versions, view)
 		if err != nil {
 			return nil, err
 		}
 		n := 0
 		if r != nil {
-			n = c.Add(*r)
+			n = c.Add(*r, view)
 		}
 		counted = append(counted, n)
 	}
 	var an [32]byte
 	copy(an[:], MustHex(in.Against))
-	return obj{"counted": counted, "against": c.Against(an), "not_landed": c.NotLanded(an)}, nil
+	return obj{"counted": counted, "against": c.Against(an), "not_landed": c.Count(an, snp07.StandingNotLanded),
+		"unconfirmed": c.Count(an, snp07.StandingUnconfirmed), "unverified": c.Count(an, snp07.StandingUnverified),
+		"landed": c.Count(an, snp07.StandingLanded)}, nil
 }
 
 // unknownBytes is a message holding only field n, an empty length-delimited value: a case or field this reader does

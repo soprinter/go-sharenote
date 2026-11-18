@@ -133,7 +133,7 @@ func TestWithheldBacking(t *testing.T) {
 	parent := &snp07v1.ChainHeader{Chain: string(snp07test.Parent), Header: bytes.Clone(b.Header[:])}
 	claim := map[types.ChainID]string{snp07test.Parent: snp07.ClaimWithheld}
 	reasons := []string{"", snp07.ReasonNotDelivered, snp07.ReasonUntracked, snp07.ReasonNodeRejected, snp07.CodeBlockMalformed,
-		snp07.CodeCoinbaseMismatch, snp07.ReasonAuxRootMismatch, "future-reason"}
+		snp07.CodeCoinbaseMismatch, snp07.ReasonAuxRootMismatch} // a reason not of v1 has no receipt (TestReceiptV1Values)
 	for st := snp07v1.State_STATE_UNSPECIFIED; st <= snp07v1.State_STATE_ORPHANED; st++ {
 		for _, reason := range reasons {
 			for _, dTip := range []int64{-2, -1, 0, 1, 5} { // tip_height − (height − 1)
@@ -183,7 +183,7 @@ func TestUnknownClaims(t *testing.T) {
 	}
 	var c snp07.ReportCounter
 	an := snp07test.XOnly(snp07test.Announcer)
-	if c.Add(v) != 0 || c.Against(an) != 0 || c.NotLanded(an) != 1 { // withheld over accepted: did not land (P3F4-3)
+	if c.Add(v, nil) != 0 || c.Against(an) != 0 || c.Count(an, snp07.StandingNotLanded) != 1 { // withheld over accepted: did not land (P3F4-3)
 		t.Fatal("the unknown claim counted")
 	}
 	for name, tags := range map[string][][]string{

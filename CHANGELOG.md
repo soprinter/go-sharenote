@@ -8,6 +8,26 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R5 fixes: SNP-07 (p3/fix5-snp07, 2026-11-18)
+
+- **Breaking** block-report counting (P3F5-2, P3F5-3; P3R5-ATT-01/03, AUD-01): `late` is judged like `withheld`;
+  `BlockReport.later_receipt` (field 6) — a valid receipt of the same submission received ≥ 5 s later
+  (`LaterReceiptGap`), checked in `VerifyBlockReport` (else `report`); `ReportClaim.StillHeld`; `ReportClaim.Counts()`
+  replaced by `Standing(ChainView)` (`accusation`, `landed`, `not-landed`, `unconfirmed`, `unverified`) under the
+  reader's `ChainView` (`Landed`: unknown / no / yes); `ReportCounter.Add(r, view)` keeps each block's strongest
+  standing, `Count(announcer, standing)` replaces `NotLanded`; `WillCount` for the publishing side's warning (P3F5-8).
+- **Breaking** an `x` tag has exactly three elements and the `p` tag exactly two (P3R5-EXT-03, PAR-04).
+- **Breaking** step 1 on the wire (P3F5-6, P3R5-LAT-02): `CanonicalSubmissionWire` — one pass, no allocation, before
+  `proto.Unmarshal`, in `ReadSubmission` and the server codec/interceptor — with list bounds `MaxSubmissionAux` (255)
+  and `MaxSubmissionBranch` (30); `CheckBlock` indexes the submission's `aux` by chain once. A 64 KiB flood of empty
+  `AuxCommit`s is refused in ≈ 9 µs with 2 allocations (was 23 ms / 13.6 MB).
+- **Breaking** a v1 receipt's chain state must be 0–6 and its reason a v1 code or empty, else `receipt-shape`
+  (P3F5-9, P3R5-EXT-02); protos mark the frozen messages `FROZEN` (P3R5-EXT-01).
+- **Breaking** `Credit` refuses in one order: `cap-range`, `overflow`, `duplicate`, `payment-horizon`, `unmappable`,
+  `received` (P3F5-7, P3R5-UX-01); an unmappable payment received short is held whole at what arrived.
+- An unreadable or missing `authorization` value is `auth-invalid` why `header` (`WhyHeader`), not `bad-sig`
+  (P3F5-8, P3R5-UX-02).
+
 ### Changed — P3 R4 fixes: SNP-07 (p3/fix4-snp07, 2026-11-18)
 
 - **Breaking** a submission's bytes must be the canonical protobuf of the `BlockSubmission` they decode to (P3F4-1,

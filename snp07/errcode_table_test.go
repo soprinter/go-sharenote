@@ -24,7 +24,10 @@ func TestErrorCodeTable(t *testing.T) {
 	}
 	text := string(b)
 	i := strings.Index(text, "### Error codes")
-	j := strings.Index(text[i:], "\n## ")
+	j := -1
+	if i >= 0 {
+		j = strings.Index(text[i:], "\n## ")
+	}
 	if i < 0 || j < 0 {
 		t.Fatal("SNP-07 §Error codes not found")
 	}

@@ -218,8 +218,10 @@ func TestReportCounterOrder(t *testing.T) {
 	an := [32]byte{1}
 	other := [32]byte{2}
 	mk := func(a [32]byte, chain string, blk byte, claim string, st snp07v1.State, delivered bool) snp07.VerifiedReport {
-		return snp07.VerifiedReport{Announcer: a, Claims: []snp07.ReportClaim{{Chain: types.ChainID(chain), Block: [32]byte{blk}, Claim: claim, State: st, Delivered: delivered}}}
+		return snp07.VerifiedReport{Announcer: a, Claims: []snp07.ReportClaim{{Chain: types.ChainID(chain), Block: [32]byte{blk}, Claim: claim,
+			State: st, Delivered: delivered, StillHeld: st == snp07v1.State_STATE_PENDING && !delivered}}}
 	}
+	out := func(types.ChainID, [32]byte) snp07.Landed { return snp07.LandedNo }
 	reps := []snp07.VerifiedReport{
 		mk(an, "a", 1, snp07.ClaimWithheld, snp07v1.State_STATE_ACCEPTED, true),
 		mk(an, "a", 1, snp07.ClaimWithheld, snp07v1.State_STATE_PENDING, false),
@@ -235,11 +237,13 @@ func TestReportCounterOrder(t *testing.T) {
 		var c snp07.ReportCounter
 		total := 0
 		for _, r := range reps {
-			total += c.Add(r)
+			total += c.Add(r, out)
 		}
-		// accused: a/1 (pending undelivered), b/3 (late), a/4 (false-refusal); did not land: a/2, a/3; other: a/1.
-		if c.Against(an) != 3 || c.NotLanded(an) != 2 || c.Against(other) != 0 || c.NotLanded(other) != 1 || total != 3 {
-			t.Fatalf("against %d, not landed %d, other %d/%d, total %d", c.Against(an), c.NotLanded(an), c.Against(other), c.NotLanded(other), total)
+		// accused: a/1 (pending undelivered, still held), a/4 (false-refusal); did not land: a/2, a/3, b/3 (late over
+		// accepted, P3F5-2); other: a/1.
+		nl := func(a [32]byte) int { return c.Count(a, snp07.StandingNotLanded) }
+		if c.Against(an) != 2 || nl(an) != 3 || c.Against(other) != 0 || nl(other) != 1 || total != 2 {
+			t.Fatalf("against %d, not landed %d, other %d/%d, total %d", c.Against(an), nl(an), c.Against(other), nl(other), total)
 		}
 	}
 }
@@ -377,7 +381,7 @@ func unpaddable(signed func(string) []byte) []byte {
 	panic("unreachable")
 }
 
-// Over gRPC, nspd's reader refuses the lenient-only header: auth-invalid, bad-sig.
+// Over gRPC, nspd's reader refuses the lenient-only header: auth-invalid, why header (P3F5-8).
 func TestAuthHeaderOverGRPC(t *testing.T) {
 	now := nowT()
 	conn, _ := serve(t, now)
@@ -392,7 +396,7 @@ func TestAuthHeaderOverGRPC(t *testing.T) {
 	raw = bytes.Replace(raw, []byte(`"content":"x"`), []byte(`"content":"","Content":"x"`), 1)
 	ctx := metadata.AppendToOutgoingContext(context.Background(), snp07.MetadataAuth, nip98.AuthScheme+base64.StdEncoding.EncodeToString(raw))
 	err := conn.Invoke(ctx, snp07v1.Templates_ChainInfo_FullMethodName, signed, new(snp07v1.ChainInfoResponse))
-	if r, _ := snp07.ParseRefusal(err); r == nil || r.Code != snp07.CodeAuthInvalid || r.Metadata["why"] != snp07.WhyBadSig {
+	if r, _ := snp07.ParseRefusal(err); r == nil || r.Code != snp07.CodeAuthInvalid || r.Metadata["why"] != snp07.WhyHeader {
 		t.Fatal("a case-variant key accepted:", err)
 	}
 }

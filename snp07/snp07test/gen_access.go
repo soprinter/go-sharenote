@@ -350,6 +350,29 @@ func genCredits(b *builder) {
 	short.Payment.ReceivedMsat = p1 - 1
 	add("received below the invoice: refused received, nothing taken", CreditsInput{Versions: raise[:1],
 		Steps: []CreditStep{short}}, map[string]any{"credited": false, "error": "received", "account": map[string]any{"payments": []any{}}})
+	// One refusal order (P3F5-7, P3R5-UX-01): cap-range, overflow, duplicate, payment-horizon, unmappable, received.
+	unm1 := pay(p1, t0, v3, t0)
+	add("an unmappable payment re-delivered: held whole once, the second refused duplicate (never listed for refund twice)", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{unm1, unm1}},
+		map[string]any{"credited": false, "error": "unmappable", "held": held("unmappable", map[string]any{"msat": p1, "whole": true})},
+		map[string]any{"credited": false, "error": "duplicate", "held": nil, "excess": nil, "account": map[string]any{"payments": []any{map[string]any{"settled_at": t0}}}})
+	unmShort := pay(p1, t0, v3, t0)
+	unmShort.Payment.ReceivedMsat = p1 - 1
+	add("an unmappable payment received below the invoice: unmappable before received, held whole at what arrived", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{unmShort}},
+		map[string]any{"credited": false, "error": "unmappable", "held": held("unmappable", map[string]any{"msat": p1 - 1, "whole": true}), "excess": nil})
+	add("credited, then the same hash reported received below the invoice: duplicate before received", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{again, short}},
+		map[string]any{"credited": true},
+		map[string]any{"credited": false, "error": "duplicate", "account": map[string]any{"credit_seq": 1}})
+	oldShort := old
+	oldShort.Payment.ReceivedMsat = p1 - 1
+	add("settled a cap before and received below the invoice: payment-horizon before received", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{oldShort}}, map[string]any{"credited": false, "error": "payment-horizon"})
+	capShort := short
+	capShort.Cap = 0
+	add("a cap of 0 and received below the invoice: cap-range first", CreditsInput{Versions: raise[:1],
+		Steps: []CreditStep{capShort}}, map[string]any{"credited": false, "error": "cap-range"})
 	fo := ver(Version1, t0-1000, t0-1000, 0)
 	fo.Hourly = false
 	add("a payment naming a fee-only version: unmappable", CreditsInput{Versions: []VersionJSON{fo},
