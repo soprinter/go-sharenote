@@ -1,6 +1,7 @@
 package types
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"strings"
@@ -182,6 +183,10 @@ func TestNewRegistryRefuses(t *testing.T) {
 		"aux algorithm":      func(c *Chain) []Chain { c.Algorithm = "scrypt-aux"; return nil },
 		"unknown algorithm":  func(c *Chain) []Chain { c.Algorithm = "x11"; return nil },
 		"block hash":         func(c *Chain) []Chain { c.BlockHashFunc = 0; return nil },
+		"no header format":   func(c *Chain) []Chain { c.HeaderFormat = 0; return nil },
+		"header format 2":    func(c *Chain) []Chain { c.HeaderFormat = 2; return nil },
+		"network unknown 0":  func(c *Chain) []Chain { c.Network = NetworkUnspecified; return nil },
+		"network any":        func(c *Chain) []Chain { c.Network = NetworkAny; return nil },
 		"hrp":                func(c *Chain) []Chain { c.Addresses.SegwitHRP = "Doge"; return nil },
 		"P2PKH is P2SH":      func(c *Chain) []Chain { c.Addresses.P2SHVersions = []byte{30}; return nil },
 		"no subsidy":         func(c *Chain) []Chain { c.SubsidyEras = nil; return nil },
@@ -204,17 +209,6 @@ func TestNewRegistryRefuses(t *testing.T) {
 			d.ID, d.Genesis, d.Addresses.P2PKH = "dogecoin2", strings.Repeat("0", 64), 31
 			return []Chain{*c, d}
 		},
-		"P2PKH twice on main": func(c *Chain) []Chain {
-			d := *c
-			d.ID, d.Genesis, d.AuxChainID = "dogecoin2", strings.Repeat("0", 64), 0x70
-			return []Chain{*c, d}
-		},
-		"hrp twice on main": func(c *Chain) []Chain {
-			l, _ := Default().Lookup(Litecoin)
-			d := *c
-			d.Addresses.SegwitHRP = "ltc"
-			return []Chain{l, d}
-		},
 	}
 	for name, mut := range cases {
 		c := good()
@@ -226,7 +220,27 @@ func TestNewRegistryRefuses(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// Regtest chains may share P2PKH versions; a test-net entry with its suffix is fine.
+	// Chains may share P2PKH versions and segwit prefixes, on every network (EXT-06: an address is read for a named
+	// chain): dingocoin's 0x1E is dogecoin's, and a second "ltc" prefix is accepted. A test-net entry with its suffix
+	// is fine.
+	ding := good()
+	ding.ID, ding.Name, ding.Genesis, ding.AuxChainID = "dingocoin", "Dingocoin", strings.Repeat("0", 64), 0x70
+	l, _ := Default().Lookup(Litecoin)
+	hrp := good()
+	hrp.ID, hrp.Genesis, hrp.AuxChainID, hrp.Addresses.SegwitHRP = "dogecoin2", strings.Repeat("1", 64), 0x71, "ltc"
+	if r, err := NewRegistry(good(), ding, l, hrp); err != nil {
+		t.Fatal(err)
+	} else {
+		// A shared version still parses only for the chain named.
+		dc, _ := r.Lookup("dingocoin")
+		dg, _ := r.Lookup(Dogecoin)
+		a := base58CheckEncode(append([]byte{30}, bytes.Repeat([]byte{0x42}, 20)...))
+		s1, e1 := dc.ParseAddress(a)
+		s2, e2 := dg.ParseAddress(a)
+		if e1 != nil || e2 != nil || !bytes.Equal(s1, s2) {
+			t.Fatal(e1, e2)
+		}
+	}
 	d := good()
 	d.ID, d.Network = "dogecoin-testnet", NetworkTest
 	if _, err := NewRegistry(builtin()[1:]...); err != nil {

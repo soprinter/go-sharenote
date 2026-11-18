@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 )
 
@@ -47,6 +50,7 @@ func snp08AsksFile() *file {
 	for _, c := range v.AheadBounds {
 		f.add("expiration bound: "+c.Case, "rig", obj{"rig": c.Rig, "steps": inputs(c.Steps)}, obj{"steps": statuses(c.Steps)})
 	}
+	createdAtBound(f)
 	for _, c := range v.AskEdges {
 		f.add("ask: "+c.Case, "ask", obj{"rumor": c.Rumor}, obj{"valid": c.Valid})
 	}
@@ -94,4 +98,52 @@ func statuses(steps []rigStep) []any {
 		out[i] = obj{"case": s.Case, "statuses": sts}
 	}
 	return out
+}
+
+// createdAtBound: asks whose created_at is above 2^53 - 1 (SNP-08 §Transport, P3 R1 PAR-03). The rig refuses one
+// with created-at-range, its status naming that rumor: a first version is a final refused entry (a replay is answered
+// with it again), a later version leaves the running ask as it was; created_at 2^53 - 1 is applied. Expectations by
+// hand, from the spec; snps check.py re-derives them from its reference rig (ref/ask.py).
+func createdAtBound(f *file) {
+	const now = created
+	alice := pub(aliceSK)
+	bind := ""
+	for range 32 {
+		bind += "cd"
+	}
+	rep := func(s string) string {
+		out := ""
+		for range 32 {
+			out += s
+		}
+		return out
+	}
+	p, q := rep("4d"), rep("5e")
+	exp := strconv.Itoa(now + 3600)
+	rumor := func(at uint64, d string, extra ...[]string) (obj, string) {
+		tags := append([][]string{{"d", d}, {"expiration", exp}, {"b", bind}}, extra...)
+		ev := nip01.Event{PubKey: alice, CreatedAt: at, Kind: 1728, Tags: tags, Content: ""}
+		return obj{"pubkey": alice, "created_at": at, "kind": 1728, "tags": tags, "content": ""}, evt.ID(&ev)
+	}
+	refused := func(d, e string) obj {
+		return obj{"d": d, "e": e, "state": "refused", "reason": "created-at-range"}
+	}
+	pr, pid := rumor(1<<53, p)
+	qr, qid := rumor(now+2, q)
+	q2, q2id := rumor(1<<53, q, []string{"want", "13z00"})
+	q3, q3id := rumor(1<<53-1, q, []string{"want", "13z00"})
+	steps := []rigStep{
+		{"a first ask created at 2^53: refused created-at-range, final", obj{"kind": "ask", "now": now, "rumor": pr}, []any{refused(p, pid)}},
+		{"the same rumor again: answered refused again", obj{"kind": "ask", "now": now + 1, "rumor": pr}, []any{refused(p, pid)}},
+		{"Alice asks Q: running", obj{"kind": "ask", "now": now + 2, "rumor": qr}, []any{
+			obj{"d": q, "e": qid, "state": "queued", "g": "scrypt-aux", "z": "12z00", "queue": 1},
+			obj{"d": q, "e": qid, "state": "running", "g": "scrypt-aux", "z": "12z00"},
+		}},
+		{"Q, newer, created at 2^53: refused created-at-range, Q runs as it was", obj{"kind": "ask", "now": now + 3, "rumor": q2}, []any{refused(q, q2id)}},
+		{"Q, newer, created at 2^53 - 1, the largest: applied", obj{"kind": "ask", "now": now + 4, "rumor": q3}, []any{
+			obj{"d": q, "e": q3id, "state": "running", "g": "scrypt-aux", "z": "12z00"},
+		}},
+	}
+	rig := obj{"owners": obj{alice: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": nil}
+	f.add("created_at bound: asks past the created_at bound", "rig", obj{"rig": rig, "steps": inputs(steps)}, obj{"steps": statuses(steps)})
 }

@@ -140,11 +140,18 @@ const (
 // Flag says why some of a balance is not paid yet.
 type Flag string
 
-// The balance flags.
+// The balance flags (SNP-08 §Amounts).
 const (
-	FlagHeld       Flag = "held"
+	// FlagNoPayAddress: the guest has no usable Pay announcement (SNP-05 §Zaps); its pay waits until it publishes one
+	// — an action of the guest's, unlike an SNP-07 held payment.
+	FlagNoPayAddress Flag = "no-pay-address"
+	// FlagCapReached: the current period's cap is spent; notes until its end are not paid (SNP-04 §Per note).
 	FlagCapReached Flag = "cap-reached"
+	// FlagBelowMin: some unpaid amount is below the guest's Pay min (SNP-03) and carried to a later zap (SNP-05).
+	FlagBelowMin Flag = "below-min"
 )
+
+func knownFlag(f Flag) bool { return f == FlagNoPayAddress || f == FlagCapReached || f == FlagBelowMin }
 
 // BlockState is a found block's state.
 type BlockState string
@@ -221,9 +228,12 @@ type Worker struct {
 	Diff      *snp01.ZBit // its current share target
 }
 
-// Balance is a guest's pay in one (unit, chain): earned, paid and unpaid, and why some is not paid yet. Amounts of
-// different (unit, chain) are never added (Amounts gives them as sharenote.types.v1 Amounts, which refuse to).
+// Balance is a guest's pay under one offer in one (unit, chain): earned, paid and unpaid over every period of that
+// offer since the guest's identity first worked under it at this rig (SNP-08 §Amounts), and why some is not paid
+// yet. Amounts of different (unit, chain) are never added (Amounts gives them as sharenote.types.v1 Amounts, which
+// refuse to).
 type Balance struct {
+	Offer                string // the SNP-04 offer's event id, 64 lowercase hex
 	Unit                 types.Unit
 	Chain                types.ChainID // "" for lightning-msat
 	Earned, Paid, Unpaid *big.Int
@@ -232,6 +242,14 @@ type Balance struct {
 
 // Tag returns the balance's (unit, chain).
 func (b Balance) Tag() types.Tag { return types.Tag{Unit: b.Unit, Chain: b.Chain} }
+
+// balanceKey is what a report holds one balance for: (offer, unit, chain).
+type balanceKey struct {
+	offer string
+	tag   types.Tag
+}
+
+func (b Balance) key() balanceKey { return balanceKey{b.Offer, b.Tag()} }
 
 // Amounts returns earned, paid and unpaid as Amounts of the balance's (unit, chain). An amount past the 40 digits an
 // Amount holds is an error (a report's amounts have no upper bound).
@@ -292,7 +310,7 @@ func (rp *Report) globalTags() [][]string {
 	tags = append(tags, []string{"workers", strconv.Itoa(rp.Count)})
 	if rp.Scope == ScopeGuest {
 		for _, b := range rp.Balances {
-			t := []string{"balance", UnitName(b.Unit), string(b.Chain), b.Earned.String(), b.Paid.String(), b.Unpaid.String()}
+			t := []string{"balance", b.Offer, UnitName(b.Unit), string(b.Chain), b.Earned.String(), b.Paid.String(), b.Unpaid.String()}
 			for _, f := range b.Flags {
 				t = append(t, string(f))
 			}
@@ -448,15 +466,15 @@ func (rp *Report) Check() error {
 			return bad("shares")
 		}
 	}
-	tags := map[types.Tag]bool{}
+	tags := map[balanceKey]bool{}
 	for _, b := range rp.Balances {
 		if err := checkBalance(b); err != nil {
 			return err
 		}
-		if tags[b.Tag()] {
-			return bad("two balances of one unit and chain")
+		if tags[b.key()] {
+			return bad("two balances of one offer, unit and chain")
 		}
-		tags[b.Tag()] = true
+		tags[b.key()] = true
 	}
 	blocks := map[[2]string]bool{}
 	for _, f := range rp.Found {
@@ -471,6 +489,9 @@ func (rp *Report) Check() error {
 
 func checkBalance(b Balance) error {
 	bad := func(why string) error { return fmt.Errorf("%w: balance: %s", ErrReport, why) }
+	if !evt.IsHex64(b.Offer) {
+		return bad("the offer is an event id, 64 lowercase hex")
+	}
 	switch b.Unit {
 	case types.UnitLightningMsat:
 		if b.Chain != "" {
@@ -493,7 +514,7 @@ func checkBalance(b Balance) error {
 	}
 	seen := map[Flag]bool{}
 	for _, f := range b.Flags {
-		if f != FlagHeld && f != FlagCapReached || seen[f] {
+		if !knownFlag(f) || seen[f] {
 			return bad("flag")
 		}
 		seen[f] = true
@@ -546,7 +567,7 @@ func ParseReport(r *nip01.Event, scope Scope) (Report, error) {
 	algs := map[string]bool{}
 	workerAt := map[string]int{}
 	var perWorker [][]string
-	balanceTags := map[types.Tag]bool{}
+	balanceTags := map[balanceKey]bool{}
 	blocks := map[[2]string]bool{}
 	for _, t := range r.Tags {
 		if len(t) == 0 {
@@ -634,10 +655,10 @@ func ParseReport(r *nip01.Event, scope Scope) (Report, error) {
 				skip(t)
 				continue
 			}
-			if balanceTags[b.Tag()] {
-				return bad("two balances of one unit and chain")
+			if balanceTags[b.key()] {
+				return bad("two balances of one offer, unit and chain")
 			}
-			balanceTags[b.Tag()] = true
+			balanceTags[b.key()] = true
 			rp.Balances = append(rp.Balances, b)
 		case "found":
 			if len(t) < 4 || !types.ChainID(t[1]).Valid() || !evt.IsHex64(t[2]) {
@@ -754,31 +775,35 @@ func at(t []string, i int) string {
 	return ""
 }
 
-// parseBalance reads ["balance", unit, chain, earned, paid, unpaid, flag...]. known is false for a unit or flag this
-// reader does not know (the tag is skipped); err is set for a malformed tag of a known unit.
+// parseBalance reads ["balance", offer, unit, chain, earned, paid, unpaid, flag...]. known is false for a unit or
+// flag this reader does not know (the tag is skipped); err is set for a malformed tag of a known unit, or a
+// malformed offer id whatever the unit.
 func parseBalance(t []string) (b Balance, known bool, err error) {
 	bad := func(why string) (Balance, bool, error) {
 		return b, false, fmt.Errorf("%w: balance: %s", ErrReport, why)
 	}
-	if len(t) < 6 {
-		return bad("unit, chain, earned, paid, unpaid")
+	if len(t) < 7 {
+		return bad("offer, unit, chain, earned, paid, unpaid")
 	}
-	unit, ok := ParseUnitName(t[1])
+	if !evt.IsHex64(t[1]) {
+		return bad("the offer is an event id, 64 lowercase hex")
+	}
+	unit, ok := ParseUnitName(t[2])
 	if !ok {
 		return b, false, nil
 	}
-	b = Balance{Unit: unit, Chain: types.ChainID(t[2])}
-	for _, f := range t[6:] {
-		if Flag(f) != FlagHeld && Flag(f) != FlagCapReached {
+	b = Balance{Offer: t[1], Unit: unit, Chain: types.ChainID(t[3])}
+	for _, f := range t[7:] {
+		if !knownFlag(Flag(f)) {
 			return b, false, nil
 		}
 		b.Flags = append(b.Flags, Flag(f))
 	}
 	for i, p := range []**big.Int{&b.Earned, &b.Paid, &b.Unpaid} {
-		if !evt.IsDecimal(t[3+i]) {
+		if !evt.IsDecimal(t[4+i]) {
 			return bad("amounts are numbers")
 		}
-		*p, _ = new(big.Int).SetString(t[3+i], 10)
+		*p, _ = new(big.Int).SetString(t[4+i], 10)
 	}
 	if err := checkBalance(b); err != nil {
 		return b, false, err

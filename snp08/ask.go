@@ -62,15 +62,16 @@ var ErrCreatedAt = evt.ErrCreatedAt
 // valid expiration (ParseExpiration), b lowercase hex, each relay a wss URL, want and z canonical Z-bits, g a lowercase ASCII id, identity a
 // valid x-only key, priority a number (a decimal without sign or leading zeros, at most 2^53 − 1; b at most 65535
 // bytes, empty for unbound notes); d, expiration and b are required and each tag but relay appears at most
-// once. The rumor's id is computed, not read.
+// once. The rumor's id is computed, not read. A rumor whose created_at is above 2^53 − 1 returns ErrCreatedAt before
+// any tag is read, with Owner, ID and CreatedAt set.
 func ParseAsk(r *nip01.Event) (Ask, error) {
 	if r.Kind != KindAsk {
 		return Ask{}, ErrKind
 	}
+	a := Ask{Owner: r.PubKey, ID: evt.ID(r), CreatedAt: int64(min(r.CreatedAt, 1<<63-1))}
 	if evt.CheckCreatedAt(r) != nil {
-		return Ask{}, ErrCreatedAt
+		return a, ErrCreatedAt // the owner and rumor id are set, so the refusal names the rumor (created-at-range)
 	}
-	a := Ask{Owner: r.PubKey, ID: evt.ID(r), CreatedAt: int64(r.CreatedAt)}
 	bad := func(format string, args ...any) (Ask, error) {
 		return a, fmt.Errorf("%w: "+format, append([]any{ErrInvalidTag}, args...)...)
 	}

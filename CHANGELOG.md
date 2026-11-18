@@ -10,6 +10,31 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Changed
 
+- `internal/descriptors` and `testdata/vectors-p3/descriptors.json` (snps `vectors/descriptors.json`): the shared
+  protos' fields, enum values and methods, which sharenotejs' and sharenotelib's hand-written tables must equal; the
+  CLI's `descriptors` outcome prints the SDK's own (P3 R1 EXT-04).
+- **Breaking** `snp08` balance: `Balance.Offer` (the SNP-04 offer's event id) leads the tag
+  (`["balance", <offer id>, <unit>, <chain>, …]`), one per (offer, unit, chain), cumulative over the offer's periods;
+  `FlagHeld` is `FlagNoPayAddress` (`no-pay-address`), and `FlagBelowMin` (`below-min`) is new (P3 R1 UX-05/13).
+- `testdata/vectors-p3/snp01-events.json` (snps `vectors/snp01-events.json`): NIP-01 ids and verdicts over control
+  characters, U+007F, U+2028, non-ASCII, surrogate pairs and unpaired surrogates, plus events signed over another
+  serialization (SNP-01 §Event ids, P3 R1 PAR-01/02); the CLI's `event_id` kind. Go already follows the rule
+  (nmilat's serialization, `encoding/json` reading an unpaired surrogate as U+FFFD); JS (lone surrogates) and Python
+  (verbatim controls, the `UnicodeEncodeError` on a lone surrogate) port from the file.
+- `snp08` rig: an ask created after 2^53 − 1 is refused `created-at-range` (`ReasonCreatedAtRange`, also accepted by
+  `ParseStatus`), naming its rumor and owner — a first version is a final entry kept and persisted under its owner
+  until its expiration, a later version leaves the ask as it was (it was refused `invalid-tag` with `e = ""`, or
+  ignored, and kept in memory forever). `ParseAsk` sets `Owner`, `ID`, `CreatedAt` with `ErrCreatedAt`.
+  `snp08-asks.json` gains the case `created_at bound: …` (P3 R1 PAR-03).
+- **Breaking** `types` registry growth (P3 R1 EXT-05/06/10/11/14/15): `Network` gains `NETWORK_ANY` (the z-chain;
+  `NETWORK_UNSPECIFIED` is unknown, refused), `Chain.header_format` (`HEADER_FORMAT_BITCOIN80`, the only v1 value;
+  `Chain.HeaderFormat`, refused otherwise) and `AddressFormats.p2sh_versions` (in `Chain.Proto`). `NewRegistry` no
+  longer refuses two main-net chains sharing a P2PKH version or segwit prefix (an address is read for a named
+  chain). `types.RegistryRecords` gives the protojson of every record; `types.json` gains the `registry` section that
+  every SDK's built-in registry must equal. `types.proto` and `snp03.proto` carry `option go_package`.
+- `cmd/sharenote-vectors` defines outcomes for `types.json` (every section, the registry from the SDK itself), and
+  `scripts/parity/run.sh` runs every file whatever an earlier one gave, reporting a failing CLI as a mismatch of that
+  file (P3 R1 COR-01 / PAR-04).
 - `testdata/vectors` holds exactly snps' `vectors/` set (INT-2): the pre-P3 copies of `snp04`–`snp06` and `snp08`
   (still frozen in `internal/vectors/legacy`) replaced by the generated `snp04-pricing`, `snp05-zaps`, `snp06-zap`
   and `snp08-reports` under snps' names, plus `snp03-nsp.json`, `snp08-asks.json` and `types.json`; `snp03.json`

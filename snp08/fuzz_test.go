@@ -56,7 +56,7 @@ func FuzzParseReport(f *testing.F) {
 		{{"e", dA}, {"state", "mining", "5"}, {"work", "usual"}, {"queue", "0"}, {"workers", "0"}},
 		{{"e", dA}, {"state", "standby", "5"}, {"workers", "1"}, {"worker", "w", "scrypt-aux", "10", "4"}, {"since", "w", "3"},
 			{"shares", "w", "1", "2", "3"}, {"reject", "w", "low-diff", "2"}, {"diff", "w", "12z00"},
-			{"balance", "chain-sat", "flokicoin", "10", "4", "6", "held"}, {"found", "flokicoin", dA, "pending"}},
+			{"balance", offA, "chain-sat", "flokicoin", "10", "4", "6", "no-pay-address"}, {"found", "flokicoin", dA, "pending"}},
 		{{"expiration", "100"}, {"every", "60"}},
 	}
 	fuzzEvent(f, KindReport, seeds, func(t *testing.T, ev *nip01.Event) {

@@ -10,7 +10,10 @@
 
 Each CLI reads one JSON file — an `snps` vector file (`testdata/vectors/*.json`) or [`extra.json`](./extra.json) —
 runs its own code on the inputs (never echoing an expected value) and prints one **canonical JSON** document of its
-outcomes. `run.sh` compares the three byte for byte and prints a diff on a mismatch.
+outcomes. `run.sh` compares the three byte for byte and prints a diff on a mismatch. It runs **every** file whatever
+an earlier one gave: a CLI that exits non-zero on a file (no outcomes defined for it, a crash on an input) is reported
+as `FAILED: <file> (<sdk>)` and counts as a mismatch of that file; the last line names every mismatched file. A CLI
+never skips a vector file: each one defines outcomes for every file of `testdata/vectors` and `testdata/vectors-p3`.
 
 ## Running
 
@@ -211,6 +214,35 @@ no leading zero). Templates, terms, receipts, prepaid entries are in the JSON sh
   `price_header` its offer re-serialized and `error` its `data.error` (else both `null`). Numbers, `code` included,
   count only as JSON integers in digits, through the header's number rule as written.
 
+### `types.json`
+
+`sharenote.types.v1` (SNP-03 §Shared types), computed against the SDK's built-in registry. Per section, in input
+order:
+
+- `chain_ids`: `{"id", "valid"}`.
+- `addresses`: `{"chain", "address", "script", "error"}` — the payout script as hex, or `null` with the error class.
+- `payout_scripts`: `{"chain", "script", "address", "error"}` — the address of an accepted script, or `null`.
+- `amounts`: `{"error"}` — `null` for a valid `Amount`.
+- `amount_ops`: `{"op", "result", "remainder", "cmp", "error"}` — amounts as `{"unit", "chain", "value"}` (`unit`
+  the enum number), `null` where the op gives none (`remainder` only for `floor_sat`, `cmp` only for `cmp`).
+- `groups`: `{"aux_height", "version_mask", "error"}`.
+- `registry`: the SDK's **own** built-in registry, every record in registration order, as the protojson of its
+  `Chain` message (proto field names, enum value names, unpopulated fields left out, 64-bit numbers as decimal
+  strings) — never read from the file, so a chain copied wrongly into one SDK differs here.
+
+An error class is the name of the refusal in `types.json`'s `error` (`address`, `address_type`, `marker_payload`,
+`payout_script`, `amount`, `amount_mixed`, `amount_range`, `chain_id`, `unknown_chain`, `group_role`, `parent_gate`,
+`group_duplicate`, `group_network`, `group_algorithm`, `chain_id_alias`, `aux_separation`); an error outside the list
+fails the run.
+
+### `descriptors.json`
+
+- `files`: the SDK's **own** descriptors of `sharenote.types.v1`, `sharenote.snp03.v1` and `sharenote.snp07.v1`, in
+  the file's layout (per file `path`, `package`, `messages` with `fields` — `name`, `number`, `label`
+  `singular`/`optional`/`repeated`, `type` a scalar's proto name or a full name, `oneof` or `null` —, `enums` with
+  `values` `[name, number]`, `services` with `methods`), never read from the file: a JS or Python table that drifts
+  from the protos differs here.
+
 ### `extra.json`
 
 `{"cases": [{"case", "kind", …inputs}]}`; the output is `{"cases": [{"case", "kind", …outcome}]}` in input order:
@@ -249,7 +281,7 @@ no leading zero). Templates, terms, receipts, prepaid entries are in the JSON sh
 
 ## The P3 files (`testdata/vectors-p3/`)
 
-`snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json`, `snp08-reports.json` and `snp08-asks.json` hold the rules of plan-nspd P3 that
+`snp01-events.json`, `snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json`, `snp08-reports.json` and `snp08-asks.json` hold the rules of plan-nspd P3 that
 the snps vector files do not hold yet. go-sharenote generates them (`go run ./internal/vectors/p3gen
 testdata/vectors-p3`), each expected outcome written by hand from the spec; they are not copies of snps. They also
 carry the cases of the pre-P3 snps files for SNP-04, SNP-05 and SNP-06 (frozen in `internal/vectors/legacy`), ported
@@ -271,6 +303,7 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 
 | `kind` | inputs | outcome |
 |---|---|---|
+| `event_id` | `event_json` (an event as JSON text, read by the SDK's own JSON parser) | `id` (the NIP-01 id the SDK computes), `serialized` (its serialization, SNP-01 §Event ids: controls without a short escape as `\u00XX`, all else verbatim, an unpaired surrogate as U+FFFD), `valid` (id and signature verify; never an exception) |
 | `nsp` | `event` | `valid`, `usable` — the group ids a v1 reader (the go-sharenote registry, no capability) uses, in order; `null` when not valid |
 | `nsp_group` | `event`, `group` | `usable`, `aux` (the aux chains offered, in the group's order), `endpoints` (the urls a client may try, in order); `aux` and `endpoints` `null` when unusable |
 | `auto_accept` | `old`, `new` (NSP events), `group` | `auto_acceptable` — SNP-03 §Auto-accept |
@@ -286,7 +319,7 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 | `options` | `password`, `known` | `error` (`bad-option` or `null`), `options` — `[key, value, critical]` of the known keys, in order |
 | `canonical` | `event` | `serialization` (the canonical zap-request JSON), `description_hash`; both `null` when it has none |
 | `zap_request` | `event` | `valid`, `error` — as a payee counts it |
-| `check_invoice` | `zap_request`, `server` (`min_sendable`, `max_sendable`, `allows_nostr`, `nostr_pubkey`), `invoice` (`amount` or `null`, `description_hash`, `network`), `network` | `pay`, `error` |
+| `check_invoice` | `zap_request`, `server` (`min_sendable`, `max_sendable`, `allows_nostr`, `nostr_pubkey`), `invoice` (`amount` or `null`, `description_hash`, `network`), `network` | `pay`, `error` — `server` and `invoice` are harness inputs (what the LNURL server and the decoded invoice said): their numbers are canonical decimals and `description_hash` 64 lowercase hex, else every CLI fails the file (P3 R1 PAR-06) |
 | `part` | `offer`, `receipt` | `malformed` |
 | `audit_period` | `offer`, `parts`, `found` (`record`, `created_at`, `minted`) | `findings` — per part, in part order, the finding kinds sorted (`["consistent"]` when none) |
 | `equivocation` | `offer`, `pair` | `equivocates` |
@@ -309,7 +342,7 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 | `customer_script` | `announcement`, `orders` (name → rumor), `margin`, `steps` (`case`, `order`, `input`) | `results` — per step, as `customer_script` of `snp06.json` |
 | `delivery` | `orders`, `count` (per order a count override or `null`), `deliveries` (`order` index, `record`) — one checker per order, one received store | `checks` — per delivery the failing check (1–4), `"filled"`, or `null` |
 | `payment_script` | `announcement`, `order`, `price`, `now`, `steps` (`zap_request`, `amount` the wallet settled, `settled_at`, `now`) | `outcomes` — `[outcome, state]` per step (`none`, `taken`, `late`, `second`, `amount`, `unknown`; the status state sent or `null`), `held`, `paid` |
-| `report` | `rumor`, `scope` (`owner` or `guest`: who reads it) | `valid`, `state`, `work` (`null` when absent or an unknown value), `workers` (names in order), `balances` (`[unit, chain, earned, paid, unpaid, [flags]]`), `found` (`[chain, hash, state]`), `skipped` (names of the tags skipped as unknown, in order); all but `valid` `null` when not valid |
+| `report` | `rumor`, `scope` (`owner` or `guest`: who reads it) | `valid`, `state`, `work` (`null` when absent or an unknown value), `workers` (names in order), `balances` (`[offer, unit, chain, earned, paid, unpaid, [flags]]`), `found` (`[chain, hash, state]`), `skipped` (names of the tags skipped as unknown, in order); all but `valid` `null` when not valid |
 | `report_request` | `rumor`, `now` | `answer` — `valid`, `invalid` or `expired` |
 | `ask` | `rumor` | `valid` — an SNP-08 ask, well-formed (else `invalid-tag`) |
 | `rig` | `rig` (`owners` key → rank, `algorithms`, `default_z`, `max_queue`, `max_ahead`; `null` or absent: no bound), `steps` (`case`, `input` as in `snp08.json`: `kind` `ask` with `rumor`, `tick`, `mined` with `weight`, `stop` with `owner` and `d`, `forget`, `progress`, each at `now`) | `steps` — per step `{case, statuses}`, one fresh rig fed the steps in order; a status as in `snp08.json` |

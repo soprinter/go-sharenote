@@ -44,6 +44,7 @@ const (
 	ReasonAmbiguousAlgorithm   Reason = "ambiguous-algorithm"
 	ReasonImmutable            Reason = "immutable"
 	ReasonInvalidTag           Reason = "invalid-tag"
+	ReasonCreatedAtRange       Reason = "created-at-range" // refused: the ask's created_at is above 2^53 - 1
 	ReasonQueueFull            Reason = "queue-full"
 	ReasonOverLimit            Reason = "over-limit"
 	ReasonUnavailable          Reason = "unavailable" // failed: the rig can no longer mine it
@@ -52,7 +53,8 @@ const (
 
 func (r Reason) valid(s State) bool {
 	switch r {
-	case ReasonUnsupportedAlgorithm, ReasonAmbiguousAlgorithm, ReasonImmutable, ReasonInvalidTag, ReasonQueueFull, ReasonOverLimit:
+	case ReasonUnsupportedAlgorithm, ReasonAmbiguousAlgorithm, ReasonImmutable, ReasonInvalidTag, ReasonCreatedAtRange,
+		ReasonQueueFull, ReasonOverLimit:
 		return s == Refused
 	case ReasonUnavailable, ReasonStopped:
 		return s == Failed

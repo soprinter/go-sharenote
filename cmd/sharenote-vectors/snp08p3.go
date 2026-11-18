@@ -60,7 +60,7 @@ func p3SNP08Outcome(c *p3Case) (obj, error) {
 			for _, f := range b.Flags {
 				flags = append(flags, string(f))
 			}
-			balances = append(balances, []any{snp08.UnitName(b.Unit), string(b.Chain), b.Earned.String(), b.Paid.String(), b.Unpaid.String(), flags})
+			balances = append(balances, []any{b.Offer, snp08.UnitName(b.Unit), string(b.Chain), b.Earned.String(), b.Paid.String(), b.Unpaid.String(), flags})
 		}
 		for _, f := range rp.Found {
 			found = append(found, []any{string(f.Chain), f.Hash, string(f.State)})
@@ -277,18 +277,21 @@ func rigView(raw json.RawMessage) (*snp08.RigView, error) {
 	}
 	for id, bs := range in.Balances {
 		for _, t := range bs {
-			unit, ok := snp08.ParseUnitName(t[0])
-			if !ok || len(t) < 5 {
+			if len(t) < 6 {
 				return nil, fmt.Errorf("balance %v", t)
 			}
-			b := snp08.Balance{Unit: unit, Chain: types.ChainID(t[1])}
+			unit, ok := snp08.ParseUnitName(t[1])
+			if !ok {
+				return nil, fmt.Errorf("balance %v", t)
+			}
+			b := snp08.Balance{Offer: t[0], Unit: unit, Chain: types.ChainID(t[2])}
 			for i, p := range []**big.Int{&b.Earned, &b.Paid, &b.Unpaid} {
 				var err error
-				if *p, err = bigOf(t[2+i]); err != nil {
+				if *p, err = bigOf(t[3+i]); err != nil {
 					return nil, err
 				}
 			}
-			for _, f := range t[5:] {
+			for _, f := range t[6:] {
 				b.Flags = append(b.Flags, snp08.Flag(f))
 			}
 			v.Balances[id] = append(v.Balances[id], b)

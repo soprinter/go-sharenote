@@ -11,14 +11,16 @@ import (
 // names (INT-2), so testdata/vectors holds a copy that must equal the source byte for byte. The other files of
 // testdata/vectors (snp01, snp02-merged, snp03, snp09) are built in snps and copied here.
 var generated = map[string]string{
-	"snp03-nsp.json":  filepath.Join("testdata", "vectors-p3", "snp03-nsp.json"),
-	"snp04.json":      filepath.Join("testdata", "vectors-p3", "snp04-pricing.json"),
-	"snp05.json":      filepath.Join("testdata", "vectors-p3", "snp05-zaps.json"),
-	"snp06.json":      filepath.Join("testdata", "vectors-p3", "snp06-zap.json"),
-	"snp07.json":      filepath.Join("testdata", "vectors", "snp07.json"),
-	"snp08.json":      filepath.Join("testdata", "vectors-p3", "snp08-reports.json"),
-	"snp08-asks.json": filepath.Join("testdata", "vectors-p3", "snp08-asks.json"),
-	"types.json":      filepath.Join("types", "testdata", "vectors", "types.json"),
+	"descriptors.json":  filepath.Join("testdata", "vectors-p3", "descriptors.json"),
+	"snp01-events.json": filepath.Join("testdata", "vectors-p3", "snp01-events.json"),
+	"snp03-nsp.json":    filepath.Join("testdata", "vectors-p3", "snp03-nsp.json"),
+	"snp04.json":        filepath.Join("testdata", "vectors-p3", "snp04-pricing.json"),
+	"snp05.json":        filepath.Join("testdata", "vectors-p3", "snp05-zaps.json"),
+	"snp06.json":        filepath.Join("testdata", "vectors-p3", "snp06-zap.json"),
+	"snp07.json":        filepath.Join("testdata", "vectors", "snp07.json"),
+	"snp08.json":        filepath.Join("testdata", "vectors-p3", "snp08-reports.json"),
+	"snp08-asks.json":   filepath.Join("testdata", "vectors-p3", "snp08-asks.json"),
+	"types.json":        filepath.Join("types", "testdata", "vectors", "types.json"),
 }
 
 // TestGeneratedCopies fails when a generated file's copy in testdata/vectors differs from its source.

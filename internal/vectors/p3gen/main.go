@@ -20,6 +20,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
+	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -83,6 +84,8 @@ func main() {
 	if len(os.Args) > 1 {
 		dir = os.Args[1]
 	}
+	writeDescriptors(dir)
+	snp01EventsFile().write(dir, "snp01-events.json")
 	snp03File().write(dir, "snp03-nsp.json")
 	snp04File().write(dir, "snp04-pricing.json")
 	snp05File().write(dir, "snp05-zaps.json")
@@ -884,6 +887,9 @@ func snp05File() *file {
 	payout("a pot receipt", "445000", [][]string{{"settles", rid(50), "445000"}}, nil, true, []any{[]any{true, 0, 0}})
 	payout("settles not adding up to the amount", "101", [][]string{{"settles", rid(0), "100"}}, nil, false, nil)
 	payout("two range tags", "300", [][]string{{"settles", rid(0), "200", rid(1)}, {"settles", rid(2), "100", rid(3)}}, nil, false, nil)
+	// P3 R1 EXT-12: a 4th element always makes a range; elements after it are ignored (room to grow)
+	payout("a range with a 5th element: ignored", "200", [][]string{{"settles", rid(0), "200", rid(1), "later"}}, nil, true, []any{[]any{false, 0, 1}})
+	payout("a 4th element that is not a receipt id: not in form", "100", [][]string{{"settles", rid(0), "100", "later"}}, nil, false, nil)
 	legacySNP05(f)
 	return f
 }
@@ -974,4 +980,19 @@ func snp06File() *file {
 		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "paid": true})
 	legacySNP06(f)
 	return f
+}
+
+// writeDescriptors writes descriptors.json: the shared protos' descriptors (internal/descriptors), which SDKs with
+// hand-written message tables must equal exactly (P3 R1 EXT-04).
+func writeDescriptors(dir string) {
+	var buf bytes.Buffer
+	e := json.NewEncoder(&buf)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", " ")
+	d := descriptors.All()
+	must(e.Encode(obj{"about": "the descriptors of sharenote.types.v1, sharenote.snp03.v1 and sharenote.snp07.v1 as the " +
+		"reference SDK compiles them: per file its messages (fields: name, number, label, type, oneof), enums (values) " +
+		"and services (methods). An SDK with hand-written message tables equals it exactly; snps check.py compares it " +
+		"with the .proto text.", "files": d["files"]}))
+	must(os.WriteFile(filepath.Join(dir, "descriptors.json"), buf.Bytes(), 0o600))
 }

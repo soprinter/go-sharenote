@@ -23,6 +23,8 @@ type (
 	Network = typesv1.Network
 	// Role is what a chain can be in a merge-mined group.
 	Role = typesv1.Role
+	// HeaderFormat is the layout of a chain's block header.
+	HeaderFormat = typesv1.HeaderFormat
 )
 
 // The enum values.
@@ -36,6 +38,8 @@ const (
 	NetworkTest        = typesv1.Network_NETWORK_TEST
 	NetworkRegtest     = typesv1.Network_NETWORK_REGTEST
 	NetworkUnspecified = typesv1.Network_NETWORK_UNSPECIFIED
+	NetworkAny         = typesv1.Network_NETWORK_ANY
+	HeaderBitcoin80    = typesv1.HeaderFormat_HEADER_FORMAT_BITCOIN80
 	RoleParent         = typesv1.Role_ROLE_PARENT
 	RoleAux            = typesv1.Role_ROLE_AUX
 )
@@ -43,7 +47,7 @@ const (
 // BIP320VersionMask is the version bits BIP320 leaves to miners (13 to 28).
 const BIP320VersionMask uint32 = 0x1fffe000
 
-// HeaderSize is the size of a header of the v1 algorithms.
+// HeaderSize is the size of a HeaderBitcoin80 header, the only header format of the v1 registry.
 const HeaderSize = 80
 
 // Decimals is the decimals of every registered chain: sat = 10⁻⁸ coin.
@@ -71,7 +75,7 @@ func (a AddressFormats) Segwit() bool { return a.SegwitHRP != "" }
 type Chain struct {
 	ID        ChainID
 	Name      string  // display name; error texts name chains by it
-	Network   Network // NetworkUnspecified only for the z-chain
+	Network   Network // NetworkAny only for the z-chain
 	Genesis   string  // genesis block id, 64 lowercase hex, display order; "" only for the z-chain
 	ForkBlock *BlockRef
 	Algorithm string // proof-of-work id of its headers in the SNP-01 registry ("scrypt")
@@ -93,6 +97,7 @@ type Chain struct {
 	Decimals             uint8
 	TargetInterval       time.Duration
 	BlockHashFunc        BlockHashFunc
+	HeaderFormat         HeaderFormat // HeaderBitcoin80, the only v1 value
 	SubsidyEras          []SubsidyEra // ascending From, the first from 0; nil for the z-chain
 }
 

@@ -311,7 +311,7 @@ func TestVectorOutcomes(t *testing.T) {
 		}
 	})
 	// The P3 files: every case's outcome is exactly its expect.
-	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports", "snp08-asks"} {
+	for _, name := range []string{"snp01-events", "snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports", "snp08-asks"} {
 		t.Run(name, func(t *testing.T) { p3Compare(t, filepath.Join(vectors.P3Dir(), name+".json")) })
 	}
 	t.Run("unknown file", func(t *testing.T) {
@@ -389,5 +389,46 @@ func p3Compare(t *testing.T, path string) {
 		if g["case"] != w["case"] || !reflect.DeepEqual(x, y) {
 			t.Errorf("%v:\n got %s\nwant %s", w["case"], a, e)
 		}
+	}
+}
+
+// TestTypesOutcomes: the CLI's types.json outcomes are the file's expectations (an absent key is null), and its
+// registry section is the SDK's registry exactly.
+func TestTypesOutcomes(t *testing.T) {
+	got, want := outcomes(t, filepath.Join(vectors.Dir(), "types.json")), expected(t, "types.json")
+	keys := map[string][]string{
+		"chain_ids": {"id", "valid"}, "addresses": {"chain", "address", "script", "error"},
+		"payout_scripts": {"chain", "script", "address", "error"}, "amounts": {"error"},
+		"amount_ops": {"op", "result", "remainder", "cmp", "error"}, "groups": {"aux_height", "version_mask", "error"},
+	}
+	for sec, ks := range keys {
+		w, g := list(want, sec), list(got, sec)
+		if len(w) == 0 || len(w) != len(g) {
+			t.Fatalf("%s: %d cases, %d outcomes", sec, len(w), len(g))
+		}
+		for i := range w {
+			wc, gc := w[i].(map[string]any), g[i].(map[string]any)
+			for _, k := range ks {
+				wv, ok := wc[k]
+				if !ok {
+					wv = nil
+				}
+				if !reflect.DeepEqual(wv, gc[k]) {
+					t.Errorf("%s %d %s: want %v, got %v", sec, i, k, wv, gc[k])
+				}
+			}
+		}
+	}
+	if !reflect.DeepEqual(want["registry"], got["registry"]) || len(list(got, "registry")) != 13 {
+		t.Error("registry section differs from the SDK's registry")
+	}
+}
+
+// TestDescriptorsOutcome: the CLI prints the SDK's own descriptors, equal to the generated file; a field added to a
+// shared proto without regenerating the file fails here.
+func TestDescriptorsOutcome(t *testing.T) {
+	got, want := outcomes(t, filepath.Join(vectors.Dir(), "descriptors.json")), expected(t, "descriptors.json")
+	if !reflect.DeepEqual(got["files"], want["files"]) || len(list(got, "files")) != 3 {
+		t.Fatal("descriptors differ from descriptors.json")
 	}
 }

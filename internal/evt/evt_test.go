@@ -1,6 +1,9 @@
 package evt
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -93,5 +96,32 @@ func TestForms(t *testing.T) {
 		if b, ok := ParseHex32(s); ok || b != [32]byte{} {
 			t.Errorf("ParseHex32(%q) = %x, %v", s, b, ok)
 		}
+	}
+}
+
+// SNP-01 §Event ids (P3 R1 PAR-01/02): the id escapes controls without a short escape as \u00XX and writes U+007F
+// and U+2028 verbatim; an unpaired surrogate escape decodes to U+FFFD. Attack: an id computed with a control
+// character written verbatim (another SDK's serialization) never verifies.
+func TestIDSerializationRule(t *testing.T) {
+	const pk = "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102"
+	ev := nip01.Event{PubKey: pk, CreatedAt: 1, Kind: 1, Tags: [][]string{{"t", "\x1f"}}, Content: "a\x01\x7f b"}
+	s, err := ev.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[0,"` + pk + `",1,1,[["t","\u001f"]],"a\u0001` + "\x7f " + `b"]`; string(s) != want {
+		t.Fatalf("%s", s)
+	}
+	h := sha256.Sum256([]byte(`[0,"` + pk + `",1,1,[["t","` + "\x1f" + `"]],"a` + "\x01\x7f " + `b"]`))
+	ev.ID = hex.EncodeToString(h[:])
+	if CheckID(&ev) {
+		t.Fatal("a verbatim-control id verified")
+	}
+	var lone nip01.Event
+	if err := json.Unmarshal([]byte(`{"pubkey":"`+pk+`","created_at":1,"kind":1,"tags":[["t","\udc00"]],"content":"x\ud800y"}`), &lone); err != nil {
+		t.Fatal(err)
+	}
+	if lone.Content != "x�y" || lone.Tags[0][1] != "�" {
+		t.Fatalf("%q %q", lone.Content, lone.Tags)
 	}
 }

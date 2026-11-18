@@ -5,11 +5,11 @@
 # Environment: JS_DIR (default ../sharenotejs, built), PY_DIR (default ../sharenotelib), PYTHON (default
 # $PY_DIR/.venv/bin/python, else python3), VECTORS (default testdata/vectors), P3_VECTORS (default
 # testdata/vectors-p3: the files this SDK generates for rules snps does not hold yet).
-set -eu
-cd "$(dirname "$0")/../.."
+set -u
+cd "$(dirname "$0")/../.." || exit 2
 root=$(pwd)
-JS_DIR=$(cd "${JS_DIR:-../sharenotejs}" && pwd)
-PY_DIR=$(cd "${PY_DIR:-../sharenotelib}" && pwd)
+JS_DIR=$(cd "${JS_DIR:-../sharenotejs}" && pwd) || exit 2
+PY_DIR=$(cd "${PY_DIR:-../sharenotelib}" && pwd) || exit 2
 if [ -z "${PYTHON:-}" ]; then
 	if [ -x "$PY_DIR/.venv/bin/python" ]; then PYTHON="$PY_DIR/.venv/bin/python"; else PYTHON=python3; fi
 fi
@@ -19,27 +19,34 @@ P3_VECTORS=${P3_VECTORS:-testdata/vectors-p3}
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-go build -o "$out/sharenote-vectors" ./cmd/sharenote-vectors
+go build -o "$out/sharenote-vectors" ./cmd/sharenote-vectors || exit 2
 
+# Every file is run by all three CLIs and compared, whatever an earlier file gave: a CLI that fails on a file (no
+# outcomes defined, a crash) is a mismatch of that file, reported, never an abort that hides the files after it.
 status=0
 n=0
+failed=""
 for f in "$VECTORS"/*.json "$P3_VECTORS"/*.json scripts/parity/extra.json; do
-	name=$(basename "$f" .json)
+	name=$(basename "$(dirname "$f")")-$(basename "$f" .json)
 	abs="$root/$f"
-	"$out/sharenote-vectors" "$abs" >"$out/$name.go.json"
-	(cd "$JS_DIR" && node scripts/vectors-cli.mjs "$abs") >"$out/$name.js.json"
-	(cd "$PY_DIR" && "$PYTHON" -m sharenotelib.vectors_cli "$abs") >"$out/$name.py.json"
-	for sdk in js py; do
-		if ! cmp -s "$out/$name.go.json" "$out/$name.$sdk.json"; then
-			echo "DIFFERENT: $name (go vs $sdk)" >&2
-			"$PYTHON" -c 'import json,sys
+	bad=0
+	"$out/sharenote-vectors" "$abs" >"$out/$name.go.json" 2>"$out/$name.go.err" || { echo "FAILED: $f (go): $(head -c 300 "$out/$name.go.err")" >&2; bad=1; }
+	(cd "$JS_DIR" && node scripts/vectors-cli.mjs "$abs") >"$out/$name.js.json" 2>"$out/$name.js.err" || { echo "FAILED: $f (js): $(head -c 300 "$out/$name.js.err")" >&2; bad=1; }
+	(cd "$PY_DIR" && "$PYTHON" -m sharenotelib.vectors_cli "$abs") >"$out/$name.py.json" 2>"$out/$name.py.err" || { echo "FAILED: $f (py): $(head -c 300 "$out/$name.py.err")" >&2; bad=1; }
+	if [ "$bad" = 0 ]; then
+		for sdk in js py; do
+			if ! cmp -s "$out/$name.go.json" "$out/$name.$sdk.json"; then
+				echo "DIFFERENT: $f (go vs $sdk)" >&2
+				"$PYTHON" -c 'import json,sys
 for p in sys.argv[1:]: json.dump(json.load(open(p)), open(p + ".pretty", "w"), indent=1, sort_keys=True, ensure_ascii=False)' \
-				"$out/$name.go.json" "$out/$name.$sdk.json"
-			diff -u "$out/$name.go.json.pretty" "$out/$name.$sdk.json.pretty" | head -80 >&2 || true
-			status=1
-		fi
-	done
+					"$out/$name.go.json" "$out/$name.$sdk.json"
+				diff -u "$out/$name.go.json.pretty" "$out/$name.$sdk.json.pretty" | head -80 >&2 || true
+				bad=1
+			fi
+		done
+	fi
+	if [ "$bad" = 1 ]; then status=1; failed="$failed $f"; fi
 	n=$((n + 1))
 done
-if [ "$status" = 0 ]; then echo "parity: $n files, go = js = py"; fi
+if [ "$status" = 0 ]; then echo "parity: $n files, go = js = py"; else echo "parity: $n files, mismatched:$failed" >&2; fi
 exit $status
