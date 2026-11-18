@@ -211,15 +211,20 @@ func TestZapRelays(t *testing.T) {
 func TestCheckInvoiceAndReceived(t *testing.T) {
 	zr := zapReq(t, nil, "")
 	h, _ := DescriptionHash(&zr)
-	server := &LNURLPay{MinSendable: big.NewInt(1000), MaxSendable: big.NewInt(1e9), AllowsNostr: true, NostrPubkey: pubOf(0x5E)}
-	inv := &Invoice{AmountMsat: big.NewInt(21000), DescriptionHash: h, Network: "lnbc"}
-	if err := CheckInvoice(&zr, server, inv, "lnbc"); err != nil {
+	server := &LNURLPay{MinSendable: big.NewInt(1000), MaxSendable: big.NewInt(1e9), AllowsNostr: true, NostrPubkey: pubOf(bobK)}
+	paidHash, newHash := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
+	tried := func(h string) bool { return h == paidHash }
+	inv := &Invoice{AmountMsat: big.NewInt(21000), DescriptionHash: h, Network: "lnbc", PaymentHash: newHash}
+	if err := CheckInvoice(&zr, server, inv, "lnbc", tried); err != nil {
 		t.Fatal(err)
+	}
+	if err := CheckInvoice(&zr, server, inv, "lnbc", nil); err != nil {
+		t.Fatal("no books: nothing tried", err)
 	}
 	mod := func(f func(s *LNURLPay, i *Invoice)) error {
 		s, i := *server, *inv
 		f(&s, &i)
-		return CheckInvoice(&zr, &s, &i, "lnbc")
+		return CheckInvoice(&zr, &s, &i, "lnbc", tried)
 	}
 	for name, c := range map[string]struct {
 		f    func(s *LNURLPay, i *Invoice)
@@ -234,6 +239,12 @@ func TestCheckInvoiceAndReceived(t *testing.T) {
 		"above maxSendable":     {func(s *LNURLPay, _ *Invoice) { s.MaxSendable = big.NewInt(20999) }, ErrInvoiceRange},
 		"another description":   {func(_ *LNURLPay, i *Invoice) { i.DescriptionHash[0] ^= 1 }, ErrInvoiceHash},
 		"another network":       {func(_ *LNURLPay, i *Invoice) { i.Network = "lntb" }, ErrInvoiceNetwork},
+		// P3F9-2 (P3R9-COR-02): p is always the server's nostrPubkey, never the payee's own key.
+		"p is not the server's key": {func(s *LNURLPay, _ *Invoice) { s.NostrPubkey = pubOf(0x5E) }, ErrZapServerKey},
+		// P3F9-2 (P3R9-ATT-01): a payment hash already paid or tried for any zap request is never paid again.
+		"a payment hash already tried": {func(_ *LNURLPay, i *Invoice) { i.PaymentHash = paidHash }, ErrInvoicePaymentHash},
+		"no payment hash":              {func(_ *LNURLPay, i *Invoice) { i.PaymentHash = "" }, ErrInvoicePaymentHash},
+		"an upper-case payment hash":   {func(_ *LNURLPay, i *Invoice) { i.PaymentHash = strings.ToUpper(newHash) }, ErrInvoicePaymentHash},
 	} {
 		if err := mod(c.f); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)

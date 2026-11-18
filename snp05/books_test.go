@@ -29,7 +29,7 @@ func rng(a, b uint64, msat int64) Settles {
 func dueAll(n uint64) []Due {
 	var out []Due
 	for k := range n {
-		out = append(out, Due{Receipt: rid(k), Period: k, Msat: big.NewInt(100)})
+		out = append(out, Due{Receipt: rid(k), Period: k})
 	}
 	return out
 }
@@ -146,9 +146,9 @@ func TestReopenRule(t *testing.T) {
 	if got, _ = planned(t, ss, rest, l); !slices.Contains(got, 8) || !slices.Contains(got, 9) {
 		t.Fatal(got)
 	}
-	// Everything paid: nothing owed.
-	if _, _, err := PlanSettles(dueAll(2), []Sent{sentOf(zapN(1, rng(0, 1, 200)), SentSettled, 1)}, l); err == nil {
-		t.Fatal("nothing owed planned")
+	// Everything paid: nothing owed, no error (P3F9-5).
+	if ss, rest, err := PlanSettles(dueAll(2), []Sent{sentOf(zapN(1, rng(0, 1, 200)), SentSettled, 1)}, l); err != nil || len(ss) != 0 || len(rest) != 0 {
+		t.Fatal("nothing owed planned", ss, rest, err)
 	}
 }
 
@@ -175,10 +175,11 @@ func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 		t.Fatal("a pending payment's settle time is not read", err)
 	}
 	for name, due := range map[string][]Due{
-		"not held":       {{Receipt: rid(500), Period: 500, Msat: big.NewInt(1)}},
-		"not final":      {{Receipt: rid(60), Period: 4, Msat: big.NewInt(1)}},
-		"another period": {{Receipt: rid(3), Period: 4, Msat: big.NewInt(1)}},
-		"two offers":     {{Receipt: rid(3), Period: 3, Msat: big.NewInt(1)}, {Receipt: rid(90), Period: 5, Msat: big.NewInt(1)}},
+		"not held":       {{Receipt: rid(500), Period: 500}},
+		"not final":      {{Receipt: rid(60), Period: 4}},
+		"another period": {{Receipt: rid(3), Period: 4}},
+		"two offers":     {{Receipt: rid(3), Period: 3}, {Receipt: rid(90), Period: 5}},
+		"not ascending":  {{Receipt: rid(3), Period: 3}, {Receipt: rid(2), Period: 2}},
 	} {
 		if _, _, err := PlanSettles(due, nil, l); !errors.Is(err, ErrSettles) {
 			t.Errorf("%s: %v", name, err)
@@ -187,16 +188,21 @@ func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 	// A pot is planned, and kept out once settled.
 	l.refs[rid(50)] = ReceiptRef{Offer: "o", Pot: true}
 	l.pot = 445000
-	pot := []Due{{Receipt: rid(50), Msat: big.NewInt(445000)}}
-	if ss, _, err := PlanSettles(pot, nil, l); err != nil || len(ss) != 1 {
+	pot := []Due{{Receipt: rid(50)}}
+	if ss, _, err := PlanSettles(pot, nil, l); err != nil || len(ss) != 1 || ss[0].Msat.Int64() != 445000 {
 		t.Fatal(ss, err)
 	}
 	paidPot := zapN(1, Settles{First: rid(50), Msat: big.NewInt(445000)})
-	if _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentSettled, 1)}, l); err == nil {
-		t.Fatal("a settled pot planned again")
+	if ss, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentSettled, 1)}, l); err != nil || len(ss) != 0 {
+		t.Fatal("a settled pot planned again", ss, err)
 	}
-	if _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentPending, 0)}, l); err == nil {
-		t.Fatal("a pending pot planned again")
+	if ss, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentPending, 0)}, l); err != nil || len(ss) != 0 {
+		t.Fatal("a pending pot planned again", ss, err)
+	}
+	// A pot in a unit not settled by zap owes no msat: refused, never planned at 0 (P3F9-4).
+	l.pot = 0
+	if _, _, err := PlanSettles(pot, nil, l); !errors.Is(err, ErrSettles) {
+		t.Fatal("a pot of no msat", err)
 	}
 }
 
@@ -302,8 +308,8 @@ func TestPlanLnPeriods(t *testing.T) {
 	if err != nil || len(ps) != 24 || ps[0].Start != 2*3600 || ps[1].Start != 3*3600 || ps[2].Start != 5*3600 || len(rest) != 3 {
 		t.Fatal(len(ps), len(rest), err)
 	}
-	if _, _, err := PlanLnPeriods(due[:2], sent, "alice@ln.example", l); err == nil {
-		t.Fatal("nothing owed planned")
+	if ps, rest, err := PlanLnPeriods(due[:2], sent, "alice@ln.example", l); err != nil || len(ps) != 0 || len(rest) != 0 {
+		t.Fatal("nothing owed: no periods, no error (P3F9-5)", ps, rest, err)
 	}
 	bad := due[1]
 	bad.Msat = big.NewInt(1)
