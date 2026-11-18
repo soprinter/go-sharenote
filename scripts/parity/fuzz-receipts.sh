@@ -1,7 +1,7 @@
 #!/bin/sh
 # Differential fuzz of SNP-05 receipt reading (P3F10-8, E-CROSS-31): genreceipts writes ROUNDS random vector files of
 # N cases each — bolt11 strings read alone by the grammar and signed zap receipts carrying them, with lnurl, e, P,
-# nonce and signature-case edits — and the three SDKs' vector CLIs read every file; any difference fails, and the
+# nonce, receipt-e and signature-case edits — and the three SDKs' vector CLIs read every file; any difference fails, and the
 # file is kept for reproduction (scripts/parity/README.md).
 #   scripts/parity/fuzz-receipts.sh
 # Environment: as run.sh (JS_DIR, PY_DIR, PYTHON), plus N (cases per round, default 2000), ROUNDS (default 5) and
@@ -48,7 +48,7 @@ a, b = json.load(open(go))["cases"], json.load(open(other))["cases"]
 diff = [(c, x, y) for c, x, y in zip(cases, a, b) if x != y]
 print(f"DIFFERENT: {src} (go vs {sdk}): {len(diff)} of {len(cases)} cases")
 for c, x, y in diff[:5]:
-    print(" ", c["case"], json.dumps(c.get("bolt11") or c["receipt"]["tags"][1][1])[:120])
+    print(" ", c["case"], json.dumps(c.get("bolt11") or next((t[1] for t in c["receipt"]["tags"] if t[:1] == ["bolt11"] and len(t) > 1), None))[:120])
     print("    go: ", json.dumps(x, sort_keys=True)[:200])
     print(f"    {sdk}:", json.dumps(y, sort_keys=True)[:200])
 PY

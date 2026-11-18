@@ -1,13 +1,17 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/ohstr/nmilat/nip57"
+	"github.com/ohstr/nmilat/nip57/bolt11"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
 )
 
@@ -431,4 +435,24 @@ func TestDescriptorsOutcome(t *testing.T) {
 	if !reflect.DeepEqual(got["files"], want["files"]) || len(list(got, "files")) != 3 {
 		t.Fatal("descriptors differ from descriptors.json")
 	}
+}
+
+// TestReceiptsIgnoreNmilatDecoder (P3F11-6, P3R11-EXT-01): nmilat's nip57.DecodeBolt11 is a process-wide var any
+// linked package may swap; no zap receipt reading goes through it, so with a decoder that always fails — or with
+// nmilat's own strict nip57/bolt11 reader — every snp05.json case (each zap_receipt among them) still gives its
+// expected outcome.
+func TestReceiptsIgnoreNmilatDecoder(t *testing.T) {
+	was := nip57.DecodeBolt11
+	t.Cleanup(func() { nip57.DecodeBolt11 = was })
+	path := filepath.Join(vectors.Dir(), "snp05.json")
+	nip57.DecodeBolt11 = func(string) (*nip57.Invoice, error) { return nil, errors.New("no decoder") }
+	t.Run("failing", func(t *testing.T) { p3Compare(t, path) })
+	nip57.DecodeBolt11 = func(s string) (*nip57.Invoice, error) {
+		inv, err := bolt11.Decode(s)
+		if err != nil {
+			return nil, err
+		}
+		return &nip57.Invoice{Currency: inv.Prefix, AmountMloki: inv.AmountMsat, PaymentHash: hex.EncodeToString(inv.PaymentHash[:])}, nil
+	}
+	t.Run("strict", func(t *testing.T) { p3Compare(t, path) })
 }

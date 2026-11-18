@@ -288,26 +288,31 @@ func TestCheckInvoiceAndReceived(t *testing.T) {
 	}
 }
 
+// P3F11-5 (P3R11-AUD-02): a payout pays the first lightning destination of the payee's announcement version and
+// only it; when that one is down the payout is held, never paid at a later destination, so every reader learns the
+// one server key the payer used. Attack: a payee (or a server outage) steering a payout to a destination whose key a
+// rig never looks up.
 func TestPayoutDestination(t *testing.T) {
 	pay := &snp03.Pay{PubKey: pubOf(bobK), D: snp03.Lightning, Destinations: []snp03.Destination{
-		{Method: "onchain", Destination: "x"}, {Method: snp03.Lightning, Destination: "down@b.example"}, {Method: snp03.Lightning, Destination: "bob@b.example"},
+		{Method: "onchain", Destination: "x"}, {Method: snp03.Lightning, Destination: "first@b.example"}, {Method: snp03.Lightning, Destination: "bob@b.example"},
 	}}
-	up := func(d string) bool { return d == "bob@b.example" }
-	if d, ok := PayoutDestination(pubOf(bobK), pay, up); !ok || d != "bob@b.example" {
+	if d, ok := PayoutDestination(pubOf(bobK), pay); !ok || d != "first@b.example" {
 		t.Fatal(d)
 	}
-	if _, ok := PayoutDestination(pubOf(aliceK), pay, up); ok {
+	if _, ok := PayoutDestination(pubOf(aliceK), pay); ok {
 		t.Fatal("an announcement signed by another key redirects nothing")
 	}
 	chain := *pay
 	chain.D = strings.Repeat("a", 64)
-	if _, ok := PayoutDestination(pubOf(bobK), &chain, up); ok {
+	if _, ok := PayoutDestination(pubOf(bobK), &chain); ok {
 		t.Fatal("a payout pays the lightning announcement")
 	}
-	if _, ok := PayoutDestination(pubOf(bobK), pay, func(string) bool { return false }); ok {
-		t.Fatal("no zappable destination: held")
+	onchain := *pay
+	onchain.Destinations = pay.Destinations[:1]
+	if _, ok := PayoutDestination(pubOf(bobK), &onchain); ok {
+		t.Fatal("no lightning destination: held")
 	}
-	if _, ok := PayoutDestination(pubOf(bobK), nil, up); ok {
+	if _, ok := PayoutDestination(pubOf(bobK), nil); ok {
 		t.Fatal("none: held")
 	}
 }

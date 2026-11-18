@@ -1101,7 +1101,7 @@ func mineNote(o string, who uint64, zb string, start uint64) snp01.Note {
 
 func snp05File() *file {
 	f := &file{snp: "SNP-05 (P3)", about: "The canonical zap-request serialization and its description hash; zap requests as a payee counts " +
-		"them; the payer's invoice check; per_note parts (malformed rules, equivocation, the period audit with every finding); settles " +
+		"them; the payer's invoice check (a payout's: its request one a reader reads, P3F11-4); the payout's one destination (P3F11-5); per_note parts (malformed rules, equivocation, the period audit with every finding); settles " +
 		"tags planned for a payout from the issuer's own wallet payments (72 hourly periods ⇒ 24 tags, one a range; settled, pending, failed; P3F8-1) and " +
 		"payout histories judged in the payment order (each payment's one counting zap receipt: created_at, then id; P3F7-4, P3F8-2)."}
 	zr := zapReq(nil, "", "21000")
@@ -1184,6 +1184,7 @@ func snp05File() *file {
 		f.add("invoice: "+c.name, "check_invoice", obj{"zap_request": zr, "server": c.server, "invoice": c.inv, "network": "lnbc", "tried": []any{triedHash}},
 			obj{"pay": c.pay, "error": c.reason})
 	}
+	payoutRequestCases(f, srv, inv)
 	zapReceiptCases(f)
 	// P3F7-2 (P3R7-ATT-02): the LNURL-pay callback a payer calls is an https URL (snp05.CheckCallback); every
 	// connection to it and every redirect also passes the dial guard (public addresses only, snp03.PayerClient), so a

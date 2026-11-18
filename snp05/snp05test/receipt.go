@@ -97,7 +97,14 @@ func (r Receipt) Event() nip01.Event {
 			p = t[1]
 		}
 	}
-	tags := [][]string{{"p", p}, {"bolt11", r.Invoice()}, {"description", r.description()}}
+	tags := [][]string{{"p", p}}
+	// NIP-57 Appendix E: the server copies the request's e into the receipt (P3F11-3: a reader checks the copy).
+	for _, t := range r.Request.Tags {
+		if len(t) > 1 && t[0] == "e" {
+			tags = append(tags, []string{"e", t[1]})
+		}
+	}
+	tags = append(tags, []string{"bolt11", r.Invoice()}, []string{"description", r.description()})
 	if r.Tags != nil {
 		tags = r.Tags(tags)
 	}

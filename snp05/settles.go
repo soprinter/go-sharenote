@@ -265,7 +265,10 @@ func payoutOffer(tags [][]string) (string, error) {
 // ["payee", payee], one ["e", offer] (P3F10-5: readers fetch {"kinds":[9735],"authors":[<server keys>],"#e":[offer]}),
 // then the settles tags. The issuer signs it (ZapRequest.Sign with the issuer's key).
 func PayoutZap(payee, offer string, settles []Settles, relays []string, createdAt uint64) (*ZapRequest, error) {
-	if !evt.IsHex64(payee) || !evt.IsHex64(offer) {
+	if !evt.IsHex64(payee) {
+		return nil, ErrPayee
+	}
+	if !evt.IsHex64(offer) {
 		return nil, ErrPayoutOffer
 	}
 	z := &ZapRequest{Payee: payee, AmountMsat: new(big.Int), Relays: relays, CreatedAt: createdAt,
