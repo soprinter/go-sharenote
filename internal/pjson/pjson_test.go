@@ -53,3 +53,27 @@ func FuzzDecode(f *testing.F) {
 		_ = Decode(b, &m, func(string) error { return nil })
 	})
 }
+
+// P3R3-LAT-01, PAR-01: content is held to the value budget and to UTF-8 before any field is looked at — an ignored
+// unknown key holding 500k values, or a string with a stray byte, refuses the whole content even under a policy that
+// drops unknowns; the same content at the budget decodes. Strings written back for protojson keep their characters.
+func TestDecodeBudgetAndUTF8(t *testing.T) {
+	drop := func(string) error { return nil }
+	flood := `{"zz":[` + strings.TrimSuffix(strings.Repeat("0,", 500_000), ",") + `],"sig":"AAE="}`
+	var m snp07v1.SubmitReceipt
+	if err := Decode([]byte(flood), &m, drop); !errors.Is(err, ErrContent) {
+		t.Fatal(err)
+	}
+	// {"zz":[…],"sig":…}: the object, the array, its elements and the sig — 65 536 values in all.
+	at := `{"zz":[` + strings.TrimSuffix(strings.Repeat("0,", 65536-3), ",") + `],"sig":"AAE="}`
+	if err := Decode([]byte(at), &m, drop); err != nil || len(m.GetSig()) != 2 {
+		t.Fatal(err)
+	}
+	if err := Decode([]byte(`{"body":{"chains":[{"chain":"c\x80"}]}}`), &m, drop); !errors.Is(err, ErrContent) {
+		t.Fatal(err)
+	}
+	if err := Decode([]byte(`{"body":{"chains":[{"chain":"é\"\\\u0001"}]}}`), &m, drop); err != nil ||
+		m.GetBody().GetChains()[0].GetChain() != "é\"\\\x01" {
+		t.Fatal(err, &m)
+	}
+}

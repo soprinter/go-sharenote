@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/hex"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -188,4 +190,91 @@ func eventReadCases(f *file) {
 	malformed("two objects", render(base, "")+" "+render(base, ""))
 	malformed("data after the object", render(base, "")+"x")
 	malformed("nesting past 64 levels", render(set(base, "tags", strings.Repeat("[", 70)+strings.Repeat("]", 70)), ""))
+
+	// P3R3-PAR-01 (P3F3-4): a text that is not valid UTF-8 is malformed — never read with U+FFFD. Such bytes reach a
+	// reader only as a NIP-44 plaintext (relay frames are UTF-8), so the case is the text as bytes (event_hex): the d
+	// values of the review's four gift-wrapped asks, and an overlong form in the content.
+	hexCase := func(name, text string, expect obj) {
+		f.add("event read: "+name, "event_read", obj{"event_hex": hex.EncodeToString([]byte(text))}, expect)
+	}
+	for _, c := range []struct{ name, bytes string }{
+		{"E2 82 (a truncated sequence)", "\xe2\x82"}, {"80 (a stray continuation byte)", "\x80"},
+		{"F0 9F 98 (a truncated 4-byte sequence)", "\xf0\x9f\x98"}, {"ED A0 80 (an encoded surrogate)", "\xed\xa0\x80"},
+	} {
+		tagged := render(fields(signed(created, 1, [][]string{{"d", "ask"}}, ""), jnum(created)), "")
+		hexCase("d \"ask\" then "+c.name+": malformed", strings.Replace(tagged, `"ask"`, `"ask`+c.bytes+`"`, 1),
+			obj{"read": evt.Malformed})
+	}
+	hexCase("content holding C0 AF (an overlong form): malformed",
+		strings.Replace(render(base, ""), `"fee 0%"`, `"fee 0%\xc0\xaf"`, 1), obj{"read": evt.Malformed})
+	hexCase("a stray FF after the object: malformed", render(base, "")+"\xff", obj{"read": evt.Malformed})
+	utf := signed(created, 1, [][]string{{"d", "ask é"}}, "é 中 😀")
+	f.add("event read: valid UTF-8 given as bytes (event_hex): valid", "event_read",
+		obj{"event_hex": hex.EncodeToString([]byte(render(fields(utf, jnum(created)), "")))},
+		obj{"read": "ok", "id": evt.ID(&utf), "content": utf.Content, "valid": true})
+
+	// P3R3-LAT-01 (P3F3-7): at most 65 536 JSON values per text, the outermost included, keys not. The object (1) and
+	// its seven values hold 8; each empty tag is one more.
+	empties := func(n int) [][]string {
+		t := make([][]string, n)
+		for i := range t {
+			t[i] = []string{}
+		}
+		return t
+	}
+	atBudget := signed(created, 1, empties(65536-8), "")
+	ok("65 536 values (65 528 empty tags, signed): valid", render(fields(atBudget, jnum(created)), ""), atBudget, true)
+	overBudget := signed(created, 1, empties(65536-8+1), "")
+	malformed("65 537 values (65 529 empty tags, signed)", render(fields(overBudget, jnum(created)), ""))
+
+	eventObjectCases(f, a, b, signed)
+}
+
+// eventObjectCases: an event given as an object to an SDK's verifier (P3R3-ATT-03, PAR-05; P3F3-4) — what a JS or
+// Python app holds after its own JSON parse, or builds. The object is valid only when it is what §Reading an event
+// reads and it verifies: no key outside the seven (a case-variant Content beside content, an unknown key), kind
+// 0…65535, created_at at most 2^53 − 1, each value of its type. Go has no such object (a struct holds the seven): its
+// CLI reads the object's JSON text with snp01.ReadEvent, then evt.CheckSigned.
+func eventObjectCases(f *file, a, b nip01.Event, signed func(uint64, int, [][]string, string) nip01.Event) {
+	asObj := func(ev nip01.Event) obj {
+		tags := make([]any, len(ev.Tags))
+		for i, t := range ev.Tags {
+			tags[i] = strs(t)
+		}
+		return obj{"id": ev.ID, "pubkey": ev.PubKey, "created_at": ev.CreatedAt, "kind": ev.Kind, "tags": tags,
+			"content": ev.Content, "sig": ev.Sig}
+	}
+	with := func(o obj, k string, v any) obj {
+		out := obj{}
+		for kk, vv := range o {
+			out[kk] = vv
+		}
+		if v == nil {
+			delete(out, k)
+		} else {
+			out[k] = v
+		}
+		return out
+	}
+	add := func(name string, o obj, valid bool) {
+		f.add("event object: "+name, "event_verify", obj{"event_object": o}, obj{"valid": valid})
+	}
+	base := asObj(a)
+	add("the canonical event: valid", base, true)
+	add("a second, case-variant Content (another signed version's)", with(base, "Content", b.Content), false)
+	add("ID and Sig beside id and sig", with(with(base, "ID", b.ID), "Sig", b.Sig), false)
+	add("an unknown key", with(base, "relay", "wss://relay.example.com"), false)
+	add("no sig", with(base, "sig", nil), false)
+	add("content a number", with(base, "content", 1), false)
+	add("a tag element a number", with(base, "tags", []any{[]any{"t", 1}}), false)
+	add("no tags", with(base, "tags", nil), false)
+	for _, k := range []int{65536, 70000, 1 << 31} {
+		add(fmt.Sprintf("kind %d (signed)", k), asObj(signed(created, k, nil, "")), false)
+	}
+	add("kind 65535 (signed): valid", asObj(signed(created, 65535, nil, "")), true)
+	add("kind 0 (signed): valid", asObj(signed(created, 0, nil, "")), true)
+	add("created_at 2^53 (signed)", asObj(signed(1<<53, 1, nil, "x")), false)
+	add("created_at 2^53 - 1 (signed): valid", asObj(signed(1<<53-1, 1, nil, "x")), true)
+	add("an empty tag (signed): valid", asObj(signed(created, 1, [][]string{{}, {"t", "terms"}}, "fee 0%")), true)
+	add("pubkey in upper case", with(base, "pubkey", strings.ToUpper(a.PubKey)), false)
 }

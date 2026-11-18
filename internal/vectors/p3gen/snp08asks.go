@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v3/snp08"
 )
 
 // snp08AsksFile ports the ask side of the snps SNP-08 vectors (decision INT-2): a rig's statuses over a scripted
@@ -41,7 +44,9 @@ func snp08AsksFile() *file {
 	f := &file{snp: "SNP-08 (P3)", about: "Asks (kind 1728) and the statuses a rig sends (kind 1729): a scripted sequence of " +
 		"asks, time, mined work, an operator stop and forgetting; rigs with and without a queue bound and an expiration " +
 		"bound; asks at the edges of the priority and b rules; report requests (kind 1730) as a rig receives them at now. " +
-		"Ported from the snps SNP-08 vectors (ask side), their expected outcomes unchanged."}
+		"Ported from the snps SNP-08 vectors (ask side), their expected outcomes unchanged. ask_status: kind:1729 rumors as an " +
+		"owner's client reads them, each valid with the status read (d, e, state, g, z, queue, progress, rate, reason) or not " +
+		"valid; a status tag without its value is malformed."}
 	f.add("ask script: two owners (ranks 2 and 1), max_queue 8", "rig",
 		obj{"rig": v.Rig, "steps": inputs(v.Steps)}, obj{"steps": statuses(v.Steps)})
 	for _, c := range v.QueueBounds {
@@ -57,6 +62,7 @@ func snp08AsksFile() *file {
 	for _, c := range v.ReportRequests {
 		f.add("report request: "+c.Case, "report_request", obj{"rumor": c.Rumor, "now": c.Now}, obj{"answer": c.Expect})
 	}
+	statusCases(f)
 	return f
 }
 
@@ -156,4 +162,156 @@ func createdAtBound(f *file) {
 	}
 	rig := obj{"owners": obj{alice: 1}, "algorithms": []string{"scrypt-aux"}, "default_z": "12z00", "max_queue": nil}
 	f.add("created_at bound: asks past the created_at bound", "rig", obj{"rig": rig, "steps": inputs(steps)}, obj{"steps": statuses(steps)})
+}
+
+// statusCases: the status reader (P3R3-PAR-04) — kind:1729 rumors as an owner's client reads them (ParseStatus),
+// each valid with the status read, or not valid. The tag sets are the review's 36 (every tag at its edges: e on a
+// created-at-range refusal and nowhere else, numbers with leading zeros and past 2^53 − 1, g and z only while queued or
+// running, reasons per state) plus every status tag without its value: malformed (SNP-08 §The status), never read as
+// the tag left out — the rate case go and py accepted and js refused. Expectations by hand; the generator checks
+// them against snp08.ParseStatus.
+func statusCases(f *file) {
+	rig := pub(rigSK)
+	d, e := strings.Repeat("5e", 32), strings.Repeat("ab", 32)
+	run := [][]string{{"d", d}, {"e", e}, {"state", "running"}, {"g", "scrypt-aux"}, {"z", "12z00"}}
+	queued := [][]string{{"d", d}, {"e", e}, {"state", "queued"}, {"g", "scrypt-aux"}, {"z", "12z00"}}
+	plus := func(base [][]string, extra ...[]string) [][]string {
+		return append(append([][]string{}, base...), extra...)
+	}
+	without := func(base [][]string, name string) [][]string {
+		var out [][]string
+		for _, t := range base {
+			if t[0] != name {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	replace := func(base [][]string, t []string) [][]string {
+		out := append([][]string{}, base...)
+		for i := range out {
+			if out[i][0] == t[0] {
+				out[i] = t
+			}
+		}
+		return out
+	}
+	head := func(state string, extra ...[]string) [][]string {
+		return plus([][]string{{"d", d}, {"e", e}, {"state", state}}, extra...)
+	}
+	runOut := obj{"d": d, "e": e, "state": "running", "g": "scrypt-aux", "z": "12z00"}
+	with := func(o obj, k string, v any) obj {
+		out := obj{}
+		for kk, vv := range o {
+			out[kk] = vv
+		}
+		out[k] = v
+		return out
+	}
+	add := func(name string, tags [][]string, at uint64, want obj) {
+		r := nip01.Event{PubKey: rig, CreatedAt: at, Kind: 1729, Tags: tags, Content: ""}
+		if at <= evt.MaxCreatedAt {
+			r.ID = evt.ID(&r)
+		}
+		expect := obj{"valid": false}
+		if want != nil {
+			expect = obj{"valid": true, "status": want}
+		}
+		checkStatus(name, &r, expect)
+		f.add("status: "+name, "ask_status", obj{"rumor": r}, expect)
+	}
+	ok := func(name string, tags [][]string, want obj) { add(name+": valid", tags, created, want) }
+	bad := func(name string, tags [][]string) { add(name+": not valid", tags, created, nil) }
+
+	ok("running", run, runOut)
+	bad("running without e", without(run, "e"))
+	ok("refused created-at-range without e", [][]string{{"d", d}, {"state", "refused"}, {"reason", "created-at-range"}},
+		obj{"d": d, "state": "refused", "reason": "created-at-range"})
+	bad("refused created-at-range with e", head("refused", []string{"reason", "created-at-range"}))
+	bad("refused created-at-range with an empty e", [][]string{{"d", d}, {"e", ""}, {"state", "refused"}, {"reason", "created-at-range"}})
+	bad("refused queue-full without e", [][]string{{"d", d}, {"state", "refused"}, {"reason", "queue-full"}})
+	ok("refused queue-full", head("refused", []string{"reason", "queue-full"}), obj{"d": d, "e": e, "state": "refused", "reason": "queue-full"})
+	bad("e in upper case", replace(run, []string{"e", strings.ToUpper(e)}))
+	bad("d twice", plus([][]string{{"d", d}}, run...))
+	ok("d empty", replace(run, []string{"d", ""}), with(runOut, "d", ""))
+	bad("state twice", plus(run, []string{"state", "running"}))
+	bad("progress with notes only", plus(run, []string{"progress", "3"}))
+	bad("progress 0 notes", plus(run, []string{"progress", "0", "12z00"}))
+	bad("progress 2^53 notes", plus(run, []string{"progress", "9007199254740992", "12z00"}))
+	ok("progress 2^53 - 1 notes", plus(run, []string{"progress", "9007199254740991", "12z00"}),
+		with(runOut, "progress", []any{uint64(9007199254740991), "12z00"}))
+	bad("progress 01 notes", plus(run, []string{"progress", "01", "12z00"}))
+	bad("progress with a bad Z-bit", plus(run, []string{"progress", "3", "12z100"}))
+	ok("progress with an extra element", plus(run, []string{"progress", "3", "12z00", "x"}), with(runOut, "progress", []any{uint64(3), "12z00"}))
+	ok("rate 123", plus(run, []string{"rate", "123"}), with(runOut, "rate", "123"))
+	ok("rate 0", plus(run, []string{"rate", "0"}), with(runOut, "rate", "0"))
+	bad("rate 01", plus(run, []string{"rate", "01"}))
+	huge := strings.Repeat("9", 60)
+	ok("rate of 60 digits", plus(run, []string{"rate", huge}), with(runOut, "rate", huge))
+	bad("rate while queued", plus(queued, []string{"queue", "1"}, []string{"rate", "5"}))
+	bad("queue while running", plus(run, []string{"queue", "1"}))
+	bad("queued, queue 0", plus(queued, []string{"queue", "0"}))
+	bad("queued, queue 2^53", plus(queued, []string{"queue", "9007199254740992"}))
+	bad("queued without queue", queued)
+	ok("queued, queue 2^31", plus(queued, []string{"queue", "2147483648"}),
+		obj{"d": d, "e": e, "state": "queued", "g": "scrypt-aux", "z": "12z00", "queue": 2147483648})
+	bad("g not an algorithm id (Scrypt)", replace(run, []string{"g", "Scrypt"}))
+	bad("g empty", replace(run, []string{"g", ""}))
+	bad("z not a Z-bit", replace(run, []string{"z", "12z100"}))
+	bad("running without g", without(run, "g"))
+	ok("done", head("done"), obj{"d": d, "e": e, "state": "done"})
+	ok("done with progress", head("done", []string{"progress", "2", "13z00"}),
+		obj{"d": d, "e": e, "state": "done", "progress": []any{uint64(2), "13z00"}})
+	bad("done with a reason", head("done", []string{"reason", "queue-full"}))
+	bad("done with g and z", head("done", []string{"g", "scrypt-aux"}, []string{"z", "12z00"}))
+	bad("failed with a refusal's reason", head("failed", []string{"reason", "queue-full"}))
+	ok("failed stopped", head("failed", []string{"reason", "stopped"}), obj{"d": d, "e": e, "state": "failed", "reason": "stopped"})
+	bad("an unknown state", head("paused"))
+	ok("an empty tag", plus(run, []string{}), runOut)
+	bad("g repeated while done", head("done", []string{"g", "scrypt-aux"}, []string{"g", "scrypt-aux"}))
+	ok("an unknown tag", plus(run, []string{"x", "1"}), runOut)
+	// A status tag without its value (P3R3-PAR-04): malformed, whatever the state.
+	bad("rate without its value", plus(run, []string{"rate"}))
+	bad("e without its value", replace(run, []string{"e"}))
+	bad("d without its value", replace(run, []string{"d"}))
+	bad("state without its value", replace(run, []string{"state"}))
+	bad("queue without its value (queued)", plus(queued, []string{"queue"}))
+	bad("reason without its value (refused)", head("refused", []string{"reason"}))
+	bad("g without its value (done)", head("done", []string{"g"}))
+	bad("z without its value (done)", head("done", []string{"z"}))
+	bad("progress without its Z-bit (done)", head("done", []string{"progress", "2"}))
+	bad("progress alone (done)", head("done", []string{"progress"}))
+	add("created_at 2^53: not valid", run, 1<<53, nil)
+	add("created_at 2^53 - 1: valid", run, evt.MaxCreatedAt, runOut)
+}
+
+// checkStatus panics when snp08.ParseStatus reads r otherwise than expect says: the generator asserts each case's
+// intent as it writes it.
+func checkStatus(name string, r *nip01.Event, expect obj) {
+	p, err := snp08.ParseStatus(r)
+	if (err == nil) != expect["valid"].(bool) {
+		panic(fmt.Sprintf("status %q: ParseStatus %v, expected %v", name, err, expect))
+	}
+	if err != nil {
+		return
+	}
+	want := expect["status"].(obj)
+	got := obj{"d": p.D, "state": string(p.State)}
+	for k, v := range map[string]string{"e": p.E, "g": p.G, "z": p.Z, "reason": string(p.Reason)} {
+		if v != "" {
+			got[k] = v
+		}
+	}
+	if p.Queue > 0 {
+		got["queue"] = p.Queue
+	}
+	if p.ProgressNotes > 0 {
+		got["progress"] = []any{p.ProgressNotes, p.ProgressZ}
+	}
+	if p.Rate != nil {
+		got["rate"] = p.Rate.String()
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		panic(fmt.Sprintf("status %q: read %v, expected %v", name, got, want))
+	}
 }

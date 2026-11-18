@@ -8,6 +8,22 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R3 strict reading and hosts (p3/fix3-reading, 2026-11-18)
+
+- `internal/strictjson` is a single-pass scanner (no `json.Decoder` tokens): a 1 MiB report of tiny values cost
+  220 ms / 110 MB / 3.1M allocations, now it stops at the value budget (5–8 ms on a loaded 12-core host, ≤ 1 allocation per value read, `BenchmarkParseValueFlood`). New
+  rules (SNP-01 §Reading JSON): a text that is not valid UTF-8 is refused (no U+FFFD), and at most 65 536 values
+  (`strictjson.MaxValues`) — every reader built on it (`snp01.ReadEvent`, `snp08.UnwrapWith`, NSP terms, block
+  reports) follows. `pjson.Decode` writes the pruned tree with `strictjson.Append` (P3R3-LAT-01, PAR-01; P3F3-4/7).
+- `evt.CheckSigned` (every typed reader's signature check) refuses an object no strict text gives: kind outside
+  0…65535, a content or tag string that is not UTF-8 (`evt.CheckShape`, P3R3-ATT-03, PAR-05). README: events from a
+  wire go through `snp01.ReadEvent` (P3R3-PAR-02).
+- `snp03.IsEndpointURL`: a host ending in a number must be a dotted quad (P3R3-PAR-03, P3F3-5); `urlprobes` gains
+  the IPv4 shorthand forms and `xn--` labels that do not decode (P3R3-ATT-04).
+- `snp08.ParseStatus`: a status tag without its value is malformed (P3R3-PAR-04).
+- Vectors: `snp01-events.json` (`event_hex`, the value budget, kind `event_verify` with `event_object`),
+  `snp03-nsp.json` (the new probes), `snp08-asks.json` (kind `ask_status`).
+
 ### Changed — P3 R2 money fixes: SNP-03…06/08 (p3/fix2-money, 2026-11-18)
 
 - **Breaking** `snp05.Settled` gains `ReceivedMsat` (what the wallet received, at least the invoice's amount);

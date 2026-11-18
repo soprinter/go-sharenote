@@ -124,3 +124,18 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+// TestReadInvalidUTF8 (P3R3-PAR-01, P3F3-4): a text with any invalid UTF-8 sequence is malformed — the bytes the
+// review's gift-wrapped asks carried in d, each of which Go, JS and Python read three ways.
+func TestReadInvalidUTF8(t *testing.T) {
+	for _, bad := range []string{"\xe2\x82", "\x80", "\xf0\x9f\x98", "\xed\xa0\x80", "\xc0\xaf"} {
+		for _, s := range []string{
+			text("1731000000", "1", `[["d","ask`+bad+`"]]`, ""),
+			strings.Replace(text("1731000000", "1", `[]`, ""), `"content":"c"`, `"content":"c`+bad+`"`, 1),
+		} {
+			if _, err := Read([]byte(s)); !errors.Is(err, ErrMalformed) || ReadCode(err) != Malformed {
+				t.Fatalf("% x: %v", bad, err)
+			}
+		}
+	}
+}

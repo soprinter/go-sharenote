@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -123,5 +124,35 @@ func TestIDSerializationRule(t *testing.T) {
 	}
 	if lone.Content != "x�y" || lone.Tags[0][1] != "�" {
 		t.Fatalf("%q %q", lone.Content, lone.Tags)
+	}
+}
+
+// TestCheckShape (P3R3-ATT-03, PAR-05, PAR-01; P3F3-4): an event object no strict text gives is not valid, however
+// it was signed: a kind past 65535 or below 0, a content or tag element that is not UTF-8.
+func TestCheckShape(t *testing.T) {
+	sk, err := utils.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := func(kind int, content string, tags [][]string) nip01.Event {
+		ev := nip01.Event{Kind: kind, CreatedAt: 1, Tags: tags, Content: content}
+		if err := ev.Sign(sk); err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	}
+	for _, ev := range []nip01.Event{
+		signed(65536, "", nil), signed(70000, "", nil), signed(1<<31, "", nil), signed(-1, "", nil),
+		signed(1, "ask\xe2\x82", nil), signed(1, "\xed\xa0\x80", nil), signed(1, "", [][]string{{"d", "ask\x80"}}),
+		signed(1, "", [][]string{{"\xff"}}),
+	} {
+		if err := CheckSigned(&ev); !errors.Is(err, ErrMalformed) {
+			t.Fatalf("kind %d content %q tags %q: %v", ev.Kind, ev.Content, ev.Tags, err)
+		}
+	}
+	for _, ev := range []nip01.Event{signed(0, "", nil), signed(65535, "é中😀", [][]string{{}, {"t", "�"}})} {
+		if err := CheckSigned(&ev); err != nil {
+			t.Fatalf("kind %d: %v", ev.Kind, err)
+		}
 	}
 }

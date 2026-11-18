@@ -142,7 +142,8 @@ type ParsedStatus struct {
 // ParseStatus reads a kind:1729 rumor: d and state required, e required except on a created-at-range refusal, which
 // has none; g and z present exactly for queued and running; queue
 // exactly for queued; progress (at least one note, a Z-bit) in any state; rate only for running; reason exactly for
-// refused and failed, from the state's codes.
+// refused and failed, from the state's codes. A d, e, state, g, z, queue, rate or reason tag without its value, or a
+// progress tag without both, makes the status malformed.
 func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 	var p ParsedStatus
 	if r.Kind != KindStatus {
@@ -161,6 +162,22 @@ func ParseStatus(r *nip01.Event) (ParsedStatus, error) {
 	for _, name := range []string{"g", "z", "queue", "progress", "rate", "reason"} {
 		if evt.Count(r, name) > 1 {
 			return bad(name + " repeated")
+		}
+	}
+	// A status tag without its value is malformed (P3R3-PAR-04): never read as the tag left out.
+	for _, t := range r.Tags {
+		if len(t) == 0 {
+			continue
+		}
+		switch t[0] {
+		case "d", "e", "state", "g", "z", "queue", "rate", "reason":
+			if len(t) < 2 {
+				return bad(t[0] + " without a value")
+			}
+		case "progress":
+			if len(t) < 3 {
+				return bad("progress without notes and Z-bit")
+			}
 		}
 	}
 	var ok bool

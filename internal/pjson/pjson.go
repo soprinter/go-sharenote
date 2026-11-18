@@ -110,7 +110,7 @@ func Decode(raw []byte, m proto.Message, unknown Unknown) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(pruned)
+	b, err := strictjson.Append(nil, pruned)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrContent, err)
 	}

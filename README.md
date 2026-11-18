@@ -25,6 +25,17 @@ One package per SNP, the same names in every SDK:
 | `types` | — | `sharenote.types.v1` (generated in `types/typesv1`): the chain registry keyed by `ChainID` (the z-chain and the six chains on main net and regtest — genesis, roles, AuxPoW chain id and chain-id mask, merge scheme, parent gate, required capabilities, P2PKH / P2WPKH address formats, decimals, subsidy schedule, target interval, block-hash function), group validation (`Registry.CheckGroup`: roles, gates, mask aliasing, aux tree height cap 8, safe version mask), payout-script and address checks, and chain-tagged integer `Amount`s |
 | `snp09` | Access Paid in Work | the `Sharenote-Price` header, the payment binding, the caller proof (`Sharenote-Auth`), service checks 1–10 over a spent-set, epochs |
 
+## Reading events from a wire
+
+Every typed reader (`snp03.ParseNSP`, `snp05` receipts, `snp07.VerifyBlockReport`, `snp08.ParseReport`, …) takes a
+`*nip01.Event` and checks it as it stands. An event that came over a relay, an HTTP body or a NIP-44 plaintext must
+first be read from its **text** with `snp01.ReadEvent` (SNP-01 §Reading JSON and §Reading an event): valid UTF-8,
+keys exact and each once, integer literals, kind 0…65535, at most 64 levels and 65 536 values. A general JSON decoder
+— nmilat's relay client and `encoding/json` included — folds key case and keeps the last of two keys, so it reads a
+text carrying `"content":"fee 0%"` and `"Content":"fee 10%"` as one event where another SDK sees another or none.
+`snp08.UnwrapWith` already reads seals and rumors this way; `evt.CheckSigned` (used by every reader) refuses an
+object no strict text gives (a kind outside 0…65535, a string that is not UTF-8).
+
 ## Verifying a note
 
 ```go
