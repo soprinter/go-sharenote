@@ -64,7 +64,8 @@ type vecFile struct {
 		Now          int64
 		Network      string
 		Margin       int64
-		PaidBefore   bool `json:"paid_before"`
+		PaidBefore   bool   `json:"paid_before"`
+		MaxMsat      string `json:"max_msat"`
 		Expect       struct {
 			Pay    bool
 			Reason *string
@@ -296,7 +297,15 @@ func TestVectorsQuotes(t *testing.T) {
 	v := load(t)
 	for _, c := range v.Quotes {
 		o := order(t, c.Order)
-		_, err := CheckQuote(&c.Quote, &o, termsOf(t, c.Announcement), c.Now, c.Margin, c.PaidBefore)
+		_, err := CheckQuote(&c.Quote, &o, termsOf(t, c.Announcement), c.Now, c.Margin, c.PaidBefore, maxOf(c.MaxMsat))
+		if c.Expect.Pay && errors.Is(err, ErrUnpriced) {
+			// ATT-03: a legacy "unpriced, any amount paid" case is paid only under a limit the customer set first.
+			q, perr := ParseQuote(&c.Quote)
+			if perr != nil {
+				t.Fatal(perr)
+			}
+			_, err = CheckQuote(&c.Quote, &o, termsOf(t, c.Announcement), c.Now, c.Margin, c.PaidBefore, q.AmountMsat)
+		}
 		var qe *QuoteError
 		switch {
 		case c.Expect.Pay && err != nil, !c.Expect.Pay && (!errors.As(err, &qe) || qe.Reason != *c.Expect.Reason):
@@ -609,7 +618,7 @@ func TestR3A09TermsOfTheOrdersVersion(t *testing.T) {
 		n++
 		other := termsOf(t, c.Announcement)
 		// the order of the vector's other cases names the main version: terms of another one are refused
-		if _, err := CheckQuote(&c.Quote, &o, other, c.Now, c.Margin, c.PaidBefore); !errors.Is(err, ErrTermsVersion) {
+		if _, err := CheckQuote(&c.Quote, &o, other, c.Now, c.Margin, c.PaidBefore, nil); !errors.Is(err, ErrTermsVersion) {
 			t.Errorf("%s: %v, want ErrTermsVersion", c.Case, err)
 		}
 		if _, err := NewCustomer(&o, other, &MemoryReceived{}, 60, nil); !errors.Is(err, ErrTermsVersion) {
@@ -630,4 +639,10 @@ func TestR3A09TermsOfTheOrdersVersion(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+}
+
+// maxOf reads a vector's max_msat: "" is no limit.
+func maxOf(s string) *big.Int {
+	v, _ := new(big.Int).SetString(s, 10)
+	return v
 }

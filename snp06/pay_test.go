@@ -1,6 +1,7 @@
 package snp06
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"math/big"
 	"strings"
@@ -97,7 +98,8 @@ func signZap(t testing.TB, z *snp05.ZapRequest, key uint64) (nip01.Event, *snp05
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ev, &snp05.Settled{AmountMsat: new(big.Int).Set(z.AmountMsat), DescriptionHash: h}
+	// A fresh payment hash per zap request signed: each is one payment (P3F-4).
+	return ev, &snp05.Settled{PaymentHash: sha256.Sum256([]byte(ev.ID)), AmountMsat: new(big.Int).Set(z.AmountMsat), DescriptionHash: h}
 }
 
 func TestOrderZapAndPayment(t *testing.T) {
@@ -138,14 +140,14 @@ func TestOrderZapAndPayment(t *testing.T) {
 	// Another amount than the quote's: held for refund, the order still quoted.
 	wrong := *z
 	wrong.AmountMsat = big.NewInt(1)
-	ev, s := signZap(t, &wrong, payerSK)
-	if msgs, o, err := p.Payment(&ev, s, 1731000100); err != nil || o != PaymentAmount || len(msgs) != 0 {
+	wev, ws := signZap(t, &wrong, payerSK)
+	if msgs, o, err := p.Payment(&wev, ws, 1731000100); err != nil || o != PaymentAmount || len(msgs) != 0 {
 		t.Fatal(o, err)
 	}
 	// An order the provider does not hold.
 	unknown := *z
 	unknown.Tags = [][]string{{"e", strings.Repeat("cd", 32)}}
-	ev, s = signZap(t, &unknown, payerSK)
+	ev, s := signZap(t, &unknown, payerSK)
 	if _, o, _ := p.Payment(&ev, s, 1731000100); o != PaymentUnknown {
 		t.Fatal(o)
 	}
@@ -156,14 +158,52 @@ func TestOrderZapAndPayment(t *testing.T) {
 	if err != nil || o != PaymentTaken || len(msgs) != 1 || msgs[0].Status.State != Queued {
 		t.Fatal(msgs, o, err)
 	}
-	// The same payment again, replayed: a second one, held.
-	if _, o, _ := p.Payment(&zr, &s2, 1731000901); o != PaymentSecond {
-		t.Fatal(o)
+	// MON-01: the same payment (hash) again — a wallet re-delivering it — is the outcome it had, nothing new held,
+	// no message; the held one replayed is not held twice either.
+	if msgs, o, err := p.Payment(&zr, &s2, 1731000901); err != nil || o != PaymentTaken || len(msgs) != 0 {
+		t.Fatal(o, err)
+	}
+	if _, o, _ := p.Payment(&wev, ws, 1731000901); o != PaymentAmount {
+		t.Fatal("the held payment replayed", o)
 	}
 	e, _ := p.Get(q.Order)
-	if len(e.Held) != 2 || e.Held[0].Outcome != PaymentAmount || e.Held[1].Outcome != PaymentSecond || !e.Paid {
+	if len(e.Held) != 1 || e.Held[0].Outcome != PaymentAmount || e.Held[0].PaymentHash != ws.PaymentHash || !e.Paid {
 		t.Fatal(e.Held)
 	}
+	// The same zap request paid again with another payment hash (an LNURL server mints a fresh invoice per call): a
+	// second payment, held once.
+	again := s2
+	again.PaymentHash[0] ^= 0xff
+	if _, o, _ := p.Payment(&zr, &again, 1731000901); o != PaymentSecond {
+		t.Fatal(o)
+	}
+	if _, o, _ := p.Payment(&zr, &again, 1731000901); o != PaymentSecond {
+		t.Fatal(o)
+	}
+	// Across a restart over the same store: the replays still change nothing.
+	cfg := p.cfg
+	cfg.Store = p.store
+	p2, err := NewProvider(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msgs, o, _ := p2.Payment(&zr, &s2, 1731000902); o != PaymentTaken || len(msgs) != 0 {
+		t.Fatal("after a restart", o)
+	}
+	if _, o, _ := p2.Payment(&zr, &again, 1731000902); o != PaymentSecond {
+		t.Fatal(o)
+	}
+	e, _ = p2.Get(q.Order)
+	if len(e.Held) != 2 || e.Held[1].Outcome != PaymentSecond {
+		t.Fatal(e.Held)
+	}
+	// A payment the wallet reports without a hash never counts.
+	nohash := s2
+	nohash.PaymentHash = [32]byte{}
+	if _, o, _ := p2.Payment(&zr, &nohash, 1731000902); o != PaymentNone {
+		t.Fatal(o)
+	}
+	p = p2
 	// An entry with a held payment is never forgotten until refunded.
 	if _, err := p.Stop(q.Order, ReasonStopped, 1731000902); err != nil {
 		t.Fatal(err)

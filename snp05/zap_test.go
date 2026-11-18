@@ -244,19 +244,23 @@ func TestCheckInvoiceAndReceived(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Received: the payee's wallet confirms; a description hash over a non-canonical form never matches.
-	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: h}); err != nil {
+	ph := sha256.Sum256([]byte("preimage"))
+	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: h}); !errors.Is(err, ErrPaymentHash) {
+		t.Fatal("P3F-4: a payment without its hash never counts", err)
+	}
+	if _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(21000), DescriptionHash: h}); err != nil {
 		t.Fatal(err)
 	}
 	pretty, _ := json.MarshalIndent(zr, "", " ")
-	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: sha256.Sum256(pretty)}); !errors.Is(err, ErrInvoiceHash) {
+	if _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(21000), DescriptionHash: sha256.Sum256(pretty)}); !errors.Is(err, ErrInvoiceHash) {
 		t.Fatal(err)
 	}
-	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(1), DescriptionHash: h}); !errors.Is(err, ErrInvoiceAmount) {
+	if _, err := Received(&zr, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(1), DescriptionHash: h}); !errors.Is(err, ErrInvoiceAmount) {
 		t.Fatal(err)
 	}
 	forged := zr
 	forged.Sig = strings.Repeat("1", 128)
-	if _, err := Received(&forged, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: h}); !errors.Is(err, ErrZapRequest) {
+	if _, err := Received(&forged, &Settled{PaymentHash: ph, AmountMsat: big.NewInt(21000), DescriptionHash: h}); !errors.Is(err, ErrZapRequest) {
 		t.Fatal(err)
 	}
 }

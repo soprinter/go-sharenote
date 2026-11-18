@@ -32,6 +32,19 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   (`nip05-unresolved`), `AuthorizeError` (the `[24, "<code>: <why>", null]` stratum error).
 - `snp04.PotMsat(unit, amount)` (sat ×1000, msat ×1) and `Offer.Pays` false for a lightning pot in any other unit
   (P3F-5, P3R1-MON-02, AUD-09).
+- **Breaking** `snp05`: `Settled.PaymentHash` identifies a payment (P3F-4); `Received` refuses one without it
+  (`ErrPaymentHash`). A payout zap carries exactly one `["payee", <identity>]`, checked by `CheckPayout` against the
+  new `Ledger.Payee()` (`ParsePayee`, `ErrPayee`, P3R1-AUD-07); `Ledger.Receipt` resolves ids to (offer, period) so two
+  ids of one re-signed final part are one period (AUD-08); `Ledger.AllFinal` — a range never spans a period without
+  its final part — and `PlanSettles` returns `(tags, rest, err)`, folding only a contiguous run (P3R1-COR-03).
+- `snp05`: `LnPeriod`, `LnGuestZap`, `ParseLnPeriods`, `CheckLnGuestPayout`: an `ln:` guest's payout names each
+  period it pays (`["period", <offer>, <start>, <end>, <msat>]`), never one twice (P3R1-MON-04).
+- **Breaking** `snp06`: `Provider.Payment` is idempotent by payment hash — a replay returns its first outcome with no
+  message and no second held entry, across restarts (`Entry.PaidHash`, `HeldPayment.PaymentHash`); another hash for
+  the same zap request is a second payment (P3R1-MON-01). `CheckQuote` takes the customer's `maxMsat`: an unpriced
+  quote without a limit is `unpriced`, one above it `over-limit` (`Customer.SetLimit`, P3R1-ATT-03).
+- Vectors `snp05.json` (`plan_settles` with `rest`, gaps; `check_payout` with `payee`, `not_final`, two ids of one
+  part; `ln_payout`) and `snp06.json` (`max_msat` quotes; `payment_script` steps with `payment_hash`).
 
 ### Changed
 

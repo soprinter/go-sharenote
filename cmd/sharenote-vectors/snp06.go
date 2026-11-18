@@ -210,6 +210,7 @@ func snp06File(b []byte) (obj, error) {
 			Now          int64       `json:"now"`
 			Margin       int64       `json:"margin"`
 			PaidBefore   bool        `json:"paid_before"`
+			MaxMsat      string      `json:"max_msat"`
 		} `json:"quotes"`
 		Statuses []struct {
 			Case  string      `json:"case"`
@@ -281,7 +282,7 @@ func snp06File(b []byte) (obj, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", c.Case, err)
 			}
-			_, qerr := snp06.CheckQuote(&c.Quote, &qo, t, c.Now, c.Margin, c.PaidBefore)
+			_, qerr := snp06.CheckQuote(&c.Quote, &qo, t, c.Now, c.Margin, c.PaidBefore, maxMsatOf(c.MaxMsat))
 			if errors.Is(qerr, snp06.ErrTermsVersion) {
 				return nil, fmt.Errorf("%s: %w", c.Case, qerr)
 			}

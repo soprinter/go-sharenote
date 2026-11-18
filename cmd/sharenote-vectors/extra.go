@@ -58,6 +58,7 @@ type extraCase struct {
 	Order        *nip01.Event    `json:"order"`
 	Margin       int64           `json:"margin"`
 	PaidBefore   bool            `json:"paid_before"`
+	MaxMsat      string          `json:"max_msat"`
 	Receipt      *nip01.Event    `json:"receipt"`
 	Offer        *nip01.Event    `json:"offer"`
 	Notes        []string        `json:"notes"`
@@ -244,7 +245,7 @@ func extraCaseOut(c extraCase) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, qerr := snp06.CheckQuote(c.Quote, &o, t, int64(c.Now), c.Margin, c.PaidBefore)
+		_, qerr := snp06.CheckQuote(c.Quote, &o, t, int64(c.Now), c.Margin, c.PaidBefore, maxMsatOf(c.MaxMsat))
 		if errors.Is(qerr, snp06.ErrTermsVersion) {
 			return nil, qerr
 		}
