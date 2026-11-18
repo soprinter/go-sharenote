@@ -88,6 +88,7 @@ type typesVectors struct {
 	Amounts       []vecAmountCase `json:"amounts"`
 	AmountOps     []vecAmountOp   `json:"amount_ops"`
 	Groups        []vecGroup      `json:"groups"`
+	Registry      []any           `json:"registry"`
 }
 
 var errClasses = []struct {
@@ -329,6 +330,11 @@ func buildTypesVectors(t *testing.T) typesVectors {
 		}
 		v.Groups = append(v.Groups, vg)
 	}
+	recs, err := RegistryRecords(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Registry = recs
 	return v
 }
 

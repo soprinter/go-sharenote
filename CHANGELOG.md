@@ -10,6 +10,12 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Changed
 
+- **Breaking** `types` registry growth (P3 R1 EXT-05/06/10/11/14/15): `Network` gains `NETWORK_ANY` (the z-chain;
+  `NETWORK_UNSPECIFIED` is unknown, refused), `Chain.header_format` (`HEADER_FORMAT_BITCOIN80`, the only v1 value;
+  `Chain.HeaderFormat`, refused otherwise) and `AddressFormats.p2sh_versions` (in `Chain.Proto`). `NewRegistry` no
+  longer refuses two main-net chains sharing a P2PKH version or segwit prefix (an address is read for a named
+  chain). `types.RegistryRecords` gives the protojson of every record; `types.json` gains the `registry` section that
+  every SDK's built-in registry must equal. `types.proto` and `snp03.proto` carry `option go_package`.
 - `testdata/vectors` holds exactly snps' `vectors/` set (INT-2): the pre-P3 copies of `snp04`–`snp06` and `snp08`
   (still frozen in `internal/vectors/legacy`) replaced by the generated `snp04-pricing`, `snp05-zaps`, `snp06-zap`
   and `snp08-reports` under snps' names, plus `snp03-nsp.json`, `snp08-asks.json` and `types.json`; `snp03.json`

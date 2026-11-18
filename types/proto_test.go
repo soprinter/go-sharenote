@@ -68,13 +68,14 @@ func TestChainProto(t *testing.T) {
 	f, _ := Default().Lookup(Flokicoin)
 	b, _ := opts.Marshal(f.Proto())
 	for _, want := range []string{`"aux_chain_id":33`, `"merge_scheme":"MERGE_SCHEME_AUXPOW"`, `"roles":["ROLE_PARENT","ROLE_AUX"]`,
-		`"chain_id_mask":4128768`, `"segwit_hrp":"fc"`, `"floor_sat":"2100000000"`} {
+		`"chain_id_mask":4128768`, `"segwit_hrp":"fc"`, `"p2sh_versions":[5]`, `"header_format":"HEADER_FORMAT_BITCOIN80"`,
+		`"floor_sat":"2100000000"`} {
 		if !strings.Contains(strings.ReplaceAll(string(b), " ", ""), want) {
 			t.Errorf("flokicoin JSON lacks %s: %s", want, b)
 		}
 	}
 	z, _ := Default().Lookup(ZChain)
-	if zm := z.Proto(); zm.Addresses != nil || zm.GetAuxChainId() != 0x534E || zm.Network != NetworkUnspecified {
+	if zm := z.Proto(); zm.Addresses != nil || zm.GetAuxChainId() != 0x534E || zm.Network != NetworkAny || zm.HeaderFormat != HeaderBitcoin80 {
 		t.Fatal(zm)
 	}
 	d, _ := Default().Lookup(Dogecoin)

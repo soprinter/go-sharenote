@@ -56,8 +56,8 @@ func builtin() []Chain {
 	aux := []Role{RoleAux}
 	return []Chain{
 		{
-			ID: ZChain, Name: "z-chain", Network: NetworkUnspecified, Roles: aux,
-			AuxChainID: snp02.ChainID, HasAuxChainID: true, MergeScheme: MergeAuxPoW, BlockHashFunc: BlockHashSHA256D,
+			ID: ZChain, Name: "z-chain", Network: NetworkAny, Roles: aux,
+			AuxChainID: snp02.ChainID, HasAuxChainID: true, MergeScheme: MergeAuxPoW, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 		},
 		{
 			ID: Flokicoin, Name: "Flokicoin", Network: NetworkMain,
@@ -65,7 +65,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: []Role{RoleParent, RoleAux},
 			AuxChainID: 0x21, HasAuxChainID: true, ChainIDMask: flokiMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 0x23, SegwitHRP: "fc", P2SHVersions: []byte{0x05}},
-			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: []SubsidyEra{halving(0, 1000*coin, 210_000, 21*coin)},
 		},
 		{
@@ -74,7 +74,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: []Role{RoleParent, RoleAux},
 			AuxChainID: 0x21, HasAuxChainID: true, ChainIDMask: flokiMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 0x6f, SegwitHRP: "fcrt", P2SHVersions: []byte{0xc4}},
-			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: []SubsidyEra{halving(0, 1000*coin, 150, 21*coin)},
 		},
 		{
@@ -83,7 +83,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0x62, HasAuxChainID: true, ChainIDMask: dogeFamilyMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 30, P2SHVersions: []byte{22}},
-			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: dogeFamily(145_000, 500_000*coin, 100_000, 6),
 		},
 		{
@@ -92,7 +92,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0x62, HasAuxChainID: true, ChainIDMask: dogeFamilyMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 0x6f, P2SHVersions: []byte{0xc4}},
-			Decimals:  Decimals, TargetInterval: time.Second, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Second, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: dogeFamily(0, 500_000*coin, 150, 6),
 		},
 		{
@@ -101,7 +101,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0x3f, HasAuxChainID: true, ChainIDMask: dogeFamilyMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 56, P2SHVersions: []byte{22}},
-			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: dogeFamily(0, 500_000*coin, 100_000, 6),
 		},
 		{
@@ -110,7 +110,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0x3f, HasAuxChainID: true, ChainIDMask: dogeFamilyMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 0x6f, P2SHVersions: []byte{0xc4}},
-			Decimals:  Decimals, TargetInterval: time.Second, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Second, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: dogeFamily(0, 500_000*coin, 150, 6),
 		},
 		{
@@ -119,7 +119,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0xa8, HasAuxChainID: true, ChainIDMask: dogeFamilyMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 65, P2SHVersions: []byte{28}},
-			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: dogeFamily(0, 1_000_000*coin, 100_000, 7),
 		},
 		{
@@ -128,7 +128,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0xa8, HasAuxChainID: true, ChainIDMask: dogeFamilyMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 0x6f, P2SHVersions: []byte{0xc4}},
-			Decimals:  Decimals, TargetInterval: time.Second, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Second, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: dogeFamily(0, 1_000_000*coin, 150, 7),
 		},
 		{
@@ -137,7 +137,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0x10, HasAuxChainID: true, ChainIDMask: bellsMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 25, SegwitHRP: "bel", P2SHVersions: []byte{30}},
-			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: bells(144_000, 1000),
 		},
 		{
@@ -146,7 +146,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: aux,
 			AuxChainID: 0x10, HasAuxChainID: true, ChainIDMask: bellsMask, AuxPoWFlag: auxPoWFlag, MergeScheme: MergeAuxPoW,
 			Addresses: AddressFormats{P2PKH: 0x6f, SegwitHRP: "bcrt", P2SHVersions: []byte{0xc4}},
-			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D,
+			Decimals:  Decimals, TargetInterval: time.Minute, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: bells(0, 5),
 		},
 		{
@@ -155,7 +155,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: []Role{RoleParent}, ParentGate: "mweb-parent",
 			RequiredCapabilities: []string{"mweb"},
 			Addresses:            AddressFormats{P2PKH: 48, SegwitHRP: "ltc", P2SHVersions: []byte{5, 50}},
-			Decimals:             Decimals, TargetInterval: 150 * time.Second, BlockHashFunc: BlockHashSHA256D,
+			Decimals:             Decimals, TargetInterval: 150 * time.Second, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: []SubsidyEra{halving(0, 50*coin, 840_000, 0)},
 		},
 		{
@@ -164,7 +164,7 @@ func builtin() []Chain {
 			Algorithm: snp01.AlgScrypt, Roles: []Role{RoleParent}, ParentGate: "mweb-parent",
 			RequiredCapabilities: []string{"mweb"},
 			Addresses:            AddressFormats{P2PKH: 0x6f, SegwitHRP: "rltc", P2SHVersions: []byte{0xc4, 58}},
-			Decimals:             Decimals, TargetInterval: 150 * time.Second, BlockHashFunc: BlockHashSHA256D,
+			Decimals:             Decimals, TargetInterval: 150 * time.Second, BlockHashFunc: BlockHashSHA256D, HeaderFormat: HeaderBitcoin80,
 			SubsidyEras: []SubsidyEra{halving(0, 50*coin, 150, 0)},
 		},
 	}
@@ -198,10 +198,11 @@ var ErrRegistry = errors.New("types: invalid registry entry")
 
 // NewRegistry builds a registry from chains, refusing (ErrRegistry) an entry whose attributes are inconsistent: a bad
 // id, genesis or fork block; an id whose network suffix (-regtest, -testnet) is not its network's; decimals other
-// than 8 (B-12+); an unknown algorithm, role, merge scheme or block-hash function; an aux role without an aux chain id
+// than 8 (B-12+); a header format other than HeaderBitcoin80; an unknown algorithm, role, merge scheme or block-hash function; an aux role without an aux chain id
 // or AuxPoW; an aux chain id outside its mask or equal to the z-chain's; a subsidy schedule out of order. Across
-// entries it refuses a repeated id, a repeated (genesis, fork block), two chains of one network with one aux chain id,
-// and on main net two chains sharing a P2PKH version or a segwit prefix (a typed address names one chain).
+// entries it refuses a repeated id, a repeated (genesis, fork block) and two chains of one network with one aux chain
+// id. Address versions and segwit prefixes may be shared (dogecoin and dingocoin both use P2PKH 0x1E): an address is
+// always read for a named chain (Chain.ParseAddress), never used to find one.
 func NewRegistry(chains ...Chain) (*Registry, error) {
 	r := &Registry{chains: make(map[ChainID]Chain, len(chains))}
 	type genesisKey struct {
@@ -214,8 +215,6 @@ func NewRegistry(chains ...Chain) (*Registry, error) {
 		id  uint32
 	}
 	byAuxID := map[netID]ChainID{}
-	byP2PKH := map[byte]ChainID{}
-	byHRP := map[string]ChainID{}
 	for _, c := range chains {
 		if err := validate(&c); err != nil {
 			return nil, err
@@ -240,18 +239,6 @@ func NewRegistry(chains ...Chain) (*Registry, error) {
 			}
 			byAuxID[k] = c.ID
 		}
-		if c.Network == NetworkMain {
-			if other, dup := byP2PKH[c.Addresses.P2PKH]; dup {
-				return nil, fmt.Errorf("%w: %s and %s share P2PKH version 0x%02x", ErrRegistry, other, c.ID, c.Addresses.P2PKH)
-			}
-			byP2PKH[c.Addresses.P2PKH] = c.ID
-			if c.Addresses.Segwit() {
-				if other, dup := byHRP[c.Addresses.SegwitHRP]; dup {
-					return nil, fmt.Errorf("%w: %s and %s share segwit prefix %q", ErrRegistry, other, c.ID, c.Addresses.SegwitHRP)
-				}
-				byHRP[c.Addresses.SegwitHRP] = c.ID
-			}
-		}
 		r.chains[c.ID] = c.clone()
 		r.order = append(r.order, c.ID)
 	}
@@ -271,9 +258,12 @@ func validate(c *Chain) error {
 	if c.BlockHashFunc != BlockHashSHA256D {
 		return bad("unknown block-hash function %v", c.BlockHashFunc)
 	}
+	if c.HeaderFormat != HeaderBitcoin80 {
+		return bad("unknown header format %v", c.HeaderFormat)
+	}
 	if c.ID == ZChain {
 		if !slices.Equal(c.Roles, []Role{RoleAux}) || !c.HasAuxChainID || c.AuxChainID != snp02.ChainID ||
-			c.MergeScheme != MergeAuxPoW || c.Network != NetworkUnspecified || c.Genesis != "" {
+			c.MergeScheme != MergeAuxPoW || c.Network != NetworkAny || c.Genesis != "" {
 			return bad("the z-chain is an aux chain of id 0x534E on every network, without genesis")
 		}
 		return nil
