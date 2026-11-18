@@ -129,16 +129,8 @@ type Entry struct {
 	Reason Reason
 	Quote  *Quote
 	Paid   bool
-	// PaidHash is the payment hash of the payment that took the order (HasPaidHash): the same payment seen again
-	// changes nothing (Provider.Payment).
-	PaidHash    [32]byte
-	HasPaidHash bool
-	// Held are payments received for the order that do not take it — settled after its quote expired, a second one,
-	// or another amount — kept for the operator to refund, never silently (SNP-06 §Paying, step 5). An entry with a
-	// held payment is not forgotten until Refunded.
-	Held  []HeldPayment
-	Notes []string
-	Ended int64 // when it became done or failed (refused orders: when refused)
+	Notes  []string
+	Ended  int64 // when it became done or failed (refused orders: when refused)
 	// Arrival orders the entries as they arrived (1, 2, …): expiring quotes end in that order.
 	Arrival int64
 }
@@ -154,18 +146,54 @@ type PriceFunc func(d Decision) (*big.Int, error)
 // (SNP-06 §Pricing: a provider MUST NOT ask more).
 var ErrAsk = errors.New("snp06: the price is not positive, or above the announced cap")
 
-// ProviderStore keeps a provider's order book: every Entry it holds. Save writes an entry (new or changed), Delete
-// forgets one, Load returns all of them when a Provider starts.
+// ProviderStore keeps a provider's order book: every Entry it holds and every PaymentRecord (by payment hash).
+// Save writes an entry (new or changed), Delete forgets one, Load returns all of them when a Provider starts;
+// SavePayment, DeletePayment and LoadPayments do the same for the payment records, which outlive their orders
+// (SNP-06 §Paying, step 6).
 type ProviderStore interface {
 	Load() ([]Entry, error)
 	Save(e Entry) error
 	Delete(id string) error
+	LoadPayments() ([]PaymentRecord, error)
+	SavePayment(r PaymentRecord) error
+	DeletePayment(hash [32]byte) error
 }
 
 // MemoryProviderStore is an in-memory ProviderStore. It is safe for concurrent use.
 type MemoryProviderStore struct {
-	mu      sync.Mutex
-	entries map[string]Entry
+	mu       sync.Mutex
+	entries  map[string]Entry
+	payments map[[32]byte]PaymentRecord
+}
+
+// LoadPayments implements ProviderStore.
+func (m *MemoryProviderStore) LoadPayments() ([]PaymentRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]PaymentRecord, 0, len(m.payments))
+	for _, r := range m.payments {
+		out = append(out, cloneRecord(r))
+	}
+	return out, nil
+}
+
+// SavePayment implements ProviderStore.
+func (m *MemoryProviderStore) SavePayment(r PaymentRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.payments == nil {
+		m.payments = map[[32]byte]PaymentRecord{}
+	}
+	m.payments[r.PaymentHash] = cloneRecord(r)
+	return nil
+}
+
+// DeletePayment implements ProviderStore.
+func (m *MemoryProviderStore) DeletePayment(h [32]byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.payments, h)
+	return nil
 }
 
 // Load implements ProviderStore.
@@ -200,7 +228,6 @@ func (m *MemoryProviderStore) Delete(id string) error {
 
 func cloneEntry(e Entry) Entry {
 	e.Notes = append([]string(nil), e.Notes...)
-	e.Held = append([]HeldPayment(nil), e.Held...)
 	e.Order.Relays = append([]string(nil), e.Order.Relays...)
 	if e.Quote != nil {
 		q := *e.Quote
@@ -218,6 +245,7 @@ type Provider struct {
 	cfg      Config
 	store    ProviderStore
 	orders   map[string]*Entry
+	payments map[[32]byte]*PaymentRecord
 	arrivals int64
 }
 
@@ -226,7 +254,7 @@ func NewProvider(cfg Config) (*Provider, error) {
 	if len(cfg.PubKey) != 64 || cfg.QuoteTTL < 1 || cfg.MaxOpen < 0 {
 		return nil, fmt.Errorf("snp06: provider config: pubkey, quote TTL (at least 1) and max open")
 	}
-	p := &Provider{cfg: cfg, store: cfg.Store, orders: map[string]*Entry{}}
+	p := &Provider{cfg: cfg, store: cfg.Store, orders: map[string]*Entry{}, payments: map[[32]byte]*PaymentRecord{}}
 	if p.store == nil {
 		p.store = &MemoryProviderStore{}
 	}
@@ -238,6 +266,14 @@ func NewProvider(cfg Config) (*Provider, error) {
 		e := cloneEntry(entries[i])
 		p.orders[e.ID] = &e
 		p.arrivals = max(p.arrivals, e.Arrival)
+	}
+	records, err := p.store.LoadPayments()
+	if err != nil {
+		return nil, fmt.Errorf("snp06: load the payment records: %w", err)
+	}
+	for i := range records {
+		r := cloneRecord(records[i])
+		p.payments[r.PaymentHash] = &r
 	}
 	return p, nil
 }
@@ -416,17 +452,43 @@ func (p *Provider) Stop(id string, reason Reason, now int64) ([]Message, error) 
 
 // Forget drops every order it may forget at now (SNP-06 §Expiration): a refused one at its expiration or
 // RefusedKeep seconds after its refusal, whichever comes first; a taken one once its expiration has come and it
-// ended at least Keep ago. A resend of a forgotten order is a new order.
+// ended at least Keep ago; never one with a payment held for it and not refunded. A resend of a forgotten order is a
+// new order. The payment records of a forgotten order are kept HashKeep longer (SNP-06 §Paying, step 6); a record
+// whose order is gone, with nothing held unrefunded, is dropped once its Until has come.
 func (p *Provider) Forget(now int64) error {
+	held := map[string]bool{}
+	for _, r := range p.payments {
+		if r.Held() {
+			held[r.Order] = true
+		}
+	}
 	for _, e := range p.byArrival() {
 		refused := !e.Taken && min(e.Expiration, e.Ended+RefusedKeep) <= now
 		ended := e.Taken && e.Expiration <= now && e.State.Final() && e.Ended+keepSeconds <= now
-		if (refused || ended) && len(e.Held) == 0 {
+		if (refused || ended) && !held[e.ID] {
+			for _, r := range p.payments {
+				if r.Order == e.ID && r.Until < now+hashKeepSeconds {
+					c := cloneRecord(*r)
+					c.Until = now + hashKeepSeconds
+					if err := p.savePayment(&c); err != nil {
+						return err
+					}
+				}
+			}
 			if err := p.store.Delete(e.ID); err != nil {
 				return fmt.Errorf("snp06: forget order %s: %w", e.ID, err)
 			}
 			delete(p.orders, e.ID)
 		}
+	}
+	for h, r := range p.payments {
+		if _, ok := p.orders[r.Order]; ok || r.Held() || r.Until > now {
+			continue
+		}
+		if err := p.store.DeletePayment(h); err != nil {
+			return fmt.Errorf("snp06: forget payment %x: %w", h, err)
+		}
+		delete(p.payments, h)
 	}
 	return nil
 }

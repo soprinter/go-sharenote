@@ -131,9 +131,15 @@ type p3Case struct {
 	GuestEvery int64           `json:"guest_every"`
 }
 
+// paymentStep is one step of a payment_script: op "" (absent) a payment the wallet confirms — amount the invoice's,
+// received what the wallet received (absent: the amount) —; "refund" the operator refunding payment_hash; "forget"
+// the provider forgetting what it may at now (outcome ["forget", whether the order is still held]); "unpaid" the
+// order's lookup finding no payment at now (outcome ["unpaid", the state sent or null]).
 type paymentStep struct {
+	Op         string      `json:"op"`
 	ZapRequest nip01.Event `json:"zap_request"`
 	Amount     string      `json:"amount"`
+	Received   string      `json:"received"`
 	Hash       *string     `json:"description_hash"`
 	PayHash    string      `json:"payment_hash"`
 	SettledAt  uint64      `json:"settled_at"`
@@ -615,11 +621,53 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return nil, err
 		}
 		for _, s := range steps {
+			switch s.Op {
+			case "refund":
+				var h [32]byte
+				if b, err := hex.DecodeString(s.PayHash); err == nil && len(b) == 32 {
+					copy(h[:], b)
+				}
+				res := any("refunded")
+				if err := prov.Refunded(h, s.Now); errors.Is(err, snp06.ErrNotHeld) {
+					res = "not-held"
+				} else if err != nil {
+					return nil, err
+				}
+				outcomes = append(outcomes, []any{res, nil})
+				continue
+			case "unpaid":
+				msgs, err := prov.Unpaid(c.Order.ID, s.Now)
+				if err != nil {
+					return nil, err
+				}
+				state := any(nil)
+				if len(msgs) > 0 {
+					state = string(msgs[0].Status.State)
+				}
+				outcomes = append(outcomes, []any{"unpaid", state})
+				continue
+			case "forget":
+				if err := prov.Forget(s.Now); err != nil {
+					return nil, err
+				}
+				_, kept := prov.Get(c.Order.ID)
+				outcomes = append(outcomes, []any{"forget", kept})
+				continue
+			case "":
+			default:
+				return nil, fmt.Errorf("payment step op %q", s.Op)
+			}
 			amount, err := bigOf(s.Amount)
 			if err != nil {
 				return nil, err
 			}
-			settled := &snp05.Settled{AmountMsat: amount, SettledAt: s.SettledAt}
+			received := new(big.Int).Set(amount)
+			if s.Received != "" {
+				if received, err = bigOf(s.Received); err != nil {
+					return nil, err
+				}
+			}
+			settled := &snp05.Settled{AmountMsat: amount, ReceivedMsat: received, SettledAt: s.SettledAt}
 			if ph, err := hex.DecodeString(s.PayHash); err == nil && len(ph) == 32 {
 				copy(settled.PaymentHash[:], ph)
 			}
@@ -642,9 +690,12 @@ func p3Outcome(c *p3Case) (obj, error) {
 			}
 			outcomes = append(outcomes, []any{o.String(), state})
 		}
-		id := c.Order.ID
-		e, _ := prov.Get(id)
-		return obj{"outcomes": outcomes, "held": len(e.Held), "paid": e.Paid}, nil
+		e, _ := prov.Get(c.Order.ID)
+		heldMsat := []any{}
+		for _, r := range prov.Held() {
+			heldMsat = append(heldMsat, []any{hex.EncodeToString(r.PaymentHash[:]), r.HeldMsat.String()})
+		}
+		return obj{"outcomes": outcomes, "held": len(prov.HeldFor(c.Order.ID)), "held_msat": heldMsat, "paid": e.Paid}, nil
 	}
 	if o, ok, err := p3Legacy(c); ok {
 		return o, err
@@ -717,7 +768,7 @@ func (l *p3Ledger) Paid(s snp05.Span) bool {
 	return false
 }
 
-// maxMsatOf reads a quote case's max_msat, the customer's own limit: "" (absent) is none.
+// maxMsatOf reads a quote case's max_msat, the customer's own limit: "" (absent) is none set; "0" refuses every quote.
 func maxMsatOf(s string) *big.Int {
 	v, _ := new(big.Int).SetString(s, 10)
 	return v

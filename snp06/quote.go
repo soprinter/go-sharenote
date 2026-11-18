@@ -64,14 +64,14 @@ func (e *QuoteError) Is(target error) bool {
 
 // Why CheckQuote does not pay, in the order it checks.
 var (
-	ErrNotForOrder   = &QuoteError{Reason: "not-for-order"} // another author, or naming another order: dropped
-	ErrQuoteInvalid  = &QuoteError{Reason: "invalid"}       // not a valid quote rumor
-	ErrPaidBefore    = &QuoteError{Reason: "paid-before"}   // a quote was paid for this order, or it is taken
-	ErrQuoteExpiring = &QuoteError{Reason: "expiring"}      // within the margin of, or past, its expiration
-	ErrQuoteUnit     = &QuoteError{Reason: "unit"}          // priced in a unit other than sat or msat
-	ErrOverCap       = &QuoteError{Reason: "over-cap"}      // more than the announced cap
-	ErrUnpriced      = &QuoteError{Reason: "unpriced"}      // the terms price nothing and the customer set no limit: ask the user
-	ErrOverLimit     = &QuoteError{Reason: "over-limit"}    // more than the customer's own limit: ask the user
+	ErrNotForOrder   = &QuoteError{Reason: "not-for-order"}  // another author, or naming another order: dropped
+	ErrQuoteInvalid  = &QuoteError{Reason: "invalid"}        // not a valid quote rumor
+	ErrPaidBefore    = &QuoteError{Reason: "paid-before"}    // a quote was paid for this order, or it is taken
+	ErrQuoteExpiring = &QuoteError{Reason: "expiring"}       // within the margin of, or past, its expiration
+	ErrQuoteUnit     = &QuoteError{Reason: "unit"}           // priced in a unit other than sat or msat
+	ErrOverCap       = &QuoteError{Reason: "over-cap"}       // more than the announced cap
+	ErrUnpriced      = &QuoteError{Reason: "unpriced"}       // the terms price nothing and the customer set no limit: ask the user
+	ErrOverOwnLimit  = &QuoteError{Reason: "over-own-limit"} // more than the customer's own limit (0: any amount): ask the user
 )
 
 // CapMsat returns the order's cap in millisatoshi under terms (the version the order names), and false when the
@@ -94,9 +94,9 @@ func CapMsat(t Terms, o *Order) (*big.Int, bool, error) {
 // from o's provider and naming o; a valid quote; no quote paid for o before (paidBefore); not within margin seconds
 // of its expiration or past it; when terms — those of the announcement version o names — price o's algorithm, a
 // price in sat or msat and an amount of at most the cap; and at most maxMsat, the limit the customer set before
-// ordering (nil or 0: none). A quote whose terms price nothing is never paid without that limit (ErrUnpriced): its
+// ordering (nil: none set; 0: a limit of 0, which no quote meets — never paid automatically, P3R2-COR-07). A quote whose terms price nothing is never paid without that limit (ErrUnpriced): its
 // amount is the provider's word alone, so the UI asks the user, showing the amount (P3R1-ATT-03); one above the limit
-// is ErrOverLimit. It returns the quote to pay by zap (OrderZap), or a *QuoteError; terms of another version than o
+// is ErrOverOwnLimit (named apart from the provider's order refusal over-limit). It returns the quote to pay by zap (OrderZap), or a *QuoteError; terms of another version than o
 // names are refused first, with ErrTermsVersion (Terms.ForOrder).
 func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, paidBefore bool, maxMsat *big.Int) (Quote, error) {
 	if err := t.ForOrder(o); err != nil {
@@ -122,12 +122,12 @@ func CheckQuote(r *nip01.Event, o *Order, t Terms, now, margin int64, paidBefore
 	if priced && q.AmountMsat.Cmp(ceiling) > 0 {
 		return Quote{}, ErrOverCap
 	}
-	limited := maxMsat != nil && maxMsat.Sign() > 0
+	limited := maxMsat != nil
 	switch {
 	case !priced && !limited:
 		return Quote{}, ErrUnpriced
 	case limited && q.AmountMsat.Cmp(maxMsat) > 0:
-		return Quote{}, ErrOverLimit
+		return Quote{}, ErrOverOwnLimit
 	}
 	return q, nil
 }

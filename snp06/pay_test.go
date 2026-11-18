@@ -2,6 +2,7 @@ package snp06
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -99,7 +100,8 @@ func signZap(t testing.TB, z *snp05.ZapRequest, key uint64) (nip01.Event, *snp05
 		t.Fatal(err)
 	}
 	// A fresh payment hash per zap request signed: each is one payment (P3F-4).
-	return ev, &snp05.Settled{PaymentHash: sha256.Sum256([]byte(ev.ID)), AmountMsat: new(big.Int).Set(z.AmountMsat), DescriptionHash: h}
+	return ev, &snp05.Settled{PaymentHash: sha256.Sum256([]byte(ev.ID)), AmountMsat: new(big.Int).Set(z.AmountMsat),
+		ReceivedMsat: new(big.Int).Set(z.AmountMsat), DescriptionHash: h}
 }
 
 func TestOrderZapAndPayment(t *testing.T) {
@@ -167,8 +169,8 @@ func TestOrderZapAndPayment(t *testing.T) {
 		t.Fatal("the held payment replayed", o)
 	}
 	e, _ := p.Get(q.Order)
-	if len(e.Held) != 1 || e.Held[0].Outcome != PaymentAmount || e.Held[0].PaymentHash != ws.PaymentHash || !e.Paid {
-		t.Fatal(e.Held)
+	if h := p.HeldFor(q.Order); len(h) != 1 || h[0].Outcome != PaymentAmount || h[0].PaymentHash != ws.PaymentHash || !e.Paid {
+		t.Fatal(h)
 	}
 	// The same zap request paid again with another payment hash (an LNURL server mints a fresh invoice per call): a
 	// second payment, held once.
@@ -193,9 +195,8 @@ func TestOrderZapAndPayment(t *testing.T) {
 	if _, o, _ := p2.Payment(&zr, &again, 1731000902); o != PaymentSecond {
 		t.Fatal(o)
 	}
-	e, _ = p2.Get(q.Order)
-	if len(e.Held) != 2 || e.Held[1].Outcome != PaymentSecond {
-		t.Fatal(e.Held)
+	if h := p2.HeldFor(q.Order); len(h) != 2 || h[0].Outcome+h[1].Outcome != PaymentAmount+PaymentSecond {
+		t.Fatal(h)
 	}
 	// A payment the wallet reports without a hash never counts.
 	nohash := s2
@@ -215,14 +216,127 @@ func TestOrderZapAndPayment(t *testing.T) {
 	if _, held := p.Get(q.Order); !held {
 		t.Fatal("forgotten with a payment held")
 	}
-	if err := p.Refunded(q.Order); err != nil {
-		t.Fatal(err)
+	if len(p.Held()) != 3 {
+		t.Fatal("held: another amount, the second payment, and the unknown order's", p.Held())
+	}
+	for _, h := range p.Held() {
+		if err := p.Refunded(h.PaymentHash, far); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := p.Forget(far); err != nil {
 		t.Fatal(err)
 	}
 	if _, held := p.Get(q.Order); held {
 		t.Fatal("kept after the refund")
+	}
+	// P3R2-MON-01: the order is forgotten, its payments are not: each replayed is the outcome it had, held nothing.
+	for _, c := range []struct {
+		ev nip01.Event
+		s  *snp05.Settled
+		o  PaymentOutcome
+	}{{zr, &s2, PaymentTaken}, {zr, &again, PaymentSecond}, {wev, ws, PaymentAmount}} {
+		if msgs, o, err := p.Payment(&c.ev, c.s, far+1); err != nil || o != c.o || len(msgs) != 0 || len(p.Held()) != 0 {
+			t.Fatal("replayed after Forget", o, err, p.Held())
+		}
+	}
+	// HashKeep after the forget, the records go too: a payment reported then is a new one (unknown, held).
+	gone := far + int64(HashKeep.Seconds()) + 1
+	if err := p.Forget(gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.PaymentOf(s2.PaymentHash); ok {
+		t.Fatal("a payment record kept past HashKeep")
+	}
+	if _, o, _ := p.Payment(&zr, &s2, gone); o != PaymentUnknown || len(p.Held()) != 1 {
+		t.Fatal(o)
+	}
+}
+
+// P3R2-MON-01: a refund is per payment hash. The operator lists [A] and refunds A; a late payment B held before the
+// refund is recorded stays held; A replayed after its refund is not held again.
+func TestRefundPerHash(t *testing.T) {
+	p, v, q := scene(t)
+	z, _ := OrderZap(q, PayTo{Payee: v.Provider, Relays: []string{"wss://r.example"}}, nil, 1)
+	zrA, a := signZap(t, z, payerSK)
+	a.SettledAt = 1731000601
+	if _, o, _ := p.Payment(&zrA, a, 1731000602); o != PaymentLate {
+		t.Fatal(o)
+	}
+	listed := p.Held()
+	if len(listed) != 1 || listed[0].PaymentHash != a.PaymentHash || listed[0].HeldMsat.Int64() != 1000 {
+		t.Fatal(listed)
+	}
+	zrB, b := signZap(t, z, 0x4242)
+	b.SettledAt = 1731000650
+	if _, o, _ := p.Payment(&zrB, b, 1731000651); o != PaymentLate {
+		t.Fatal(o)
+	}
+	if err := p.Refunded(listed[0].PaymentHash, 1731000700); err != nil {
+		t.Fatal(err)
+	}
+	if h := p.Held(); len(h) != 1 || h[0].PaymentHash != b.PaymentHash {
+		t.Fatal("B must stay held", h)
+	}
+	if err := p.Refunded(a.PaymentHash, 1731000701); err != nil {
+		t.Fatal("a second refund of one hash changes nothing", err)
+	}
+	if err := p.Refunded([32]byte{9}, 1731000701); !errors.Is(err, ErrNotHeld) {
+		t.Fatal(err)
+	}
+	if _, o, _ := p.Payment(&zrA, a, 1731000800); o != PaymentLate || len(p.Held()) != 1 {
+		t.Fatal("A replayed after its refund: the outcome it had, not held again", o, p.Held())
+	}
+	// Across a restart: A refunded, B held.
+	cfg := p.cfg
+	cfg.Store = p.store
+	p2, err := NewProvider(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := p2.PaymentOf(a.PaymentHash); !ok || !r.Refunded || r.Held() {
+		t.Fatal(r)
+	}
+	if h := p2.Held(); len(h) != 1 || h[0].PaymentHash != b.PaymentHash {
+		t.Fatal(h)
+	}
+}
+
+// P3R2-MON-05: an overpaid invoice takes the order at the quote's amount; the excess is held under the same hash,
+// refunded once. An invoice under-received never counts. A payment naming an order the provider does not hold is
+// held by the provider itself, its whole received amount.
+func TestPaymentExcess(t *testing.T) {
+	p, v, q := scene(t)
+	z, _ := OrderZap(q, PayTo{Payee: v.Provider, Relays: []string{"wss://r.example"}}, nil, 1)
+	zr, s := signZap(t, z, payerSK)
+	short := *s
+	short.ReceivedMsat = big.NewInt(999)
+	if _, o, _ := p.Payment(&zr, &short, 1731000100); o != PaymentNone {
+		t.Fatal(o)
+	}
+	s.ReceivedMsat = big.NewInt(1500)
+	if msgs, o, err := p.Payment(&zr, s, 1731000100); err != nil || o != PaymentTaken || len(msgs) != 1 {
+		t.Fatal(o, err)
+	}
+	h := p.Held()
+	if len(h) != 1 || h[0].Outcome != PaymentTaken || h[0].HeldMsat.Int64() != 500 || h[0].AmountMsat.Int64() != 1000 {
+		t.Fatal(h)
+	}
+	if _, o, _ := p.Payment(&zr, s, 1731000101); o != PaymentTaken || len(p.Held()) != 1 {
+		t.Fatal("replayed: held once")
+	}
+	if err := p.Refunded(s.PaymentHash, 1731000102); err != nil || len(p.Held()) != 0 {
+		t.Fatal(err)
+	}
+	unknown := *z
+	unknown.Tags = [][]string{{"e", strings.Repeat("cd", 32)}}
+	uev, us := signZap(t, &unknown, payerSK)
+	us.ReceivedMsat = big.NewInt(1001)
+	if _, o, _ := p.Payment(&uev, us, 1731000103); o != PaymentUnknown {
+		t.Fatal(o)
+	}
+	if h := p.Held(); len(h) != 1 || h[0].HeldMsat.Int64() != 1001 || h[0].Order != strings.Repeat("cd", 32) {
+		t.Fatal(h)
 	}
 }
 
@@ -234,14 +348,14 @@ func TestPaymentLate(t *testing.T) {
 	if msgs, o, err := p.Payment(&zr, s, 1731000602); err != nil || o != PaymentLate || len(msgs) != 0 {
 		t.Fatal(o, err)
 	}
-	if e, _ := p.Get(q.Order); e.Paid || len(e.Held) != 1 {
+	if e, _ := p.Get(q.Order); e.Paid || len(p.HeldFor(q.Order)) != 1 {
 		t.Fatal(e)
 	}
 	// The order then ends unpaid; the held payment survives it.
 	if out, _ := p.Unpaid(q.Order, 1731000700); len(out) != 1 || out[0].Status.Reason != ReasonUnpaid {
 		t.Fatal(out)
 	}
-	if e, _ := p.Get(q.Order); len(e.Held) != 1 {
+	if len(p.HeldFor(q.Order)) != 1 {
 		t.Fatal("the refund is not lost")
 	}
 	// A provider over the same store resumes with the held payment.
@@ -257,4 +371,66 @@ func TestPaymentAnyKeySigns(t *testing.T) {
 	if _, o, err := p.Payment(&zr, s, 1731000100); err != nil || o != PaymentTaken {
 		t.Fatal(o, err)
 	}
+}
+
+// FuzzPaymentMemory (P3R2-MON-01/05): over any sequence of payments (a few hashes, amounts, settle times, excesses),
+// refunds and forgets, a hash once seen keeps its outcome; replaying it changes neither the held list nor the order;
+// a refunded hash is never held again; nothing held exceeds what was received.
+func FuzzPaymentMemory(f *testing.F) {
+	f.Add([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11})
+	f.Add([]byte{0x10, 0x21, 0x32, 0x43, 0x54, 0x65, 0x76, 0x87, 0x98, 0xa9})
+	f.Fuzz(func(t *testing.T, ops []byte) {
+		if len(ops) > 64 {
+			return
+		}
+		p, v, q := scene(t)
+		z, _ := OrderZap(q, PayTo{Payee: v.Provider, Relays: []string{"wss://r.example"}}, nil, 1)
+		zr, base := signZap(t, z, payerSK)
+		outcome := map[byte]PaymentOutcome{}
+		refunded := map[byte]bool{}
+		now := int64(1731000100)
+		for _, op := range ops {
+			h := op & 3
+			now += int64(op>>4) * 400
+			hash := [32]byte{1, h}
+			switch (op >> 2) & 3 {
+			case 0, 1:
+				s := *base
+				s.PaymentHash = hash
+				s.SettledAt = uint64(1731000000 + int64(op>>4)*100)
+				s.ReceivedMsat = big.NewInt(1000 + int64(op>>6)*7)
+				before := p.Held()
+				_, o, err := p.Payment(&zr, &s, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if prev, ok := outcome[h]; ok {
+					if o != prev || len(p.Held()) != len(before) {
+						t.Fatalf("hash %d replayed: %v then %v", h, prev, o)
+					}
+				} else if _, kept := p.PaymentOf(hash); kept {
+					outcome[h] = o
+				}
+			case 2:
+				if err := p.Refunded(hash, now); err == nil {
+					refunded[h] = true
+				}
+			case 3:
+				if err := p.Forget(now); err != nil {
+					t.Fatal(err)
+				}
+				for k := range outcome {
+					if _, ok := p.PaymentOf([32]byte{1, k}); !ok {
+						delete(outcome, k)
+						delete(refunded, k)
+					}
+				}
+			}
+			for _, r := range p.Held() {
+				if refunded[r.PaymentHash[1]] || r.HeldMsat.Cmp(big.NewInt(1000+3*7)) > 0 {
+					t.Fatalf("held after refund, or more than received: %+v", r)
+				}
+			}
+		}
+	})
 }

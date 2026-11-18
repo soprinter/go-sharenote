@@ -1122,12 +1122,13 @@ func snp06File() *file {
 		reason    any
 	}{
 		{"priced: 1000 msat at a limit of 1000", "1000", &ann, quote("1000", created+600), orderRumor, true, nil},
-		{"priced: 1000 msat over a limit of 999", "999", &ann, quote("1000", created+600), orderRumor, false, "over-limit"},
+		{"priced: 1000 msat over a limit of 999", "999", &ann, quote("1000", created+600), orderRumor, false, "over-own-limit"},
 		{"priced: over the cap and the limit, the cap first", "5000", &ann, quote("1001", created+600), orderRumor, false, "over-cap"},
 		{"unpriced, no limit: never auto-paid", "", &unpricedAnn, uQuote("1000000000"), uRumor, false, "unpriced"},
-		{"unpriced, a limit of 0 is none", "0", &unpricedAnn, uQuote("1"), uRumor, false, "unpriced"},
+		{"unpriced, a limit of 0: no quote is paid automatically", "0", &unpricedAnn, uQuote("1"), uRumor, false, "over-own-limit"},
+		{"priced, a limit of 0: no quote is paid automatically", "0", &ann, quote("1", created+600), orderRumor, false, "over-own-limit"},
 		{"unpriced, at the limit", "50000", &unpricedAnn, uQuote("50000"), uRumor, true, nil},
-		{"unpriced, 1 msat over the limit", "50000", &unpricedAnn, uQuote("50001"), uRumor, false, "over-limit"},
+		{"unpriced, 1 msat over the limit", "50000", &unpricedAnn, uQuote("50001"), uRumor, false, "over-own-limit"},
 	} {
 		in := obj{"order": c.o, "quote": c.q, "announcement": *c.a, "now": created, "margin": 60, "paid_before": false}
 		if c.max != "" {
@@ -1176,15 +1177,15 @@ func snp06File() *file {
 			stepH(good, "1000", created+600, created+903, hashOf(0xa3)),
 			stepH(good, "1000", created+600, created+904, hashOf(0xa3)),
 		}}, obj{"outcomes": []any{[]any{"amount", nil}, []any{"taken", "queued"}, []any{"taken", nil}, []any{"amount", nil},
-			[]any{"second", nil}, []any{"second", nil}}, "held": 2, "paid": true})
+			[]any{"second", nil}, []any{"second", nil}}, "held": 2, "held_msat": []any{[]any{hashOf(0xa1), "1"}, []any{hashOf(0xa3), "1000"}}, "paid": true})
 	f.add("payments: a payment without its hash never counts", "payment_script",
 		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
 			stepH(good, "1000", created+5, created+5, strings.Repeat("00", 32)),
-		}}, obj{"outcomes": []any{[]any{"none", nil}}, "held": 0, "paid": false})
+		}}, obj{"outcomes": []any{[]any{"none", nil}}, "held": 0, "held_msat": []any{}, "paid": false})
 	f.add("payments: settled a second after the quote's expiration: held", "payment_script",
 		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
 			step(good, "1000", created+601, created+602),
-		}}, obj{"outcomes": []any{[]any{"late", nil}}, "held": 1, "paid": false})
+		}}, obj{"outcomes": []any{[]any{"late", nil}}, "held": 1, "held_msat": []any{[]any{hashOf(nextHash), "1000"}}, "paid": false})
 	forged := good
 	forged.Sig = strings.Repeat("0", 128)
 	f.add("payments: not counted — a forged request, no e, a wallet amount other than the request's; then any key's zap", "payment_script",
@@ -1193,7 +1194,47 @@ func snp06File() *file {
 			step(zapFor(1000, aliceSK, nil), "1000", created+5, created+5),
 			step(good, "999", created+5, created+5),
 			step(zapFor(1000, 0x1234, e), "1000", created+6, created+6),
-		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "paid": true})
+		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "held_msat": []any{}, "paid": true})
+	// P3R2-MON-05 (P3F2-5): what the wallet received above the invoice is held, under the payment's own hash; the
+	// order is taken at the quote's amount. Received below the invoice never counts.
+	withReceived := func(st obj, received string) obj { st["received"] = received; return st }
+	f.add("payments: an overpaid invoice takes the order, the excess held under its hash; one received short never counts", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			withReceived(stepH(good, "1000", created+5, created+5, hashOf(0xb0)), "999"),
+			withReceived(stepH(good, "1000", created+6, created+6, hashOf(0xb1)), "1500"),
+			withReceived(stepH(good, "1000", created+6, created+7, hashOf(0xb1)), "1500"),
+		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"taken", "queued"}, []any{"taken", nil}}, "held": 1,
+			"held_msat": []any{[]any{hashOf(0xb1), "500"}}, "paid": true})
+	refund := func(hash string, now int64) obj { return obj{"op": "refund", "payment_hash": hash, "now": now} }
+	// P3R2-MON-01 (P3F2-5): a refund is per payment hash: A listed and refunded, B held meanwhile stays held; A
+	// replayed after its refund is the outcome it had and is not held again; a hash nothing is held for is not-held.
+	f.add("payments: refunds per payment hash; a refunded payment replayed is not held again", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			stepH(good, "1000", created+601, created+602, hashOf(0xc1)),
+			stepH(zapFor(1000, bobSK, e), "1000", created+650, created+651, hashOf(0xc2)),
+			refund(hashOf(0xc1), created+700),
+			refund(hashOf(0xc1), created+701),
+			stepH(good, "1000", created+601, created+800, hashOf(0xc1)),
+			refund(hashOf(0xc9), created+801),
+		}}, obj{"outcomes": []any{[]any{"late", nil}, []any{"late", nil}, []any{"refunded", nil}, []any{"refunded", nil},
+			[]any{"late", nil}, []any{"not-held", nil}}, "held": 1, "held_msat": []any{[]any{hashOf(0xc2), "1000"}}, "paid": false})
+	// P3R2-MON-01: the order ends unpaid, its held payment refunded, the order forgotten (Keep after it ended): the
+	// payment hash is kept, so the payment reported again is the outcome it had, not an unknown order held anew.
+	far := int64(created + 700 + 30*86400 + 1)
+	f.add("payments: refunded, then the order forgotten: the payment replayed changes nothing", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			stepH(good, "1000", created+601, created+602, hashOf(0xd1)),
+			obj{"op": "unpaid", "now": created + 700},
+			obj{"op": "forget", "now": far},
+			refund(hashOf(0xd1), far),
+			obj{"op": "forget", "now": far + 1},
+			stepH(good, "1000", created+601, far+2, hashOf(0xd1)),
+		}}, obj{"outcomes": []any{[]any{"late", nil}, []any{"unpaid", "failed"}, []any{"forget", true}, []any{"refunded", nil},
+			[]any{"forget", false}, []any{"late", nil}}, "held": 0, "held_msat": []any{}, "paid": false})
+	f.add("payments: naming an order the provider does not hold: held by the provider, whole", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			withReceived(stepH(zapFor(1000, aliceSK, [][]string{{"e", strings.Repeat("cd", 32)}}), "1000", created+5, created+5, hashOf(0xe1)), "1200"),
+		}}, obj{"outcomes": []any{[]any{"unknown", nil}}, "held": 0, "held_msat": []any{[]any{hashOf(0xe1), "1200"}}, "paid": false})
 	legacySNP06(f)
 	return f
 }

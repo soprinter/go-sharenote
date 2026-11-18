@@ -8,6 +8,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R2 money fixes: SNP-03…06/08 (p3/fix2-money, 2026-11-18)
+
+- **Breaking** `snp05.Settled` gains `ReceivedMsat` (what the wallet received, at least the invoice's amount);
+  `snp05.Received` returns `(request, excess, err)`: an overpaid invoice counts at the request's `amount` and the
+  excess is returned for refund; one received short, or with no received amount, is `ErrReceivedAmount`
+  (P3R2-MON-05, P3F2-5).
+- **Breaking** `snp06`: the provider keeps every payment hash in a provider-wide record (`PaymentRecord`, by hash,
+  looked up before the order): a hash seen again — after a restart, a refund, or the order being forgotten — keeps
+  its outcome and changes nothing; records outlive their order by `HashKeep` (30 d). `Refunded(hash, now)` refunds
+  one payment (`ErrNotHeld` for a hash nothing is held under); `Held()`, `HeldFor(order)`, `PaymentOf(hash)`
+  list them. A payment naming an unknown order is held by the provider (`PaymentUnknown`, whole); a taken payment's
+  excess is held under its hash. `Entry.Held`, `Entry.PaidHash`, `HeldPayment` are gone; `ProviderStore` gains
+  `LoadPayments` / `SavePayment` / `DeletePayment` (P3R2-MON-01, MON-05).
+- **Breaking** `snp06.CheckQuote`: a limit of 0 is met by no quote (only nil is "no limit"); the customer's refusal is
+  `over-own-limit` (`ErrOverOwnLimit`), apart from the provider's `over-limit` (P3R2-COR-07).
+- Vectors `snp06.json` `payment_script`: `held_msat` (every payment held, `[hash, msat]`), step `received`, steps
+  `{"op": "refund" | "unpaid" | "forget"}`; new cases for an overpaid invoice, refunds per hash, replay after
+  refund and after forgetting, an unknown order held; `quote` cases with a limit of 0.
+
 ### Changed — P3 R1 fixes: SNP-03…06 and types (p3/fix-snp03-06, 2026-11-18)
 
 - **Breaking** `snp03`: an unknown top-level key of `NspTerms` is ignored, kept in `NSP.Unknowns` for display, never

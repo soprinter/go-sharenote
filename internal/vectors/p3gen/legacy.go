@@ -545,7 +545,7 @@ func legacySNP06(f *file) {
 			for k, v := range in {
 				lim2[k] = v
 			}
-			f.add("quote: "+c.Case+" — 1 msat over the customer's limit", "quote", lim2, obj{"pay": false, "reason": "over-limit"})
+			f.add("quote: "+c.Case+" — 1 msat over the customer's limit", "quote", lim2, obj{"pay": false, "reason": "over-own-limit"})
 			continue
 		}
 		f.add("quote: "+c.Case, "quote", in, obj{"pay": c.Expect.Pay, "reason": reason})
