@@ -102,9 +102,10 @@ func FuzzCreditMoney(f *testing.F) {
 	f.Add(uint64(1), uint64(3), uint64(1_800_000_000), uint64(400*86400), uint64(3599), uint64(1), "nope")
 	f.Add(^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), "v2")
 	f.Fuzz(func(t *testing.T, msat, extra, now, capS, carry, seq uint64, version string) {
-		if version == "v1" {
+		switch version {
+		case "v1":
 			version = v1
-		} else if version == "v2" {
+		case "v2":
 			version = v2
 		}
 		received := msat + extra
