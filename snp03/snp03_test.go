@@ -77,9 +77,20 @@ func TestVectors(t *testing.T) {
 	if pr, ok := p.PriceIn("sha256d"); !ok || pr.Amount != "1" || pr.Unit != "sat" || pr.ZBit.String() != "16z00" {
 		t.Fatal(pr)
 	}
-	// The file's NSP announcement predates the NspTerms content (SNP-03 §NSP): it is not valid.
-	if _, err := ParseNSP(&v.NSP); !errors.Is(err, ErrContent) {
-		t.Fatal(err)
+	// The NSP announcement: NspTerms content (snps 96d071e on), both of its groups usable by a v1 reader; a file of
+	// snps main before that carries a legacy NSP announcement, not valid now.
+	if legacyNSP(&v.NSP) {
+		if _, err := ParseNSP(&v.NSP); !errors.Is(err, ErrContent) {
+			t.Fatal(err)
+		}
+	} else {
+		n, err := ParseNSP(&v.NSP)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := n.UsableGroups(DefaultReader()); len(g) != 2 || g[0] != "scrypt-main" || g[1] != "other" || n.Address().String() != v.Addresses["nsp"] {
+			t.Fatal(g, n.Address())
+		}
 	}
 	pay, err := ParsePay(&v.Pay)
 	if err != nil {

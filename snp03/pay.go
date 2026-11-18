@@ -167,7 +167,7 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 		if len(t) < 3 || t[1] == "" || t[2] == "" {
 			return Pay{}, fail(ErrPayTag, "%v", t)
 		}
-		if t[1] == Lightning && isSecret(t[2]) {
+		if isSecret(t[2]) { // whatever the method: an announcement is public
 			return Pay{}, fail(ErrPayTag, "a destination carrying a secret must not be announced")
 		}
 		p.Destinations = append(p.Destinations, Destination{Method: t[1], Destination: t[2]})
@@ -192,7 +192,8 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 	return p, nil
 }
 
-// isSecret reports a Lightning destination that carries a secret: a Nostr Wallet Connect URI.
+// isSecret reports a destination that carries a secret, in any form: a Nostr Wallet Connect URI (in any case), or a
+// secret= parameter anywhere in it.
 func isSecret(dest string) bool {
 	l := strings.ToLower(dest)
 	return strings.HasPrefix(l, "nostr+walletconnect:") || strings.Contains(l, "secret=")

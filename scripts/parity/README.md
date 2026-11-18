@@ -69,8 +69,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 
 - `provider`: `{"valid", "address", "max", "g": [[alg, zbit]…], "price": [[amount, unit, alg, zbit]…]}`
 - `nsp`: `{"valid", "address", "usable": [group id…]}` — the NSP announcement parsed (SNP-03 §NSP: `NspTerms`
-  protojson) and the groups a v1 reader uses; the file's NSP announcement predates NspTerms content, so it is not
-  valid (`address` and `usable` `null`).
+  protojson) and the ids of the groups a v1 reader (the go-sharenote registry, no capability) uses, in content order;
+  `address` and `usable` `null` when it is not valid.
 - `pay`, `pay_lightning`: `{"valid", "address", "d", "pay": [[method, destination]…], "min": [amount, unit] | null,
   "relays": […], "content"}`
 - `withdrawal`: per case, `{"case", "withdrawn", "expired", "live"}` — the announcement against the deletions a
@@ -80,7 +80,7 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `provider_url`: per case, `{"case", "valid"}` — the announcement parsed by its kind (a provider with a `url` is not
   valid).
 - `tag_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind (`max`, `horizon`, `price`, `fee`,
-  `min` at their bounds; `g` and `price` twice for one algorithm). The file's NSP cases predate NspTerms: not valid.
+  `min` at their bounds; `g` and `price` twice for one algorithm).
 - `versions`: per case, `{"case", "newest", "valid"}` — of the case's `events`, the newest version at `address` (the
   author's events of its kind whose first `d` is its `d` and whose id and signature check; greatest `created_at`,
   then lowest id): `newest` its id (`null` when there is none), `valid` whether it is a valid announcement (an
@@ -249,6 +249,7 @@ Hashes, ids and keys are lowercase hex; amounts, weights and units decimal strin
 | `kind` | inputs | outcome |
 |---|---|---|
 | `nsp` | `event` | `valid`, `usable` — the group ids a v1 reader (the go-sharenote registry, no capability) uses, in order; `null` when not valid |
+| `nsp_group` | `event`, `group` | `usable`, `aux` (the aux chains offered, in the group's order), `endpoints` (the urls a client may try, in order); `aux` and `endpoints` `null` when unusable |
 | `auto_accept` | `old`, `new` (NSP events), `group` | `auto_acceptable` — SNP-03 §Auto-accept |
 | `group_newest` | `versions`, `group` | `newest` — the id of the newest version containing the group (created_at, then the lower id), `null` when none |
 | `group_id` | `versions`, `index`, `group` | `taken` — the group id of `versions[index]` held by another address of its author (the oldest version holding it wins) |

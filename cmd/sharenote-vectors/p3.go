@@ -184,6 +184,23 @@ func p3Outcome(c *p3Case) (obj, error) {
 			return obj{"valid": false, "usable": nil}, nil
 		}
 		return obj{"valid": true, "usable": strs(n.UsableGroups(reader))}, nil
+	case "nsp_group":
+		n, err := snp03.ParseNSP(c.Event)
+		if err != nil {
+			return nil, err
+		}
+		u, err := n.Usable(c.Group, reader)
+		if err != nil {
+			return obj{"usable": false, "aux": nil, "endpoints": nil}, nil
+		}
+		aux, eps := []any{}, []any{}
+		for _, a := range u.Aux {
+			aux = append(aux, string(a.ID))
+		}
+		for _, e := range u.Endpoints {
+			eps = append(eps, e.Url)
+		}
+		return obj{"usable": true, "aux": aux, "endpoints": eps}, nil
 	case "auto_accept":
 		o, err1 := snp03.ParseNSP(c.Old)
 		n, err2 := snp03.ParseNSP(c.New)

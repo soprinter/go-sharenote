@@ -254,6 +254,58 @@ func snp03File() *file {
 	ann("a duplicate group id within the version: neither usable", func(m jm) {
 		m["groups"] = append(m["groups"].([]any), grp(m, "other"))
 	}, []any{"scrypt-main"})
+	// One group as a reader uses it: usable or not, the aux chains offered, the endpoints it may try.
+	grpCase := func(name string, edit func(m jm), id string, usable bool, aux, eps []any) {
+		var a, e any
+		if usable {
+			a, e = aux, eps
+		}
+		f.add(name, "nsp_group", obj{"event": nspAt("main", edited(edit), created, nspSK), "group": id},
+			obj{"usable": usable, "aux": a, "endpoints": e})
+	}
+	both2 := []any{"https://nsp1.example.com", "https://nsp2.example.com"}
+	grpCase("group: the base group", none, "scrypt-main", true, []any{"dogecoin"}, both2)
+	grpCase("group: a ChainFee for a chain outside the group: unusable", func(m jm) {
+		s := svc(m, "scrypt-main")
+		s["fees"] = append(s["fees"].([]any), jm{"chain": "pepecoin", "no_fee": jm{}})
+	}, "scrypt-main", false, nil, nil)
+	for _, c := range []struct{ name, url string }{
+		{"a path", "https://nsp2.example.com/v1"}, {"a trailing slash", "https://nsp2.example.com/"}, {"a query", "https://nsp2.example.com?x=1"},
+		{"userinfo", "https://user@nsp2.example.com"}, {"a fragment", "https://nsp2.example.com#a"}, {"http", "http://nsp2.example.com"},
+	} {
+		url := c.url
+		grpCase("group: an endpoint url with "+c.name+": that endpoint skipped", func(m jm) { endpoint(m, 1)["url"] = url },
+			"scrypt-main", true, []any{"dogecoin"}, []any{"https://nsp1.example.com"})
+		grpCase("group: every endpoint url with "+c.name+": unusable", func(m jm) {
+			endpoint(m, 0)["url"], endpoint(m, 1)["url"] = url, url
+		}, "scrypt-main", false, nil, nil)
+	}
+	grpCase("group: an endpoint url with a port: usable", func(m jm) { endpoint(m, 1)["url"] = "https://nsp2.example.com:8443" },
+		"scrypt-main", true, []any{"dogecoin"}, []any{"https://nsp1.example.com", "https://nsp2.example.com:8443"})
+	grpCase("group: algorithm sha256d-aux, not flokicoin's scrypt + -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "sha256d-aux" },
+		"scrypt-main", false, nil, nil)
+	grpCase("group: algorithm scrypt, the PoW id without -aux: unusable", func(m jm) { grp(m, "scrypt-main")["algorithm"] = "scrypt" },
+		"scrypt-main", false, nil, nil)
+	grpCase("group: a parent without the parent role (dogecoin): unusable", func(m jm) {
+		g := grp(m, "scrypt-main")
+		g["parent"], g["aux"] = "dogecoin", []any{"flokicoin"}
+		fee(m, "scrypt-main", 0)["chain"], fee(m, "scrypt-main", 1)["chain"] = "dogecoin", "flokicoin"
+	}, "scrypt-main", false, nil, nil)
+	addAux := func(id string) func(m jm) {
+		return func(m jm) {
+			g := grp(m, "scrypt-main")
+			g["aux"] = append(g["aux"].([]any), id)
+			s := svc(m, "scrypt-main")
+			s["fees"] = append(s["fees"].([]any), jm{"chain": id, "no_fee": jm{}})
+		}
+	}
+	grpCase("group: an aux without the aux role (litecoin): not offered", addAux("litecoin"), "scrypt-main", true, []any{"dogecoin"}, both2)
+	grpCase("group: an aux on another network (dogecoin-regtest): not offered", addAux("dogecoin-regtest"), "scrypt-main", true, []any{"dogecoin"}, both2)
+	grpCase("group: an aux of another registry entry (pepecoin): offered", addAux("pepecoin"), "scrypt-main", true, []any{"dogecoin", "pepecoin"}, both2)
+	grpCase("group: an aux the registry does not know: not offered", addAux("newcoin"), "scrypt-main", true, []any{"dogecoin"}, both2)
+	grpCase("group: the id repeated inside the version: unusable", func(m jm) {
+		m["groups"] = append(m["groups"].([]any), grp(m, "scrypt-main"))
+	}, "scrypt-main", false, nil, nil)
 	// Tags against content.
 	good := nspAt("main", edited(none), created, nspSK)
 	retag := func(name string, edit func(t [][]string) [][]string, valid bool) {
@@ -411,6 +463,11 @@ func snp03File() *file {
 		{"only onchain: valid, pays nothing", pay("lightning", []string{"pay", "onchain", "x"}), true, nil},
 		{"a chain's announcement with lightning", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
 		{"a wallet connection: invalid", pay("lightning", []string{"pay", "lightning", "nostr+walletconnect://x?secret=1"}), false, nil},
+		{"a wallet connection in upper case: invalid", pay("lightning", []string{"pay", "lightning", "NOSTR+WALLETCONNECT://x"}), false, nil},
+		{"a secret under another method: invalid (an announcement is public)", pay("lightning", []string{"pay", "lightning", "alice@ln.example"},
+			[]string{"pay", "nwc", "nostr+walletconnect://x"}), false, nil},
+		{"a secret= parameter under onchain: invalid", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"},
+			[]string{"pay", "onchain", "x?secret=00"}), false, nil},
 		{"no pay tag: invalid", pay("lightning"), false, nil},
 	} {
 		f.add("pay: "+c.name, "pay", obj{"event": c.ev}, obj{"valid": c.valid, "lightning": c.ln})

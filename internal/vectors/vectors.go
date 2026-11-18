@@ -22,7 +22,9 @@ func P3Dir() string { return filepath.Join(Dir(), "..", "vectors-p3") }
 // LegacyDir is the absolute path of internal/vectors/legacy: the snps vector files for SNP-04, SNP-05 and SNP-06 as
 // they stood before the P3 specs (offers without the pricing tag, quotes with an invoice), frozen. internal/vectors/p3gen
 // ports their cases to the current rules, and the packages' tests read them migrated; they are never synced.
-func LegacyDir() string { return filepath.Join(filepath.Dir(Dir()), "..", "internal", "vectors", "legacy") }
+func LegacyDir() string {
+	return filepath.Join(filepath.Dir(Dir()), "..", "internal", "vectors", "legacy")
+}
 
 // LoadLegacy decodes the frozen pre-P3 file name (LegacyDir) into v, failing the test on any error.
 func LoadLegacy(t testing.TB, name string, v any) {
