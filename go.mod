@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.0
+	github.com/flokiorg/go-flokicoin v0.25.12-alpha
 	github.com/ohstr/nmilat v0.5.0-rc.54
 	golang.org/x/crypto v0.58.0
 	golang.org/x/net v0.62.0
@@ -14,7 +15,6 @@ require (
 
 require (
 	github.com/decred/dcrd/crypto/blake256 v1.1.0 // indirect
-	github.com/flokiorg/go-flokicoin v0.25.12-alpha // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect
 	github.com/rs/zerolog v1.34.0 // indirect

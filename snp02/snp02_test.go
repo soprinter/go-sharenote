@@ -188,7 +188,7 @@ func TestBranchExample(t *testing.T) {
 	if b.Len() != 2 || b.At(1) != n2 || len(b.Hashes()) != 2 {
 		t.Fatal("accessors")
 	}
-	tree, err := NewAuxTree(1, map[uint32][32]byte{ChainID: leaves[1], 0x0001: leaves[0]})
+	tree, err := NewAuxTree(1, map[uint32][32]byte{ChainID: leaves[1], 0x0001: leaves[0]}, MaxAuxHeight)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestBranchExample(t *testing.T) {
 
 func TestAuxTree(t *testing.T) {
 	zh := dsha([]byte("z"))
-	alone, err := NewAuxTree(9, map[uint32][32]byte{ChainID: zh})
+	alone, err := NewAuxTree(9, map[uint32][32]byte{ChainID: zh}, MaxAuxHeight)
 	if err != nil || alone.Height != 0 || alone.Root() != zh {
 		t.Fatal("alone: h = 0 and the z-chain hash is the root")
 	}
@@ -215,7 +215,7 @@ func TestAuxTree(t *testing.T) {
 	}
 	// A chain agreeing with the z-chain in its lowest bits forces a taller tree.
 	other := ChainID ^ 0b1000
-	tr, err := NewAuxTree(5, map[uint32][32]byte{ChainID: zh, other: dsha([]byte("o"))})
+	tr, err := NewAuxTree(5, map[uint32][32]byte{ChainID: zh, other: dsha([]byte("o"))}, MaxAuxHeight)
 	if err != nil || tr.Height != 4 {
 		t.Fatal(tr.Height, err)
 	}
@@ -225,10 +225,10 @@ func TestAuxTree(t *testing.T) {
 			t.Fatal("branch", id)
 		}
 	}
-	if _, err := NewAuxTree(1, nil); err == nil {
+	if _, err := NewAuxTree(1, nil, MaxAuxHeight); err == nil {
 		t.Fatal("empty tree")
 	}
-	if _, err := NewAuxTree(1, map[uint32][32]byte{1: {}, 1 | 1<<31: {}}); !errors.Is(err, ErrSlotsCollide) {
+	if _, err := NewAuxTree(1, map[uint32][32]byte{1: {}, 1 | 1<<8: {}}, MaxAuxHeight); !errors.Is(err, ErrSlotsCollide) {
 		t.Fatal(err)
 	}
 }
@@ -335,7 +335,7 @@ func mineMerged(t testing.TB, alg string, z snp01.ZBit, binding []byte) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := NewAuxTree(3, map[uint32][32]byte{ChainID: zh, 0x0062: dsha([]byte("other chain"))})
+	tree, err := NewAuxTree(3, map[uint32][32]byte{ChainID: zh, 0x0062: dsha([]byte("other chain"))}, MaxAuxHeight)
 	if err != nil {
 		t.Fatal(err)
 	}

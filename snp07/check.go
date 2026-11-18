@@ -55,6 +55,7 @@ var (
 	ErrStale        = errors.New("snp07: prev_block is not the known tip")
 	ErrVersion      = errors.New("snp07: the template names an announcement version the client has not accepted for the stream")
 	ErrExtranonceIn = errors.New("snp07: the extra-nonce is not in the first input's script")
+	ErrMarkerEdge   = errors.New("snp07: the bytes beside the extra-nonce begin or end FA BE 6D 6D, so some extra-nonces form a second marker")
 )
 
 // Check runs the client checks on a template message, in order, and returns the first failure as a *CheckError —
@@ -64,8 +65,9 @@ var (
 //     coinbase assembled with any commitment and any extra-nonce parses as an SNP-02 coinbase. Check uses an
 //     all-zero root and extra-nonce, which cannot add a marker.
 //  2. FA BE 6D 6D occurs in the assembled coinbase only as the commitment's own marker, and the commitment and the
-//     extra-nonce lie inside the first input's script; tree_size = 2^len(aux_branch); slot = the z-chain's slot for
-//     merkle_nonce.
+//     extra-nonce lie inside the first input's script; no extra-nonce can complete a marker with the bytes beside it:
+//     the 3 bytes before it do not end with a prefix of the marker, and the 3 bytes after it do not start with a
+//     suffix of it (else ErrMarkerEdge); tree_size = 2^len(aux_branch); slot = the z-chain's slot for merkle_nonce.
 //  3. The template names the version the client accepted, terms.Announcement (else ErrVersion, whatever it pays),
 //     and the outputs pay as the NSP must: every non-zero output pays PayoutScript, except at most one — the NSP's — worth
 //     at most FeePPM parts per million of the sum of all outputs (value · 10^6 ≤ total · FeePPM). The NSP output is
@@ -103,6 +105,8 @@ func (t *Template) Check(terms Terms) error {
 		return &CheckError{2, ErrMarker}
 	case extraAt < start || extraAt+t.ExtranonceSize > end:
 		return &CheckError{2, ErrExtranonceIn}
+	case markerEdge(cb, extraAt, extraAt+t.ExtranonceSize):
+		return &CheckError{2, ErrMarkerEdge}
 	case t.TreeSize != uint32(1)<<uint(t.AuxBranch.Len()):
 		return &CheckError{2, ErrTreeSize}
 	case t.Slot != snp02.Slot(t.MerkleNonce, t.AuxBranch.Len()):
@@ -118,6 +122,24 @@ func (t *Template) Check(terms Terms) error {
 		return &CheckError{4, ErrStale}
 	}
 	return nil
+}
+
+// markerEdge reports whether an extra-nonce at cb[from:to] could form a marker with the bytes beside it: cb[:from]
+// ends with the marker's first k bytes, or cb[to:] starts with its last k bytes, for some k of 1 to 3. The bytes
+// before it are the commitment's tree size and merkle nonce or coinbase_middle, both fixed by the template. An
+// extra-nonce of at least 4 bytes keeps one marker from touching both sides, and one holding the whole marker is the
+// miner's to skip (Job.Coinbase).
+func markerEdge(cb []byte, from, to int) bool {
+	m := snp02.Marker[:]
+	for k := 1; k < len(m); k++ {
+		if from >= k && bytes.Equal(cb[from-k:from], m[:k]) {
+			return true
+		}
+		if to+k <= len(cb) && bytes.Equal(cb[to:to+k], m[len(m)-k:]) {
+			return true
+		}
+	}
+	return false
 }
 
 // reverse returns h byte-reversed: raw order to display order and back.

@@ -6,6 +6,55 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
+
+### Changed
+
+- **Breaking** `snp02.NewAuxTree(merkleNonce, chains, maxHeight)` takes the highest height allowed; groups of merged
+  chains use `snp02.MaxAuxHeight` (8, N-14). A chain set no height up to the cap separates gives a
+  `*snp02.CollisionError` naming the two ids (`errors.Is(err, snp02.ErrSlotsCollide)`), never a 2^30-leaf tree.
+- `snp07.Check` (client check 2) refuses a template whose bytes beside the extra-nonce begin or end a partial
+  `FA BE 6D 6D` (`snp07.ErrMarkerEdge`): some extra-nonces would otherwise form a second marker. `Job.Coinbase`
+  then refuses only an extra-nonce holding the whole marker.
+- `snp07.Template.Proto` reuses the branch hash slices of a prepared template (`PrepareProto`; `FromProto` prepares
+  what it decodes): one allocation per message instead of two slices per call.
+
+### Added
+
+- `types` (`sharenote.types.v1`, proto `types/proto/sharenote/types/v1/types.proto`, generated `types/typesv1`):
+  the `ChainID` registry (`Default`, `NewRegistry`, `Lookup`, `ByGenesis`) with the z-chain (0x534E) and
+  flokicoin (parent and aux, 0x21, 6-bit mask), dogecoin (0x62), pepecoin (0x3f), trumpow (0xa8), bellscoin (0x10,
+  5-bit mask) and litecoin (parent only, `parent_gate` `mweb-parent`, requires `mweb`) on main net and regtest,
+  read from each coin's source; per chain the genesis and fork block, roles, chain-id mask and AuxPoW flag, merge
+  scheme, address formats (P2PKH, P2WPKH where segwit), decimals (8), subsidy schedule, target interval, block-hash
+  function and required capabilities. `Registry.CheckGroup` validates a group at configuration time (roles,
+  parent gate, chain ids aliasing under a node's mask, separation within aux height 8, safe version mask);
+  `Chain.ParseAddress` / `Address` / `CheckPayoutScript` (N-11); `Amount{unit, chain, value}` in big integers with
+  `UNIT_CHAIN_SAT`, `UNIT_CHAIN_MSAT`, `UNIT_LIGHTNING_MSAT`; `MergeScheme`, `Network`, `Role`, `BlockHash` enums
+  under the D-a naming rules. go-flokicoin becomes a direct (test) dependency: the flokicoin entries and the
+  address codecs are checked against it.
+- `snp02.HeightFor(ids, maxHeight)`: the smallest separating height, from the ids alone (slots at height h differ
+  exactly when the ids differ in their lowest h bits, whatever the merkle nonce).
+- `snp02.AuxTree.Replace(chainID, hash)` (a leaf replaced and its path rehashed, no allocation) and `Clone`.
+- Cross-SDK vectors `types/testdata/vectors/types.json` (chain-id grammar, payout addresses and scripts, amounts and
+  their arithmetic, group validation, errors by class) for sharenotejs and sharenotelib; regenerate with
+  `go test ./types -run TestTypesVectors -update-types-vectors`. Attack tests (cross-chain paste, script-hash
+  addresses, marker in a payout, amount overflow and mixing, chain-id homoglyphs, crafted mask aliasing and slot
+  collisions, aux height cap exhaustion, marker edges, Replace/Clone misuse, concurrent Proto) and fuzz targets
+  `FuzzCheckPayoutScript`, `FuzzCheckGroup`, `FuzzAliases`, `FuzzAmountArith`, `FuzzReplace`, `FuzzMarkerEdge`.
+
+### Fixed
+
+- `Chain.ParseAddress` refuses an address whose key hash holds `FA BE 6D 6D` (`ErrMarkerPayload`), as
+  `CheckPayoutScript` already did: such an address was accepted at configuration time and its script refused later.
+- `NewRegistry` refuses a main-net entry whose id ends in `-regtest` or `-testnet`.
+
+### Known limits
+
+- A bellscoin P2SH address (version 30) is byte for byte a dogecoin P2PKH address: dogecoin accepts it, paying the
+  key hash. Every regtest chain shares P2PKH version 0x6f, and bellscoin-regtest Bitcoin regtest's `bcrt` prefix, so
+  a regtest address is accepted by every regtest chain. No parser can tell these apart.
+
 ## [3.6.0] - unreleased, pending the nmilat release
 
 Not released, as 3.5.0. Follows snps review round R5, the spec track (snps `r5-spec`: SNP-07 client check 3 bounds
