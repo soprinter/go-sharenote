@@ -8,6 +8,24 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R3 money and guest fixes: SNP-04/06/07 (p3/fix3-money, 2026-11-18)
+
+- **Breaking** `snp06.Customer.SetLimit` returns an error: `nil` clears the limit, 0 is a limit no quote meets
+  (every quote `over-own-limit`), a negative one is `ErrNegativeLimit`; `Customer.Limit()` added (P3R3-COR-01/UX-01,
+  P3F3-3).
+- **Breaking** `snp06.Provider.Paid` is no longer exported: `Payment` is the only way an order becomes paid, its hash
+  recorded first (P3R3-MON-03). `Provider.PubKey()` added.
+- `snp06.Provider.Payment`: a received zap naming no single order (no `e`, an empty one, two) is held whole for
+  refund, new outcome `PaymentNoOrder` (`no-order`), record `Order` "" (`HeldFor("")`); the hash is looked up first
+  (P3R3-MON-04). Payment records are indexed by order: `Forget` touches only a forgotten order's records
+  (P3R3-LAT-02).
+- `snp07.Credit`: an unmappable payment's excess is held overpaid (not listed); on `ErrUnmappable` the returned
+  account holds the hash and must be stored (P3R3-MON-01). The hash memory is kept `MaxCapSeconds` (or the call's
+  cap, when larger) after `settled_at`, so a raised cap never reopens a replay (P3R3-MON-02).
+- `snp04.ParseUsername`: a pool's username — a "." in row 4 (`user.worker`) or a coin address (base58check,
+  bech32, bech32m) — is `bad-username: pool-username` (`WhyPoolUsername`); rig names are `A-Z a-z 0-9 _ -`
+  (P3R3-UX-04, P3F3-8).
+
 ### Changed — P3 R2 money fixes: SNP-03…06/08 (p3/fix2-money, 2026-11-18)
 
 - **Breaking** `snp05.Settled` gains `ReceivedMsat` (what the wallet received, at least the invoice's amount);
