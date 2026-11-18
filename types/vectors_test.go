@@ -22,9 +22,13 @@ import (
 //
 // An error is named by its class (the Err… value without "Err", in snake case), never by its text.
 
-var updateTypesVectors = flag.Bool("update-types-vectors", false, "rewrite types/testdata/vectors/types.json")
+var updateTypesVectors = flag.Bool("update-types-vectors", false, "rewrite types/testdata/vectors/types.json and registry.json")
 
 const typesVectorsPath = "testdata/vectors/types.json"
+
+// registryVectorPath is the cross-SDK registry vector (P3R1-EXT-05): every record of the built-in registry, written
+// with -update-types-vectors too.
+const registryVectorPath = "testdata/vectors/registry.json"
 
 type vecChainID struct {
 	ID    string `json:"id"`
@@ -364,5 +368,37 @@ func TestTypesVectors(t *testing.T) {
 	}
 	if accepted < 10 || len(back.Groups) < 10 || len(back.ChainIDs) < 10 {
 		t.Fatal("vectors too thin", accepted)
+	}
+}
+
+// TestRegistryVector keeps types/testdata/vectors/registry.json equal to the built-in registry's records, so the
+// three SDKs' hand-kept registries are compared field by field (P3R1-EXT-05).
+func TestRegistryVector(t *testing.T) {
+	recs, err := Default().Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := map[string]any{
+		"description": "SNP-03 §Shared types: the chain registry of the reference SDK, one sharenote.types.v1.Chain record per " +
+			"ChainId in registration order, in protojson (proto field names, enums by name, 64-bit integers as strings). Every " +
+			"SDK's built-in registry equals it record for record.",
+		"chains": recs,
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = append(b, '\n')
+	if *updateTypesVectors {
+		if err := os.WriteFile(registryVectorPath, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(registryVectorPath)
+	if err != nil || !bytes.Equal(got, b) {
+		t.Fatalf("%s is stale; run go test ./types -run TestRegistryVector -update-types-vectors (%v)", registryVectorPath, err)
+	}
+	if len(recs) != len(Default().Chains()) {
+		t.Fatal("records")
 	}
 }

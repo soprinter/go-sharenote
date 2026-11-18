@@ -53,10 +53,18 @@ func bells(auxStart, auxWindow uint64) []SubsidyEra {
 // builtin is the registry's content, read from each coin's source (chainparams.cpp, GetBlockSubsidy,
 // primitives/pureheader.h; go-flokicoin chaincfg and wire) in soprinter/chains.
 func builtin() []Chain {
+	cs := builtinChains()
+	for i := range cs {
+		cs[i].HeaderFormat = HeaderFormatBitcoin80
+	}
+	return cs
+}
+
+func builtinChains() []Chain {
 	aux := []Role{RoleAux}
 	return []Chain{
 		{
-			ID: ZChain, Name: "z-chain", Network: NetworkUnspecified, Roles: aux,
+			ID: ZChain, Name: "z-chain", Network: NetworkAny, Roles: aux,
 			AuxChainID: snp02.ChainID, HasAuxChainID: true, MergeScheme: MergeAuxPoW, BlockHashFunc: BlockHashSHA256D,
 		},
 		{
@@ -198,10 +206,11 @@ var ErrRegistry = errors.New("types: invalid registry entry")
 
 // NewRegistry builds a registry from chains, refusing (ErrRegistry) an entry whose attributes are inconsistent: a bad
 // id, genesis or fork block; an id whose network suffix (-regtest, -testnet) is not its network's; decimals other
-// than 8 (B-12+); an unknown algorithm, role, merge scheme or block-hash function; an aux role without an aux chain id
-// or AuxPoW; an aux chain id outside its mask or equal to the z-chain's; a subsidy schedule out of order. Across
-// entries it refuses a repeated id, a repeated (genesis, fork block), two chains of one network with one aux chain id,
-// and on main net two chains sharing a P2PKH version or a segwit prefix (a typed address names one chain).
+// than 8 (B-12+); an unknown algorithm, role, merge scheme, block-hash function or header format; an aux role without
+// an aux chain id or AuxPoW; an aux chain id outside its mask or equal to the z-chain's; a subsidy schedule out of
+// order. Across entries it refuses a repeated id, a repeated (genesis, fork block) and two chains of one network with
+// one aux chain id. Address prefixes may collide across chains (Dogecoin and Dingocoin share P2PKH 0x1E): an address
+// is always read for a named chain (Chain.ParseAddress), so a shared prefix is not refused (P3R1-EXT-06).
 func NewRegistry(chains ...Chain) (*Registry, error) {
 	r := &Registry{chains: make(map[ChainID]Chain, len(chains))}
 	type genesisKey struct {
@@ -214,8 +223,6 @@ func NewRegistry(chains ...Chain) (*Registry, error) {
 		id  uint32
 	}
 	byAuxID := map[netID]ChainID{}
-	byP2PKH := map[byte]ChainID{}
-	byHRP := map[string]ChainID{}
 	for _, c := range chains {
 		if err := validate(&c); err != nil {
 			return nil, err
@@ -240,18 +247,6 @@ func NewRegistry(chains ...Chain) (*Registry, error) {
 			}
 			byAuxID[k] = c.ID
 		}
-		if c.Network == NetworkMain {
-			if other, dup := byP2PKH[c.Addresses.P2PKH]; dup {
-				return nil, fmt.Errorf("%w: %s and %s share P2PKH version 0x%02x", ErrRegistry, other, c.ID, c.Addresses.P2PKH)
-			}
-			byP2PKH[c.Addresses.P2PKH] = c.ID
-			if c.Addresses.Segwit() {
-				if other, dup := byHRP[c.Addresses.SegwitHRP]; dup {
-					return nil, fmt.Errorf("%w: %s and %s share segwit prefix %q", ErrRegistry, other, c.ID, c.Addresses.SegwitHRP)
-				}
-				byHRP[c.Addresses.SegwitHRP] = c.ID
-			}
-		}
 		r.chains[c.ID] = c.clone()
 		r.order = append(r.order, c.ID)
 	}
@@ -271,10 +266,13 @@ func validate(c *Chain) error {
 	if c.BlockHashFunc != BlockHashSHA256D {
 		return bad("unknown block-hash function %v", c.BlockHashFunc)
 	}
+	if c.HeaderFormat != HeaderFormatBitcoin80 {
+		return bad("unknown header format %v", c.HeaderFormat)
+	}
 	if c.ID == ZChain {
 		if !slices.Equal(c.Roles, []Role{RoleAux}) || !c.HasAuxChainID || c.AuxChainID != snp02.ChainID ||
-			c.MergeScheme != MergeAuxPoW || c.Network != NetworkUnspecified || c.Genesis != "" {
-			return bad("the z-chain is an aux chain of id 0x534E on every network, without genesis")
+			c.MergeScheme != MergeAuxPoW || c.Network != NetworkAny || c.Genesis != "" {
+			return bad("the z-chain is an aux chain of id 0x534E on every network (NETWORK_ANY), without genesis")
 		}
 		return nil
 	}

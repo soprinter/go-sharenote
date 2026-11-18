@@ -74,8 +74,13 @@ func TestChainProto(t *testing.T) {
 		}
 	}
 	z, _ := Default().Lookup(ZChain)
-	if zm := z.Proto(); zm.Addresses != nil || zm.GetAuxChainId() != 0x534E || zm.Network != NetworkUnspecified {
+	if zm := z.Proto(); zm.Addresses != nil || zm.GetAuxChainId() != 0x534E || zm.Network != NetworkAny || zm.HeaderFormat != HeaderFormatBitcoin80 {
 		t.Fatal(zm)
+	}
+	// P3R1-EXT-15: the record carries the P2SH versions, so a registry read from records names a P2SH refusal.
+	if dm := func() *typesv1.Chain { d, _ := Default().Lookup(Dogecoin); return d.Proto() }(); len(dm.Addresses.P2ShVersions) == 0 ||
+		dm.HeaderFormat != HeaderFormatBitcoin80 {
+		t.Fatal(dm)
 	}
 	d, _ := Default().Lookup(Dogecoin)
 	d.ForkBlock = &BlockRef{7, strings.Repeat("ab", 32)}

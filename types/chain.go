@@ -23,6 +23,8 @@ type (
 	Network = typesv1.Network
 	// Role is what a chain can be in a merge-mined group.
 	Role = typesv1.Role
+	// HeaderFormat is the layout of a chain's block header.
+	HeaderFormat = typesv1.HeaderFormat
 )
 
 // The enum values.
@@ -35,7 +37,10 @@ const (
 	NetworkMain        = typesv1.Network_NETWORK_MAIN
 	NetworkTest        = typesv1.Network_NETWORK_TEST
 	NetworkRegtest     = typesv1.Network_NETWORK_REGTEST
-	NetworkUnspecified = typesv1.Network_NETWORK_UNSPECIFIED
+	NetworkUnspecified = typesv1.Network_NETWORK_UNSPECIFIED // unknown: never guessed
+	NetworkAny         = typesv1.Network_NETWORK_ANY         // every network: the z-chain only
+	// HeaderFormatBitcoin80 is the 80-byte Bitcoin header, the only v1 format.
+	HeaderFormatBitcoin80 = typesv1.HeaderFormat_HEADER_FORMAT_BITCOIN80
 	RoleParent         = typesv1.Role_ROLE_PARENT
 	RoleAux            = typesv1.Role_ROLE_AUX
 )
@@ -71,7 +76,7 @@ func (a AddressFormats) Segwit() bool { return a.SegwitHRP != "" }
 type Chain struct {
 	ID        ChainID
 	Name      string  // display name; error texts name chains by it
-	Network   Network // NetworkUnspecified only for the z-chain
+	Network   Network // NetworkAny only for the z-chain
 	Genesis   string  // genesis block id, 64 lowercase hex, display order; "" only for the z-chain
 	ForkBlock *BlockRef
 	Algorithm string // proof-of-work id of its headers in the SNP-01 registry ("scrypt")
@@ -94,6 +99,8 @@ type Chain struct {
 	TargetInterval       time.Duration
 	BlockHashFunc        BlockHashFunc
 	SubsidyEras          []SubsidyEra // ascending From, the first from 0; nil for the z-chain
+	// HeaderFormat is the layout of its headers: HeaderFormatBitcoin80, the only one a v1 registry takes (HeaderSize).
+	HeaderFormat HeaderFormat
 }
 
 // HasRole reports whether the chain can take role r in a group.

@@ -15,7 +15,8 @@ protos="$src/../proto"
 generated="snp03-nsp.json:testdata/vectors-p3/snp03-nsp.json snp04.json:testdata/vectors-p3/snp04-pricing.json
 snp05.json:testdata/vectors-p3/snp05-zaps.json snp06.json:testdata/vectors-p3/snp06-zap.json
 snp07.json:testdata/vectors/snp07.json snp08.json:testdata/vectors-p3/snp08-reports.json
-snp08-asks.json:testdata/vectors-p3/snp08-asks.json types.json:types/testdata/vectors/types.json"
+snp08-asks.json:testdata/vectors-p3/snp08-asks.json types.json:types/testdata/vectors/types.json
+registry.json:types/testdata/vectors/registry.json"
 is_generated() { for g in $generated; do [ "${g%%:*}" = "$1" ] && return 0; done; return 1; }
 status=0
 for g in $generated; do

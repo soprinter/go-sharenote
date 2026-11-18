@@ -19,6 +19,7 @@ var generated = map[string]string{
 	"snp08.json":      filepath.Join("testdata", "vectors-p3", "snp08-reports.json"),
 	"snp08-asks.json": filepath.Join("testdata", "vectors-p3", "snp08-asks.json"),
 	"types.json":      filepath.Join("types", "testdata", "vectors", "types.json"),
+	"registry.json":   filepath.Join("types", "testdata", "vectors", "registry.json"),
 }
 
 // TestGeneratedCopies fails when a generated file's copy in testdata/vectors differs from its source.

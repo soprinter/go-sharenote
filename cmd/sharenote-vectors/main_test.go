@@ -314,6 +314,12 @@ func TestVectorOutcomes(t *testing.T) {
 	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports", "snp08-asks"} {
 		t.Run(name, func(t *testing.T) { p3Compare(t, filepath.Join(vectors.P3Dir(), name+".json")) })
 	}
+	t.Run("registry", func(t *testing.T) {
+		got, want := outcomes(t, filepath.Join(dir, "registry.json")), expected(t, "registry.json")
+		if !reflect.DeepEqual(got["chains"], want["chains"]) {
+			t.Fatal("the registry differs from registry.json")
+		}
+	})
 	t.Run("unknown file", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "other.json")
 		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
