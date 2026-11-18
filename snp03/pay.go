@@ -166,19 +166,28 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 		return Pay{}, err
 	}
 	p := Pay{ID: ev.ID, PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
-	for _, t := range evt.All(ev, "pay") {
-		if len(t) < 3 || t[1] == "" || t[2] == "" {
-			return Pay{}, fail(ErrPayTag, "%v", t)
+	pays := evt.All(ev, "pay")
+	for _, t := range pays {
+		for _, e := range t[min(len(t), 2):] { // whatever the method: bounded, then no secret (an announcement is public)
+			if len(e) > MaxPayDestination {
+				return Pay{}, fail(ErrPayTag, "a pay tag element of %d bytes, at most %d", len(e), MaxPayDestination)
+			}
+			if isSecret(e) {
+				return Pay{}, fail(ErrPayTag, "a destination carrying a secret must not be announced")
+			}
 		}
-		if isSecret(t[2]) { // whatever the method: an announcement is public
-			return Pay{}, fail(ErrPayTag, "a destination carrying a secret must not be announced")
+		if len(t) < 2 || t[1] != Lightning { // another method: skipped whatever its other elements (P3R7-EXT-01)
+			if len(t) >= 3 && t[1] != "" && t[2] != "" {
+				p.Destinations = append(p.Destinations, Destination{Method: t[1], Destination: t[2]})
+			}
+			continue
 		}
-		if t[1] == Lightning && !IsLightningDestination(t[2]) { // P3F5-10: never a host another reader reads apart
-			return Pay{}, fail(ErrPayTag, "lightning destination %q is neither a Lightning address nor an https LNURL under the host rule", t[2])
+		if len(t) < 3 || !IsLightningDestination(t[2]) { // P3F5-10: never a host another reader reads apart
+			return Pay{}, fail(ErrPayTag, "lightning destination %v is neither a Lightning address nor an https LNURL under the host rule", t[2:])
 		}
 		p.Destinations = append(p.Destinations, Destination{Method: t[1], Destination: t[2]})
 	}
-	if len(p.Destinations) == 0 {
+	if len(pays) == 0 {
 		return Pay{}, fail(ErrPayTag, "no pay tag")
 	}
 	switch mins := evt.All(ev, "min"); len(mins) {
@@ -198,11 +207,21 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 	return p, nil
 }
 
+// MaxPayDestination is the longest element a pay tag carries after its method, under any method (SNP-03 §Pay,
+// P3F7-1): 2048 bytes, the LNURL bound. It is checked before the secret rule, so reading a tag costs at most a few
+// passes over 2048 bytes.
+const MaxPayDestination = 2048
+
 // isSecret reports a destination that carries a secret, in any form (SNP-03 §Pay): one starting with a Nostr Wallet
-// Connect URI scheme, or containing secret= anywhere, in any case — also once its %HH escapes are decoded
-// (P3R6-ATT-04: a server decodes %73ecret= as secret=).
+// Connect URI scheme, or containing secret= anywhere, in any case — also once its %HH escapes are decoded (P3R6-ATT-04:
+// a server decodes %73ecret= as secret=). The escapes are decoded once (P3F7-1): a destination still holding a %HH
+// escape after that (a double escape such as %2573) is never a real destination and counts as one carrying a secret.
 func isSecret(dest string) bool {
-	for _, d := range []string{dest, percentDecoded(dest)} {
+	dec, escaped := percentDecodedOnce(dest)
+	if escaped {
+		return true
+	}
+	for _, d := range []string{dest, dec} {
 		l := strings.ToLower(d)
 		if strings.HasPrefix(l, "nostr+walletconnect:") || strings.Contains(l, "secret=") {
 			return true
@@ -211,27 +230,33 @@ func isSecret(dest string) bool {
 	return false
 }
 
-// percentDecoded replaces every %HH escape of s by its byte, repeatedly until none is left (a double escape such as
-// %2573 decodes to s as well); anything else is kept.
-func percentDecoded(s string) string {
-	for strings.IndexByte(s, '%') >= 0 {
-		var b strings.Builder
-		changed := false
-		for i := 0; i < len(s); i++ {
-			if s[i] == '%' && i+2 < len(s) && unhex(s[i+1]) >= 0 && unhex(s[i+2]) >= 0 {
-				b.WriteByte(byte(unhex(s[i+1])<<4 | unhex(s[i+2])))
-				i += 2
-				changed = true
-				continue
-			}
-			b.WriteByte(s[i])
-		}
-		if !changed {
-			break
-		}
-		s = b.String()
+// percentDecodedOnce replaces every %HH escape of s by its byte, in one pass; anything else is kept. escaped reports
+// whether the result still holds a %HH escape.
+func percentDecodedOnce(s string) (dec string, escaped bool) {
+	if strings.IndexByte(s, '%') < 0 {
+		return s, false
 	}
-	return s
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if isEscape(s, i) {
+			b = append(b, byte(unhex(s[i+1])<<4|unhex(s[i+2])))
+			i += 2
+			continue
+		}
+		b = append(b, s[i])
+	}
+	dec = string(b)
+	for i := range len(dec) {
+		if isEscape(dec, i) {
+			return dec, true
+		}
+	}
+	return dec, false
+}
+
+// isEscape reports whether s holds a %HH escape at i.
+func isEscape(s string, i int) bool {
+	return s[i] == '%' && i+2 < len(s) && unhex(s[i+1]) >= 0 && unhex(s[i+2]) >= 0
 }
 
 func unhex(c byte) int {

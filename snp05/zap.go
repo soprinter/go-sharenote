@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/big"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -88,8 +89,8 @@ type ZapRequest struct {
 	// Signer is the key that signed the zap request (set by ParseZapRequest; ignored by Event and Sign). Any key may
 	// sign a zap request that pays an order or access; a payout's is the issuer's (SNP-05 §Settling).
 	Signer string
-	// ID is the zap request's event id (set by ParseZapRequest; ignored by Event and Sign): with CreatedAt it orders
-	// a payee's payout zaps (ZapBefore, P3F6-4).
+	// ID is the zap request's event id (set by ParseZapRequest; ignored by Event and Sign). A payout's payments are
+	// ordered by their zap receipts, never by the request (PaidBefore, P3F7-4).
 	ID         string
 	Payee      string
 	AmountMsat *big.Int
@@ -223,8 +224,71 @@ type LNURLPay struct {
 }
 
 // Zappable reports whether a server may be paid by zap: it answers allowsNostr true and a nostrPubkey (64 lowercase
-// hex). A server that does not is never paid.
+// hex). A server that does not is never paid; neither is one whose callback fails CheckCallback.
 func (s *LNURLPay) Zappable() bool { return s.AllowsNostr && evt.IsHex64(s.NostrPubkey) }
+
+// ErrCallback is an LNURL-pay callback a payer never calls (SNP-05 §Zaps, Paying, P3F7-2): the destination is unusable
+// and the payout held.
+var ErrCallback = &ZapError{Reason: "the LNURL-pay callback is not an https URL"}
+
+// CheckCallback is the payer's check of the callback an LNURL-pay server answered (LUD-06) before calling it (SNP-05
+// §Zaps, Paying, P3F7-2): "https://" in lower case, then an authority — a host of letters, digits, '.' and '-', or a
+// bracketed IPv6 address of hex digits, ':' and '.', and an optional ':' with 1 to 5 digits —, then nothing or a '/'
+// or '?' and the rest; every character visible ASCII, no backslash, no '#'. Every connection to it, and every redirect,
+// goes through the dial guard (snp03.PayerClient), which reaches only public addresses and follows a redirect only to
+// https; a callback that fails either is never called, and the payout is held.
+func CheckCallback(callback string) error {
+	rest, ok := strings.CutPrefix(callback, "https://")
+	if !ok {
+		return ErrCallback
+	}
+	for i := 0; i < len(callback); i++ {
+		if c := callback[i]; c <= 0x20 || c >= 0x7f || c == '\\' || c == '#' {
+			return ErrCallback
+		}
+	}
+	auth := rest
+	if k := strings.IndexAny(rest, "/?"); k >= 0 {
+		auth = rest[:k]
+	}
+	host, port, hasPort := auth, "", false
+	if strings.HasPrefix(auth, "[") {
+		k := strings.IndexByte(auth, ']')
+		if k < 0 {
+			return ErrCallback
+		}
+		host, port = auth[:k+1], auth[k+1:]
+		if port != "" {
+			if port[0] != ':' {
+				return ErrCallback
+			}
+			port, hasPort = port[1:], true
+		}
+		if !callbackChars(host[1:k], "0123456789abcdefABCDEF:.") || k == 1 {
+			return ErrCallback
+		}
+	} else {
+		if k := strings.LastIndexByte(auth, ':'); k >= 0 {
+			host, port, hasPort = auth[:k], auth[k+1:], true
+		}
+		if host == "" || !callbackChars(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") {
+			return ErrCallback
+		}
+	}
+	if hasPort && (port == "" || len(port) > 5 || !callbackChars(port, "0123456789")) {
+		return ErrCallback
+	}
+	return nil
+}
+
+func callbackChars(s, allowed string) bool {
+	for i := 0; i < len(s); i++ {
+		if strings.IndexByte(allowed, s[i]) < 0 {
+			return false
+		}
+	}
+	return true
+}
 
 // Invoice is what a payer reads from the invoice the server returned: its amount in msat (nil without one), its
 // description hash and its network (the BOLT11 prefix: lnbc, lntb, lnbcrt, …).

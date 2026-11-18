@@ -3,6 +3,7 @@ package snp03
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -235,9 +236,10 @@ func TestPayRules(t *testing.T) {
 	}{
 		"d neither":         {set([]string{"d", "bitcoin"}, p), ErrD},
 		"no pay":            {set(d, m), ErrPayTag},
-		"empty destination": {set(d, []string{"pay", "onchain", ""}), ErrPayTag},
-		"empty method":      {set(d, []string{"pay", "", "x"}), ErrPayTag},
-		"short pay":         {set(d, []string{"pay", "onchain"}), ErrPayTag},
+		"empty lightning":   {set(d, []string{"pay", "lightning", ""}), ErrPayTag},
+		"short lightning":   {set(d, []string{"pay", "lightning"}), ErrPayTag},
+		"secret in a 4th":   {set(d, []string{"pay", "onchain", "addr", "x?secret=1"}), ErrPayTag},
+		"2049-byte element": {set(d, []string{"pay", "onchain", strings.Repeat("a", 2049)}), ErrPayTag},
 		"wallet connection": {set(d, []string{"pay", "lightning", "nostr+walletconnect://abc?relay=wss://r&secret=00"}), ErrPayTag},
 		"two mins":          {set(d, p, m, m), ErrMin},
 		"min not decimal":   {set(d, p, []string{"min", "1e3", "sat"}), ErrMin},
@@ -264,6 +266,19 @@ func TestPayRules(t *testing.T) {
 		}
 		if _, ok := pay.Lightning(); ok {
 			t.Fatal("no lightning destination")
+		}
+	}
+	// P3R7-EXT-01: a pay tag of another method is skipped whatever its other elements; only the bound and the
+	// secret rule read them.
+	for _, tg := range [][]string{{"pay", "keysend"}, {"pay", "onchain", ""}, {"pay", "", "x"}, {"pay"}, {"pay", "x", "a", "b"},
+		{"pay", "onchain", strings.Repeat("a", 2048)}} {
+		e := mutate(t, v.Pay, aliceSK, set(ln, tg, []string{"pay", "lightning", "alice@ln.example"}))
+		pay, err := ParsePay(&e)
+		if err != nil {
+			t.Fatalf("%v: %v", tg, err)
+		}
+		if l, ok := pay.Lightning(); !ok || l.Destination != "alice@ln.example" {
+			t.Fatalf("%v: pays %q", tg, l)
 		}
 	}
 	// Content may describe the payee, and round-trips.
