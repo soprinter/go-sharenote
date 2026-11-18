@@ -8,6 +8,26 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R8 fixes: SNP-05 payouts (p3/fix8-payouts, 2026-11-18)
+
+- **Breaking** the issuer's books are its own wallet (P3F8-1, P3R8-ATT-01, MON-01, AUD-03): `PlanSettles(due, sent,
+  ledger)` takes the issuer's wallet payments (`Sent`: zap request, payment hash, `SentPending` / `SentSettled` /
+  `SentFailed`, settle time) instead of a pre-filtered owed list, judges the settled ones in the wallet's settlement
+  order and leaves out what they settle, the periods of tags refused `already-paid` (never paid again), and every
+  period a pending payment names; an order-free refusal (`unknown`, `not-final`, `range-end`, `amount`) or a zap
+  refused whole is owed again. A payee's server back-dating the receipt of a failed (or self-paid) zap request no
+  longer makes the issuer pay a range twice. New `PlanLnPeriods` does the same for `ln:` guests; `ErrSent` refuses
+  books that are not a wallet's (a hash twice or not hex, an unknown state, a settle time past 2^53 − 1).
+- **Breaking** a payment counts for readers only through its one zap receipt (P3F8-2, P3R8-AUD-01, ATT-03, PAR-01,
+  MON-04, COR-03): `PaidZap` gains `PaymentHash` and `ReceiptPubkey`; `JudgePayouts` / `JudgeLnPayouts` leave
+  unjudged (a `*ReceiptError`: `ErrReceiptCreatedAt`, `ErrReceiptPaymentHash`, `ErrReceiptSigner`,
+  `ErrReceiptDuplicate`) a receipt past 2^53 − 1 (listed last, by receipt id), without a payment hash, not signed by
+  the zap request's `p`, or not the first of its payment hash in (created_at, id).
+- Vectors (`snp05.json`): `judge_payouts` / `judge_ln_payouts` payments gain `p`, `payment_hash`, `receipt_pubkey`,
+  verdicts gain `receipt`; `plan_settles` cases gain `sent` and the ledger; new kind `plan_ln_periods`; new cases for
+  the back-dated receipt (reader and issuer views), the reopen rule, receipts that do not count, and one zap request
+  paid twice with a retry between (`already-paid`, P3F8-3, P3R8-UX-01); case names say `already-paid` (P3R8-COR-07).
+
 ### Changed — P3 R7 fixes: SNP-07 (p3/fix7-snp07, 2026-11-18)
 
 - **Breaking** a `later_receipt` is the same server's by `receipt_pubkey` alone; `instance_id` is no longer matched

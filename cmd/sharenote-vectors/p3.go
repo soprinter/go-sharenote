@@ -86,10 +86,27 @@ type p3Case struct {
 		Signer    string     `json:"signer"`
 		Amount    string     `json:"amount"`
 		Tags      [][]string `json:"tags"`
-		// P3F7-4: the zap receipt of this payment, which places it in the judging order.
+		P         string     `json:"p"`
+		// P3F7-4, P3F8-2: the zap receipt of this payment, which places it in the judging order: its id, signer,
+		// created_at and the payment hash of its bolt11.
+		PaymentHash      string `json:"payment_hash"`
 		ReceiptID        string `json:"receipt_id"`
+		ReceiptPubkey    string `json:"receipt_pubkey"`
 		ReceiptCreatedAt uint64 `json:"receipt_created_at"`
 	} `json:"zaps"`
+	// P3F8-1: the issuer's own wallet payments (plan_settles, plan_ln_periods).
+	Sent []struct {
+		ID          string     `json:"id"`
+		CreatedAt   uint64     `json:"created_at"`
+		Signer      string     `json:"signer"`
+		P           string     `json:"p"`
+		Amount      string     `json:"amount"`
+		Tags        [][]string `json:"tags"`
+		PaymentHash string     `json:"payment_hash"`
+		State       string     `json:"state"`
+		SettledAt   uint64     `json:"settled_at"`
+	} `json:"sent"`
+	LnDue    [][]any `json:"ln_due"`
 	Receipts map[string]struct {
 		Offer  string `json:"offer"`
 		Pot    bool   `json:"pot"`
@@ -581,7 +598,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 			}
 			owed = append(owed, snp05.Due{Receipt: d.Receipt, Period: d.Period, Msat: m})
 		}
-		ss, rest, err := snp05.PlanSettles(owed)
+		sent, err := p3Sent(c)
+		if err != nil {
+			return nil, err
+		}
+		ss, rest, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c})
 		if err != nil {
 			return obj{"tags": nil, "rest": nil}, nil
 		}
@@ -601,7 +622,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		l := &p3Ledger{c: c}
 		out, paid := []any{}, new(big.Int)
 		for _, v := range snp05.JudgePayouts(zaps, l) {
-			e := obj{"id": v.Paid.Zap.ID, "receipt_id": v.Paid.ReceiptID, "ok": v.Err == nil, "spans": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
+			e := obj{"id": v.Paid.Zap.ID, "receipt_id": v.Paid.ReceiptID, "receipt": receiptReason(v.Err), "ok": v.Err == nil, "spans": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
 			if v.Err == nil {
 				ss := []any{}
 				for _, s := range v.Spans {
@@ -620,7 +641,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		}
 		out, paid := []any{}, new(big.Int)
 		for _, v := range snp05.JudgeLnPayouts(zaps, c.Guest, &p3LnLedger{c: c}) {
-			e := obj{"id": v.Paid.Zap.ID, "receipt_id": v.Paid.ReceiptID, "ok": v.Err == nil, "periods": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
+			e := obj{"id": v.Paid.Zap.ID, "receipt_id": v.Paid.ReceiptID, "receipt": receiptReason(v.Err), "ok": v.Err == nil, "periods": nil, "refused": nil, "paid_msat": v.PaidMsat.String()}
 			if v.Err == nil {
 				ps := []any{}
 				for _, p := range v.Periods {
@@ -632,6 +653,31 @@ func p3Outcome(c *p3Case) (obj, error) {
 			out = append(out, e)
 		}
 		return obj{"verdicts": out, "paid_msat": paid.String()}, nil
+	case "plan_ln_periods":
+		sent, err := p3Sent(c)
+		if err != nil {
+			return nil, err
+		}
+		var due []snp05.LnPeriod
+		for _, d := range c.LnDue {
+			p, err := lnPeriodOf(d)
+			if err != nil {
+				return nil, err
+			}
+			due = append(due, p)
+		}
+		ps, rest, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c})
+		if err != nil {
+			return obj{"periods": nil, "rest": nil}, nil
+		}
+		list := func(xs []snp05.LnPeriod) []any {
+			out := []any{}
+			for _, p := range xs {
+				out = append(out, []any{p.Offer, p.Start, p.End, p.Msat.String()})
+			}
+			return out
+		}
+		return obj{"periods": list(ps), "rest": list(rest)}, nil
 
 	// ---------------------------------------------------------------- SNP-06
 	case "quote":
@@ -793,10 +839,54 @@ func p3Zaps(c *p3Case) ([]snp05.PaidZap, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, snp05.PaidZap{Zap: &snp05.ZapRequest{ID: z.ID, CreatedAt: z.CreatedAt, Signer: z.Signer, AmountMsat: amount, Tags: z.Tags},
-			ReceiptID: z.ReceiptID, ReceiptCreatedAt: z.ReceiptCreatedAt})
+		out = append(out, snp05.PaidZap{Zap: &snp05.ZapRequest{ID: z.ID, CreatedAt: z.CreatedAt, Signer: z.Signer, Payee: z.P, AmountMsat: amount, Tags: z.Tags},
+			PaymentHash: z.PaymentHash, ReceiptID: z.ReceiptID, ReceiptPubkey: z.ReceiptPubkey, ReceiptCreatedAt: z.ReceiptCreatedAt})
 	}
 	return out, nil
+}
+
+// receiptReason is a verdict's "receipt" outcome (P3F8-2): null when the payment's zap receipt counts (it is judged),
+// otherwise the reason it does not.
+func receiptReason(err error) any {
+	var r *snp05.ReceiptError
+	if errors.As(err, &r) {
+		return r.Reason
+	}
+	return nil
+}
+
+// p3Sent reads a plan case's sent payments (P3F8-1): the issuer's own wallet's, each its zap request, payment hash,
+// state ("settled", "pending", "failed") and settle time.
+func p3Sent(c *p3Case) ([]snp05.Sent, error) {
+	states := map[string]snp05.SentState{"pending": snp05.SentPending, "settled": snp05.SentSettled, "failed": snp05.SentFailed}
+	var out []snp05.Sent
+	for _, s := range c.Sent {
+		amount, err := bigOf(s.Amount)
+		if err != nil {
+			return nil, err
+		}
+		st, ok := states[s.State]
+		if !ok {
+			st = snp05.SentFailed + 1
+		}
+		out = append(out, snp05.Sent{Zap: &snp05.ZapRequest{ID: s.ID, CreatedAt: s.CreatedAt, Signer: s.Signer, Payee: s.P, AmountMsat: amount, Tags: s.Tags},
+			PaymentHash: s.PaymentHash, State: st, SettledAt: s.SettledAt})
+	}
+	return out, nil
+}
+
+// lnPeriodOf reads an ln_due entry [offer, start, end, msat].
+func lnPeriodOf(d []any) (snp05.LnPeriod, error) {
+	if len(d) != 4 {
+		return snp05.LnPeriod{}, fmt.Errorf("ln_due entry %v", d)
+	}
+	start, err1 := strconv.ParseUint(fmt.Sprint(d[1]), 10, 64)
+	end, err2 := strconv.ParseUint(fmt.Sprint(d[2]), 10, 64)
+	m, ok := new(big.Int).SetString(fmt.Sprint(d[3]), 10)
+	if err1 != nil || err2 != nil || !ok {
+		return snp05.LnPeriod{}, fmt.Errorf("ln_due entry %v", d)
+	}
+	return snp05.LnPeriod{Offer: fmt.Sprint(d[0]), Start: start, End: end, Msat: m}, nil
 }
 
 // tagRefusals writes a payout's refused tags as [[index, reason], …] (P3F5-4): the index counts the zap's settles

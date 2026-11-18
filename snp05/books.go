@@ -1,0 +1,248 @@
+package snp05
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"math/big"
+	"slices"
+
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+)
+
+// SentState is what the issuer's own wallet shows of a payout payment it made (SNP-05 §Settling, P3F8-1).
+type SentState uint8
+
+const (
+	// SentPending is a payment whose outcome the issuer has not seen: in flight, or not yet reconciled with its wallet
+	// after a crash. Every period its zap request names is treated as paid until the wallet shows the outcome.
+	SentPending SentState = iota
+	// SentSettled is a payment the wallet saw settle: it is judged, in the wallet's settlement order.
+	SentSettled
+	// SentFailed is a payment the wallet saw fail: it names nothing paid, whatever zap receipt later names it.
+	SentFailed
+)
+
+// Sent is one payment of a payout zap that the issuer's own wallet made (SNP-05 §Settling, P3F8-1): the zap request
+// it paid, the payment hash (64 lowercase hex, one Sent per hash), what the wallet shows of it, and for a settled one
+// SettledAt, which orders the wallet's settlements (its settle time, at most 2^53 − 1; equal times by the lower
+// payment hash). Zap receipts never enter the issuer's books: a receipt is the payee's server's claim, and that server
+// chooses its created_at.
+type Sent struct {
+	Zap         *ZapRequest
+	PaymentHash string
+	State       SentState
+	SettledAt   uint64
+}
+
+// ErrSent is a list of the issuer's payments that is not a wallet's: a payment without a zap request, a payment hash
+// that is not 64 lowercase hex or listed twice, an unknown state, or a settle time above 2^53 − 1.
+var ErrSent = errors.New("snp05: sent payments")
+
+// walletOrder checks sent and returns the indices of its settled payments in the wallet's settlement order.
+func walletOrder(sent []Sent) ([]int, error) {
+	seen := map[string]bool{}
+	var idx []int
+	for i, s := range sent {
+		switch {
+		case s.Zap == nil:
+			return nil, fmt.Errorf("%w: payment %d has no zap request", ErrSent, i)
+		case !evt.IsHex64(s.PaymentHash):
+			return nil, fmt.Errorf("%w: payment %d: payment hash not 64 lowercase hex", ErrSent, i)
+		case seen[s.PaymentHash]:
+			return nil, fmt.Errorf("%w: payment hash %s listed twice (one hash is one payment)", ErrSent, s.PaymentHash)
+		case s.State > SentFailed:
+			return nil, fmt.Errorf("%w: payment %d: unknown state %d", ErrSent, i, s.State)
+		case s.State == SentSettled && s.SettledAt > evt.MaxCreatedAt:
+			return nil, fmt.Errorf("%w: payment %d: settle time above 2^53 - 1", ErrSent, i)
+		}
+		seen[s.PaymentHash] = true
+		if s.State == SentSettled {
+			idx = append(idx, i)
+		}
+	}
+	slices.SortFunc(idx, func(i, j int) int {
+		if c := cmp.Compare(sent[i].SettledAt, sent[j].SettledAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(sent[i].PaymentHash, sent[j].PaymentHash)
+	})
+	return idx, nil
+}
+
+// named is every span a pending payout zap names, for the issuer's books: a single tag's receipt (its pot or its
+// period), a range's periods from end to end. A zap that settles nothing whatever its outcome — not the issuer's,
+// not the payee's, or its settles tags not in form — names nothing.
+func named(z *ZapRequest, l Ledger) []Span {
+	if z.Signer == "" || z.Signer != l.Issuer() {
+		return nil
+	}
+	if p, err := ParsePayee(z.Tags); err != nil || p != l.Payee() {
+		return nil
+	}
+	ss, err := ParseSettles(z.Tags, z.AmountMsat)
+	if err != nil {
+		return nil
+	}
+	var out []Span
+	for _, s := range ss {
+		f, ok := l.Receipt(s.First)
+		if !ok {
+			continue
+		}
+		if !s.IsRange() {
+			if f.Pot {
+				out = append(out, Span{Offer: f.Offer, Pot: true})
+			} else {
+				out = append(out, Span{Offer: f.Offer, From: f.Period, To: f.Period})
+			}
+			continue
+		}
+		la, ok := l.Receipt(s.Last)
+		if ok && !f.Pot && !la.Pot && f.Offer == la.Offer && la.Period > f.Period {
+			out = append(out, Span{Offer: f.Offer, From: f.Period, To: la.Period})
+		}
+	}
+	return out
+}
+
+// disjoint is spans merged into the disjoint, sorted form settled keeps (overlapping and adjacent spans joined).
+func disjoint(spans []Span) *settled {
+	s := newSettled()
+	byOffer := map[string][]Span{}
+	for _, sp := range spans {
+		if sp.Pot {
+			s.pot[sp.Offer] = true
+			continue
+		}
+		byOffer[sp.Offer] = append(byOffer[sp.Offer], sp)
+	}
+	for offer, xs := range byOffer {
+		slices.SortFunc(xs, func(a, b Span) int { return cmp.Compare(a.From, b.From) })
+		var out []Span
+		for _, x := range xs {
+			if n := len(out); n > 0 && x.From <= out[n-1].To+1 {
+				out[n-1].To = max(out[n-1].To, x.To)
+				continue
+			}
+			out = append(out, x)
+		}
+		s.spans[offer] = out
+	}
+	return s
+}
+
+// PlanSettles returns the settles tags of the issuer's next payout zap to the ledger's payee, and the periods left for
+// a later zap (SNP-05 §Settling). due is what the issuer owes the payee under one offer: the pot receipt, or the
+// periods whose final part is published (each a final part the ledger holds), ascending. sent is every payout payment
+// to the payee its own wallet made — the issuer's books are its wallet, never zap receipts (P3F8-1). The periods the
+// issuer must treat as paid are left out of due before planning:
+//   - those the settled payments' good tags settle, judged as JudgePayouts judges them but in the wallet's settlement
+//     order (Sent.SettledAt, then the payment hash);
+//   - those named by a tag of a settled payment refused already-paid: that msat reached the payee, so the period is
+//     not paid again (a range refused already-paid keeps all of its periods out); a tag refused for an order-free
+//     reason (unknown, not-final, range-end, amount) or a zap refused whole names nothing paid, and its periods are
+//     owed again in full;
+//   - every period a pending payment's zap request names (in flight, or not reconciled after a crash), so a retry never
+//     folds a period that may be paid into a range, which would have the whole range refused.
+//
+// A failed payment names nothing, whatever receipt names it later. Then, of the open periods: with at most MaxSettles
+// owed something, one tag each; past that one range folds the contiguous run with the most periods owed something,
+// the oldest on a tie, trimmed to ends owed something, and the other periods follow one tag each, oldest first, up to
+// MaxSettles tags in all, the rest left (planOwed). A period owing nothing (Msat 0) is only ever named inside the range
+// and never left. Nothing open owed something is an error.
+func PlanSettles(due []Due, sent []Sent, l Ledger) (tags []Settles, rest []Due, err error) {
+	order, err := walletOrder(sent)
+	if err != nil {
+		return nil, nil, err
+	}
+	done := newSettled()
+	var blocked []Span
+	for _, v := range judgeInOrder(zapsAt(sent, order), l, done) {
+		blocked = append(append(blocked, v.Spans...), v.gifts...)
+	}
+	for _, s := range sent {
+		if s.State == SentPending {
+			blocked = append(blocked, named(s.Zap, l)...)
+		}
+	}
+	paid := disjoint(blocked)
+	var open []Due
+	offer := ""
+	for _, d := range due {
+		r, ok := l.Receipt(d.Receipt)
+		switch {
+		case !ok || !r.Pot && (!r.Final || r.Period != d.Period):
+			return nil, nil, settlesErr("due %s is not a held pot receipt or final part of period %d", d.Receipt, d.Period)
+		case offer != "" && r.Offer != offer:
+			return nil, nil, settlesErr("due receipts of two offers")
+		}
+		offer = r.Offer
+		sp := Span{Offer: r.Offer, Pot: r.Pot, From: d.Period, To: d.Period}
+		if r.Pot {
+			sp.From, sp.To = 0, 0
+		}
+		if !paid.has(sp) {
+			open = append(open, d)
+		}
+	}
+	return planOwed(open)
+}
+
+// zapsAt is the zap requests of sent at the indices given, in that order.
+func zapsAt(sent []Sent, idx []int) []*ZapRequest {
+	out := make([]*ZapRequest, 0, len(idx))
+	for _, i := range idx {
+		out = append(out, sent[i].Zap)
+	}
+	return out
+}
+
+// PlanLnPeriods returns the periods of the issuer's next payout zap to an ln: guest (for LnGuestZap), and the periods
+// left for a later zap (SNP-05 §Settling, P3F8-1). due is what the issuer owes the guest under one offer: periods of
+// the ledger by their exact bounds and pay, ascending by start, each once. sent is every payout payment to the guest
+// its own wallet made. Left out of due: the periods the settled payments' good tags pay, judged as JudgeLnPayouts
+// judges them but in the wallet's settlement order, and every period a pending payment's zap request names; a period
+// tag refused for its amount or bounds names nothing paid and its period is owed again; a failed payment names
+// nothing. Of the open periods, the MaxSettles oldest go in the zap and the rest wait. Nothing open is an error.
+func PlanLnPeriods(due []LnPeriod, sent []Sent, guest string, l LnLedger) (periods, rest []LnPeriod, err error) {
+	order, err := walletOrder(sent)
+	if err != nil {
+		return nil, nil, err
+	}
+	paid := map[string]bool{}
+	judgeLnInOrder(zapsAt(sent, order), guest, l, paid)
+	for _, s := range sent {
+		if s.State != SentPending || s.Zap.Signer == "" || s.Zap.Signer != l.Issuer() {
+			continue
+		}
+		if p, err := ParsePayee(s.Zap.Tags); err != nil || p != "ln:"+guest {
+			continue
+		}
+		if ps, err := ParseLnPeriods(s.Zap.Tags, s.Zap.AmountMsat); err == nil {
+			for _, p := range ps {
+				paid[lnKey(p.Offer, p.Start)] = true
+			}
+		}
+	}
+	var open []LnPeriod
+	for i, d := range due {
+		end, owed, ok := l.Owed(d.Offer, d.Start)
+		switch {
+		case !ok || end != d.End || owed == nil || d.Msat == nil || owed.Cmp(d.Msat) != 0 || d.Msat.Sign() <= 0:
+			return nil, nil, settlesErr("due period %s:%d is not one of the issuer's periods at the guest's pay", d.Offer, d.Start)
+		case i > 0 && (d.Offer != due[0].Offer || d.Start <= due[i-1].Start):
+			return nil, nil, settlesErr("due periods not of one offer, ascending")
+		}
+		if !paid[lnKey(d.Offer, d.Start)] {
+			open = append(open, LnPeriod{Offer: d.Offer, Start: d.Start, End: d.End, Msat: new(big.Int).Set(d.Msat)})
+		}
+	}
+	if len(open) == 0 {
+		return nil, nil, settlesErr("nothing owed")
+	}
+	if len(open) > MaxSettles {
+		return open[:MaxSettles], open[MaxSettles:], nil
+	}
+	return open, nil, nil
+}
