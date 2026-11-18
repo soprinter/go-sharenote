@@ -64,6 +64,20 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - `testdata/vectors/snp07.json` is generated here (`go run ./snp07/snp07test/gen`, 288 cases in 19 sections, every
   case's intent asserted while generating) and flows to snps; `scripts/check-vectors.sh --sync` no longer
   overwrites it. The parity extra `submissions` (v0 NSP answers) moved into the vectors' `block_checks`.
+- **Breaking** `snp08` reports carry the new tags and scopes (P3.6 part C): `state` (`mining`/`standby`, since)
+  replaces `mining` (R-0); `work` (`ask`/`usual`), `d` and `queue` are owners' only; per-worker `since`, `shares`,
+  `reject`, `diff` (Z-bit); guests' `balance` in `sharenote.types.v1` units (`lightning-msat`, `chain-sat`,
+  `chain-msat`, unpaid = earned − paid, flags `held` / `cap-reached`) and `found` by ChainId with lowercase states.
+  `ParseReport(r, scope)` applies the extension rule (unknown tags and values land in `Report.Skipped`) and the
+  scope rules (a guest's report: no work/d/queue, at most 256 workers; per-worker tags naming a listed worker).
+  `ReportRequest.Owner` is `From`. New: `Authorize` (guests request reports, never ask), `Interval` (a guest's at
+  most 300 s), `Subscriptions` (replacement, intervals, a guest's request ending after 10 minutes without
+  connection), `RigView.Report` (owner or guest scope), and the `kind:1732` found event — `Found`, `ParseFound`,
+  `VerifyFound` (signature, header → block, PoW against its bits, AuxPoW linking for aux chains), `ParseAuxPoW`,
+  `AuxPoW.Link`, `FoundFilter`; `Report.Rumors` never writes a part above maxBytes — a worker or block that fits in
+  no part alone is `ErrReportItemSize` (`report-item-size`) in any position; an AuxPoW over `MaxAuxPoW` (65 535
+  bytes, SNP-02's proof bound; branches ≤ 30 hashes) is refused before decoding (`ErrAuxPoWTooLarge`,
+  `auxpow-size`). `snp02.SplitCoinbase`. Vectors: `testdata/vectors-p3/snp08-reports.json`.
 - **Breaking** `snp02.NewAuxTree(merkleNonce, chains, maxHeight)` takes the highest height allowed; groups of merged
   chains use `snp02.MaxAuxHeight` (8, N-14). A chain set no height up to the cap separates gives a
   `*snp02.CollisionError` naming the two ids (`errors.Is(err, snp02.ErrSlotsCollide)`), never a 2^30-leaf tree.

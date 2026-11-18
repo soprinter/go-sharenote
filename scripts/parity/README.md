@@ -249,12 +249,15 @@ no leading zero). Templates, terms, receipts, prepaid entries are in the JSON sh
 
 ## The P3 files (`testdata/vectors-p3/`)
 
-`snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json` and `snp06-zap.json` hold the rules of plan-nspd P3 that
+`snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json`, `snp06-zap.json` and `snp08-reports.json` hold the rules of plan-nspd P3 that
 the snps vector files do not hold yet. go-sharenote generates them (`go run ./internal/vectors/p3gen
 testdata/vectors-p3`), each expected outcome written by hand from the spec; they are not copies of snps. They also
 carry the cases of the pre-P3 snps files for SNP-04, SNP-05 and SNP-06 (frozen in `internal/vectors/legacy`), ported
 to the current rules: offers re-signed with `["pricing", "pot"]`, their notes re-mined, receipts re-signed, invoices
 read as amounts; each expected outcome is the legacy file's (quote cases refused for the invoice itself are dropped).
+`snp08-reports.json` likewise ports the pre-P3 SNP-08 reports (frozen in `internal/vectors/legacy/snp08.json`): the
+`mining` tag becomes `state` and `work` (`ask`/`usual` → `mining` and that work, `standby` → `standby` and `usual`;
+any other value → `work` of that value, now an unknown value skipped, so that case turns valid).
 The CLI reads any file in this layout by its content, whatever its name (snps ships them as its `snpNN.json`). Each file
 is `{"snp", "about", "cases": [{"case", "kind", …inputs, "expect": {…}}]}`; the output is
 `{"cases": [{"case", "kind", …outcome}]}` in input order, each outcome holding exactly the keys of its `expect`.
@@ -302,3 +305,11 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 | `customer_script` | `announcement`, `orders` (name → rumor), `margin`, `steps` (`case`, `order`, `input`) | `results` — per step, as `customer_script` of `snp06.json` |
 | `delivery` | `orders`, `count` (per order a count override or `null`), `deliveries` (`order` index, `record`) — one checker per order, one received store | `checks` — per delivery the failing check (1–4), `"filled"`, or `null` |
 | `payment_script` | `announcement`, `order`, `price`, `now`, `steps` (`zap_request`, `amount` the wallet settled, `settled_at`, `now`) | `outcomes` — `[outcome, state]` per step (`none`, `taken`, `late`, `second`, `amount`, `unknown`; the status state sent or `null`), `held`, `paid` |
+| `report` | `rumor`, `scope` (`owner` or `guest`: who reads it) | `valid`, `state`, `work` (`null` when absent or an unknown value), `workers` (names in order), `balances` (`[unit, chain, earned, paid, unpaid, [flags]]`), `found` (`[chain, hash, state]`), `skipped` (names of the tags skipped as unknown, in order); all but `valid` `null` when not valid |
+| `report_request` | `rumor`, `now` | `answer` — `valid`, `invalid` or `expired` |
+| `authorize` | `rumor`, `owners`, `guests` (keys with a live connection) | `from` — `owner`, `guest` or `null` (dropped) |
+| `interval` | `every`, `scope`, `own` (the rig's own interval for guests) | `interval` |
+| `subscriptions` | `guest_every`, `steps` (`{op: "add", rumor, scope, now}` or `{op: "due", now, last_seen}` — a key's last live connection, absent = never) | `results` — per step, `add` whether it is answered now, `due` the keys answered (sorted) |
+| `rig_report` | `rig` (`state`, `since`, `work`, `ask_owner`, `ask_d`, `queue`, `workers` — `identity`, `name`, `algorithm`, `rate`, `last_share`, optional `since`, `shares` `[accepted, rejected, stale]`, `reject` `[[reason, count]]`, `diff` —, `balances` by identity as the balance tag's elements after its name, `found` — `identities`, `chain`, `hash`, `state`), `requester`, `scope`, `e` | `tags` — the one report rumor's tags in SNP-08 order: `e`, `state`, `work`, `d`, `queue`, `rate`… (by algorithm), `workers`, `balance`…, each worker's `worker`, `since`, `shares`, `reject`…, `diff`, then `found`… |
+| `report_split` | as `rig_report`, plus `max_bytes` (0: no limit) | `error` — `report-item-size` when one worker or block fits in no part alone (any position), else `null`; `parts` — per rumor, the worker names and found hashes it holds, in order (`null` on error); rumors built from `requester` at `created_at` 0, sized as unsigned rumors |
+| `found` | `event` (kind 1732, signed) | `valid`, `error` — `created-at-range`, `auxpow-size` (a proof over 65 535 bytes, refused before decoding), `malformed`, `signature`, `chain`, `hash`, `work`, `auxpow`, or `null`; checked against the go-sharenote registry |

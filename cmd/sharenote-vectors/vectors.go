@@ -862,7 +862,7 @@ func snp08File(b []byte) (obj, error) {
 		requests = append(requests, obj{"case": c.Case, "answer": requestAnswer(&c.Rumor, c.Now)})
 	}
 	for _, c := range e.Reports {
-		_, err := snp08.ParseReport(&c.Rumor)
+		_, err := snp08.ParseReport(&c.Rumor, snp08.ScopeOwner)
 		reports = append(reports, obj{"case": c.Case, "valid": err == nil})
 	}
 	bounds := []any{}

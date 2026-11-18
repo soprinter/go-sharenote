@@ -454,7 +454,7 @@ func TestStatusRumor(t *testing.T) {
 }
 
 func TestReportRequest(t *testing.T) {
-	q := ReportRequest{Owner: alice, CreatedAt: 10, Expiration: 100, Every: 60}
+	q := ReportRequest{From: alice, CreatedAt: 10, Expiration: 100, Every: 60}
 	r := q.Rumor()
 	got, err := ParseReportRequest(&r, 50)
 	if err != nil || got.Every != 60 || got.Expiration != 100 || got.ID != r.ID {
@@ -463,16 +463,16 @@ func TestReportRequest(t *testing.T) {
 	if _, err := ParseReportRequest(&r, 100); !errors.Is(err, ErrRequestExpired) {
 		t.Fatal("received expired: dropped")
 	}
-	once := ReportRequest{Owner: alice, CreatedAt: 11, Expiration: 100}
+	once := ReportRequest{From: alice, CreatedAt: 11, Expiration: 100}
 	ro := once.Rumor()
 	if g, err := ParseReportRequest(&ro, 50); err != nil || g.Every != 0 {
 		t.Fatal(err)
 	}
-	if !once.Replaces(q) || q.Replaces(once) || (ReportRequest{Owner: bob, CreatedAt: 99}).Replaces(q) {
+	if !once.Replaces(q) || q.Replaces(once) || (ReportRequest{From: bob, CreatedAt: 99}).Replaces(q) {
 		t.Fatal("a newer request from the same owner replaces the older one")
 	}
-	same := ReportRequest{Owner: alice, CreatedAt: 10, ID: strings.Repeat("f", 64)}
-	if !same.Replaces(ReportRequest{Owner: alice, CreatedAt: 10, ID: strings.Repeat("0", 64)}) {
+	same := ReportRequest{From: alice, CreatedAt: 10, ID: strings.Repeat("f", 64)}
+	if !same.Replaces(ReportRequest{From: alice, CreatedAt: 10, ID: strings.Repeat("0", 64)}) {
 		t.Fatal("tie to the larger id")
 	}
 	for name, tags := range map[string][][]string{
@@ -485,59 +485,6 @@ func TestReportRequest(t *testing.T) {
 	} {
 		ev := nip01.Event{Kind: KindReport, PubKey: alice, Tags: tags}
 		if _, err := ParseReportRequest(&ev, 1); !errors.Is(err, ErrReportRequest) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
-func TestReport(t *testing.T) {
-	rp := Report{E: strings.Repeat("e", 64), Rates: []AlgorithmRate{{"scrypt-aux", big.NewInt(1000)}}, Mining: MiningAsk, D: dA, Queue: 2}
-	for i := 0; i < 40; i++ {
-		rp.Workers = append(rp.Workers, WorkerRate{Name: "rig-" + strconv.Itoa(i), Algorithm: "scrypt-aux", Rate: big.NewInt(int64(25 * i)), LastShare: 1731000000})
-	}
-	one, err := rp.Rumors(alice, 5, 0)
-	if err != nil || len(one) != 1 {
-		t.Fatal(err)
-	}
-	back, err := ParseReport(&one[0])
-	if err != nil || len(back.Workers) != 40 || back.D != dA || back.Mining != MiningAsk || back.Parts != 0 {
-		t.Fatal(back, err)
-	}
-	parts, err := rp.Rumors(alice, 5, 1500)
-	if err != nil || len(parts) < 2 {
-		t.Fatal(len(parts), err)
-	}
-	total := 0
-	for i, p := range parts {
-		if evt.RumorSize(&p) > 1500 {
-			t.Fatalf("part %d is %d bytes", i, evt.RumorSize(&p))
-		}
-		pr, err := ParseReport(&p)
-		if err != nil || pr.Part != i+1 || pr.Parts != len(parts) || pr.E != rp.E || len(pr.Rates) != 1 {
-			t.Fatal(pr, err)
-		}
-		total += len(pr.Workers)
-	}
-	if total != 40 {
-		t.Fatal(total)
-	}
-	if _, err := rp.Rumors(alice, 5, 100); err == nil {
-		t.Fatal("a worker that fits nowhere")
-	}
-	for name, mut := range map[string]func(e *nip01.Event){
-		"mining":        func(e *nip01.Event) { e.Tags = replace(e.Tags, "mining", []string{"mining", "idle"}) },
-		"workers count": func(e *nip01.Event) { e.Tags = replace(e.Tags, "workers", []string{"workers", "3"}) },
-		"queue":         func(e *nip01.Event) { e.Tags = replace(e.Tags, "queue", []string{"queue", "-1"}) },
-		"two rates":     func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"rate", "scrypt-aux", "1"}) },
-		"bad worker":    func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"worker", "x", "scrypt-aux", "1"}) },
-		"bad part":      func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"part", "3", "2"}) },
-		"no e":          func(e *nip01.Event) { e.Tags = replace(e.Tags, "e", []string{"x"}) },
-		"two d":         func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"d", dA}) },
-	} {
-		e := one[0]
-		e.Tags = append([][]string{}, e.Tags...)
-		mut(&e)
-		if _, err := ParseReport(&e); !errors.Is(err, ErrReport) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

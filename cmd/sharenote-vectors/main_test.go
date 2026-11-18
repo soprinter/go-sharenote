@@ -290,9 +290,9 @@ func TestVectorOutcomes(t *testing.T) {
 			}
 			for i := range ws {
 				g, w := gs[i].(map[string]any), ws[i].(map[string]any)
-				if legacyNSP(w) {
+				if legacyNSP(w) || legacyReport(w) {
 					if g["valid"] != false {
-						t.Errorf("legacy NSP %v", g)
+						t.Errorf("legacy NSP or report %v", g)
 					}
 					continue
 				}
@@ -305,7 +305,7 @@ func TestVectorOutcomes(t *testing.T) {
 		}
 	})
 	// The P3 files: every case's outcome is exactly its expect.
-	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap"} {
+	for _, name := range []string{"snp03-nsp", "snp04-pricing", "snp05-zaps", "snp06-zap", "snp08-reports"} {
 		t.Run(name, func(t *testing.T) { p3Compare(t, filepath.Join(vectors.P3Dir(), name+".json")) })
 	}
 	t.Run("unknown file", func(t *testing.T) {
@@ -324,6 +324,19 @@ func legacyNSP(w map[string]any) bool {
 	a, _ := w["announcement"].(map[string]any)
 	c, _ := a["content"].(string)
 	return a["kind"] == float64(31725) && !strings.HasPrefix(strings.TrimSpace(c), "{")
+}
+
+// legacyReport reports an SNP-08 report case of the snps file written before the state and work tags replaced
+// mining: not valid now (snp08-reports.json ports them).
+func legacyReport(w map[string]any) bool {
+	r, _ := w["rumor"].(map[string]any)
+	tags, _ := r["tags"].([]any)
+	for _, t := range tags {
+		if t, _ := t.([]any); len(t) > 0 && t[0] == "mining" {
+			return true
+		}
+	}
+	return false
 }
 
 // p3Layout compares a snps file already in the P3 layout (snps ships the P3 files as its vectors) case by case and

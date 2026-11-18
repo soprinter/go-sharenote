@@ -166,7 +166,7 @@ func extraCaseOut(c extraCase) (obj, error) {
 		_, err := snp08.ParseAsk(c.Rumor)
 		return obj{"valid": err == nil}, nil
 	case "report":
-		_, err := snp08.ParseReport(c.Rumor)
+		_, err := snp08.ParseReport(c.Rumor, snp08.ScopeOwner)
 		return obj{"valid": err == nil}, nil
 	case "receipt":
 		o, err := snp04.ParseOffer(c.Offer)

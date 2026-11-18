@@ -43,60 +43,77 @@ func CoinbaseScript(b []byte) ([]byte, error) {
 	return cb.FirstScript, err
 }
 
+// SplitCoinbase reads a coinbase (as ParseCoinbase, without witness data) from the start of b, where more data may
+// follow it — as in an AuxPoW proof — and returns it and the bytes after it. Both alias b.
+func SplitCoinbase(b []byte) (coinbase, rest []byte, err error) {
+	var cb Coinbase
+	n, err := walkPrefix(b, &cb, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b[:n:n], b[n:], nil
+}
+
 func walkCoinbase(b []byte, cb *Coinbase, out func(uint64, []byte)) error {
+	n, err := walkPrefix(b, cb, out)
+	if err == nil && n != len(b) {
+		return ErrCoinbaseTrailing
+	}
+	return err
+}
+
+// walkPrefix parses a coinbase from the start of b and returns its length.
+func walkPrefix(b []byte, cb *Coinbase, out func(uint64, []byte)) (int, error) {
 	r := reader{b: b}
 	v, ok := r.u32le()
 	if !ok {
-		return ErrCoinbaseTruncated
+		return 0, ErrCoinbaseTruncated
 	}
 	cb.Version = v
 	nin, err := r.compact()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if nin == 0 {
-		return ErrCoinbaseNoInputs
+		return 0, ErrCoinbaseNoInputs
 	}
 	for i := uint64(0); i < nin; i++ {
 		if !r.skip(36) {
-			return ErrCoinbaseTruncated
+			return 0, ErrCoinbaseTruncated
 		}
 		s, err := r.script()
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if i == 0 {
 			cb.FirstScript = s
 		}
 		if !r.skip(4) {
-			return ErrCoinbaseTruncated
+			return 0, ErrCoinbaseTruncated
 		}
 	}
 	cb.Inputs = int(nin)
 	nout, err := r.compact()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for i := uint64(0); i < nout; i++ {
 		value, ok := r.u64le()
 		if !ok {
-			return ErrCoinbaseTruncated
+			return 0, ErrCoinbaseTruncated
 		}
 		s, err := r.script()
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if out != nil {
 			out(value, s)
 		}
 	}
 	if cb.LockTime, ok = r.u32le(); !ok {
-		return ErrCoinbaseTruncated
+		return 0, ErrCoinbaseTruncated
 	}
-	if r.i != len(b) {
-		return ErrCoinbaseTrailing
-	}
-	return nil
+	return r.i, nil
 }
 
 type reader struct {
