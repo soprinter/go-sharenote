@@ -40,6 +40,56 @@ func remine(t *snp07.Template, m *snp07v1.BlockSubmission, version int32, time u
 	m.Header = bytes.Clone(h[:])
 }
 
+// NonCanonical is a submission's bytes that decode — under some protobuf parser — to a BlockSubmission but are not
+// its canonical protobuf (SNP-07 §Blocks step 1, P3F4-1; P3R4-ATT-01, AUD-01): every one is block-malformed before
+// the proof of work, never signed, and a report over any of them backs no false-refusal in any reader.
+type NonCanonical struct {
+	Name string
+	Raw  []byte
+}
+
+// NonCanonicalOf returns the non-canonical spellings of m: unknown fields (a varint, groups nested 100, 101 and 150
+// deep, a varint above 64 bits, field 19000 twice), a field written twice (header; coinbase with a broken copy first
+// or last), fields out of number order and a length in an overlong varint.
+func NonCanonicalOf(m *snp07v1.BlockSubmission) []NonCanonical {
+	good, err := snp07.SubmissionBytes(m)
+	if err != nil {
+		panic(err)
+	}
+	cat := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
+	tag := func(n protowire.Number, t protowire.Type) []byte { return protowire.AppendTag(nil, n, t) }
+	field := func(n protowire.Number, v []byte) []byte {
+		return protowire.AppendBytes(tag(n, protowire.BytesType), v)
+	}
+	groups := func(depth int) []byte {
+		return cat(bytes.Repeat(tag(99, protowire.StartGroupType), depth), bytes.Repeat(tag(99, protowire.EndGroupType), depth))
+	}
+	brokenCB := append(bytes.Clone(m.GetCoinbase()), 0)
+	withBroken := proto.Clone(m).(*snp07v1.BlockSubmission)
+	withBroken.Coinbase = brokenCB
+	brokenFirst, _ := snp07.SubmissionBytes(withBroken)
+	// fields out of order: the second field (group) before the first (template_id)
+	_, _, n1 := protowire.ConsumeField(good)
+	_, _, n2 := protowire.ConsumeField(good[n1:])
+	swapped := cat(good[n1:n1+n2], good[:n1], good[n1+n2:])
+	// template_id's length as a two-byte varint
+	id := m.GetTemplateId()
+	overlong := cat(tag(1, protowire.BytesType), []byte{byte(len(id)) | 0x80, 0x00}, id, good[n1:])
+	return []NonCanonical{
+		{"an unknown varint field appended", cat(good, tag(99, protowire.VarintType), []byte{1})},
+		{"an unknown group nested 100 deep appended", cat(good, groups(100))},
+		{"an unknown group nested 101 deep appended", cat(good, groups(101))},
+		{"an unknown group nested 150 deep appended", cat(good, groups(150))},
+		{"an unknown varint above 64 bits (ff x9 02) appended", cat(good, tag(99, protowire.VarintType), bytes.Repeat([]byte{0xff}, 9), []byte{0x02})},
+		{"an unknown field 19000 written twice", cat(good, field(19000, nil), field(19000, nil))},
+		{"the header written twice", cat(good, field(5, m.GetHeader()))},
+		{"the coinbase twice, the right one first and a broken one last", cat(good, field(6, brokenCB))},
+		{"the coinbase twice, a broken one first and the right one last", cat(brokenFirst, field(6, m.GetCoinbase()))},
+		{"group before template_id (fields out of number order)", swapped},
+		{"template_id's length as an overlong varint", overlong},
+	}
+}
+
 func genBlocks(b *builder) {
 	fx := New(Default)
 	t := fx.Template
@@ -142,6 +192,10 @@ func genBlocks(b *builder) {
 	add("an aux coinbase not the template's: aux-root-mismatch", sub(func(m *snp07v1.BlockSubmission) {
 		m.Aux[0].Coinbase = append(bytes.Clone(m.Aux[0].Coinbase), 0)
 	}), map[string]any{"code": nil})
+	for _, nc := range NonCanonicalOf(blk.Submission) {
+		add("not the canonical protobuf ("+nc.Name+"): block-malformed at step 1, never signed", hx(nc.Raw),
+			map[string]any{"code": "block-malformed", "signable": false, "chains": []any{}})
+	}
 }
 
 func blkHash(h snp02.Header) []byte {
@@ -469,6 +523,17 @@ func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitRecei
 	add("a claim tag of two elements: not valid", reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, func(e *nip01.Event) {
 		e.Tags = append(e.Tags, []string{"claim", string(Aux)})
 	}), keys, false, nil)
+	add("a claim tag of four elements: not valid (exactly three, P3F4-9)", reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, func(e *nip01.Event) {
+		for i, t := range e.Tags {
+			if t[0] == "claim" {
+				e.Tags[i] = append(t, "qualifier")
+			}
+		}
+	}), keys, false, map[string]any{"why": "report"})
+	add("a claim of a newer version alone, on a chain not in the receipt: unknown-version, decided from the tags before the content", reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, func(e *nip01.Event) {
+		e.Tags = slices.DeleteFunc(e.Tags, func(t []string) bool { return t[0] == "claim" })
+		e.Tags = append(e.Tags, []string{"claim", "litecoin-regtest", "lost"})
+	}), keys, false, map[string]any{"unknown_version": true, "why": "claim-version"})
 	add("no claim", reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), Client, func(e *nip01.Event) {
 		e.Tags = slices.DeleteFunc(e.Tags, func(t []string) bool { return t[0] == "claim" })
 	}), keys, false, nil)
@@ -671,6 +736,62 @@ func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitRecei
 	}, snp07.ReasonAuxRootMismatch, Aux)
 	manufactured("the AuxCommit omitted", func(m *snp07v1.BlockSubmission) { m.Aux = nil }, snp07.ReasonAuxRootMismatch, Aux)
 
+	// Bytes that are not the canonical BlockSubmission (P3F4-1): one parse for every reader, so a receipt over any of
+	// them — which a conforming NSP never signs — backs no false-refusal, whatever the bytes decode to.
+	for _, nc := range NonCanonicalOf(blk.Submission) {
+		d := sha256.Sum256(nc.Raw)
+		r := resign(func(b *snp07v1.ReceiptBody) {
+			b.SubmissionDigest = d[:]
+			for _, c := range b.Chains {
+				c.State, c.Reason, c.Delivered = snp07v1.State_STATE_REJECTED, snp07.CodeCoinbaseMismatch, false
+			}
+		})
+		add("false-refusal over submission bytes that are not the canonical protobuf ("+nc.Name+"): not backed",
+			reportEventOf(withSub(r, ct, nc.Raw, blk.Header, auxH), one(Parent, snp07.ClaimFalseRefusal), Client, nil), keys, false, notBacked)
+	}
+	add("false-refusal with parent.chain not the template's chain: not valid (the re-run's algorithm is the template's chain's)",
+		reportEventOf(withSub(refused, ct, good, blk.Header, auxH), one(Parent, snp07.ClaimFalseRefusal), Client, func(e *nip01.Event) {
+			e.Content = strings.Replace(e.Content, `"parent":{"chain":"`+string(Parent)+`"`, `"parent":{"chain":"`+string(Aux)+`"`, 1)
+		}), keys, false, map[string]any{"why": "report", "claim_backed": true})
+	add("false-refusal with an AuxCommit.scheme name this reader lacks in the template: dropped, the template has no v1 digest: not backed (P3F4-9)",
+		reportEventOf(withSub(refused, ct, good, blk.Header, auxH), one(Parent, snp07.ClaimFalseRefusal), Client, func(e *nip01.Event) {
+			if strings.Count(e.Content, `"scheme":"MERGE_SCHEME_AUXPOW"`) != 1 {
+				panic("report content: template scheme")
+			}
+			e.Content = strings.Replace(e.Content, `"scheme":"MERGE_SCHEME_AUXPOW"`, `"scheme":"MERGE_SCHEME_V9"`, 1)
+		}), keys, false, notBacked)
+	// The list bounds of the content, cheap checks before any entry is read (P3F4-8).
+	grow := func(key string, n int, at func(map[string]any) map[string]any) func(*nip01.Event) {
+		return func(e *nip01.Event) {
+			var c map[string]any
+			if err := json.Unmarshal([]byte(e.Content), &c); err != nil {
+				panic(err)
+			}
+			o := at(c)
+			l := o[key].([]any)
+			for len(l) < n {
+				l = append(l, l[0])
+			}
+			o[key] = l
+			raw, _ := json.Marshal(c)
+			e.Content = string(raw)
+		}
+	}
+	top := func(c map[string]any) map[string]any { return c }
+	tpl := func(c map[string]any) map[string]any { return c["template"].(map[string]any) }
+	bodyOf := func(c map[string]any) map[string]any { return c["receipt"].(map[string]any)["body"].(map[string]any) }
+	tooMany := map[string]any{"why": "report", "claim_backed": true}
+	add("content: 256 aux headers (at most 255): not valid, a cheap check", reportEventOf(withSub(refused, ct, good, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, grow("aux", 256, top)), keys, false, tooMany)
+	add("content: 256 receipt chains (at most 255): not valid, a cheap check", reportEventOf(withSub(refused, ct, good, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, grow("chains", 256, bodyOf)), keys, false, tooMany)
+	add("content: 256 template AuxCommits (at most 255): not valid, a cheap check", reportEventOf(withSub(refused, ct, good, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, grow("aux", 256, tpl)), keys, false, tooMany)
+	add("content: a template coinbase_branch of 33 hashes (at most 32): not valid, a cheap check", reportEventOf(withSub(refused, ct, good, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, grow("coinbase_branch", 33, tpl)), keys, false, tooMany)
+	add("content: a template aux_branch of 33 hashes (at most 32): not valid, a cheap check", reportEventOf(withSub(refused, ct, good, blk.Header, auxH),
+		one(Parent, snp07.ClaimFalseRefusal), Client, grow("aux_branch", 33, tpl)), keys, false, tooMany)
+
 	// A genuine coinbase-mismatch: the client stripped the fee output and re-mined.
 	stripped := proto.Clone(blk.Submission).(*snp07v1.BlockSubmission)
 	{
@@ -712,20 +833,49 @@ func genReports(b *builder, fx *Fixture, blk *Block, honest *snp07v1.SubmitRecei
 	add("an aux header whose bits the parent proof of work does not meet", reportEvent(r, blk.Header[:],
 		[]*snp07v1.ChainHeader{{Chain: string(Aux), Header: hardHdr[:], Auxpow: proof}}, one(Aux, snp07.ClaimWithheld), Client, nil), keys, false, nil)
 
-	// Counting (P3F2-4): by distinct (announcer, chain, block), never by event or receipt.
+	// Counting (P3F2-4, P3F4-3): by distinct (announcer, chain, block), never by event or receipt; withheld counts
+	// only on a pending, not-delivered answer — over an accepted or said-delivered one it is "did not land", tallied
+	// apart and never an accusation; a counting claim on the same block makes it one, whichever report came first.
 	an := XOnly(Announcer)
-	later := resign(func(b *snp07v1.ReceiptBody) { b.ReceivedAt += 300; b.JournalSeq++ })
-	b.add("reports", "one block, resubmitted: two receipts (another received_at), counted once per block", ReportInput{
-		Events: []json.RawMessage{
-			reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
-			reportEvent(later, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
-			reportEvent(later, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
-		}, Versions: keys, Against: hx(an[:])}, map[string]any{"counted": []any{1, 0, 1}, "against": 2})
-	b.add("reports", "one receipt re-published under three keys: counted once per accused block", ReportInput{
-		Events: []json.RawMessage{
-			reportEvent(honest, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
-			reportEvent(honest, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
-			reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), OtherKey, nil),
-			reportEvent(refused, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
-		}, Versions: keys, Against: hx(an[:])}, map[string]any{"counted": []any{2, 0, 0, 0}, "against": 2})
+	withholding := resign(func(b *snp07v1.ReceiptBody) {
+		for _, c := range b.Chains {
+			c.State, c.Delivered = snp07v1.State_STATE_PENDING, false
+		}
+	})
+	later := resign(func(b *snp07v1.ReceiptBody) {
+		for _, c := range b.Chains {
+			c.State, c.Delivered = snp07v1.State_STATE_PENDING, false
+		}
+		b.ReceivedAt += 300
+		b.JournalSeq++
+	})
+	count := func(name string, evs []json.RawMessage, counted []any, against, notLanded int) {
+		b.add("reports", name, ReportInput{Events: evs, Versions: keys, Against: hx(an[:])},
+			map[string]any{"counted": counted, "against": against, "not_landed": notLanded})
+	}
+	count("one block, resubmitted: two receipts (another received_at), counted once per block", []json.RawMessage{
+		reportEvent(withholding, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
+		reportEvent(later, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
+		reportEvent(later, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
+	}, []any{1, 0, 1}, 2, 0)
+	count("one receipt re-published under three keys: counted once per accused block", []json.RawMessage{
+		reportEvent(withholding, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
+		reportEvent(withholding, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
+		reportEvent(withholding, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), OtherKey, nil),
+		reportEvent(refused, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
+	}, []any{2, 0, 0, 0}, 2, 0)
+	count("withheld over an accepted, delivered answer (a block lost in a race reads the same): did not land, never counted (P3F4-3)", []json.RawMessage{
+		reportEvent(honest, blk.Header[:], auxH, both(snp07.ClaimWithheld), Client, nil),
+		reportEvent(honest, blk.Header[:], auxH, both(snp07.ClaimWithheld), Miner, nil),
+	}, []any{0, 0}, 0, 2)
+	count("withheld over a pending answer the NSP said it delivered: did not land, never counted", []json.RawMessage{
+		reportEvent(pendingSent, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
+	}, []any{0}, 0, 1)
+	count("an engineered orphan (accepted at tip + 1, the rival block pushed first) reported withheld, then the same block withheld over a pending, undelivered receipt: one accusation, nothing left did not land", []json.RawMessage{
+		reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
+		reportEvent(later, blk.Header[:], auxH, one(Parent, snp07.ClaimWithheld), Client, nil),
+	}, []any{0, 1}, 1, 0)
+	count("late over an accepted answer: counted (late is about when, not whether)", []json.RawMessage{
+		reportEvent(honest, blk.Header[:], auxH, one(Parent, snp07.ClaimLate), Client, nil),
+	}, []any{1}, 1, 0)
 }

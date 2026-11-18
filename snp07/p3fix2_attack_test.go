@@ -293,7 +293,9 @@ func TestFalseRefusalReport(t *testing.T) {
 		}
 		rep := proto.Clone(ok).(*snp07v1.BlockReport)
 		rep.Template = &x
-		if _, err := snp07.VerifyBlockReport(signedReport(t, rep, claim, nil), keys, f.Registry); !errors.Is(err, snp07.ErrReportClaim) {
+		_, err := snp07.VerifyBlockReport(signedReport(t, rep, claim, nil), keys, f.Registry)
+		// a changed chain name no longer names the parent chain: invalid as a cheap check (P3R4-ATT-05)
+		if !errors.Is(err, snp07.ErrReportClaim) && (x.GetChain() == ct.GetChain() || !errors.Is(err, snp07.ErrReport)) {
 			t.Fatalf("template byte %d changed: %v", i, err)
 		}
 	}
@@ -350,7 +352,11 @@ func TestReportCountedByBlock(t *testing.T) {
 	claim := map[types.ChainID]string{snp07test.Parent: snp07.ClaimWithheld}
 	var cnt snp07.ReportCounter
 	for i := range 20 {
-		ri := resign(t, r, func(body *snp07v1.ReceiptBody) { body.ReceivedAt += uint64(i); body.JournalSeq += uint64(i) })
+		ri := resign(t, r, func(body *snp07v1.ReceiptBody) {
+			body.ReceivedAt += uint64(i)
+			body.JournalSeq += uint64(i)
+			body.Chains[0].State, body.Chains[0].Delivered = snp07v1.State_STATE_PENDING, false // the withholding answer (P3F4-3)
+		})
 		v, err := snp07.VerifyBlockReport(signedReport(t, &snp07v1.BlockReport{Receipt: ri, Parent: parent, Aux: aux}, claim, nil), keys, f.Registry)
 		if err != nil {
 			t.Fatal(err)

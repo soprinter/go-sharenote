@@ -17,7 +17,7 @@ var errorCodes = []struct {
 	{"id", ErrID}, {"token", ErrToken}, {"prev-block", ErrPrevBlock}, {"branch-hash", ErrBranchHash},
 	{"branch-length", ErrBranchLength}, {"extranonce-size", ErrExtranonce}, {"aux-header", ErrAuxHeader},
 	{"no-tree", ErrNoTree}, {"chain-name", ErrChainName}, {"aux-duplicate", ErrAuxDuplicate},
-	{"version-field", ErrVersionField}, {"too-many", ErrTooMany},
+	{"too-many", ErrTooMany},
 	{"no-target", ErrNoTarget}, {"coinbase", ErrCoinbase}, {"coinbase-shape", ErrCoinbaseShape},
 	{"height-push", ErrHeightPush}, {"commit-place", ErrCommitPlace}, {"extranonce-place", ErrExtranonceIn},
 	{"script-sig", ErrScriptSig},
@@ -40,7 +40,7 @@ var errorCodes = []struct {
 	{"height", ErrHeight}, {"event-shape", ErrEventShape},
 	// Building a job.
 	{"version-mask", ErrVersionMask}, {"aux-root-marker", ErrAuxRootMarker}, {"extranonce-marker", ErrExtranonceMarker},
-	{"bits-target", ErrBitsTarget},
+	{"bits-target", ErrBitsTarget}, {"time-roll", ErrTimeRoll}, {"delta-parent", ErrDeltaParent},
 	// Receipts: valid (VerifyReceipt), then naming the submission (ReceiptNames).
 	{"receipt-shape", ErrReceiptShape}, {"receipt-sig", ErrReceiptSig}, {"receipt-key", ErrReceiptKey},
 	{"receipt-version", ErrReceiptVersion}, {"receipt-other", ErrReceiptOther}, {"receipt-time", ErrReceiptTime},
@@ -51,10 +51,10 @@ var errorCodes = []struct {
 	{"key-quota", ErrKeyQuota}, {"nearly-full", ErrMemoryNearlyFull},
 	// Crediting.
 	{"unmappable", ErrUnmappable}, {"overflow", ErrOverflow}, {"duplicate", ErrDuplicate},
-	{"payment-horizon", ErrPaymentHorizon}, {"received", ErrReceived},
+	{"payment-horizon", ErrPaymentHorizon}, {"received", ErrReceived}, {"cap-range", ErrCapRange},
 	// Adjustments and access zaps.
 	{"adjust-body", ErrAdjustBody}, {"adjust-event", ErrAdjustEvent}, {"adjust-signer", ErrAdjustSigner},
-	{"adjust-mismatch", ErrAdjustMismatch}, {"adjust-delta", ErrAdjustDelta}, {"access-zap", ErrAccessZap},
+	{"access-zap", ErrAccessZap},
 }
 
 // ErrorCode returns the stable code of an error this package returned ("" for nil or an error it did not return):

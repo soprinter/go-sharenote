@@ -245,7 +245,9 @@ func TestBlockReport(t *testing.T) {
 		t.Fatal("a report by another key:", err)
 	}
 	var cnt snp07.ReportCounter
-	if cnt.Add(v) != 2 || cnt.Add(other) != 0 || cnt.Add(v) != 0 || cnt.Against(v.Announcer) != 2 {
+	// withheld over an accepted answer did not land (P3F4-3); late on the parent then accuses that block
+	if cnt.Add(v) != 0 || cnt.NotLanded(v.Announcer) != 2 || cnt.Add(other) != 1 || cnt.Add(v) != 0 ||
+		cnt.Against(v.Announcer) != 1 || cnt.NotLanded(v.Announcer) != 1 {
 		t.Fatal("reports counted by event, not by receipt and block")
 	}
 	if _, err := snp07.NewBlockReport(r, nil, nil, map[types.ChainID]string{snp07test.Parent: "lost"}, time.Now()); err == nil {

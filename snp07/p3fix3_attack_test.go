@@ -182,7 +182,8 @@ func TestUnknownClaims(t *testing.T) {
 		t.Fatal("a known and an unknown claim:", v, err)
 	}
 	var c snp07.ReportCounter
-	if c.Add(v) != 1 {
+	an := snp07test.XOnly(snp07test.Announcer)
+	if c.Add(v) != 0 || c.Against(an) != 0 || c.NotLanded(an) != 1 { // withheld over accepted: did not land (P3F4-3)
 		t.Fatal("the unknown claim counted")
 	}
 	for name, tags := range map[string][][]string{

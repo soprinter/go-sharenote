@@ -3,6 +3,7 @@ package snp07
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip98"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -42,6 +44,31 @@ func AuthEvent(endpointURL, fullMethod string, request []byte, createdAt time.Ti
 		request = []byte{}
 	}
 	return nip98.NewEvent(nip98.Request{URL: CallURL(endpointURL, fullMethod), Method: "POST", Body: request}, createdAt)
+}
+
+// ErrAuthHeader is an authorization value no SNP reader takes: not "Nostr " and canonical padded standard base64 of
+// at most nip98.MaxHeader bytes in all, or whose bytes are not an event text SNP-01 reads.
+var ErrAuthHeader = errors.New("snp07: authorization header not read")
+
+// ReadAuthHeader reads a call's authorization value the one way every SDK reads it (SNP-01 §Reading JSON, P3F4-5):
+// "Nostr " then the canonical padded standard base64 (no line break, no other alphabet, the length at most
+// nip98.MaxHeader), whose bytes are read as an event text (snp01.ReadEvent: strict UTF-8, each key once and spelled
+// exactly, the value budget) — never by a lenient decoder that folds key case, keeps the last of two keys or reads an
+// invalid byte as U+FFFD. Anything else is ErrAuthHeader: the call is auth-invalid (why bad-sig).
+func ReadAuthHeader(v string) (*nip01.Event, error) {
+	enc, ok := strings.CutPrefix(v, nip98.AuthScheme)
+	if !ok || enc == "" || len(v) > nip98.MaxHeader {
+		return nil, ErrAuthHeader
+	}
+	b, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil || base64.StdEncoding.EncodeToString(b) != enc {
+		return nil, ErrAuthHeader
+	}
+	ev, err := evt.Read(b)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAuthHeader, err)
+	}
+	return &ev, nil
 }
 
 // Why values of auth-invalid.
@@ -288,7 +315,13 @@ func (serverCodec) Marshal(v any) ([]byte, error) {
 }
 func (s serverCodec) Unmarshal(data []byte, v any) error {
 	if err := proto.Unmarshal(data, v.(proto.Message)); err != nil {
-		return err
+		sub, ok := v.(*snp07v1.BlockSubmission)
+		if !ok {
+			return err
+		}
+		// Bytes no protobuf parser reads are no canonical submission: left empty, they are refused block-malformed
+		// at step 1 by the interceptor, as every other non-canonical spelling is (P3F4-1) — never a transport error.
+		proto.Reset(sub)
 	}
 	s.v.digests.Store(v, append([]byte{}, data...))
 	return nil
@@ -299,12 +332,17 @@ func (s serverCodec) Unmarshal(data []byte, v any) error {
 type CallAuth struct {
 	Claimed  string
 	Features []string
-	size     int // the request's bytes as received
+	size     int    // the request's bytes as received
+	received []byte // those bytes
 	once     sync.Once
 	verify   func() (string, *Refusal)
 	key      string
 	refusal  *Refusal
 }
+
+// Received returns the request's bytes as received (the protobuf inside the gRPC frame): what a SubmitBlock's
+// submission_digest hashes (SubmissionDigestOf). The caller must not modify them.
+func (a *CallAuth) Received() []byte { return a.received }
 
 // Verify verifies the call's auth (once) and returns the client key or the refusal.
 func (a *CallAuth) Verify() (string, *Refusal) {
@@ -324,7 +362,7 @@ func (v *Verifier) callAuth(ctx context.Context, method string, msg any) *CallAu
 	raw, _ := v.digests.LoadAndDelete(msg)
 	body, _ := raw.([]byte)
 	md, _ := metadata.FromIncomingContext(ctx)
-	a := &CallAuth{size: len(body)}
+	a := &CallAuth{size: len(body), received: body}
 	if f := md.Get(MetadataFeatures); len(f) == 1 {
 		a.Features = ParseFeatures(f[0])
 	}
@@ -333,7 +371,7 @@ func (v *Verifier) callAuth(ctx context.Context, method string, msg any) *CallAu
 	}
 	var ev *nip01.Event
 	if vals := md.Get(MetadataAuth); len(vals) == 1 {
-		ev, _ = nip98.ParseAuthHeader(vals[0])
+		ev, _ = ReadAuthHeader(vals[0])
 	}
 	if ev != nil {
 		a.Claimed = ev.PubKey
@@ -356,9 +394,16 @@ func (v *Verifier) ServerOptions() []grpc.ServerOption {
 		grpc.ForceServerCodec(serverCodec{v}),
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 			a := v.callAuth(ctx, info.FullMethod, req)
-			if info.FullMethod == snp07v1.Templates_SubmitBlock_FullMethodName && a.size > MaxSubmission {
-				// A server run with a larger limit still refuses the submission by its size.
-				return nil, CheckSubmissionSize(a.size).GRPCStatus().Err()
+			if info.FullMethod == snp07v1.Templates_SubmitBlock_FullMethodName {
+				// Step 1: a server run with a larger limit still refuses the submission by its size, and bytes that
+				// are not the canonical BlockSubmission are refused unsigned, before the proof of work (P3F4-1).
+				r := CheckSubmissionSize(a.size)
+				if m, ok := req.(*snp07v1.BlockSubmission); r == nil && (!ok || !IsCanonicalSubmission(m, a.received)) {
+					r = errNotCanonical()
+				}
+				if r != nil {
+					return nil, r.GRPCStatus().Err()
+				}
 			}
 			if !v.Deferred[info.FullMethod] {
 				if _, r := a.Verify(); r != nil {

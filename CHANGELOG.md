@@ -8,6 +8,34 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — P3 R4 fixes: SNP-07 (p3/fix4-snp07, 2026-11-18)
+
+- **Breaking** a submission's bytes must be the canonical protobuf of the `BlockSubmission` they decode to (P3F4-1,
+  P3R4-ATT-01/AUD-01): `ReadSubmission` (step 1: size, then canonical, else `block-malformed`, never signed),
+  `IsCanonicalSubmission`, `SubmissionBytes`; the server interceptor refuses non-canonical `SubmitBlock` bytes before
+  the handler (bytes no parser reads included); `OwnCheck` refuses a message with an unknown field; `SubmissionDigest`
+  hashes `SubmissionBytes`; `RefusalDisproved` requires the canonical bytes. `CallAuth.Received()` added.
+- `RefusalDisproved` is `Rerun` (once per report) + `Disproves` (P3R4-LAT-03/ATT-06); a report whose `template` is
+  set must name it as `parent.chain` (P3R4-ATT-05/AUD-06/COR-06).
+- **Breaking** `ReportClaim` gains `State`, `Delivered` and `Counts()`; `ReportCounter` counts `withheld` only over a
+  pending, not-delivered answer, tallies the rest apart (`NotLanded`) and upgrades a block on a later counting claim
+  (P3F4-3, P3R4-ATT-03). A `claim` tag has exactly three elements (P3F4-9, P3R4-EXT-02).
+- Template token (P3F4-2, P3R4-ATT-02/AUD-02): `MintToken` / `OpenToken`, 64 bytes = format ‖ key id ‖
+  template_digest ‖ 30-byte HMAC-SHA256 — the token path's receipt carries the digest the token holds.
+- `ReadAuthHeader`: the `authorization` value read as canonical padded base64, then `snp01.ReadEvent` — the server
+  uses it instead of nmilat's lenient `ParseAuthHeader` (P3F4-5, P3R4-COR-01).
+- `internal/pjson.Decode` fills the message from the parsed tree (no `strictjson.Append` + `protojson` pass) and takes
+  per-field list `Limits`; `DecodeReportContent` caps `aux` and `receipt.body.chains` at 255, `template.aux` at
+  `MaxAuxEntries`, branches at 32 — a 32 760-entry content is refused before any entry is read (P3F4-8, P3R4-LAT-02).
+- `Credit`: a held hash is `duplicate` before the horizon (P3F4-4, P3R4-MON-01); a cap outside 31–400 d is
+  `ErrCapRange` (`cap-range`, P3R4-MON-02).
+- Error codes: `time-roll`, `delta-parent`, `cap-range` added; `version-field`, `adjust-mismatch`, `adjust-delta`
+  (never returned) removed with `ErrVersionField` and `ErrAdjustMismatch` (P3R4-COR-07, PAR-04/05, UX-L01).
+- Vectors `snp07.json`: `auth` gains input `header`; `block_checks` and `reports` gain the non-canonical submissions;
+  reports' `claims` entries gain `state`, `delivered`, `counts`, counting cases `not_landed`; new report cases (4-element
+  claim, unknown claim alone off the receipt, parent ≠ template chain, unknown scheme in the template, list caps);
+  `credits` gain the re-delivery past the horizon and `cap-range`.
+
 ### Changed — P3 R3 fixes: SNP-07 receipts, reports, refusals (p3/fix3-reports, 2026-11-18)
 
 - **Breaking** `ReceiptBody.submission_digest` (field 12, signed after `template_digest`): SHA-256 of the submission

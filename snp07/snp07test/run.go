@@ -441,6 +441,7 @@ type AuthInput struct {
 	Method   string          `json:"method"`
 	Request  string          `json:"request"`
 	Event    json.RawMessage `json:"event"`
+	Header   string          `json:"header,omitempty"` // the authorization value as sent: read with ReadAuthHeader, event unset
 	Now      int64           `json:"now"`
 	Started  int64           `json:"started"`
 	Seen     []string        `json:"seen"`
@@ -451,17 +452,27 @@ func evalAuth(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ev nip01.Event
-	if err := json.Unmarshal(in.Event, &ev); err != nil {
-		return nil, err
+	var evp *nip01.Event
+	if in.Header != "" {
+		evp, _ = snp07.ReadAuthHeader(in.Header) // a header no SNP reader takes: no event, bad-sig
+	} else {
+		var ev nip01.Event
+		if err := json.Unmarshal(in.Event, &ev); err != nil {
+			return nil, err
+		}
+		evp = &ev
+	}
+	pub := ""
+	if evp != nil {
+		pub = evp.PubKey
 	}
 	now := time.Unix(in.Now, 0)
 	guard := snp07.NewReplayGuard(0, nil)
 	for _, id := range in.Seen {
-		_ = guard.Use(ev.PubKey, id, now.Add(snp07.ReplayMemory), now)
+		_ = guard.Use(pub, id, now.Add(snp07.ReplayMemory), now)
 	}
 	a := snp07.AuthCheck{EndpointURL: in.Endpoint, Started: time.Unix(in.Started, 0), Replay: guard, Now: func() time.Time { return now }}
-	key, r := a.Verify(&ev, in.Method, MustHex(in.Request))
+	key, r := a.Verify(evp, in.Method, MustHex(in.Request))
 	o := obj{"key": nullable(key), "code": nil, "why": nil, "payload": snp07.PayloadHash(MustHex(in.Request))}
 	if r != nil {
 		o["code"], o["why"] = r.Code, nullable(r.Metadata["why"])
@@ -482,15 +493,11 @@ func evalBlockCheck(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := MustHex(in.Submission)
-	if r := snp07.CheckSubmissionSize(len(b)); r != nil {
+	m, r := snp07.ReadSubmission(MustHex(in.Submission)) // step 1: size, then the canonical bytes (P3F4-1)
+	if r != nil {
 		return obj{"code": r.Code, "signable": false, "chains": []any{}}, nil
 	}
-	var m snp07v1.BlockSubmission
-	if err := proto.Unmarshal(b, &m); err != nil {
-		return obj{"code": snp07.CodeBlockMalformed, "signable": false, "chains": []any{}}, nil
-	}
-	bc, r := snp07.CheckBlock(TemplateFromJSON(in.Template), types.Default(), Algorithm, &m)
+	bc, r := snp07.CheckBlock(TemplateFromJSON(in.Template), types.Default(), Algorithm, m)
 	chains := []any{}
 	for _, c := range bc.Chains {
 		chains = append(chains, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "height": c.Height, "reason": nullable(c.Reason)})
@@ -584,7 +591,8 @@ func reportOutcome(raw json.RawMessage, versions []snp07.AnnouncedVersion) (obj,
 	}
 	cl, uc := []any{}, []any{}
 	for _, c := range r.Claims {
-		cl = append(cl, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim})
+		cl = append(cl, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim, "state": c.State.String(),
+			"delivered": c.Delivered, "counts": c.Counts()})
 	}
 	for _, c := range r.Unknown {
 		uc = append(uc, obj{"chain": string(c.Chain), "block": hx(c.Block[:]), "claim": c.Claim})
@@ -618,7 +626,7 @@ func evalReport(raw json.RawMessage) (any, error) {
 	}
 	var an [32]byte
 	copy(an[:], MustHex(in.Against))
-	return obj{"counted": counted, "against": c.Against(an)}, nil
+	return obj{"counted": counted, "against": c.Against(an), "not_landed": c.NotLanded(an)}, nil
 }
 
 // unknownBytes is a message holding only field n, an empty length-delimited value: a case or field this reader does

@@ -46,11 +46,25 @@ var ErrReportClaim = fmt.Errorf("%w: the receipt does not back the claim", ErrRe
 // this reader does not know (P3F3-9): the report is unknown-version, neither valid nor counted.
 var ErrClaimVersion = fmt.Errorf("%w: every claim is of a newer version (unknown-version)", ErrReport)
 
-// ReportClaim is one chain a block report accuses: its block and the claim.
+// ReportClaim is one chain a block report accuses: its block, the claim and the receipt's answer for that chain
+// (P3F4-3), which a reader shows beside the claim and counts by (Counts).
 type ReportClaim struct {
-	Chain types.ChainID
-	Block [32]byte // raw byte order
-	Claim string
+	Chain     types.ChainID
+	Block     [32]byte // raw byte order
+	Claim     string
+	State     snp07v1.State // the receipt's answer for the chain
+	Delivered bool
+}
+
+// Counts reports whether a valid claim counts as an accusation (SNP-07 §Block report, Counting; P3F4-3): withheld
+// only on an answer pending and not delivered — "the NSP received it and never sent it"; withheld on an accepted
+// answer, or on a pending one the NSP said it delivered, is shown "accepted, did not land" (or "said delivered") and
+// never counted, since an honest NSP's block lost in a race reads the same. late and false-refusal always count.
+func (c ReportClaim) Counts() bool {
+	if c.Claim == ClaimWithheld {
+		return c.State == snp07v1.State_STATE_PENDING && !c.Delivered
+	}
+	return true
 }
 
 // protoContent returns the protojson of m with the proto field names, compacted: one spelling, whatever whitespace
@@ -114,8 +128,9 @@ func NewBlockReportOf(rep *snp07v1.BlockReport, claims map[types.ChainID]string,
 	return &nip01.Event{Kind: KindBlockReport, CreatedAt: uint64(createdAt.Unix()), Tags: tags, Content: content}, nil
 }
 
-// VerifiedReport is a valid block report: its claims, the claims of a newer version it carries beside them (shown
-// as unknown, never counted, their backing not judged), the digest of its receipt (ReceiptDigest, which evidence a
+// VerifiedReport is a valid block report: its claims, each with the receipt's answer for its chain (shown beside
+// it; ReportClaim.Counts), the claims of a newer version it carries beside them (shown as unknown, never counted,
+// their backing not judged), the digest of its receipt (ReceiptDigest, which evidence a
 // reader shows), the receipt's announcer, and the event's author — the miner only when AuthorIsSubmitter (pubkey =
 // the receipt's submitter).
 type VerifiedReport struct {
@@ -150,7 +165,7 @@ func backs(c *snp07v1.ChainResult, claim string) bool {
 // the receipt key before any signature, the signatures before any proof-of-work hash (P3R1-LAT-09):
 //
 //   - a kind:1736 with content of at most 1 MiB and a submission of at most MaxSubmission bytes, exactly one p (the
-//     receipt's announcer), x tags listing exactly the receipt's chains, and one or more claims of three elements,
+//     receipt's announcer), x tags listing exactly the receipt's chains, and one or more claims of exactly three elements,
 //     at most one per chain, each on a chain of the receipt; a claim value this reader does not know is of a newer
 //     version (P3F3-9): not counted, its backing not judged, listed in VerifiedReport.Unknown — and a report with no
 //     known claim is ErrClaimVersion (unknown-version);
@@ -188,7 +203,7 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 			}
 			p = append(p, t[1])
 		case "claim":
-			if len(t) < 3 {
+			if len(t) != 3 { // exactly three: a new meaning comes as a new claim value, never an element (P3F4-9)
 				return out, fmt.Errorf("%w: claim tag", ErrReport)
 			}
 			_, dup := claims[t[1]]
@@ -223,6 +238,10 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	if len(rep.GetSubmission()) > MaxSubmission {
 		return out, fmt.Errorf("%w: submission past %d bytes", ErrReport, MaxSubmission)
 	}
+	if tp := rep.GetTemplate(); tp != nil && tp.GetChain() != rep.GetParent().GetChain() {
+		// The re-run's algorithm comes from the parent chain: it must be the template's, which the receipt binds.
+		return out, fmt.Errorf("%w: parent.chain is not the template's chain", ErrReport)
+	}
 	r := rep.GetReceipt()
 	b := r.GetBody()
 	if p[0] != hex.EncodeToString(b.GetAnnouncer()) {
@@ -243,18 +262,17 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 		}
 		results[c.GetChain()] = c
 	}
-	for chain, claim := range claims {
-		c, ok := results[chain]
-		if !ok {
-			return out, fmt.Errorf("%w: a claim on %s, not a chain of the receipt", ErrReport, chain)
-		}
-		if !backs(c, claim) {
-			return out, fmt.Errorf("%w: %s %s", ErrReportClaim, claim, chain)
+	// Every claim's chain first, then each known claim's backing: one verdict whatever the map order.
+	for _, set := range []map[string]string{claims, unknown} {
+		for chain := range set {
+			if _, ok := results[chain]; !ok {
+				return out, fmt.Errorf("%w: a claim on %s, not a chain of the receipt", ErrReport, chain)
+			}
 		}
 	}
-	for chain := range unknown {
-		if _, ok := results[chain]; !ok {
-			return out, fmt.Errorf("%w: a claim on %s, not a chain of the receipt", ErrReport, chain)
+	for chain, claim := range claims {
+		if !backs(results[chain], claim) {
+			return out, fmt.Errorf("%w: %s %s", ErrReportClaim, claim, chain)
 		}
 	}
 	// The receipt: its key listed, then its signature; then the event's.
@@ -270,9 +288,19 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	if !ok || len(rep.GetParent().GetHeader()) != snp02.HeaderSize {
 		return out, fmt.Errorf("%w: parent header", ErrReport)
 	}
-	// The false refusals: the NSP's check re-run on the bytes the receipt binds (hashes, after the signatures).
+	// The false refusals: the NSP's check re-run on the bytes the receipt binds (hashes, after the signatures), once
+	// per report.
+	var rerun []ChainBlock
+	ran, rerunOK := false, false
 	for chain, claim := range claims {
-		if claim == ClaimFalseRefusal && !RefusalDisproved(rep, results[chain], reg, pc.Algorithm+"-aux") {
+		if claim != ClaimFalseRefusal {
+			continue
+		}
+		if !ran {
+			rerun, rerunOK = Rerun(rep, reg, pc.Algorithm+"-aux")
+			ran = true
+		}
+		if !rerunOK || !Disproves(rerun, results[chain]) {
 			return out, fmt.Errorf("%w: %s %s", ErrReportClaim, claim, chain)
 		}
 	}
@@ -345,15 +373,17 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	copy(out.Announcer[:], b.GetAnnouncer())
 	out.Author = ev.PubKey
 	out.AuthorIsSubmitter = ev.PubKey == hex.EncodeToString(b.GetSubmitter())
+	claimOf := func(chain, claim string) ReportClaim {
+		c := results[chain]
+		rc := ReportClaim{Chain: types.ChainID(chain), Claim: claim, State: c.GetState(), Delivered: c.GetDelivered()}
+		copy(rc.Block[:], c.GetBlock())
+		return rc
+	}
 	for chain, claim := range claims {
-		var raw [32]byte
-		copy(raw[:], results[chain].GetBlock())
-		out.Claims = append(out.Claims, ReportClaim{Chain: types.ChainID(chain), Block: raw, Claim: claim})
+		out.Claims = append(out.Claims, claimOf(chain, claim))
 	}
 	for chain, claim := range unknown {
-		var raw [32]byte
-		copy(raw[:], results[chain].GetBlock())
-		out.Unknown = append(out.Unknown, ReportClaim{Chain: types.ChainID(chain), Block: raw, Claim: claim})
+		out.Unknown = append(out.Unknown, claimOf(chain, claim))
 	}
 	byChain := func(x, y ReportClaim) int { return bytes.Compare([]byte(x.Chain), []byte(y.Chain)) }
 	slices.SortFunc(out.Claims, byChain)
@@ -370,32 +400,48 @@ type reportKey struct {
 
 // ReportCounter counts valid block reports against NSPs by distinct (announcer, chain, block), never by event or
 // receipt (SNP-07 §Block report, P3F2-4): the same receipt re-published under other keys counts once, and so do the
-// many receipts one block earns by resubmission, a joined duplicate or another endpoint.
+// many receipts one block earns by resubmission, a joined duplicate or another endpoint. Only claims that count
+// (ReportClaim.Counts, P3F4-3) are accusations; a withheld claim over an accepted or said-delivered answer is tallied
+// apart (NotLanded) — shown "accepted, did not land", never an accusation. A block accused by any counting claim is
+// an accusation, whichever report came first.
 type ReportCounter struct {
-	seen map[reportKey]struct{}
+	seen map[reportKey]bool // true: an accusation; false: only "did not land" so far
 	by   map[[32]byte]int
+	not  map[[32]byte]int
 }
 
-// Add counts r's claims not counted before and returns how many were new.
+// Add counts r's claims not counted before and returns how many new accusations it added.
 func (c *ReportCounter) Add(r VerifiedReport) int {
 	if c.seen == nil {
-		c.seen, c.by = map[reportKey]struct{}{}, map[[32]byte]int{}
+		c.seen, c.by, c.not = map[reportKey]bool{}, map[[32]byte]int{}, map[[32]byte]int{}
 	}
 	n := 0
 	for _, cl := range r.Claims {
 		k := reportKey{r.Announcer, cl.Chain, cl.Block}
-		if _, ok := c.seen[k]; ok {
-			continue
+		accused, ok := c.seen[k]
+		switch {
+		case accused:
+		case cl.Counts():
+			if ok {
+				c.not[r.Announcer]--
+			}
+			c.seen[k] = true
+			c.by[r.Announcer]++
+			n++
+		case !ok:
+			c.seen[k] = false
+			c.not[r.Announcer]++
 		}
-		c.seen[k] = struct{}{}
-		c.by[r.Announcer]++
-		n++
 	}
 	return n
 }
 
 // Against is the number of distinct accused blocks counted against announcer.
 func (c *ReportCounter) Against(announcer [32]byte) int { return c.by[announcer] }
+
+// NotLanded is the number of distinct blocks reported withheld against announcer whose receipt said accepted or
+// delivered, and that no counting claim accuses: shown "accepted, did not land", never counted.
+func (c *ReportCounter) NotLanded(announcer [32]byte) int { return c.not[announcer] }
 
 // AuxPoW returns the AuxPoW proof of aux chain chain for a block found on job j — the coinbase sent and the parent
 // header — in the merge scheme's encoding (snp08.AuxPoW, SNP-08 §Found blocks): what a block report carries for
