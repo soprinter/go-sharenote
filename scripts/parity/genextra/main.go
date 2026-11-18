@@ -21,6 +21,7 @@ import (
 	"github.com/ohstr/nmilat/utils"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp03"
 )
 
 type obj = map[string]any
@@ -40,62 +41,6 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
-}
-
-// bolt11 is an invoice in BOLT11 form for hrp, timestamped 1731000000 with an x of 600 (expiring at 1731000600).
-func bolt11(hrp string) string { return bolt11At(hrp, 1731000000, 600) }
-
-// bolt11At is an invoice in BOLT11 form for hrp: the timestamp ts, a payment hash and secret, an x field of x
-// seconds (none when x < 0), a 104-word signature (not a real one: SNP-06 reads only the amount and the expiry) and a
-// valid bech32 checksum.
-func bolt11At(hrp string, ts int64, x int) string {
-	const charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-	words := func(n uint64, k int) []int {
-		out := make([]int, k)
-		for i := range out {
-			out[i] = int(n>>(5*uint(k-1-i))) & 31
-		}
-		return out
-	}
-	data := words(uint64(ts), 7)
-	data = append(append(append(data, 1), words(52, 2)...), make([]int, 52)...)
-	data = append(append(append(data, 16), words(52, 2)...), make([]int, 52)...)
-	if x >= 0 {
-		k := 1
-		for x>>(5*k) > 0 {
-			k++
-		}
-		data = append(append(append(data, 6), words(uint64(k), 2)...), words(uint64(x), k)...)
-	}
-	data = append(data, make([]int, 104)...)
-	values := []int{}
-	for _, c := range hrp {
-		values = append(values, int(c)>>5)
-	}
-	values = append(values, 0)
-	for _, c := range hrp {
-		values = append(values, int(c)&31)
-	}
-	values = append(append(values, data...), 0, 0, 0, 0, 0, 0)
-	chk := 1
-	for _, v := range values {
-		b := chk >> 25
-		chk = (chk&0x1ffffff)<<5 ^ v
-		for i, g := range []int{0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3} {
-			if b>>i&1 == 1 {
-				chk ^= g
-			}
-		}
-	}
-	chk ^= 1
-	out := hrp + "1"
-	for _, d := range data {
-		out += string(charset[d])
-	}
-	for i := 0; i < 6; i++ {
-		out += string(charset[chk>>(5*(5-i))&31])
-	}
-	return out
 }
 
 // rawRecord lays out an SN4U record byte by byte, valid or not.
@@ -295,11 +240,9 @@ func generate(w io.Writer) error {
 	add("provider with max 1 and a listed price", "provider", obj{"event": prov([]string{"max", "1"}, []string{"price", "1", "sat", "sha256d", "16z00"})})
 	add("provider with max 0", "provider", obj{"event": prov([]string{"max", "0"})})
 	add("provider pricing an algorithm not in g", "provider", obj{"event": prov([]string{"max", "10"}, []string{"price", "1", "sat", "scrypt", "16z00"})})
-	nsp := func(fee string) nip01.Event {
-		return signed(31725, nspSK, [][]string{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"fee", fee}}, "")
-	}
-	add("NSP fee 1000000", "nsp", obj{"event": nsp("1000000")})
-	add("NSP fee 1000001", "nsp", obj{"event": nsp("1000001")})
+	nsp := func(ppm string) nip01.Event { return nspAnnouncement(nspSK, ppm) }
+	add("NSP ppm 1000000, the most", "nsp", obj{"event": nsp("1000000")})
+	add("NSP ppm 1000001: its group unusable", "nsp", obj{"event": nsp("1000001")})
 	add("Pay announcement with a description", "pay", obj{"event": signed(31726, 0xA11CE, [][]string{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}}, "Alice's tips")})
 
 	// SNP-03 withdrawal: a kind:5 deletion of the author, naming the address in an a tag, at or after the version.
@@ -318,7 +261,7 @@ func generate(w io.Writer) error {
 	tampered := del(nspSK, 1731000010, []string{"a", nspAddr})
 	tampered.Sig = "00" + tampered.Sig[2:]
 	withExp := func(exp string) nip01.Event {
-		return signed(31725, nspSK, [][]string{{"d", "main"}, {"c", genesis}, {"g", "scrypt-aux"}, {"url", "https://nsp.example"}, {"expiration", exp}}, "")
+		return nspAnnouncement(nspSK, "10000", []string{"expiration", exp})
 	}
 	for _, c := range []struct {
 		name string
@@ -470,44 +413,28 @@ func generate(w io.Writer) error {
 		add("order: "+c.name, "order_decision", obj{"rumor": orderOf(c.edit), "announcement": provAnn, "now": 1731000000})
 	}
 	baseOrder := orderOf(func(t [][]string) [][]string { return t })
-	quoteOf := func(inv, exp string) nip01.Event {
+	quoteOf := func(amount, exp string) nip01.Event {
 		r := nip01.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1725, Content: "", Tags: [][]string{
-			{"e", baseOrder.ID}, {"invoice", inv}, {"expiration", exp}}}
+			{"e", baseOrder.ID}, {"amount", amount}, {"expiration", exp}}}
 		r.ID = evt.ID(&r)
 		return r
 	}
-	for _, c := range []struct{ name, inv, network string }{
-		{"LNBC10N1 in upper case", strings.ToUpper(bolt11("lnbc10n")), "lnbc"},
-		{"lnbc10n1, 1 sat", bolt11("lnbc10n"), "lnbc"},
-		{"lnbc1u1, 100 sat: over the cap", bolt11("lnbc1u"), "lnbc"},
-		{"lnbc10000p1, 1000 msat", bolt11("lnbc10000p"), "lnbc"},
-		{"lnbc10001p1, not a whole msat", bolt11("lnbc10001p"), "lnbc"},
-		{"lnbc0n1, a zero amount", bolt11("lnbc0n"), "lnbc"},
-		{"lnbc1x1, an unknown multiplier", bolt11("lnbc1x"), "lnbc"},
-		{"lntbs10n1 on signet", bolt11("lntbs10n"), "lntbs"},
-		{"lntbs10n1 under lntb", bolt11("lntbs10n"), "lntb"},
+	// The order's cap is 1 sat (1000 msat).
+	for _, c := range []struct{ name, amount string }{
+		{"1000 msat, the cap", "1000"},
+		{"1001 msat, a msat over the cap", "1001"},
+		{"1 msat", "1"},
+		{"0 msat: not a quote", "0"},
+		{"an amount with a leading zero", "01000"},
+		{"an amount -0", "-0"},
+		{"an amount in exponent form", "1e3"},
+		{"an amount of 30 digits: over the cap", strings.Repeat("9", 30)},
 	} {
-		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.inv, "1731000600"), "order": baseOrder, "announcement": provAnn,
-			"now": 1731000000, "network": c.network, "margin": 60, "paid_before": false})
+		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.amount, "1731000600"), "order": baseOrder, "announcement": provAnn,
+			"now": 1731000000, "margin": 60, "paid_before": false})
 	}
-	for _, c := range []struct {
-		name string
-		inv  string
-	}{
-		{"an invoice expiring with the quote", bolt11At("lnbc10n", 1731000000, 600)},
-		{"an invoice expiring a second after the quote", bolt11At("lnbc10n", 1731000000, 601)},
-		{"an invoice without x: 3600 s, after the quote", bolt11At("lnbc10n", 1731000000, -1)},
-		{"an invoice without x, timestamped 3000 s earlier", bolt11At("lnbc10n", 1730997000, -1)},
-		{"an invoice with x 0, expiring at its timestamp", bolt11At("lnbc10n", 1731000000, 0)},
-		{"an invoice with a 35-bit timestamp past 2^32", bolt11At("lnbc10n", 1<<33, 600)},
-		{"an invoice cut before its signature", bolt11At("lnbc10n", 1731000000, 600)[:200]},
-		{"a lightning: URI, not a BOLT11 invoice", "lightning:" + bolt11At("lnbc10n", 1731000000, 600)},
-	} {
-		add("quote: "+c.name, "order_quote", obj{"quote": quoteOf(c.inv, "1731000600"), "order": baseOrder, "announcement": provAnn,
-			"now": 1731000000, "network": "lnbc", "margin": 60, "paid_before": false})
-	}
-	add("quote: expiration with a leading zero", "order_quote", obj{"quote": quoteOf(bolt11("lnbc10n"), "01731000600"), "order": baseOrder,
-		"announcement": provAnn, "now": 1731000000, "network": "lnbc", "margin": 60, "paid_before": false})
+	add("quote: expiration with a leading zero", "order_quote", obj{"quote": quoteOf("1000", "01731000600"), "order": baseOrder,
+		"announcement": provAnn, "now": 1731000000, "margin": 60, "paid_before": false})
 	ostatus := func(tags ...[]string) obj {
 		r := nip01.Event{PubKey: pub(provSK), CreatedAt: 1731000000, Kind: 1731, Content: "", Tags: append([][]string{{"e", baseOrder.ID}}, tags...)}
 		r.ID = evt.ID(&r)
@@ -708,13 +635,6 @@ func generate(w io.Writer) error {
 			Tags: [][]string{{"expiration", exp}}}})
 	}
 
-	// SNP-05: an invoice on the issuer's network for exactly the amount owed.
-	for _, i := range []struct {
-		hrp, network string
-	}{{"lnbc2220n", "lnbc"}, {"lntb2220n", "lntb"}, {"lntb2220n", "lnbc"}, {"lnbcrt2220n", "lnbc"}, {"lnbcrt2220n", "lnbcrt"}, {"lnbc2221n", "lnbc"}, {"lnbc", "lnbc"}, {"lnbc22200000001p", "lnbc"}} {
-		add(fmt.Sprintf("invoice %s on %s", i.hrp, i.network), "invoice", obj{"hrp": i.hrp, "network": i.network, "owed_msat": 222000})
-	}
-
 	// SNP-07 §Blocks: the largest Z-bit whose target is at least the parent target, and a wanted Z-bit clamped to it.
 	for _, c := range []struct {
 		bits uint32
@@ -866,4 +786,20 @@ func wire(v any) any {
 		return out
 	}
 	return v
+}
+
+// nspAnnouncement is a signed NSP announcement at d "main" of one fee-only group on flokicoin with the given parent
+// ppm, and the extra tags.
+func nspAnnouncement(secret uint64, ppm string, extra ...[]string) nip01.Event {
+	script := "dqkUERERERERERERERERERERERERERGIrA==" // P2PKH
+	content := `{"groups":[{"algorithm":"scrypt-aux","endpoints":[{"receipt_pubkey":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",` +
+		`"url":"https://nsp.example.com"}],"id":"main","parent":"flokicoin","service":{"fee_only":{},"fees":[{"chain":"flokicoin",` +
+		`"ppm_fee":{"ppm":` + ppm + `,"script":"` + script + `"}}]}}]}`
+	// The tags are the ones the content gives when it parses; a ppm that is not a JSON number leaves them as such.
+	ev := nip01.Event{Kind: snp03.KindNSP, CreatedAt: 1731000000, Content: content,
+		Tags: append([][]string{{"d", "main"}, {"c", "flokicoin"}, {"g", "scrypt-aux"}, {"m", "fee-only"}}, extra...)}
+	if err := ev.Sign(sk(secret)); err != nil {
+		panic(err)
+	}
+	return ev
 }

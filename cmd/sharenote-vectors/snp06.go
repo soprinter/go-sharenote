@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -64,7 +65,7 @@ func reasonOut(r snp06.Reason) any {
 // message is a provider message as the vectors write it.
 func message(m snp06.Message) obj {
 	if m.Quote != nil {
-		return obj{"kind": snp06.KindQuote, "e": m.Quote.Order, "invoice": m.Quote.Invoice, "expiration": m.Quote.Expiration}
+		return obj{"kind": snp06.KindQuote, "e": m.Quote.Order, "amount": m.Quote.AmountMsat.String(), "expiration": m.Quote.Expiration}
 	}
 	s := m.Status
 	out := obj{"kind": snp06.KindStatus, "e": s.Order, "state": string(s.State), "notes": append([]string{}, s.Notes...)}
@@ -81,13 +82,16 @@ type scriptStep struct {
 	Case  string `json:"case"`
 	Order string `json:"order"`
 	Input struct {
-		Kind    string       `json:"kind"`
-		Now     int64        `json:"now"`
-		Rumor   *nip01.Event `json:"rumor"`
-		Invoice string       `json:"invoice"`
-		Order   string       `json:"order"`
-		Record  string       `json:"record"`
-		Reason  string       `json:"reason"`
+		Kind  string       `json:"kind"`
+		Now   int64        `json:"now"`
+		Rumor *nip01.Event `json:"rumor"`
+		// Amount is an order step's price in msat (decimal); Invoice marks a step of a file that predates SNP-06's
+		// zap payment (its quotes carried an invoice).
+		Amount  string  `json:"amount"`
+		Invoice *string `json:"invoice"`
+		Order   string  `json:"order"`
+		Record  string  `json:"record"`
+		Reason  string  `json:"reason"`
 		// SettledAt is a paid step's settle time.
 		SettledAt int64 `json:"settled_at"`
 	} `json:"input"`
@@ -99,7 +103,13 @@ func providerStep(p *snp06.Provider, s scriptStep) ([]any, error) {
 	var err error
 	switch in.Kind {
 	case "order":
-		out, err = p.Receive(in.Rumor, in.Now, func(snp06.Decision) (string, error) { return in.Invoice, nil })
+		out, err = p.Receive(in.Rumor, in.Now, func(snp06.Decision) (*big.Int, error) {
+			a, ok := new(big.Int).SetString(in.Amount, 10)
+			if !ok {
+				return nil, fmt.Errorf("amount %q", in.Amount)
+			}
+			return a, nil
+		})
 	case "paid":
 		out, err = p.Paid(in.Order, in.SettledAt, in.Now)
 	case "start":
@@ -192,19 +202,12 @@ func snp06File(b []byte) (obj, error) {
 			QuoteTTL int64        `json:"quote_ttl"`
 			Steps    []scriptStep `json:"steps"`
 		} `json:"provider_script"`
-		ProviderInvoices []struct {
-			Case     string `json:"case"`
-			Invoice  string `json:"invoice"`
-			Now      int64  `json:"now"`
-			QuoteTTL int64  `json:"quote_ttl"`
-		} `json:"provider_invoices"`
 		Quotes []struct {
 			Case         string      `json:"case"`
 			Order        nip01.Event `json:"order"`
 			Quote        nip01.Event `json:"quote"`
 			Announcement nip01.Event `json:"announcement"`
 			Now          int64       `json:"now"`
-			Network      string      `json:"network"`
 			Margin       int64       `json:"margin"`
 			PaidBefore   bool        `json:"paid_before"`
 		} `json:"quotes"`
@@ -222,10 +225,9 @@ func snp06File(b []byte) (obj, error) {
 			MaxBytes *int `json:"max_bytes"`
 		} `json:"status_split"`
 		CustomerScript struct {
-			Orders  map[string]nip01.Event `json:"orders"`
-			Network string                 `json:"network"`
-			Margin  int64                  `json:"margin"`
-			Steps   []scriptStep           `json:"steps"`
+			Orders map[string]nip01.Event `json:"orders"`
+			Margin int64                  `json:"margin"`
+			Steps  []scriptStep           `json:"steps"`
 		} `json:"customer_script"`
 		Delivered []struct{ Record string }
 		Rejected  []struct{ Case, Record string }
@@ -260,31 +262,34 @@ func snp06File(b []byte) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	pSteps := []any{}
-	for _, s := range v.ProviderScript.Steps {
-		msgs, err := providerStep(p, s)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", s.Case, err)
-		}
-		pSteps = append(pSteps, obj{"case": s.Case, "messages": msgs})
-	}
-	quotes := []any{}
-	for _, c := range v.Quotes {
-		t, err := termsOf(&c.Announcement)
+	var pSteps any
+	if !predatesZap(v.ProviderScript.Steps) {
+		pSteps, err = providerScript(p, v.ProviderScript.Steps)
 		if err != nil {
 			return nil, err
 		}
-		qo, err := snp06.ParseOrder(&c.Order)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", c.Case, err)
+	}
+	var quotes any
+	if !quotesPredateZap(v.Quotes) {
+		qs := []any{}
+		for _, c := range v.Quotes {
+			t, err := termsOf(&c.Announcement)
+			if err != nil {
+				return nil, err
+			}
+			qo, err := snp06.ParseOrder(&c.Order)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", c.Case, err)
+			}
+			_, qerr := snp06.CheckQuote(&c.Quote, &qo, t, c.Now, c.Margin, c.PaidBefore)
+			if errors.Is(qerr, snp06.ErrTermsVersion) {
+				return nil, fmt.Errorf("%s: %w", c.Case, qerr)
+			}
+			res := quoteOut(qerr)
+			res["case"] = c.Case
+			qs = append(qs, res)
 		}
-		_, qerr := snp06.CheckQuote(&c.Quote, &qo, t, c.Now, c.Margin, c.Network, c.PaidBefore)
-		if errors.Is(qerr, snp06.ErrTermsVersion) {
-			return nil, fmt.Errorf("%s: %w", c.Case, qerr)
-		}
-		res := quoteOut(qerr)
-		res["case"] = c.Case
-		quotes = append(quotes, res)
+		quotes = qs
 	}
 	statuses := []any{}
 	for _, c := range v.Statuses {
@@ -306,12 +311,17 @@ func snp06File(b []byte) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		if customers[name], err = snp06.NewCustomer(&co, main, recv, v.CustomerScript.Network, v.CustomerScript.Margin, nil); err != nil {
+		if customers[name], err = snp06.NewCustomer(&co, main, recv, v.CustomerScript.Margin, nil); err != nil {
 			return nil, err
 		}
 	}
-	cSteps := []any{}
+	var cSteps any
+	cs := []any{}
 	for _, s := range v.CustomerScript.Steps {
+		if s.Input.Kind == "quote" && hasTag(s.Input.Rumor, "invoice") {
+			cs = nil
+			break
+		}
 		c, ok := customers[s.Order]
 		if !ok {
 			return nil, fmt.Errorf("%s: no order %q", s.Case, s.Order)
@@ -320,7 +330,10 @@ func snp06File(b []byte) (obj, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", s.Case, err)
 		}
-		cSteps = append(cSteps, obj{"case": s.Case, "result": res})
+		cs = append(cs, obj{"case": s.Case, "result": res})
+	}
+	if cs != nil {
+		cSteps = cs
 	}
 	dRecv := &snp06.MemoryReceived{}
 	ch, err := snp06.NewChecker(&o, dRecv, nil)
@@ -348,15 +361,7 @@ func snp06File(b []byte) (obj, error) {
 		}
 		rejected = append(rejected, obj{"case": r.Case, "check": check})
 	}
-	invoices := []any{}
-	for _, c := range v.ProviderInvoices {
-		var expiry any
-		if e, ok := snp06.InvoiceExpiry(c.Invoice); ok {
-			expiry = e.Int64()
-		}
-		invoices = append(invoices, obj{"case": c.Case, "expiry": expiry, "ok": snp06.InvoiceWithin(c.Invoice, c.Now+c.QuoteTTL)})
-	}
-	return obj{"order": order, "decisions": decisions, "provider_script": pSteps, "provider_invoices": invoices, "quotes": quotes, "statuses": statuses,
+	return obj{"order": order, "decisions": decisions, "provider_script": pSteps, "quotes": quotes, "statuses": statuses,
 		"status_merge": merges, "status_split": splits, "customer_script": cSteps, "delivered": delivered, "rejected": rejected}, nil
 }
 
@@ -427,4 +432,53 @@ func statusSplits(cases []struct {
 		out = append(out, obj{"case": c.Case, "parts": parts})
 	}
 	return out, nil
+}
+
+// providerScript runs the provider steps in order on p.
+func providerScript(p *snp06.Provider, steps []scriptStep) ([]any, error) {
+	out := []any{}
+	for _, s := range steps {
+		msgs, err := providerStep(p, s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Case, err)
+		}
+		out = append(out, obj{"case": s.Case, "messages": msgs})
+	}
+	return out, nil
+}
+
+// predatesZap reports a provider script written before SNP-06 quotes carried an amount (an order step with an
+// invoice): its outcome is null until the snps vectors are regenerated.
+func predatesZap(steps []scriptStep) bool {
+	for _, s := range steps {
+		if s.Input.Invoice != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// quotesPredateZap reports quote cases written before SNP-06 quotes carried an amount (a quote with an invoice tag).
+func quotesPredateZap[T any](cases []T) bool {
+	for i := range cases {
+		b, _ := json.Marshal(cases[i])
+		var c struct{ Quote nip01.Event }
+		_ = json.Unmarshal(b, &c)
+		if hasTag(&c.Quote, "invoice") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasTag(ev *nip01.Event, name string) bool {
+	if ev == nil {
+		return false
+	}
+	for _, t := range ev.Tags {
+		if len(t) > 0 && t[0] == name {
+			return true
+		}
+	}
+	return false
 }

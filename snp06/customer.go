@@ -106,7 +106,6 @@ func (m *MemoryCustomerStore) SetPhase(orderID string, phase Phase, reason Reaso
 type Customer struct {
 	order   Order
 	terms   Terms
-	network string
 	margin  int64
 	phase   Phase
 	reason  Reason
@@ -116,10 +115,10 @@ type Customer struct {
 }
 
 // NewCustomer returns the view of order o (its ID set, as by ParseOrder or Rumor) under terms — those of the
-// announcement version o names, else ErrTermsVersion (Terms.ForOrder) — paying on network (a BOLT11 prefix: lnbc, lntb, lntbs, lnbcrt) only quotes not
-// within margin seconds of their expiration. Delivered notes are recorded in r, shared across orders; the order's
+// announcement version o names, else ErrTermsVersion (Terms.ForOrder) — paying only quotes not within margin seconds
+// of their expiration. Delivered notes are recorded in r, shared across orders; the order's
 // phase and checked notes in store (nil: a new MemoryCustomerStore), from which it resumes.
-func NewCustomer(o *Order, terms Terms, r Received, network string, margin int64, store CustomerStore) (*Customer, error) {
+func NewCustomer(o *Order, terms Terms, r Received, margin int64, store CustomerStore) (*Customer, error) {
 	if o.ID == "" || o.Provider() == "" {
 		return nil, errors.New("snp06: an order with its id and a provider service")
 	}
@@ -133,7 +132,7 @@ func NewCustomer(o *Order, terms Terms, r Received, network string, margin int64
 	if err != nil {
 		return nil, err
 	}
-	cu := &Customer{order: *o, terms: terms, network: network, margin: margin, phase: Placed, store: store, checker: c}
+	cu := &Customer{order: *o, terms: terms, margin: margin, phase: Placed, store: store, checker: c}
 	ph, rs, ok, err := store.Phase(o.ID)
 	if err != nil {
 		return nil, fmt.Errorf("snp06: load the order's phase: %w", err)
@@ -164,11 +163,12 @@ func (c *Customer) Phase() Phase { return c.phase }
 // Reason returns the reason of a failed order.
 func (c *Customer) Reason() Reason { return c.reason }
 
-// Quote checks a quote rumor at now (CheckQuote): a nil error means pay its invoice, and the order is Quoted. Only
+// Quote checks a quote rumor at now (CheckQuote): a nil error means pay it by zap (OrderZap), and the order is
+// Quoted. Only
 // one quote is ever paid per order: once one is accepted, every later quote, the same one resent included, gets
 // ErrPaidBefore. A store error is returned as is (not a *QuoteError): do not pay.
 func (c *Customer) Quote(r *nip01.Event, now int64) (Quote, error) {
-	q, err := CheckQuote(r, &c.order, c.terms, now, c.margin, c.network, c.phase != Placed)
+	q, err := CheckQuote(r, &c.order, c.terms, now, c.margin, c.phase != Placed)
 	if err != nil {
 		return q, err
 	}
@@ -178,7 +178,7 @@ func (c *Customer) Quote(r *nip01.Event, now int64) (Quote, error) {
 	return q, nil
 }
 
-// Paid records that the wallet paid the accepted quote: the payment is not yet matched until a status arrives.
+// Paid records that the customer's wallet paid the zap for the accepted quote: the payment is not yet matched until a status arrives.
 func (c *Customer) Paid() error {
 	if c.phase == Quoted {
 		return c.setPhase(Paying, c.reason)

@@ -1,5 +1,9 @@
-// Package snp05 implements SNP-05, Payout Receipts: the issuer's signed kind:1727 receipt of an offer's reward split
-// (pay tags per identity, n tags per counted note), the malformed rules, the audit with every finding (provably false
-// variants, unverified, omission, equivocation), and asking an identity for a destination by DM with the BOLT11
-// exact-amount rule.
+// Package snp05 implements SNP-05, Payout Receipts: the issuer's signed kind:1727 receipts of an offer — one pot
+// receipt splitting the reward (pay tags per identity, n tags per counted note), or for a per_note offer one series
+// of parts per period (period, part, final, cap_applied) whose amounts spend the cap in list order — their malformed
+// rules, the audits with every finding (provably false variants, unverified, omission, late, equivocation), and the
+// payments: every payment is a NIP-57 zap whose request has one canonical serialization (CanonicalZapRequest), is
+// paid only against an invoice that matches it exactly (CheckInvoice) and counts only once the payee's own wallet
+// confirms it (Received); a payout names what it settles (settles tags, a range among them; PlanSettles,
+// CheckPayout). No message carries an invoice.
 package snp05

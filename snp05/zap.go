@@ -1,0 +1,297 @@
+package snp05
+
+import (
+	"crypto/sha256"
+	"errors"
+	"math/big"
+	"strconv"
+	"unicode/utf8"
+
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/nip57"
+	"github.com/ohstr/nmilat/utils"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+)
+
+// KindZapRequest is the NIP-57 zap request kind.
+const KindZapRequest = nip57.KindZapRequest
+
+// MaxPayerRelays is the most relays a payer adds after the ones the payee announced with its address.
+const MaxPayerRelays = 8
+
+// MaxZapRelays is the most values a zap request's relays tag carries: the payee's (at most 8) and the payer's.
+const MaxZapRelays = snp03.MaxRelays + MaxPayerRelays
+
+// ErrNoCanonical is a zap request holding a character below U+0020 other than the NIP-01 escapes (\n \r \t \b \f),
+// or a string that is not valid UTF-8 (two readers would decode it differently): it has no canonical serialization
+// and is never paid.
+var ErrNoCanonical = errors.New("snp05: zap request has no canonical serialization (a control character without a NIP-01 escape)")
+
+// CanonicalZapRequest is the one serialization of a zap request (SNP-05 §Zaps): one JSON object with its keys in
+// the order id, pubkey, created_at, kind, tags, content, sig; no whitespace; created_at and kind in decimal; every
+// string in double quotes with exactly NIP-01's escapes — \n \" \\ \r \t \b \f — and every other character as
+// itself, in UTF-8. A zap request read back from any relay, whatever its key order or escaping there, serializes to
+// the same bytes, so it hashes to the invoice's description hash.
+func CanonicalZapRequest(ev *nip01.Event) ([]byte, error) {
+	strs := []string{ev.ID, ev.PubKey, ev.Content, ev.Sig}
+	for _, t := range ev.Tags {
+		strs = append(strs, t...)
+	}
+	for _, s := range strs {
+		if !utf8.ValidString(s) {
+			return nil, ErrNoCanonical
+		}
+		for i := 0; i < len(s); i++ {
+			if c := s[i]; c < 0x20 && c != '\n' && c != '\r' && c != '\t' && c != '\b' && c != '\f' {
+				return nil, ErrNoCanonical
+			}
+		}
+	}
+	tags, err := utils.MarshalTags(ev.Tags)
+	if err != nil {
+		return nil, err
+	}
+	b := make([]byte, 0, len(tags)+len(ev.Content)+256)
+	q := func(s string) []byte { return append(append([]byte{'"'}, utils.EscapeJSONString(s)...), '"') }
+	b = append(b, `{"id":`...)
+	b = append(b, q(ev.ID)...)
+	b = append(b, `,"pubkey":`...)
+	b = append(b, q(ev.PubKey)...)
+	b = append(b, `,"created_at":`...)
+	b = strconv.AppendUint(b, ev.CreatedAt, 10)
+	b = append(b, `,"kind":`...)
+	b = strconv.AppendInt(b, int64(ev.Kind), 10)
+	b = append(b, `,"tags":`...)
+	b = append(b, tags...)
+	b = append(b, `,"content":`...)
+	b = append(b, q(ev.Content)...)
+	b = append(b, `,"sig":`...)
+	b = append(b, q(ev.Sig)...)
+	return append(b, '}'), nil
+}
+
+// DescriptionHash is the SHA-256 of the zap request's canonical serialization: the description hash its invoice
+// must carry.
+func DescriptionHash(ev *nip01.Event) ([32]byte, error) {
+	b, err := CanonicalZapRequest(ev)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(b), nil
+}
+
+// ZapRequest is what a zap request carries for a Sharenote payment (SNP-05 §Zaps): the payee's key (for a bare
+// Lightning address, its server's nostrPubkey), the amount in msat, the relays (the payee's announced ones, then at
+// most 8 of the payer's), and the tags of what it pays for (settles, an order's e, access).
+type ZapRequest struct {
+	Payee      string
+	AmountMsat *big.Int
+	Relays     []string
+	Tags       [][]string
+	Content    string
+	CreatedAt  uint64
+}
+
+// ErrZapRelays is a relay list breaking the bounds of a zap request.
+var ErrZapRelays = errors.New("snp05: zap request relays: the payee's (at most 8) then at most 8 of the payer's, each wss://")
+
+// ZapRelays returns the relays tag values of a zap request: the payee's announced relays (at most 8), then at most
+// MaxPayerRelays of the payer's own not already listed.
+func ZapRelays(payee, payer []string) ([]string, error) {
+	if snp03.CheckRelays(payee) != nil {
+		return nil, ErrZapRelays
+	}
+	out := append([]string{}, payee...)
+	added := 0
+	for _, r := range payer {
+		if !evt.IsWSS(r) {
+			return nil, ErrZapRelays
+		}
+		dup := false
+		for _, x := range out {
+			dup = dup || x == r
+		}
+		if dup {
+			continue
+		}
+		if added == MaxPayerRelays {
+			return nil, ErrZapRelays
+		}
+		out = append(out, r)
+		added++
+	}
+	return out, nil
+}
+
+// Event returns the unsigned kind:9734: tags p, amount, relays, then z.Tags; content z.Content.
+func (z *ZapRequest) Event() nip01.Event {
+	tags := [][]string{{"p", z.Payee}, {"amount", z.AmountMsat.String()}, append([]string{"relays"}, z.Relays...)}
+	tags = append(tags, z.Tags...)
+	return nip01.Event{Kind: KindZapRequest, CreatedAt: z.CreatedAt, Tags: tags, Content: z.Content}
+}
+
+// Sign signs the zap request with any key and checks it reads back (ParseZapRequest).
+func (z *ZapRequest) Sign(secretKey string) (nip01.Event, error) {
+	ev := z.Event()
+	if err := ev.Sign(secretKey); err != nil {
+		return nip01.Event{}, err
+	}
+	if _, err := ParseZapRequest(&ev); err != nil {
+		return nip01.Event{}, err
+	}
+	return ev, nil
+}
+
+// ZapError is a zap request a Sharenote payee does not count, or a payer does not pay.
+type ZapError struct{ Reason string }
+
+func (e *ZapError) Error() string { return "snp05: zap: " + e.Reason }
+
+// Is matches by reason.
+func (e *ZapError) Is(target error) bool {
+	t, ok := target.(*ZapError)
+	return ok && t.Reason == e.Reason
+}
+
+// The zap refusals.
+var (
+	ErrZapRequest     = &ZapError{Reason: "not a validly signed kind:9734"}
+	ErrZapPayee       = &ZapError{Reason: "not exactly one p, a 64 lowercase hex key"}
+	ErrZapAmount      = &ZapError{Reason: "not exactly one amount, a positive number of msat"}
+	ErrZapRelaysTag   = &ZapError{Reason: "relays tag missing or out of bounds"}
+	ErrZapCanonical   = &ZapError{Reason: "no canonical serialization"}
+	ErrInvoiceAmount  = &ZapError{Reason: "invoice amount is not the zap request's amount"}
+	ErrInvoiceRange   = &ZapError{Reason: "amount outside the server's minSendable and maxSendable"}
+	ErrInvoiceHash    = &ZapError{Reason: "invoice description hash is not the SHA-256 of the canonical serialization"}
+	ErrInvoiceNetwork = &ZapError{Reason: "invoice on another network"}
+	ErrServerNostr    = &ZapError{Reason: "the LNURL-pay server does not answer allowsNostr with a nostrPubkey"}
+)
+
+// ParseZapRequest reads a zap request as a Sharenote payee counts it: a kind:9734 with a valid id and signature (any
+// key may sign), exactly one p (64 lowercase hex), exactly one amount (a positive decimal without leading zeros,
+// unbounded), one relays tag of 1 to MaxZapRelays wss:// values, and a canonical serialization.
+func ParseZapRequest(ev *nip01.Event) (*ZapRequest, error) {
+	if ev.Kind != KindZapRequest || evt.CheckSigned(ev) != nil {
+		return nil, ErrZapRequest
+	}
+	ps := evt.All(ev, "p")
+	if len(ps) != 1 || len(ps[0]) < 2 || !evt.IsHex64(ps[0][1]) {
+		return nil, ErrZapPayee
+	}
+	as := evt.All(ev, "amount")
+	if len(as) != 1 || len(as[0]) < 2 || !evt.IsPositiveDecimal(as[0][1]) {
+		return nil, ErrZapAmount
+	}
+	rs := evt.All(ev, "relays")
+	if len(rs) != 1 || len(rs[0]) < 2 || len(rs[0])-1 > MaxZapRelays {
+		return nil, ErrZapRelaysTag
+	}
+	for _, r := range rs[0][1:] {
+		if !evt.IsWSS(r) {
+			return nil, ErrZapRelaysTag
+		}
+	}
+	if _, err := CanonicalZapRequest(ev); err != nil {
+		return nil, ErrZapCanonical
+	}
+	amount, _ := new(big.Int).SetString(as[0][1], 10)
+	z := &ZapRequest{Payee: ps[0][1], AmountMsat: amount, Relays: append([]string{}, rs[0][1:]...), Content: ev.Content, CreatedAt: ev.CreatedAt}
+	for _, t := range ev.Tags {
+		if len(t) > 0 && t[0] != "p" && t[0] != "amount" && t[0] != "relays" {
+			z.Tags = append(z.Tags, append([]string{}, t...))
+		}
+	}
+	return z, nil
+}
+
+// LNURLPay is what a payee's LNURL-pay server answered (LUD-06, NIP-57): its bounds in msat and its Nostr support.
+type LNURLPay struct {
+	MinSendable, MaxSendable *big.Int
+	AllowsNostr              bool
+	NostrPubkey              string
+}
+
+// Zappable reports whether a server may be paid by zap: it answers allowsNostr true and a nostrPubkey (64 lowercase
+// hex). A server that does not is never paid.
+func (s *LNURLPay) Zappable() bool { return s.AllowsNostr && evt.IsHex64(s.NostrPubkey) }
+
+// Invoice is what a payer reads from the invoice the server returned: its amount in msat (nil without one), its
+// description hash and its network (the BOLT11 prefix: lnbc, lntb, lnbcrt, …).
+type Invoice struct {
+	AmountMsat      *big.Int
+	DescriptionHash [32]byte
+	Network         string
+}
+
+// CheckInvoice is the payer's check before paying the invoice returned for zap request zr (SNP-05 §Zaps, Paying):
+// the server zappable, the invoice's amount exactly the request's amount and within minSendable and maxSendable,
+// its description hash the SHA-256 of the request's canonical serialization, and its network the one the payer pays
+// on. Any failure: the payer MUST NOT pay.
+func CheckInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string) error {
+	z, err := ParseZapRequest(zr)
+	if err != nil {
+		return err
+	}
+	if !server.Zappable() {
+		return ErrServerNostr
+	}
+	if inv.AmountMsat == nil || inv.AmountMsat.Cmp(z.AmountMsat) != 0 {
+		return ErrInvoiceAmount
+	}
+	if server.MinSendable == nil || server.MaxSendable == nil || z.AmountMsat.Cmp(server.MinSendable) < 0 ||
+		z.AmountMsat.Cmp(server.MaxSendable) > 0 {
+		return ErrInvoiceRange
+	}
+	h, err := DescriptionHash(zr)
+	if err != nil || h != inv.DescriptionHash {
+		return ErrInvoiceHash
+	}
+	if inv.Network == "" || inv.Network != network {
+		return ErrInvoiceNetwork
+	}
+	return nil
+}
+
+// Settled is what the payee's own wallet confirms of an incoming payment: its payment hash settled, for an invoice
+// of AmountMsat with DescriptionHash, at SettledAt (Unix seconds).
+type Settled struct {
+	AmountMsat      *big.Int
+	DescriptionHash [32]byte
+	SettledAt       uint64
+}
+
+// Received checks that a settled payment counts as received for zap request zr (SNP-05 §Zaps, Received): the
+// request validly signed with exactly one amount equal to the invoice's, and the invoice's description hash the
+// SHA-256 of the request's canonical serialization. A zap receipt (kind:9735) is never proof; only the payee's
+// wallet confirms a payment. It returns the parsed request.
+func Received(zr *nip01.Event, s *Settled) (*ZapRequest, error) {
+	z, err := ParseZapRequest(zr)
+	if err != nil {
+		return nil, err
+	}
+	if s.AmountMsat == nil || s.AmountMsat.Cmp(z.AmountMsat) != 0 {
+		return nil, ErrInvoiceAmount
+	}
+	h, err := DescriptionHash(zr)
+	if err != nil || h != s.DescriptionHash {
+		return nil, ErrInvoiceHash
+	}
+	return z, nil
+}
+
+// PayoutDestination returns where a payout to a payee is paid (SNP-05 §Zaps, Paying): the first pay destination of
+// its lightning Pay announcement (d = lightning, signed by the payee's key) whose server zappable reports usable.
+// ok is false when the payee has no such announcement or none of its destinations is usable: its amount is held —
+// still owed, paid once it publishes a usable one.
+func PayoutDestination(payee string, pay *snp03.Pay, zappable func(destination string) bool) (string, bool) {
+	if pay == nil || pay.PubKey != payee || pay.D != snp03.Lightning {
+		return "", false
+	}
+	for _, d := range pay.Destinations {
+		if d.Method == snp03.Lightning && zappable(d.Destination) {
+			return d.Destination, true
+		}
+	}
+	return "", false
+}

@@ -15,6 +15,10 @@ func Dir() string {
 	return filepath.Join(filepath.Dir(file), "..", "..", "testdata", "vectors")
 }
 
+// P3Dir is the absolute path of testdata/vectors-p3: the vector files this SDK generates (internal/vectors/p3gen) for
+// rules the snps vector files do not hold yet. They are not copies of snps, so TestInSyncWithSNPs does not cover them.
+func P3Dir() string { return filepath.Join(Dir(), "..", "vectors-p3") }
+
 // Load decodes the vector file name (e.g. "snp01.json") into v, failing the test on any error.
 func Load(t testing.TB, name string, v any) {
 	t.Helper()

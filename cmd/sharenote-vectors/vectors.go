@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp01"
 	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp03"
@@ -269,16 +268,14 @@ func providerOut(ev *nip01.Event) obj {
 	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "max": p.MaxNotes, "g": g, "price": price}
 }
 
+// nspOut is an NSP announcement parsed (SNP-03 §NSP) and the ids of the groups a v1 reader uses in it.
 func nspOut(ev *nip01.Event) obj {
 	n, err := snp03.ParseNSP(ev)
 	if err != nil {
-		return obj{"valid": false}
+		return obj{"valid": false, "address": nil, "usable": nil}
 	}
-	var fee any
-	if n.HasFee {
-		fee = n.FeePPM
-	}
-	return obj{"valid": true, "address": n.Address().String(), "chains": n.Chains, "g": n.Algorithms, "url": n.URL, "fee": fee}
+	usable := append([]string{}, n.UsableGroups(snp03.DefaultReader())...)
+	return obj{"valid": true, "address": n.Address().String(), "usable": usable}
 }
 
 func payOut(ev *nip01.Event) obj {
@@ -469,7 +466,10 @@ func snp04File(b []byte) (obj, error) {
 	out := obj{}
 	o, err := snp04.ParseOffer(&v.Offer)
 	if err != nil {
-		return nil, err
+		// The file's offers predate the pricing tag (a reward without ["pricing", "pot"]): not valid now.
+		return obj{"offer": obj{"valid": false, "rule": string(snp04.RuleOf(err))}, "invalid_offers": nil, "offer_edges": nil,
+			"notes": nil, "not_answering": nil, "duplicate": nil, "contributions": nil, "split": nil, "on_target": nil,
+			"via_events": nil}, nil
 	}
 	var reward any
 	if o.Reward != nil {
@@ -600,17 +600,14 @@ func snp05File(b []byte) (obj, error) {
 			Receipts []nip01.Event `json:"receipts"`
 			ShownAt  []*uint64     `json:"shown_at"`
 		} `json:"equivocation_pairs"`
-		Destination struct {
-			Request  nip01.Event
-			Invoices []struct{ Case, HRP string }
-		} `json:"destination_request"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
 	}
 	o, err := snp04.ParseOffer(&v.Offer)
-	if err != nil {
-		return nil, err
+	if err != nil || o.Pricing.Case() != snp04.PricingPot {
+		// The file's offer predates the pricing tag: no receipt of it is well-formed.
+		return obj{"offer_valid": err == nil, "receipts": nil, "cutoffs": nil, "malformed": nil, "equivocation": nil, "equivocation_pairs": nil}, nil
 	}
 	foundAt := func(shown []*uint64) ([]snp05.Found, error) {
 		if len(shown) != len(v.RelayNotes) {
@@ -700,25 +697,13 @@ func snp05File(b []byte) (obj, error) {
 		}
 		pairs = append(pairs, obj{"case": c.Case, "equivocation": snp05.Equivocates(o, rs[0], rs[1]), "cutoff": cut, "findings": findings})
 	}
-	rumor := v.Destination.Request
-	rumor.ID = evt.ID(&rumor)
-	req, err := snp05.ParseDestinationRequest(&rumor)
-	if err != nil {
-		return nil, err
-	}
-	owed := req.OwedMsat()
-	var invoices []any
-	for _, c := range v.Destination.Invoices {
-		msat, ok := snp05.HRPMsat(c.HRP, "lnbc")
-		invoices = append(invoices, obj{"case": c.Case, "pay": ok && msat != nil && msat.Cmp(owed) == 0})
-	}
 	return obj{
-		"receipts":            receipts,
-		"cutoffs":             cutoffs,
-		"malformed":           malformed,
-		"equivocation":        obj{"equivocated": snp05.Equivocates(o, a, bb), "second_receipt_alone": kinds(bb)},
-		"equivocation_pairs":  pairs,
-		"destination_request": obj{"owed_msat": owed.Int64(), "invoices": invoices},
+		"offer_valid":        true,
+		"receipts":           receipts,
+		"cutoffs":            cutoffs,
+		"malformed":          malformed,
+		"equivocation":       obj{"equivocated": snp05.Equivocates(o, a, bb), "second_receipt_alone": kinds(bb)},
+		"equivocation_pairs": pairs,
 	}, nil
 }
 

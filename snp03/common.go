@@ -22,9 +22,6 @@ const (
 // Lightning is the Pay announcement `d` value for destinations over Lightning, and the `lightning` pay method.
 const Lightning = "lightning"
 
-// OnChain is the `onchain` pay method.
-const OnChain = "onchain"
-
 // Error is an announcement that breaks a rule of SNP-03. Rule names the rule, Detail says what was found.
 type Error struct {
 	Rule   string
@@ -164,8 +161,57 @@ func relays(ev *nip01.Event) ([]string, error) {
 // registered reports whether id is an algorithm of the SNP-01 registry (with the SNP-02 ids).
 func registered(id string) bool { _, ok := snp01.Lookup(id); return ok }
 
-// IsChainID reports whether s names a chain: its genesis block id in 64 lowercase hex.
-func IsChainID(s string) bool { return evt.IsHex64(s) }
+// IsGenesisID reports whether s names a chain as a Pay announcement does: its genesis block id in 64 lowercase hex.
+// An NSP announcement names chains by registry ChainId instead (types.ChainID).
+func IsGenesisID(s string) bool { return evt.IsHex64(s) }
+
+// MaxLightningAddress is the longest Lightning address accepted, in bytes.
+const MaxLightningAddress = 320
+
+// IsLightningAddress reports whether s is a LUD-16 Lightning address `<name>@<domain>`: name 1 or more of
+// a-z 0-9 - _ . +, domain a lowercase DNS name of dot-joined labels (letters, digits, inner hyphens, each 1 to 63
+// bytes) with at least two labels, the whole at most MaxLightningAddress bytes.
+func IsLightningAddress(s string) bool {
+	if len(s) > MaxLightningAddress {
+		return false
+	}
+	name, domain, ok := strings.Cut(s, "@")
+	if !ok || name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '+') {
+			return false
+		}
+	}
+	return IsDomain(domain)
+}
+
+// IsDomain reports whether s is a lowercase DNS name of at least two dot-joined labels, each 1 to 63 bytes of
+// letters, digits and inner hyphens, the whole at most 253 bytes. Internationalized names are given in their A-label
+// (xn--) form.
+func IsDomain(s string) bool {
+	if len(s) == 0 || len(s) > 253 {
+		return false
+	}
+	labels := strings.Split(s, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, l := range labels {
+		if len(l) == 0 || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(l); i++ {
+			c := l[i]
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 // Address is an announcement's address `<kind>:<pubkey>:<d>`.
 type Address struct {

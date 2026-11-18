@@ -1,0 +1,286 @@
+package snp05
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+)
+
+func zapReq(t testing.TB, tags [][]string, content string) nip01.Event {
+	t.Helper()
+	z := &ZapRequest{Payee: pubOf(bobK), AmountMsat: big.NewInt(21000), Relays: []string{"wss://relay.example.com"}, Tags: tags,
+		Content: content, CreatedAt: 1700000000}
+	ev, err := z.Sign(sk(aliceK))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ev
+}
+
+func TestCanonicalZapRequest(t *testing.T) {
+	ev := zapReq(t, nil, "")
+	b, err := CanonicalZapRequest(&ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"id":"` + ev.ID + `","pubkey":"` + ev.PubKey + `","created_at":1700000000,"kind":9734,"tags":[["p","` + pubOf(bobK) +
+		`"],["amount","21000"],["relays","wss://relay.example.com"]],"content":"","sig":"` + ev.Sig + `"}`
+	if string(b) != want {
+		t.Fatalf("\n%s\n%s", b, want)
+	}
+	// Re-read from a relay with other key order, whitespace and escaping (\u escapes, \/), it serializes the same.
+	relayForm := `{ "kind": 9734, "sig": "` + ev.Sig + `", "content": "", "tags": [ ["p", "` + pubOf(bobK) +
+		`"], ["amount", "21000"], ["relays", "wss:\/\/relay.example.com"] ], "pubkey": "` + ev.PubKey +
+		`", "created_at": 1700000000, "id": "` + ev.ID + `" }`
+	var back nip01.Event
+	if err := json.Unmarshal([]byte(relayForm), &back); err != nil {
+		t.Fatal(err)
+	}
+	b2, err := CanonicalZapRequest(&back)
+	if err != nil || string(b2) != want {
+		t.Fatalf("re-read: %s %v", b2, err)
+	}
+	h, _ := DescriptionHash(&back)
+	if h != sha256.Sum256([]byte(want)) {
+		t.Fatal("description hash")
+	}
+	// NIP-01's escapes, and every other character as itself.
+	esc := zapReq(t, [][]string{{"e", "x"}}, "a\nb\"c\\d\re\tf\bg\fh é ☃ </script>  ")
+	b, err = CanonicalZapRequest(&esc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"content":"a\nb\"c\\d\re\tf\bg\fh é ☃ </script> `+" "+`"`) {
+		t.Fatal(string(b))
+	}
+	// Any other character below U+0020: no canonical serialization, never paid.
+	for _, c := range []string{"\x00", "\x01", "\x0b", "\x1f"} {
+		bad := ev
+		bad.Content = "x" + c
+		if _, err := CanonicalZapRequest(&bad); !errors.Is(err, ErrNoCanonical) {
+			t.Errorf("%q: %v", c, err)
+		}
+		inTag := ev
+		inTag.Tags = append([][]string{}, ev.Tags...)
+		inTag.Tags = append(inTag.Tags, []string{"x", c})
+		if _, err := CanonicalZapRequest(&inTag); !errors.Is(err, ErrNoCanonical) {
+			t.Errorf("tag %q: %v", c, err)
+		}
+	}
+	// Invalid UTF-8: two readers would decode it differently, so it has no canonical serialization.
+	badUTF := ev
+	badUTF.Content = "\xff"
+	if _, err := CanonicalZapRequest(&badUTF); !errors.Is(err, ErrNoCanonical) {
+		t.Fatal(err)
+	}
+	// \x7f (DEL) is above U+0020: written as itself.
+	del := ev
+	del.Content = "\x7f"
+	if b, err := CanonicalZapRequest(&del); err != nil || !strings.Contains(string(b), "\x7f") {
+		t.Fatal(err)
+	}
+}
+
+// The canonical serialization is valid JSON that decodes to the same event, and it is the only form: serializing
+// the decoded event again gives the same bytes.
+func FuzzCanonicalZapRequest(f *testing.F) {
+	f.Add("hello", "e", "x")
+	f.Add("a\n\"\\\t", "relays", "wss://r")
+	f.Add("\x00", "p", " ")
+	f.Fuzz(func(t *testing.T, content, k, v string) {
+		ev := nip01.Event{ID: strings.Repeat("a", 64), PubKey: strings.Repeat("b", 64), CreatedAt: 1, Kind: 9734,
+			Tags: [][]string{{k, v}}, Content: content, Sig: strings.Repeat("c", 128)}
+		b, err := CanonicalZapRequest(&ev)
+		if err != nil {
+			for _, s := range []string{content, k, v} {
+				if !utf8.ValidString(s) {
+					return
+				}
+				for i := 0; i < len(s); i++ {
+					if c := s[i]; c < 0x20 && !strings.ContainsRune("\n\r\t\b\f", rune(c)) {
+						return
+					}
+				}
+			}
+			t.Fatalf("refused %q %q %q: %v", content, k, v, err)
+		}
+		var back nip01.Event
+		if err := json.Unmarshal(b, &back); err != nil {
+			t.Fatal(err)
+		}
+		b2, err := CanonicalZapRequest(&back)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b2) != string(b) {
+			t.Fatalf("not stable:\n%s\n%s", b, b2)
+		}
+	})
+}
+
+func TestParseZapRequest(t *testing.T) {
+	good := zapReq(t, [][]string{{"settles", strings.Repeat("ab", 32), "21000"}}, "")
+	z, err := ParseZapRequest(&good)
+	if err != nil || z.AmountMsat.Int64() != 21000 || len(z.Tags) != 1 || z.Payee != pubOf(bobK) {
+		t.Fatal(z, err)
+	}
+	resign := func(f func(e *nip01.Event)) nip01.Event {
+		e := good
+		e.Tags = append([][]string{}, good.Tags...)
+		f(&e)
+		if err := e.Sign(sk(aliceK)); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	set := func(name string, tag []string) func(e *nip01.Event) {
+		return func(e *nip01.Event) {
+			for i, tg := range e.Tags {
+				if tg[0] == name {
+					e.Tags[i] = tag
+				}
+			}
+		}
+	}
+	forged := good
+	forged.Sig = strings.Repeat("0", 128)
+	tampered := good
+	tampered.Content = "x"
+	cases := map[string]struct {
+		ev   nip01.Event
+		want error
+	}{
+		"forged signature":      {forged, ErrZapRequest},
+		"content changed after": {tampered, ErrZapRequest},
+		"another kind":          {resign(func(e *nip01.Event) { e.Kind = 9735 }), ErrZapRequest},
+		"two p":                 {resign(func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"p", pubOf(carolK)}) }), ErrZapPayee},
+		"p not hex":             {resign(set("p", []string{"p", "npub1x"})), ErrZapPayee},
+		"two amounts":           {resign(func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"amount", "1"}) }), ErrZapAmount},
+		"amount 0":              {resign(set("amount", []string{"amount", "0"})), ErrZapAmount},
+		"amount a leading zero": {resign(set("amount", []string{"amount", "021000"})), ErrZapAmount},
+		"amount negative":       {resign(set("amount", []string{"amount", "-1"})), ErrZapAmount},
+		"amount an exponent":    {resign(set("amount", []string{"amount", "2.1e4"})), ErrZapAmount},
+		"no relays":             {resign(func(e *nip01.Event) { e.Tags = e.Tags[:2] }), ErrZapRelaysTag},
+		"relays ws":             {resign(set("relays", []string{"relays", "ws://r.example"})), ErrZapRelaysTag},
+		"17 relays":             {resign(set("relays", append([]string{"relays"}, strings.Split(strings.Repeat("wss://r.example,", 17), ",")[:17]...))), ErrZapRelaysTag},
+		"a control character":   {resign(func(e *nip01.Event) { e.Content = "\x01" }), ErrZapCanonical},
+	}
+	for name, c := range cases {
+		if _, err := ParseZapRequest(&c.ev); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	// An amount past 2^64 is a number: unbounded.
+	huge := resign(set("amount", []string{"amount", strings.Repeat("9", 30)}))
+	if z, err := ParseZapRequest(&huge); err != nil || z.AmountMsat.BitLen() < 64 {
+		t.Fatal(err)
+	}
+}
+
+func TestZapRelays(t *testing.T) {
+	payee := []string{"wss://a.example", "wss://b.example"}
+	got, err := ZapRelays(payee, []string{"wss://b.example", "wss://c.example"})
+	if err != nil || strings.Join(got, ",") != "wss://a.example,wss://b.example,wss://c.example" {
+		t.Fatal(got, err)
+	}
+	if _, err := ZapRelays(payee, strings.Split(strings.Repeat("wss://x.example/", 9), "/")[:0]); err != nil {
+		t.Fatal(err)
+	}
+	nine := []string{}
+	for i := 0; i < 9; i++ {
+		nine = append(nine, "wss://p"+string(rune('a'+i))+".example")
+	}
+	if _, err := ZapRelays(payee, nine); !errors.Is(err, ErrZapRelays) {
+		t.Fatal("9 of the payer's")
+	}
+	if _, err := ZapRelays(nine, nil); !errors.Is(err, ErrZapRelays) {
+		t.Fatal("9 of the payee's")
+	}
+	if _, err := ZapRelays(payee, []string{"https://x.example"}); !errors.Is(err, ErrZapRelays) {
+		t.Fatal("not wss")
+	}
+}
+
+func TestCheckInvoiceAndReceived(t *testing.T) {
+	zr := zapReq(t, nil, "")
+	h, _ := DescriptionHash(&zr)
+	server := &LNURLPay{MinSendable: big.NewInt(1000), MaxSendable: big.NewInt(1e9), AllowsNostr: true, NostrPubkey: pubOf(0x5E)}
+	inv := &Invoice{AmountMsat: big.NewInt(21000), DescriptionHash: h, Network: "lnbc"}
+	if err := CheckInvoice(&zr, server, inv, "lnbc"); err != nil {
+		t.Fatal(err)
+	}
+	mod := func(f func(s *LNURLPay, i *Invoice)) error {
+		s, i := *server, *inv
+		f(&s, &i)
+		return CheckInvoice(&zr, &s, &i, "lnbc")
+	}
+	for name, c := range map[string]struct {
+		f    func(s *LNURLPay, i *Invoice)
+		want error
+	}{
+		"allowsNostr false":     {func(s *LNURLPay, _ *Invoice) { s.AllowsNostr = false }, ErrServerNostr},
+		"no nostrPubkey":        {func(s *LNURLPay, _ *Invoice) { s.NostrPubkey = "" }, ErrServerNostr},
+		"an amount 1 msat more": {func(_ *LNURLPay, i *Invoice) { i.AmountMsat = big.NewInt(21001) }, ErrInvoiceAmount},
+		"an amount 1 msat less": {func(_ *LNURLPay, i *Invoice) { i.AmountMsat = big.NewInt(20999) }, ErrInvoiceAmount},
+		"no amount":             {func(_ *LNURLPay, i *Invoice) { i.AmountMsat = nil }, ErrInvoiceAmount},
+		"below minSendable":     {func(s *LNURLPay, _ *Invoice) { s.MinSendable = big.NewInt(21001) }, ErrInvoiceRange},
+		"above maxSendable":     {func(s *LNURLPay, _ *Invoice) { s.MaxSendable = big.NewInt(20999) }, ErrInvoiceRange},
+		"another description":   {func(_ *LNURLPay, i *Invoice) { i.DescriptionHash[0] ^= 1 }, ErrInvoiceHash},
+		"another network":       {func(_ *LNURLPay, i *Invoice) { i.Network = "lntb" }, ErrInvoiceNetwork},
+	} {
+		if err := mod(c.f); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	// At the bounds exactly: paid.
+	if err := mod(func(s *LNURLPay, _ *Invoice) { s.MinSendable, s.MaxSendable = big.NewInt(21000), big.NewInt(21000) }); err != nil {
+		t.Fatal(err)
+	}
+	// Received: the payee's wallet confirms; a description hash over a non-canonical form never matches.
+	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: h}); err != nil {
+		t.Fatal(err)
+	}
+	pretty, _ := json.MarshalIndent(zr, "", " ")
+	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: sha256.Sum256(pretty)}); !errors.Is(err, ErrInvoiceHash) {
+		t.Fatal(err)
+	}
+	if _, err := Received(&zr, &Settled{AmountMsat: big.NewInt(1), DescriptionHash: h}); !errors.Is(err, ErrInvoiceAmount) {
+		t.Fatal(err)
+	}
+	forged := zr
+	forged.Sig = strings.Repeat("1", 128)
+	if _, err := Received(&forged, &Settled{AmountMsat: big.NewInt(21000), DescriptionHash: h}); !errors.Is(err, ErrZapRequest) {
+		t.Fatal(err)
+	}
+}
+
+func TestPayoutDestination(t *testing.T) {
+	pay := &snp03.Pay{PubKey: pubOf(bobK), D: snp03.Lightning, Destinations: []snp03.Destination{
+		{Method: "onchain", Destination: "x"}, {Method: snp03.Lightning, Destination: "down@b.example"}, {Method: snp03.Lightning, Destination: "bob@b.example"},
+	}}
+	up := func(d string) bool { return d == "bob@b.example" }
+	if d, ok := PayoutDestination(pubOf(bobK), pay, up); !ok || d != "bob@b.example" {
+		t.Fatal(d)
+	}
+	if _, ok := PayoutDestination(pubOf(aliceK), pay, up); ok {
+		t.Fatal("an announcement signed by another key redirects nothing")
+	}
+	chain := *pay
+	chain.D = strings.Repeat("a", 64)
+	if _, ok := PayoutDestination(pubOf(bobK), &chain, up); ok {
+		t.Fatal("a payout pays the lightning announcement")
+	}
+	if _, ok := PayoutDestination(pubOf(bobK), pay, func(string) bool { return false }); ok {
+		t.Fatal("no zappable destination: held")
+	}
+	if _, ok := PayoutDestination(pubOf(bobK), nil, up); ok {
+		t.Fatal("none: held")
+	}
+}

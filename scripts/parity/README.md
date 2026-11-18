@@ -68,7 +68,9 @@ The top-level object has one key per section below.
 Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 
 - `provider`: `{"valid", "address", "max", "g": [[alg, zbit]…], "price": [[amount, unit, alg, zbit]…]}`
-- `nsp`: `{"valid", "address", "chains": […], "g": […], "url", "fee"}` (`fee` a number, `null` when absent)
+- `nsp`: `{"valid", "address", "usable": [group id…]}` — the NSP announcement parsed (SNP-03 §NSP: `NspTerms`
+  protojson) and the groups a v1 reader uses; the file's NSP announcement predates NspTerms content, so it is not
+  valid (`address` and `usable` `null`).
 - `pay`, `pay_lightning`: `{"valid", "address", "d", "pay": [[method, destination]…], "min": [amount, unit] | null,
   "relays": […], "content"}`
 - `withdrawal`: per case, `{"case", "withdrawn", "expired", "live"}` — the announcement against the deletions a
@@ -78,7 +80,7 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 - `provider_url`: per case, `{"case", "valid"}` — the announcement parsed by its kind (a provider with a `url` is not
   valid).
 - `tag_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind (`max`, `horizon`, `price`, `fee`,
-  `min` at their bounds; `g` and `price` twice for one algorithm).
+  `min` at their bounds; `g` and `price` twice for one algorithm). The file's NSP cases predate NspTerms: not valid.
 - `versions`: per case, `{"case", "newest", "valid"}` — of the case's `events`, the newest version at `address` (the
   author's events of its kind whose first `d` is its `d` and whose id and signature check; greatest `created_at`,
   then lowest id): `newest` its id (`null` when there is none), `valid` whether it is a valid announcement (an
@@ -89,32 +91,16 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 
 ### `snp04.json`
 
-- `offer`: `{"valid", "mode", "algorithm", "z", "reward": [amount, unit] | null}`; `mode` is `offer`, `target` or
-  `via`.
-- `invalid_offers`: per case, `{"case", "rule"}` — the first rule broken, in the spec's words (the vector's `rule`).
-- `offer_edges`: per case, `{"case", "valid"}` — the offer parsed (`closes` at most 2^53 − 1, `reward` unbounded).
-- `notes`: per case, `{"worker", "answers", "H"}`.
-- `not_answering`: per case, `{"case", "answers", "fails"}` — `fails` the answer check, in the spec's words.
-- `duplicate`: `{"counted"}` — whether adding it after `notes` counts it again.
-- `contributions`: `{<identity hex>: {"weight", "zbit", "count"}}` over `notes` and `duplicate`.
-- `split`: `{<identity hex>: amount}` (amount a number).
-- `on_target`: `{"mode", "answering": [{"answers"}…]}`.
-- `via_events`: `{"mode", "answering": [{"answers"}…], "not_answering": [{"case", "answers", "fails"}…]}`.
+The file's offers predate the `pricing` tag (a `reward` without `["pricing", "pot"]`), which SNP-04 now refuses: the
+outcome is `{"offer": {"valid": false, "rule"}}` and every other section `null` until snps regenerates the file.
+The packages' tests read it migrated (each offer re-signed with the pricing tag, its notes re-mined); the current
+rules are in `snp04-pricing.json`.
 
 ### `snp05.json`
 
-- `receipts`: per case, `{"case", "findings": [kind…]}` — the audit's finding kinds, sorted, deduplicated
-  (`["consistent"]` when none), each relay note shown at its `relay_shown_at`.
-- `cutoffs`: per case, `{"case", "cutoff", "findings": [kind…]}` — the receipt's cutoff (a number) and the audit's
-  finding kinds with each relay note shown at the case's `shown_at` (`null`: unknown).
-- `malformed`: per case, `{"case", "malformed"}` — the receipt parsed against the case's `offer`, else the file's.
-- `equivocation`: `{"equivocated", "second_receipt_alone": [kind…]}`.
-- `equivocation_pairs`: per case, `{"case", "equivocation", "cutoff", "findings": [[kind…], [kind…]]}` — whether the
-  two receipts equivocate (`reward`, `pay` or `n` differ as sets, or their cutoffs differ), the latest of their
-  cutoffs (a number), and each receipt's finding kinds audited against it, each relay note shown at the case's
-  `shown_at`.
-- `destination_request`: `{"owed_msat", "invoices": [{"case", "pay"}…]}` — `owed_msat` a number from the parsed
-  request (its id computed first); `pay` when the HRP is on `lnbc` and for exactly the amount owed.
+The file's offer predates the `pricing` tag, so no receipt of it is well-formed: `{"offer_valid": false}` and every
+section `null` (`receipts`, `cutoffs`, `malformed`, `equivocation`, `equivocation_pairs`). The destination-request
+section belongs to a section SNP-05 no longer has and is not read.
 
 ### `snp06.json`
 
@@ -124,15 +110,17 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
   nothing, no bound on open orders) for the rumor at `now`: `drop`, `refuse`, `quote` or `take`; `reason` the refusal,
   else `null`.
 - `provider_script`: per step, `{"case", "messages"}` — one order book (`max_open`, `quote_ttl`), the steps fed in
-  order; `messages` as the vectors write them: a quote `{"kind": 1725, "e", "invoice", "expiration"}`, a status
+  order (an `order` step's price in msat is its `amount`); `messages` as the vectors write them: a quote
+  `{"kind": 1725, "e", "amount", "expiration"}`, a status
   `{"kind": 1731, "e", "state", "notes"}` plus `"reason"` when failed; for an `expired` step, the ids of the orders
   whose quote expired unpaid, in arrival order.
-- `provider_invoices`: per case, `{"case", "expiry", "ok"}` — the invoice's own expiry (BOLT11 timestamp plus its
-  first `x`, 3600 without one; `null` when not in form) and whether a provider may quote with it at `now` (expiry at
-  most `now + quote_ttl`).
 - `quotes`: per case, `{"case", "pay", "reason"}` — the customer's quote check for the case's `order` under the
   case's announcement, the version that order names (terms of another version are an error, not an outcome);
   `reason` `null` when paid.
+
+The file's quotes predate SNP-06's zap payment (each carries an invoice, an order step an `invoice`): `quotes`,
+`provider_script` and `customer_script` are `null` until snps regenerates the file; the packages' tests read it
+migrated. The current rules are in `snp06-zap.json`.
 - `statuses`: per case, `{"case", "valid"}`.
 - `status_merge`: per case, `{"case", "merged"}` — `earlier` and `later` parsed and merged (SNP-06 §Statuses, the
   status replacing an unsent one): `{"state", "reason", "from", "notes"}` (`reason` `null` unless failed), or `null`
@@ -219,7 +207,8 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `note_event` | `event` | `verdict`, `check` (relay acceptance) |
 | `origin` | `url` | `origin` (`null` when the URL is not payable: SNP-09, RFC 3986, https with a domain-name host) |
 | `price` | `header` (a list of header lines) | `valid`, and when valid `prices`, `epoch`, `until`, `period`, `max`, `size`, `keyed`, `session`, `header` — the offer re-serialized (`size` only when not 256), `mcp` — the MCP `data.prices` array the SDK builds for that offer |
-| `provider`, `nsp`, `pay` | `event` | `valid` |
+| `provider`, `pay` | `event` | `valid` |
+| `nsp` | `event` | `valid`, `address`, `usable` — as `nsp` of `snp03.json` |
 | `offer` | `event` | `valid` — an SNP-04 offer |
 | `receipt` | `receipt`, `offer` | `malformed` — the receipt parsed against the offer |
 | `ask` | `rumor` | `valid` — an SNP-08 ask, well-formed |
@@ -230,12 +219,11 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `counts_for_reward` | `closes` (or `null`), `first_seen`, `published` | `counts` |
 | `delivery` | `orders` (SNP-06 order rumors), `deliveries`: [{`order`: index into `orders`, `record`: hex}] — one checker per order, one received store for all | `checks`: per delivery the failing delivery check (1–4) or `null` |
 | `order_decision` | `rumor`, `announcement` (a provider's; its `d` the one service), `now` | `action`, `reason` — as `decisions` of `snp06.json` |
-| `order_quote` | `quote`, `order`, `announcement`, `now`, `network`, `margin`, `paid_before` | `pay`, `reason` — as `quotes` of `snp06.json` |
+| `order_quote` | `quote`, `order`, `announcement`, `now`, `margin`, `paid_before` | `pay`, `reason` — as `quotes` of `snp06.json` |
 | `order_status` | `rumor` | `valid` — an SNP-06 status |
 | `status` | `rumor` | `valid` — an SNP-08 status |
 | `report_request` | `rumor` | `valid` — well-formed (a request received expired is still well-formed) |
 | `rig` | `rig` (as in snp08.json), `steps` (as in snp08.json; an input `kind` may also be `progress`: the running ask's progress status, none when nothing runs) | `steps`: per step `{"case", "statuses"}` |
-| `invoice` | `hrp`, `network`, `owed_msat` | `pay` |
 | `block_zbit` | `bits` (compact, a number), `zbit` | `max` — the largest Z-bit whose target is at least the parent target of `bits`, `clamped` — `zbit` clamped to it (SNP-07 §Blocks); each `null` when no Z-bit reaches the target |
 | `versions` | `address`, `events` | `newest`, `valid` — as `versions` of `snp03.json` |
 | `min_due` | `announcement` (a Pay), `payment` (`[amount, unit]`) | `due` — as `min_payments` of `snp03.json` |
@@ -244,3 +232,38 @@ Each of `provider`, `nsp`, `pay`, `pay_lightning` parsed and validated:
 | `epochs` | `e0`, `period`, `steps`: each `{"now"}` (Unix seconds) or `{"recover": h}` | `valid` — the schedule; `steps` (none when invalid): per step, fed in order to one fresh epoch state, `{"ok", "highest"}` for a recovery — whether it was taken (a floor `h + 2` that cannot be advertised is refused, the floor unchanged) — or `{"advertised", "highest"}` for the window at `now`: `{"epoch", "until", "accepting"}`, `null` when there is none to advertise (nothing changes); `highest` the highest epoch issued after the step |
 | `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |
 | `mcp_error` | `json` (a JSON-RPC error as text) | `no_price`, `price_header`, `error` — as `mcp_errors` of `snp09.json` |
+
+## The P3 files (`testdata/vectors-p3/`)
+
+`snp03-nsp.json`, `snp04-pricing.json`, `snp05-zaps.json` and `snp06-zap.json` hold the rules of plan-nspd P3 that
+the snps vector files do not hold yet. go-sharenote generates them (`go run ./internal/vectors/p3gen
+testdata/vectors-p3`), each expected outcome written by hand from the spec; they are not copies of snps. Each file
+is `{"snp", "about", "cases": [{"case", "kind", …inputs, "expect": {…}}]}`; the output is
+`{"cases": [{"case", "kind", …outcome}]}` in input order, each outcome holding exactly the keys of its `expect`.
+Hashes, ids and keys are lowercase hex; amounts, weights and units decimal strings.
+
+| `kind` | inputs | outcome |
+|---|---|---|
+| `nsp` | `event` | `valid`, `usable` — the group ids a v1 reader (the go-sharenote registry, no capability) uses, in order; `null` when not valid |
+| `auto_accept` | `old`, `new` (NSP events), `group` | `auto_acceptable` — SNP-03 §Auto-accept |
+| `group_newest` | `versions`, `group` | `newest` — the id of the newest version containing the group (created_at, then the lower id), `null` when none |
+| `group_id` | `versions`, `index`, `group` | `taken` — the group id of `versions[index]` held by another address of its author (the oldest version holding it wins) |
+| `provider_payment` | `event` | `valid`, `zap` — the Lightning address of the first `payment` entry of a known case, `null` when none |
+| `pay` | `event` | `valid`, `lightning` — the first lightning destination, `null` when none |
+| `offer` | `event` | `valid`, `rule` (the first broken, `null` when valid), `pays` (a known pricing case and method), `per_note` |
+| `period_of` | `offer`, `at` | `period`, `start`, `end` — the per_note period holding `at`, `null` each when none |
+| `part_amounts` | `rate`, `cap`, `z`, `cap_applied` (units), `notes` (`identity`, `zbit`, in list order) | `paid` per note in units of 1/W(z), `spent`, `amounts` — `[identity, amount]` per identity in order of its first note |
+| `ln_guest` | `rate`, `z`, `carry` (units), `shares` (Z-bits) | `pay`, `rest` (units carried) |
+| `username` | `input` | `error` (`bad-username` or `null`), `identity` (`key`, `nip05`, `ln`, `rig`), `key`, `name`, `worker` |
+| `options` | `password`, `known` | `error` (`bad-option` or `null`), `options` — `[key, value, critical]` of the known keys, in order |
+| `canonical` | `event` | `serialization` (the canonical zap-request JSON), `description_hash`; both `null` when it has none |
+| `zap_request` | `event` | `valid`, `error` — as a payee counts it |
+| `check_invoice` | `zap_request`, `server` (`min_sendable`, `max_sendable`, `allows_nostr`, `nostr_pubkey`), `invoice` (`amount` or `null`, `description_hash`, `network`), `network` | `pay`, `error` |
+| `part` | `offer`, `receipt` | `malformed` |
+| `audit_period` | `offer`, `parts`, `found` (`record`, `created_at`, `minted`) | `findings` — per part, in part order, the finding kinds sorted (`["consistent"]` when none) |
+| `equivocation` | `offer`, `pair` | `equivocates` |
+| `plan_settles` | `owed` (`receipt`, `period`, `msat`, oldest first) | `tags` — the settles tags, `null` when nothing is owed |
+| `check_payout` | `amount`, `tags`, `receipts` (id → `offer`, `pot`, `period`, `final`), `period_owed`, `pot_owed`, `paid` | `ok`, `spans` — `[pot, from, to]` per settlement span, single tags first |
+| `quote` | `order`, `quote`, `announcement`, `now`, `margin`, `paid_before` | `pay`, `reason` |
+| `where_to_pay` | `announcement`, `pay` (or `null`) | `address`, `relays` — `null` each when nowhere |
+| `payment_script` | `announcement`, `order`, `price`, `now`, `steps` (`zap_request`, `amount` the wallet settled, `settled_at`, `now`) | `outcomes` — `[outcome, state]` per step (`none`, `taken`, `late`, `second`, `amount`, `unknown`; the status state sent or `null`), `held`, `paid` |

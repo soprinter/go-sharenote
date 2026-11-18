@@ -1,0 +1,876 @@
+// Command p3gen writes the P3 vector files — testdata/vectors-p3/snp03-nsp.json, snp04-pricing.json, snp05-zaps.json
+// and snp06-zap.json — for the rules of SNP-03 (NSP terms), SNP-04 (pricing, guests), SNP-05 (parts, zaps, settles)
+// and SNP-06 (zap payment) that the snps vector files do not hold yet. Each case states its expected outcome here,
+// by hand, from the spec; the SDKs compute it (cmd/sharenote-vectors, its JS and Python mirrors). Keys, times and
+// nonces are fixed, so a rerun writes the same bytes.
+//
+//	go run ./internal/vectors/p3gen testdata/vectors-p3
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/ohstr/nmilat/nip01"
+	"github.com/ohstr/nmilat/nip19"
+	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v3/snp06"
+	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+)
+
+type obj = map[string]any
+
+const (
+	nspSK, provSK, aliceSK, bobSK, carolSK, issuerSK, mallorySK, rigSK = 0x5E4, 0x9A0, 0xA11CE, 0xB0B, 0xCA401, 0x155E, 0xBAD, 0x919
+	created                                                            = 1731000000
+)
+
+func sk(n uint64) string { return fmt.Sprintf("%064x", n) }
+
+func pub(n uint64) string {
+	ev := nip01.Event{Kind: 1}
+	must(ev.Sign(sk(n)))
+	return ev.PubKey
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func sign(ev nip01.Event, key uint64) nip01.Event {
+	must(ev.Sign(sk(key)))
+	return ev
+}
+
+type file struct {
+	snp, about string
+	cases      []obj
+}
+
+func (f *file) add(name, kind string, in obj, expect obj) {
+	c := obj{"case": name, "kind": kind, "expect": expect}
+	for k, v := range in {
+		c[k] = v
+	}
+	f.cases = append(f.cases, c)
+}
+
+func (f *file) write(dir, name string) {
+	var buf bytes.Buffer
+	e := json.NewEncoder(&buf)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", " ")
+	must(e.Encode(obj{"snp": f.snp, "about": f.about, "cases": f.cases}))
+	must(os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o644))
+}
+
+func main() {
+	dir := "testdata/vectors-p3"
+	if len(os.Args) > 1 {
+		dir = os.Args[1]
+	}
+	snp03File().write(dir, "snp03-nsp.json")
+	snp04File().write(dir, "snp04-pricing.json")
+	snp05File().write(dir, "snp05-zaps.json")
+	snp06File().write(dir, "snp06-zap.json")
+}
+
+// ------------------------------------------------------------------------------------------------------- SNP-03
+
+func key32(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
+
+func p2pkh(h byte) []byte {
+	return append(append([]byte{0x76, 0xa9, 0x14}, bytes.Repeat([]byte{h}, 20)...), 0x88, 0xac)
+}
+
+func p2wpkh(h byte) []byte { return append([]byte{0x00, 0x14}, bytes.Repeat([]byte{h}, 20)...) }
+
+func baseTerms() *snp03v1.NspTerms {
+	return &snp03v1.NspTerms{
+		Groups: []*snp03v1.Group{{
+			Id: "scrypt-main", Label: "Flokicoin + Dogecoin", Algorithm: "scrypt-aux", Parent: "flokicoin", Aux: []string{"dogecoin"},
+			Endpoints: []*snp03v1.Endpoint{
+				{Url: "https://nsp1.example.com", Priority: 0, Weight: 1, ReceiptPubkey: key32(1)},
+				{Url: "https://nsp2.example.com", Priority: 1, Weight: 1, ReceiptPubkey: key32(2)},
+			},
+			Model: &snp03v1.Group_Service{Service: &snp03v1.ServiceTerms{
+				Fees: []*snp03v1.ChainFee{
+					{Chain: "flokicoin", Fee: &snp03v1.ChainFee_PpmFee{PpmFee: &snp03v1.PpmFee{Ppm: 10000, Script: p2wpkh(0xdb)}}},
+					{Chain: "dogecoin", Fee: &snp03v1.ChainFee_NoFee{NoFee: &snp03v1.NoFee{}}},
+				},
+				Pricing: &snp03v1.ServiceTerms_Hourly{Hourly: &snp03v1.Hourly{
+					Price: &typesv1.Amount{Unit: typesv1.Unit_UNIT_LIGHTNING_MSAT, Value: "50000"}, MinHours: 24}},
+			}},
+		}, {
+			Id: "other", Algorithm: "scrypt-aux", Parent: "flokicoin",
+			Endpoints: []*snp03v1.Endpoint{{Url: "https://nsp1.example.com", ReceiptPubkey: key32(1)}},
+			Model: &snp03v1.Group_Service{Service: &snp03v1.ServiceTerms{
+				Fees:    []*snp03v1.ChainFee{{Chain: "flokicoin", Fee: &snp03v1.ChainFee_PpmFee{PpmFee: &snp03v1.PpmFee{Ppm: 5000, Script: p2pkh(0x11)}}}},
+				Pricing: &snp03v1.ServiceTerms_FeeOnly{FeeOnly: &snp03v1.FeeOnly{}},
+			}},
+		}},
+		Payment: []*snp03v1.PaymentMethod{{Method: &snp03v1.PaymentMethod_Zap{Zap: &snp03v1.Zap{LightningAddress: "billing@nsp.example.com",
+			Relays: []string{"wss://relay.example.com"}}}}},
+		Info: &snp03v1.Info{Label: "Example NSP", Contact: "ops@nsp.example.com"},
+	}
+}
+
+type jm = map[string]any
+
+// edited is the base terms' content after f changed its generic JSON form.
+func edited(f func(m jm)) string {
+	s, err := snp03.MarshalTerms(baseTerms())
+	must(err)
+	var m jm
+	must(json.Unmarshal([]byte(s), &m))
+	f(m)
+	var buf bytes.Buffer
+	e := json.NewEncoder(&buf)
+	e.SetEscapeHTML(false)
+	must(e.Encode(m))
+	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+func nspAt(d, content string, at uint64, key uint64) nip01.Event {
+	ev, err := snp03.NSPEventContent(d, content, at, 0, false)
+	must(err)
+	return sign(ev, key)
+}
+
+func grp(m jm, id string) jm {
+	for _, g := range m["groups"].([]any) {
+		if g.(jm)["id"] == id {
+			return g.(jm)
+		}
+	}
+	panic(id)
+}
+
+func svc(m jm, id string) jm        { return grp(m, id)["service"].(jm) }
+func fee(m jm, id string, i int) jm { return svc(m, id)["fees"].([]any)[i].(jm) }
+func hourly(m jm) jm                { return svc(m, "scrypt-main")["hourly"].(jm) }
+func endpoint(m jm, i int) jm       { return grp(m, "scrypt-main")["endpoints"].([]any)[i].(jm) }
+func zap(m jm) jm                   { return m["payment"].([]any)[0].(jm)["zap"].(jm) }
+func addPay(m jm, e jm)             { m["payment"] = append(m["payment"].([]any), e) }
+func none(jm)                       {}
+
+func removeGroup(m jm, id string) {
+	var out []any
+	for _, g := range m["groups"].([]any) {
+		if g.(jm)["id"] != id {
+			out = append(out, g)
+		}
+	}
+	m["groups"] = out
+}
+
+func snp03File() *file {
+	f := &file{snp: "SNP-03 (P3)", about: "NSP terms as NspTerms protojson: tag/content consistency, strict parse by scope, usable groups " +
+		"(unset = unknown), versions, group ids per announcer, AutoAcceptable (one pair of versions per row of the spec's table), " +
+		"the provider payment tag and the Pay announcement without onchain (G-3, G-4). A v1 reader: the go-sharenote registry, no capability."}
+	both := []any{"scrypt-main", "other"}
+	ann := func(name string, edit func(m jm), usable []any) {
+		f.add(name, "nsp", obj{"event": nspAt("main", edited(edit), created, nspSK)}, obj{"valid": usable != nil, "usable": usable})
+	}
+	ann("the base terms: both groups usable", none, both)
+	ann("an unknown field in NspTerms: the version invalid", func(m jm) { m["sla"] = jm{} }, nil)
+	ann("no group: invalid", func(m jm) { m["groups"] = []any{} }, nil)
+	ann("an unknown model case: that group unusable", func(m jm) {
+		g := grp(m, "scrypt-main")
+		g["lease"] = g["service"]
+		delete(g, "service")
+	}, []any{"other"})
+	ann("an unknown pricing case (unset): that group unusable", func(m jm) {
+		s := svc(m, "scrypt-main")
+		s["per_block"] = s["hourly"]
+		delete(s, "hourly")
+	}, []any{"other"})
+	ann("the parent fee unset: unusable", func(m jm) { delete(fee(m, "other", 0), "ppm_fee") }, []any{"scrypt-main"})
+	ann("an aux fee of an unknown case: that aux not offered, the group usable", func(m jm) {
+		f := fee(m, "scrypt-main", 1)
+		f["share_fee"] = f["no_fee"]
+		delete(f, "no_fee")
+	}, both)
+	ann("a ChainFee missing for the aux: unusable", func(m jm) { svc(m, "scrypt-main")["fees"] = svc(m, "scrypt-main")["fees"].([]any)[:1] }, []any{"other"})
+	ann("a fee script P2SH: unusable", func(m jm) {
+		fee(m, "other", 0)["ppm_fee"].(jm)["script"] = "qRQAAAAAAAAAAAAAAAAAAAAAAAAAAIc="
+	}, []any{"scrypt-main"})
+	ann("a P2WPKH fee on dogecoin (no segwit): unusable", func(m jm) {
+		f := fee(m, "scrypt-main", 1)
+		delete(f, "no_fee")
+		f["ppm_fee"] = jm{"ppm": 1, "script": "ABQBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}
+	}, []any{"other"})
+	ann("ppm 1000000, the most", func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 1000000 }, both)
+	ann("ppm 1000001: unusable", func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 1000001 }, []any{"scrypt-main"})
+	ann("an unknown parent ChainId: unusable", func(m jm) {
+		grp(m, "other")["parent"] = "bitcoin"
+		fee(m, "other", 0)["chain"] = "bitcoin"
+	}, []any{"scrypt-main"})
+	ann("an unknown aux ChainId: not offered, the group usable", func(m jm) {
+		g := grp(m, "scrypt-main")
+		g["aux"] = []any{"dogecoin", "newcoin"}
+		s := svc(m, "scrypt-main")
+		s["fees"] = append(s["fees"].([]any), jm{"chain": "newcoin", "no_fee": jm{}})
+	}, both)
+	ann("an unknown top-level required capability: every group unusable", func(m jm) {
+		m["required_capabilities"] = []any{"snp07.client-tree"}
+	}, []any{})
+	ann("an unknown group required capability: that group unusable", func(m jm) {
+		grp(m, "other")["required_capabilities"] = []any{"snp07.client-tree"}
+	}, []any{"scrypt-main"})
+	ann("a v1 group beside a group with an unknown model and its own required capability: usable", func(m jm) {
+		m["groups"] = append(m["groups"].([]any), jm{"id": "lease", "algorithm": "scrypt-aux", "parent": "flokicoin",
+			"required_capabilities": []any{"snp03.lease"}, "lease": jm{"term": "30d"}})
+	}, both)
+	ann("an endpoint's unknown required capability: that endpoint skipped", func(m jm) {
+		endpoint(m, 0)["required_capabilities"] = []any{"snp07.client-tree"}
+	}, both)
+	ann("no endpoint with a receipt_pubkey: unusable", func(m jm) {
+		for _, e := range grp(m, "scrypt-main")["endpoints"].([]any) {
+			delete(e.(jm), "receipt_pubkey")
+		}
+	}, []any{"other"})
+	ann("hourly without a known payment method: unusable", func(m jm) { m["payment"] = []any{jm{"bolt12": jm{"offer": "lno1"}}} }, []any{"other"})
+	ann("hourly priced in chain msat (zap pays Lightning msat): unusable", func(m jm) {
+		hourly(m)["price"] = jm{"unit": "UNIT_CHAIN_MSAT", "chain": "flokicoin", "value": "1"}
+	}, []any{"other"})
+	ann("price 0: unusable", func(m jm) { hourly(m)["price"].(jm)["value"] = "0" }, []any{"other"})
+	ann("min_hours 0: unusable", func(m jm) { delete(hourly(m), "min_hours") }, []any{"other"})
+	ann("two oneof cases in one group: that group malformed", func(m jm) { svc(m, "scrypt-main")["fee_only"] = jm{} }, []any{"other"})
+	ann("a duplicate group id within the version: neither usable", func(m jm) {
+		m["groups"] = append(m["groups"].([]any), grp(m, "other"))
+	}, []any{"scrypt-main"})
+	// Tags against content.
+	good := nspAt("main", edited(none), created, nspSK)
+	retag := func(name string, edit func(t [][]string) [][]string, valid bool) {
+		ev := good
+		ev.Tags = edit(append([][]string{}, good.Tags...))
+		var usable any
+		if valid {
+			usable = both
+		}
+		f.add(name, "nsp", obj{"event": sign(ev, nspSK)}, obj{"valid": valid, "usable": usable})
+	}
+	retag("a c tag missing: invalid", func(t [][]string) [][]string { return append(t[:1], t[2:]...) }, false)
+	retag("an extra c tag: invalid", func(t [][]string) [][]string { return append(t, []string{"c", "pepecoin"}) }, false)
+	retag("a c tag repeated: invalid", func(t [][]string) [][]string { return append(t, t[1]) }, false)
+	retag("an m tag missing: invalid", func(t [][]string) [][]string {
+		var out [][]string
+		for _, x := range t {
+			if !(x[0] == "m" && x[1] == "hourly") {
+				out = append(out, x)
+			}
+		}
+		return out
+	}, false)
+	retag("an m value the reader does not know: not compared", func(t [][]string) [][]string { return append(t, []string{"m", "per-block"}) }, true)
+
+	// AutoAcceptable: one pair per row.
+	auto := func(name string, old, new func(m jm), group string, ok bool) {
+		f.add(name, "auto_accept", obj{"old": nspAt("main", edited(old), created, nspSK), "new": nspAt("main", edited(new), created+100, nspSK),
+			"group": group}, obj{"auto_acceptable": ok})
+	}
+	bolt := jm{"bolt12": jm{"offer": "lno1"}}
+	for _, r := range []struct {
+		name     string
+		old, new func(m jm)
+		ok       bool
+	}{
+		{"a lower ppm in group", none, func(m jm) { fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["ppm"] = 9999 }, true},
+		{"a lower price", none, func(m jm) { hourly(m)["price"].(jm)["value"] = "49999" }, true},
+		{"a lower min_hours", none, func(m jm) { hourly(m)["min_hours"] = 1 }, true},
+		{"another group's price raised", none, func(m jm) { fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 900000 }, true},
+		{"another group's endpoints changed", none, func(m jm) { grp(m, "other")["endpoints"].([]any)[0].(jm)["url"] = "https://x.example.com" }, true},
+		{"an unknown case in another group", none, func(m jm) {
+			g := grp(m, "other")
+			g["lease"] = g["service"]
+			delete(g, "service")
+		}, true},
+		{"a group other than group added", none, func(m jm) {
+			m["groups"] = append(m["groups"].([]any), jm{"id": "new", "algorithm": "scrypt-aux", "parent": "flokicoin"})
+		}, true},
+		{"a group other than group removed", none, func(m jm) { removeGroup(m, "other") }, true},
+		{"an unknown field in info", none, func(m jm) { m["info"].(jm)["motd"] = "hi" }, true},
+		{"payment entries reordered", func(m jm) { addPay(m, bolt) }, func(m jm) {
+			m["payment"] = []any{bolt, m["payment"].([]any)[0]}
+		}, true},
+		{"only a receipt_pubkey of group's endpoints (U6-a)", none, func(m jm) {
+			endpoint(m, 0)["receipt_pubkey"] = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
+		}, true},
+		{"only a weight of group's endpoints", none, func(m jm) { endpoint(m, 1)["weight"] = 7 }, true},
+		{"an unknown payment case already in old identically, another group changed", func(m jm) { addPay(m, bolt) }, func(m jm) {
+			addPay(m, bolt)
+			fee(m, "other", 0)["ppm_fee"].(jm)["ppm"] = 1
+		}, true},
+		{"zap relays, label and offered capabilities changed", none, func(m jm) {
+			zap(m)["relays"] = []any{"wss://other.example"}
+			grp(m, "scrypt-main")["label"] = "x"
+			m["capabilities"] = []any{"snp99.offered"}
+		}, true},
+		{"a higher ppm", none, func(m jm) { fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["ppm"] = 10001 }, false},
+		{"a higher price", none, func(m jm) { hourly(m)["price"].(jm)["value"] = "50001" }, false},
+		{"a higher min_hours", none, func(m jm) { hourly(m)["min_hours"] = 25 }, false},
+		{"a fee added where there was none", none, func(m jm) {
+			f := fee(m, "scrypt-main", 1)
+			delete(f, "no_fee")
+			f["ppm_fee"] = jm{"ppm": 1, "script": "dqkUERERERERERERERERERERERERERGIrA=="}
+		}, false},
+		{"price in another unit or chain, even lower", none, func(m jm) {
+			hourly(m)["price"] = jm{"unit": "UNIT_CHAIN_MSAT", "chain": "flokicoin", "value": "1"}
+		}, false},
+		{"group's fee script changed", none, func(m jm) {
+			fee(m, "scrypt-main", 0)["ppm_fee"].(jm)["script"] = "ABQRERERERERERERERERERERERERERE="
+		}, false},
+		{"an endpoint's url changed", none, func(m jm) { endpoint(m, 0)["url"] = "https://nsp9.example.com" }, false},
+		{"an endpoint's priority changed", none, func(m jm) { endpoint(m, 0)["priority"] = 5 }, false},
+		{"the aux set changed", none, func(m jm) {
+			grp(m, "scrypt-main")["aux"] = []any{}
+			svc(m, "scrypt-main")["fees"] = svc(m, "scrypt-main")["fees"].([]any)[:1]
+		}, false},
+		{"group removed", none, func(m jm) { removeGroup(m, "scrypt-main") }, false},
+		{"an unknown field in group", none, func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" }, false},
+		{"an unknown field in group already in old identically", func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" },
+			func(m jm) { grp(m, "scrypt-main")["sla"] = "99.9" }, true},
+		{"an unknown payment case added, a known zap kept", none, func(m jm) { addPay(m, bolt) }, false},
+		{"a second zap entry", none, func(m jm) { addPay(m, jm{"zap": jm{"lightning_address": "billing@nsp.example.com"}}) }, false},
+		{"a changed lightning_address", none, func(m jm) { zap(m)["lightning_address"] = "evil@attacker.example" }, false},
+		{"an unknown top-level required capability", none, func(m jm) { m["required_capabilities"] = []any{"snp07.client-tree"} }, false},
+		{"the pricing case changed", none, func(m jm) {
+			s := svc(m, "scrypt-main")
+			delete(s, "hourly")
+			s["fee_only"] = jm{}
+		}, false},
+	} {
+		auto(r.name, r.old, r.new, "scrypt-main", r.ok)
+	}
+	auto("another group's client: unaffected by an unknown field in scrypt-main", none, func(m jm) { grp(m, "scrypt-main")["sla"] = "x" }, "other", true)
+
+	// Versions and group ids.
+	v1, v2 := nspAt("main", edited(none), 100, nspSK), nspAt("main", edited(func(m jm) { removeGroup(m, "other") }), 200, nspSK)
+	tie1, tie2 := nspAt("main", edited(func(m jm) { grp(m, "other")["label"] = "a" }), 300, nspSK), nspAt("main", edited(func(m jm) { grp(m, "other")["label"] = "b" }), 300, nspSK)
+	lower := tie1.ID
+	if tie2.ID < lower {
+		lower = tie2.ID
+	}
+	f.add("the group's newest version: the newest that contains it", "group_newest", obj{"versions": []any{v2, v1}, "group": "other"}, obj{"newest": v1.ID})
+	f.add("equal created_at: the lower event id", "group_newest", obj{"versions": []any{tie1, tie2, v1}, "group": "other"}, obj{"newest": lower})
+	f.add("a group no version contains", "group_newest", obj{"versions": []any{v1}, "group": "absent"}, obj{"newest": nil})
+	second := nspAt("second", edited(none), 200, nspSK)
+	foreign := nspAt("main", edited(none), 50, mallorySK)
+	all := []any{v1, second, foreign}
+	f.add("a group id reused by a second address of the announcer: taken (group-id-taken)", "group_id", obj{"versions": all, "index": 1, "group": "other"}, obj{"taken": true})
+	f.add("the address holding the id", "group_id", obj{"versions": all, "index": 0, "group": "other"}, obj{"taken": false})
+	f.add("another announcer's group of the same id: its own", "group_id", obj{"versions": all, "index": 2, "group": "other"}, obj{"taken": false})
+
+	// Provider payment tag (G-3) and Pay without onchain (G-4).
+	prov := func(extra ...[]string) nip01.Event {
+		return sign(nip01.Event{Kind: snp03.KindProvider, CreatedAt: created, Tags: append([][]string{{"d", "main"}, {"g", "sha256d", "24z00"}, {"max", "100"}}, extra...)}, provSK)
+	}
+	for _, c := range []struct {
+		name  string
+		tags  [][]string
+		valid bool
+		zap   any
+	}{
+		{"no payment tag", nil, true, nil},
+		{"a zap with relays", [][]string{{"payment", "zap", "orders@prov.example.com", "wss://r1.example", "wss://r2.example"}}, true, "orders@prov.example.com"},
+		{"an unknown case first: skipped", [][]string{{"payment", "bolt12", "lno1"}, {"payment", "zap", "a@b.example"}}, true, "a@b.example"},
+		{"only an unknown case", [][]string{{"payment", "bolt12", "lno1"}}, true, nil},
+		{"a zap without an address", [][]string{{"payment", "zap"}}, false, nil},
+		{"a zap to an address in upper case", [][]string{{"payment", "zap", "Orders@prov.example.com"}}, false, nil},
+		{"a zap with 9 relays", [][]string{append([]string{"payment", "zap", "a@b.example"}, strings.Split(strings.Repeat("wss://r.example ", 9), " ")[:9]...)}, false, nil},
+		{"a zap with a ws relay", [][]string{{"payment", "zap", "a@b.example", "ws://r.example"}}, false, nil},
+	} {
+		f.add("provider: "+c.name, "provider_payment", obj{"event": prov(c.tags...)}, obj{"valid": c.valid, "zap": c.zap})
+	}
+	pay := func(d string, tags ...[]string) nip01.Event {
+		return sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: append([][]string{{"d", d}}, tags...)}, aliceSK)
+	}
+	for _, c := range []struct {
+		name  string
+		ev    nip01.Event
+		valid bool
+		ln    any
+	}{
+		{"lightning first", pay("lightning", []string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
+		{"an onchain destination is skipped", pay("lightning", []string{"pay", "onchain", "x"}, []string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
+		{"only onchain: valid, pays nothing", pay("lightning", []string{"pay", "onchain", "x"}), true, nil},
+		{"a chain's announcement with lightning", pay(strings.Repeat("ab", 32), []string{"pay", "lightning", "alice@ln.example"}), true, "alice@ln.example"},
+		{"a wallet connection: invalid", pay("lightning", []string{"pay", "lightning", "nostr+walletconnect://x?secret=1"}), false, nil},
+		{"no pay tag: invalid", pay("lightning"), false, nil},
+	} {
+		f.add("pay: "+c.name, "pay", obj{"event": c.ev}, obj{"valid": c.valid, "lightning": c.ln})
+	}
+	return f
+}
+
+// ------------------------------------------------------------------------------------------------------- SNP-04
+
+func offerEv(tags ...[]string) nip01.Event {
+	return sign(nip01.Event{Kind: snp04.KindOffer, CreatedAt: created, Tags: tags, Content: ""}, issuerSK)
+}
+
+func snp04File() *file {
+	f := &file{snp: "SNP-04 (P3)", about: "Offers with pricing (pot, per_note, an unknown case) and stratum tags; per_note periods; " +
+		"the cap in list order in units of 1/W (msat × W(z) for lightning) and each identity's amount per part; an ln: guest's pay with " +
+		"its carried remainder; usernames and options."}
+	g, z, rl := []string{"g", "sha256d"}, []string{"z", "20z00"}, []string{"relay", "wss://relay.example"}
+	pot, rw, ln := []string{"pricing", "pot"}, []string{"reward", "1000", "sat"}, []string{"method", "lightning"}
+	st := []string{"stratum", "stratum+tcp://pool.example.com:3333", pub(rigSK)}
+	pn := []string{"pricing", "per_note", "1000", "10000", "86400"}
+	for _, c := range []struct {
+		name          string
+		tags          [][]string
+		rule          any
+		pays, perNote bool
+	}{
+		{"pot with a reward and lightning", [][]string{g, z, pot, rw, ln, rl}, nil, true, false},
+		{"per_note with a stratum", [][]string{g, z, pn, ln, st, rl}, nil, true, true},
+		{"no pricing: promises no pay", [][]string{g, z, rl}, nil, false, false},
+		{"an unknown pricing case: valid, pays nothing", [][]string{g, z, {"pricing", "auction", "x"}, ln, rl}, nil, false, false},
+		{"per_note with an unknown method: pays nothing", [][]string{g, z, pn, {"method", "bolt12"}, st, rl}, nil, false, false},
+		{"a reward without pricing", [][]string{g, z, rw, rl}, string(snp04.RuleReward), false, false},
+		{"pot without a reward", [][]string{g, z, pot, ln, rl}, string(snp04.RuleReward), false, false},
+		{"per_note with a reward", [][]string{g, z, pn, rw, ln, st, rl}, string(snp04.RuleReward), false, false},
+		{"a method without pricing", [][]string{g, z, ln, rl}, string(snp04.RuleMethod), false, false},
+		{"pricing without a method", [][]string{g, z, pot, rw, rl}, string(snp04.RuleMethod), false, false},
+		{"per_note without a stratum", [][]string{g, z, pn, ln, rl}, string(snp04.RulePerNote), false, false},
+		{"per_note with two methods", [][]string{g, z, pn, ln, {"method", "bolt12"}, st, rl}, string(snp04.RulePerNote), false, false},
+		{"per_note period 3599", [][]string{g, z, {"pricing", "per_note", "1", "1", "3599"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"per_note period 3600, the shortest", [][]string{g, z, {"pricing", "per_note", "1", "1", "3600"}, ln, st, rl}, nil, true, true},
+		{"per_note period 2^53", [][]string{g, z, {"pricing", "per_note", "1", "1", "9007199254740992"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"per_note rate 0", [][]string{g, z, {"pricing", "per_note", "0", "1", "3600"}, ln, st, rl}, string(snp04.RuleWellFormed), false, false},
+		{"per_note cap of 40 digits", [][]string{g, z, {"pricing", "per_note", "1", strings.Repeat("9", 40), "3600"}, ln, st, rl}, nil, true, true},
+		{"two pricing tags", [][]string{g, z, pot, pot, rw, ln, rl}, string(snp04.RuleOnePricing), false, false},
+		{"a stratum with a target", [][]string{g, z, {"target", strings.Repeat("ab", 32)}, st, rl}, string(snp04.RuleStratumMode), false, false},
+		{"a stratum ws:// url", [][]string{g, z, {"stratum", "ws://pool.example.com:3333", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum without a port", [][]string{g, z, {"stratum", "stratum+tcp://pool.example.com", pub(rigSK)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"a stratum rig key off the curve", [][]string{g, z, {"stratum", "stratum+ssl://pool.example.com:443", strings.Repeat("f", 64)}, rl}, string(snp04.RuleWellFormed), false, false},
+		{"9 stratum tags", append([][]string{g, z, rl}, st, st, st, st, st, st, st, st, st), string(snp04.RuleMaxStratum), false, false},
+	} {
+		f.add("offer: "+c.name, "offer", obj{"event": offerEv(c.tags...)}, obj{"valid": c.rule == nil, "rule": c.rule, "pays": c.pays, "per_note": c.perNote})
+	}
+	closes := []string{"closes", fmt.Sprint(created + 3*3600 + 1800)}
+	hourlyOffer := offerEv(g, z, []string{"pricing", "per_note", "1000", "10000", "3600"}, ln, st, closes, rl)
+	for _, c := range []struct {
+		name    string
+		at      uint64
+		k, s, e any
+	}{
+		{"before created_at", created - 1, nil, nil, nil},
+		{"at created_at: period 0", created, 0, created, created + 3600},
+		{"the last second of period 0", created + 3599, 0, created, created + 3600},
+		{"period 1", created + 3600, 1, created + 3600, created + 7200},
+		{"the last period, cut at closes", created + 3*3600, 3, created + 3*3600, created + 3*3600 + 1800},
+		{"at closes: no period", created + 3*3600 + 1800, nil, nil, nil},
+	} {
+		f.add("period: "+c.name, "period_of", obj{"offer": hourlyOffer, "at": c.at}, obj{"period": c.k, "start": c.s, "end": c.e})
+	}
+	alice, bob, carol := pub(aliceSK), pub(bobSK), pub(carolSK)
+	w := snp01.MustParseZBit("20z00").Weight()
+	units := func(n int64) string { return new(big.Int).Mul(big.NewInt(n), w).String() }
+	note := func(id, zb string) obj { return obj{"identity": id, "zbit": zb} }
+	example := []any{note(alice, "20z00"), note(bob, "22z00"), note(alice, "21z00"), note(carol, "22z00")}
+	f.add("SNP-04's example: rate 1000, cap 10000, z 20z00", "part_amounts",
+		obj{"rate": "1000", "cap": "10000", "z": "20z00", "cap_applied": "0", "notes": example},
+		obj{"paid": []any{units(1000), units(4000), units(2000), units(3000)}, "spent": units(10000),
+			"amounts": []any{[]any{alice, "3000"}, []any{bob, "4000"}, []any{carol, "3000"}}})
+	f.add("a later part once the cap is spent: every note 0", "part_amounts",
+		obj{"rate": "1000", "cap": "10000", "z": "20z00", "cap_applied": units(10000), "notes": []any{note(alice, "20z00")}},
+		obj{"paid": []any{"0"}, "spent": "0", "amounts": []any{[]any{alice, "0"}}})
+	f.add("a note at z + 2 is due 4 · rate", "part_amounts",
+		obj{"rate": "1000", "cap": "100000", "z": "20z00", "cap_applied": "0", "notes": []any{note(bob, "22z00")}},
+		obj{"paid": []any{units(4000)}, "spent": units(4000), "amounts": []any{[]any{bob, "4000"}}})
+	f.add("the cap crossed mid-note from a cap_applied: what is left", "part_amounts",
+		obj{"rate": "1000", "cap": "10000", "z": "20z00", "cap_applied": units(9500), "notes": []any{note(carol, "22z00"), note(alice, "20z00")}},
+		obj{"paid": []any{units(500), "0"}, "spent": units(500), "amounts": []any{[]any{carol, "500"}, []any{alice, "0"}}})
+	// A note of 20z50: its weight is not a multiple of W/1000, so the floor drops a remainder.
+	w50 := snp01.MustParseZBit("20z50").Weight()
+	paid50 := new(big.Int).Mul(w50, big.NewInt(3))
+	f.add("a fractional weight: the remainder below one msat dropped", "part_amounts",
+		obj{"rate": "3", "cap": "1000000", "z": "20z00", "cap_applied": "0", "notes": []any{note(alice, "20z50")}},
+		obj{"paid": []any{paid50.String()}, "spent": paid50.String(), "amounts": []any{[]any{alice, new(big.Int).Quo(paid50, w).String()}}})
+	f.add("ln: guest: 3 shares at z and one at z - 1", "ln_guest", obj{"rate": "1000", "z": "20z00", "carry": "0", "shares": []any{"20z00", "20z00", "20z00", "19z00"}},
+		obj{"pay": "3500", "rest": "0"})
+	sub := snp01.MustParseZBit("10z00").Weight()
+	due := new(big.Int).Mul(sub, big.NewInt(1000))
+	q, r := new(big.Int).QuoRem(due, w, new(big.Int))
+	f.add("ln: guest: a share worth less than a msat, carried", "ln_guest", obj{"rate": "1000", "z": "20z00", "carry": "0", "shares": []any{"10z00"}},
+		obj{"pay": q.String(), "rest": r.String()})
+	f.add("ln: guest: the carry completes a msat", "ln_guest", obj{"rate": "1000", "z": "20z00", "carry": new(big.Int).Sub(w, big.NewInt(1)).String(), "shares": []any{"1z00"}},
+		obj{"pay": new(big.Int).Quo(new(big.Int).Add(new(big.Int).Sub(w, big.NewInt(1)), new(big.Int).Mul(snp01.MustParseZBit("1z00").Weight(), big.NewInt(1000))), w).String(),
+			"rest": new(big.Int).Rem(new(big.Int).Add(new(big.Int).Sub(w, big.NewInt(1)), new(big.Int).Mul(snp01.MustParseZBit("1z00").Weight(), big.NewInt(1000))), w).String()})
+	npub, err := nip19.EncodePublicKey(alice)
+	must(err)
+	user := func(in string, expect obj) {
+		if expect["error"] == nil {
+			expect["error"] = nil
+		}
+		f.add("username: "+in, "username", obj{"input": in}, expect)
+	}
+	bad := obj{"error": snp04.CodeBadUsername, "identity": nil, "key": nil, "name": nil, "worker": nil}
+	user(alice+"/asic1", obj{"identity": "key", "key": alice, "name": nil, "worker": "asic1"})
+	user(npub, obj{"identity": "key", "key": alice, "name": nil, "worker": ""})
+	user("Alice@Example.com/asic1", obj{"identity": "nip05", "key": nil, "name": "alice@example.com", "worker": "asic1"})
+	user("ln:alice+tips@example.com/asic1", obj{"identity": "ln", "key": nil, "name": "alice+tips@example.com", "worker": "asic1"})
+	user("rig-7", obj{"identity": "rig", "key": nil, "name": "rig-7", "worker": ""})
+	user(strings.ToUpper(alice), obj{"identity": "rig", "key": nil, "name": strings.ToUpper(alice), "worker": ""})
+	for _, in := range []string{"", "alice@example.com/a/b", "alice@example.com/", "alice@example.com/" + strings.Repeat("w", 65), "alice@localhost",
+		"ln:alice", "ln:Alice@example.com", "btc:bc1q", "rig:7", "a@b@c.com", "rig‮7", "rig\x007", strings.Repeat("a", 321)} {
+		user(in, bad)
+	}
+	opt := func(name, pw string, known []string, expect obj) {
+		f.add("options: "+name, "options", obj{"password": pw, "known": known}, expect)
+	}
+	opt("x and unknown keys ignored", "x,d=512,foo=1", []string{"d"}, obj{"error": nil, "options": []any{[]any{"d", "512", false}}})
+	opt("a known critical key", "!d=1", []string{"d"}, obj{"error": nil, "options": []any{[]any{"d", "1", true}}})
+	opt("an unknown critical key: bad-option", "d=1,!mode=solo", []string{"d"}, obj{"error": snp04.CodeBadOption, "options": nil})
+	opt("v1 knows no key: any critical key refused", "!d=1", nil, obj{"error": snp04.CodeBadOption, "options": nil})
+	opt("split at the first =", "d=a=b", []string{"d"}, obj{"error": nil, "options": []any{[]any{"d", "a=b", false}}})
+	return f
+}
+
+// ------------------------------------------------------------------------------------------------------- SNP-05
+
+func zapReq(tags [][]string, content string, amount string) nip01.Event {
+	ev := nip01.Event{Kind: snp05.KindZapRequest, CreatedAt: 1700000000, Content: content,
+		Tags: append([][]string{{"p", pub(bobSK)}, {"amount", amount}, {"relays", "wss://relay.example.com"}}, tags...)}
+	return sign(ev, aliceSK)
+}
+
+func mineNote(o string, who uint64, zb string, start uint64) snp01.Note {
+	b, _ := hex.DecodeString(o)
+	k, _ := hex.DecodeString(pub(who))
+	var id [32]byte
+	copy(id[:], k)
+	raw, err := snp01.Mine(context.Background(), snp01.Record{Algorithm: "sha256d", Identity: id, ZBit: snp01.MustParseZBit(zb), Binding: b}, start)
+	must(err)
+	n, err := snp01.Verify(raw)
+	must(err)
+	return n
+}
+
+func snp05File() *file {
+	f := &file{snp: "SNP-05 (P3)", about: "The canonical zap-request serialization and its description hash; zap requests as a payee counts " +
+		"them; the payer's invoice check; per_note parts (malformed rules, equivocation, the period audit with every finding); settles " +
+		"tags planned for a payout (72 hourly periods ⇒ 24 tags, one a range) and payout checks against a ledger."}
+	zr := zapReq(nil, "", "21000")
+	canon, _ := snp05.CanonicalZapRequest(&zr)
+	h, _ := snp05.DescriptionHash(&zr)
+	f.add("the spec's example form", "canonical", obj{"event": zr}, obj{"serialization": string(canon), "description_hash": hex.EncodeToString(h[:])})
+	esc := zapReq([][]string{{"e", "x"}}, "a\nb\"c\\d\re\tf\bg\fh é ☃ </script>", "21000")
+	ce, _ := snp05.CanonicalZapRequest(&esc)
+	he, _ := snp05.DescriptionHash(&esc)
+	f.add("NIP-01's escapes; every other character as itself", "canonical", obj{"event": esc}, obj{"serialization": string(ce), "description_hash": hex.EncodeToString(he[:])})
+	for _, c := range []string{"\x00", "\x0b", "\x1f"} {
+		bad := zr
+		bad.Content = "x" + c
+		f.add(fmt.Sprintf("a control character U+%04X: no canonical serialization", c[0]), "canonical", obj{"event": bad}, obj{"serialization": nil, "description_hash": nil})
+	}
+	for _, c := range []struct {
+		name   string
+		ev     nip01.Event
+		valid  bool
+		reason any
+	}{
+		{"in form", zr, true, nil},
+		{"a forged signature", func() nip01.Event { e := zr; e.Sig = strings.Repeat("0", 128); return e }(), false, snp05.ErrZapRequest.Reason},
+		{"two amount tags", zapReq([][]string{{"amount", "1"}}, "", "21000"), false, snp05.ErrZapAmount.Reason},
+		{"amount 0", zapReq(nil, "", "0"), false, snp05.ErrZapAmount.Reason},
+		{"amount with a leading zero", zapReq(nil, "", "021000"), false, snp05.ErrZapAmount.Reason},
+		{"amount of 30 digits", zapReq(nil, "", strings.Repeat("9", 30)), true, nil},
+		{"two p tags", zapReq([][]string{{"p", pub(carolSK)}}, "", "21000"), false, snp05.ErrZapPayee.Reason},
+	} {
+		f.add("zap request: "+c.name, "zap_request", obj{"event": c.ev}, obj{"valid": c.valid, "error": c.reason})
+	}
+	hh := hex.EncodeToString(h[:])
+	srv := func(min, max string, allows bool) obj {
+		return obj{"min_sendable": min, "max_sendable": max, "allows_nostr": allows, "nostr_pubkey": pub(0x5E)}
+	}
+	inv := func(amount any, hash, network string) obj {
+		return obj{"amount": amount, "description_hash": hash, "network": network}
+	}
+	otherHash := strings.Repeat("00", 32)
+	for _, c := range []struct {
+		name   string
+		server obj
+		inv    obj
+		pay    bool
+		reason any
+	}{
+		{"every check holds", srv("1000", "1000000000", true), inv("21000", hh, "lnbc"), true, nil},
+		{"at minSendable and maxSendable exactly", srv("21000", "21000", true), inv("21000", hh, "lnbc"), true, nil},
+		{"the server does not allow Nostr", srv("1000", "1000000000", false), inv("21000", hh, "lnbc"), false, snp05.ErrServerNostr.Reason},
+		{"an invoice of 21001 msat", srv("1000", "1000000000", true), inv("21001", hh, "lnbc"), false, snp05.ErrInvoiceAmount.Reason},
+		{"an invoice without an amount", srv("1000", "1000000000", true), inv(nil, hh, "lnbc"), false, snp05.ErrInvoiceAmount.Reason},
+		{"below minSendable", srv("21001", "1000000000", true), inv("21000", hh, "lnbc"), false, snp05.ErrInvoiceRange.Reason},
+		{"another description hash", srv("1000", "1000000000", true), inv("21000", otherHash, "lnbc"), false, snp05.ErrInvoiceHash.Reason},
+		{"another network", srv("1000", "1000000000", true), inv("21000", hh, "lntb"), false, snp05.ErrInvoiceNetwork.Reason},
+	} {
+		f.add("invoice: "+c.name, "check_invoice", obj{"zap_request": zr, "server": c.server, "invoice": c.inv, "network": "lnbc"},
+			obj{"pay": c.pay, "error": c.reason})
+	}
+
+	// Parts of a per_note offer: 8z00 notes, rate 1000, cap 10000 per hourly period.
+	offer := sign(nip01.Event{Kind: snp04.KindOffer, CreatedAt: created, Tags: [][]string{{"g", "sha256d"}, {"z", "8z00"},
+		{"pricing", "per_note", "1000", "10000", "3600"}, {"method", "lightning"}, {"stratum", "stratum+tcp://pool.example.com:3333", pub(rigSK)},
+		{"relay", "wss://relay.example"}}}, issuerSK)
+	o, err := snp04.ParseOffer(&offer)
+	must(err)
+	spec := []struct {
+		who uint64
+		z   string
+	}{{aliceSK, "8z00"}, {bobSK, "10z00"}, {aliceSK, "9z00"}, {carolSK, "10z00"}, {aliceSK, "8z00"}, {aliceSK, "8z00"}}
+	var notes []snp05.Listed
+	for i, s := range spec {
+		notes = append(notes, snp05.Listed{Note: mineNote(o.ID, s.who, s.z, uint64(i)<<32), CreatedAt: created + 10 + uint64(i)})
+	}
+	part := func(k, i uint64, final bool, ca *big.Int, ns []snp05.Listed) (nip01.Event, *big.Int) {
+		r, spent, err := snp05.NewPart(o, k, i, final, ca, ns, created+5000)
+		must(err)
+		ev, _, err := r.Build(sk(issuerSK), o)
+		must(err)
+		return ev, spent
+	}
+	p1, spent := part(0, 1, false, new(big.Int), notes[:4])
+	p2, _ := part(0, 2, true, spent, notes[4:])
+	found := func(ns []snp05.Listed, minted ...bool) []any {
+		var out []any
+		for i, n := range ns {
+			m := len(minted) > i && minted[i]
+			out = append(out, obj{"record": hex.EncodeToString(n.Note.Raw), "created_at": n.CreatedAt, "minted": m})
+		}
+		return out
+	}
+	retagged := func(ev nip01.Event, f func(t [][]string) [][]string, key uint64) nip01.Event {
+		ev.Tags = f(append([][]string{}, ev.Tags...))
+		return sign(ev, key)
+	}
+	replace := func(ev nip01.Event, name string, tag []string) nip01.Event {
+		return retagged(ev, func(t [][]string) [][]string {
+			for i, x := range t {
+				if x[0] == name {
+					t[i] = tag
+				}
+			}
+			return t
+		}, issuerSK)
+	}
+	u := func(v uint64) string { return fmt.Sprint(v) }
+	for _, c := range []struct {
+		name      string
+		ev        nip01.Event
+		malformed bool
+	}{
+		{"part 1 as built", p1, false},
+		{"the final part as built", p2, false},
+		{"signed by another key", sign(p1, mallorySK), true},
+		{"a period not of the offer", replace(p1, "period", []string{"period", u(created + 1), u(created + 3601)}), true},
+		{"part 0", replace(p1, "part", []string{"part", "0"}), true},
+		{"cap_applied missing", retagged(p1, func(t [][]string) [][]string {
+			var out [][]string
+			for _, x := range t {
+				if x[0] != "cap_applied" {
+					out = append(out, x)
+				}
+			}
+			return out
+		}, issuerSK), true},
+		{"a reward tag: the other case", retagged(p1, func(t [][]string) [][]string { return append(t, []string{"reward", "1", "sat"}) }, issuerSK), true},
+		{"two final tags", retagged(p2, func(t [][]string) [][]string { return append(t, []string{"final"}) }, issuerSK), true},
+		{"a cap_applied of 60 digits", replace(p1, "cap_applied", []string{"cap_applied", strings.Repeat("9", 60)}), false},
+	} {
+		f.add("part: "+c.name, "part", obj{"offer": offer, "receipt": c.ev}, obj{"malformed": c.malformed})
+	}
+	f.add("audit: the period's two parts, consistent", "audit_period", obj{"offer": offer, "parts": []any{p1, p2}, "found": found(notes)},
+		obj{"findings": []any{[]any{"consistent"}, []any{"consistent"}}})
+	// Part 1 rebuilt with its n tags reversed: out of order.
+	rev := retagged(p1, func(t [][]string) [][]string {
+		var head, ns [][]string
+		for _, x := range t {
+			if x[0] == "n" {
+				ns = append([][]string{x}, ns...)
+			} else {
+				head = append(head, x)
+			}
+		}
+		return append(head, ns...)
+	}, issuerSK)
+	f.add("audit: part 1's notes out of (created_at, H) order", "audit_period", obj{"offer": offer, "parts": []any{rev}, "found": found(notes)},
+		obj{"findings": []any{[]any{string(snp05.FalseAmounts), string(snp05.FalseOrder)}}}) // in that order the cap goes elsewhere
+	wrongCap := replace(p2, "cap_applied", []string{"cap_applied", "0"})
+	f.add("audit: part 2's cap_applied not part 1's plus what it spent", "audit_period", obj{"offer": offer, "parts": []any{p1, wrongCap}, "found": found(notes)},
+		obj{"findings": []any{[]any{"consistent"}, []any{string(snp05.FalseAmounts), string(snp05.FalseCap)}}})
+	greedy := retagged(p1, func(t [][]string) [][]string {
+		for i, x := range t {
+			if x[0] == "pay" && x[1] == pub(aliceSK) {
+				t[i] = []string{"pay", x[1], "3001", x[3], x[4]}
+			}
+		}
+		return t
+	}, issuerSK)
+	f.add("audit: amounts not following the notes in list order", "audit_period", obj{"offer": offer, "parts": []any{greedy}, "found": found(notes)},
+		obj{"findings": []any{[]any{string(snp05.FalseAmounts)}}})
+	f.add("audit: a listed note found nowhere", "audit_period", obj{"offer": offer, "parts": []any{p1}, "found": found(notes[1:])},
+		obj{"findings": []any{[]any{string(snp05.Unverified)}}})
+	extra := snp05.Listed{Note: mineNote(o.ID, carolSK, "8z00", 99<<32), CreatedAt: created + 100}
+	withExtra := append(found(notes), obj{"record": hex.EncodeToString(extra.Note.Raw), "created_at": extra.CreatedAt, "minted": true})
+	f.add("audit: a note its minter mined on the stratum, left out of a final period: omission", "audit_period",
+		obj{"offer": offer, "parts": []any{p1, p2}, "found": withExtra}, obj{"findings": []any{[]any{"consistent"}, []any{string(snp05.Omission)}}})
+	f.add("audit: the same, without the final part: no omission yet", "audit_period",
+		obj{"offer": offer, "parts": []any{p1}, "found": withExtra}, obj{"findings": []any{[]any{"consistent"}}})
+	p1b, _ := part(0, 1, false, new(big.Int), notes[:3])
+	f3, _ := part(0, 3, true, spent, notes[5:])
+	f.add("equivocation: one index, other tags", "equivocation", obj{"offer": offer, "pair": []any{p1, p1b}}, obj{"equivocates": true})
+	f.add("equivocation: two final parts", "equivocation", obj{"offer": offer, "pair": []any{p2, f3}}, obj{"equivocates": true})
+	f.add("equivocation: the same event twice", "equivocation", obj{"offer": offer, "pair": []any{p1, p1}}, obj{"equivocates": false})
+	f.add("equivocation: consecutive parts", "equivocation", obj{"offer": offer, "pair": []any{p1, p2}}, obj{"equivocates": false})
+
+	// Settles.
+	rid := func(k uint64) string { return fmt.Sprintf("%064x", k+1) }
+	var owed72 []any
+	for k := uint64(0); k < 72; k++ {
+		owed72 = append(owed72, obj{"receipt": rid(k), "period": k, "msat": "100"})
+	}
+	tags72 := []any{[]any{"settles", rid(0), "4900", rid(48)}}
+	for k := uint64(49); k < 72; k++ {
+		tags72 = append(tags72, []any{"settles", rid(k), "100"})
+	}
+	f.add("72 hourly periods: 23 newest one each, the 49 before them in one range", "plan_settles", obj{"owed": owed72}, obj{"tags": tags72})
+	var owed3 []any
+	var tags3 []any
+	for k := uint64(0); k < 3; k++ {
+		owed3 = append(owed3, obj{"receipt": rid(k), "period": k, "msat": "250"})
+		tags3 = append(tags3, []any{"settles", rid(k), "250"})
+	}
+	f.add("3 periods: one tag each", "plan_settles", obj{"owed": owed3}, obj{"tags": tags3})
+	f.add("nothing owed", "plan_settles", obj{"owed": []any{}}, obj{"tags": nil})
+	receipts := obj{}
+	periodOwed := obj{}
+	for k := uint64(0); k < 10; k++ {
+		receipts[rid(k)] = obj{"offer": "o", "pot": false, "period": k, "final": true}
+		periodOwed[fmt.Sprint(k)] = "100"
+	}
+	receipts[rid(50)] = obj{"offer": "o", "pot": true, "period": 0, "final": false}
+	receipts[rid(60)] = obj{"offer": "o", "pot": false, "period": 9, "final": false}
+	payout := func(name string, amount string, tags [][]string, paid []uint64, ok bool, spans any) {
+		if paid == nil {
+			paid = []uint64{}
+		}
+		f.add("payout: "+name, "check_payout", obj{"amount": amount, "tags": tags, "receipts": receipts, "period_owed": periodOwed,
+			"pot_owed": "445000", "paid": paid}, obj{"ok": ok, "spans": spans})
+	}
+	payout("one period, its amount", "100", [][]string{{"settles", rid(0), "100"}}, nil, true, []any{[]any{false, 0, 0}})
+	payout("one period, a msat short", "99", [][]string{{"settles", rid(0), "99"}}, nil, false, nil)
+	payout("a range with a single inside it, cut out", "500", [][]string{{"settles", rid(0), "400", rid(4)}, {"settles", rid(2), "100"}}, nil, true,
+		[]any{[]any{false, 2, 2}, []any{false, 0, 1}, []any{false, 3, 4}})
+	payout("a range counting the single inside it twice", "600", [][]string{{"settles", rid(0), "500", rid(4)}, {"settles", rid(2), "100"}}, nil, false, nil)
+	payout("a period already paid", "100", [][]string{{"settles", rid(1), "100"}}, []uint64{1}, false, nil)
+	payout("a range over a period already paid", "500", [][]string{{"settles", rid(0), "500", rid(4)}}, []uint64{3}, false, nil)
+	payout("a part that is not final", "0", [][]string{{"settles", rid(60), "0"}}, nil, false, nil)
+	payout("a pot receipt", "445000", [][]string{{"settles", rid(50), "445000"}}, nil, true, []any{[]any{true, 0, 0}})
+	payout("settles not adding up to the amount", "101", [][]string{{"settles", rid(0), "100"}}, nil, false, nil)
+	payout("two range tags", "300", [][]string{{"settles", rid(0), "200", rid(1)}, {"settles", rid(2), "100", rid(3)}}, nil, false, nil)
+	return f
+}
+
+// ------------------------------------------------------------------------------------------------------- SNP-06
+
+func snp06File() *file {
+	f := &file{snp: "SNP-06 (P3)", about: "Quotes stating an amount in msat (no invoice), the customer's check against the cap; where a " +
+		"quote is paid (the announcement's payment entry, else the provider's lightning Pay announcement); payments the provider's " +
+		"wallet confirms, matched to the order by its zap request: taken, held late, held as a second payment or of another amount."}
+	ann := sign(nip01.Event{Kind: snp03.KindProvider, CreatedAt: created - 100, Tags: [][]string{{"d", "main"}, {"g", "sha256d", "24z00"},
+		{"max", "100"}, {"price", "1", "sat", "sha256d", "16z00"}, {"payment", "zap", "orders@prov.example.com", "wss://r.example"}}}, provSK)
+	pa, err := snp03.ParseProvider(&ann)
+	must(err)
+	order := snp06.Order{Customer: pub(aliceSK), CreatedAt: created, Service: pa.Address().String(), Version: ann.ID, G: "sha256d", Z: "12z00",
+		Identity: pub(aliceSK), Binding: strings.Repeat("ab", 32), Count: 3, Expiration: created + 3600}
+	orderRumor := order.Rumor()
+	quote := func(amount string, exp int64) nip01.Event {
+		r := nip01.Event{PubKey: pa.PubKey, CreatedAt: created, Kind: snp06.KindQuote, Content: "", Tags: [][]string{{"e", orderRumor.ID},
+			{"amount", amount}, {"expiration", fmt.Sprint(exp)}}}
+		r.ID = evt.ID(&r)
+		return r
+	}
+	for _, c := range []struct {
+		name       string
+		q          nip01.Event
+		paidBefore bool
+		pay        bool
+		reason     any
+	}{
+		{"1000 msat, the cap (1 sat): paid", quote("1000", created+600), false, true, nil},
+		{"1001 msat: over the cap", quote("1001", created+600), false, false, "over-cap"},
+		{"an amount 0: not a quote", quote("0", created+600), false, false, "invalid"},
+		{"an amount with a leading zero", quote("01000", created+600), false, false, "invalid"},
+		{"30 s left, margin 60: expiring", quote("1000", created+30), false, false, "expiring"},
+		{"a quote already paid for the order", quote("1000", created+600), true, false, "paid-before"},
+		{"an invoice tag instead of an amount", func() nip01.Event {
+			r := quote("1000", created+600)
+			r.Tags[1] = []string{"invoice", "lnbc10n1x"}
+			r.ID = evt.ID(&r)
+			return r
+		}(), false, false, "invalid"},
+	} {
+		f.add("quote: "+c.name, "quote", obj{"order": orderRumor, "quote": c.q, "announcement": ann, "now": created, "margin": 60,
+			"paid_before": c.paidBefore}, obj{"pay": c.pay, "reason": c.reason})
+	}
+	bare := sign(nip01.Event{Kind: snp03.KindProvider, CreatedAt: created - 100, Tags: [][]string{{"d", "main"}, {"g", "sha256d", "24z00"}, {"max", "100"}}}, provSK)
+	lnPay := sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: [][]string{{"d", "lightning"}, {"pay", "onchain", "x"},
+		{"pay", "lightning", "prov@ln.example.com"}, {"relay", "wss://p.example"}}}, provSK)
+	foreignPay := sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: [][]string{{"d", "lightning"}, {"pay", "lightning", "evil@attacker.example"}}}, mallorySK)
+	f.add("pay to: the announcement's zap entry first", "where_to_pay", obj{"announcement": ann, "pay": lnPay},
+		obj{"address": "orders@prov.example.com", "relays": []any{"wss://r.example"}})
+	f.add("pay to: no entry, the provider's lightning Pay announcement", "where_to_pay", obj{"announcement": bare, "pay": lnPay},
+		obj{"address": "prov@ln.example.com", "relays": []any{"wss://p.example"}})
+	f.add("pay to: a Pay announcement of another key is ignored", "where_to_pay", obj{"announcement": bare, "pay": foreignPay},
+		obj{"address": nil, "relays": nil})
+	f.add("pay to: nowhere", "where_to_pay", obj{"announcement": bare, "pay": nil}, obj{"address": nil, "relays": nil})
+
+	zapFor := func(amount int64, key uint64, tags [][]string) nip01.Event {
+		z := &snp05.ZapRequest{Payee: pa.PubKey, AmountMsat: big.NewInt(amount), Relays: []string{"wss://r.example"}, Tags: tags, CreatedAt: created + 10}
+		ev, err := z.Sign(sk(key))
+		must(err)
+		return ev
+	}
+	e := [][]string{{"e", orderRumor.ID}}
+	step := func(zr nip01.Event, amount string, settled uint64, now int64) obj {
+		return obj{"zap_request": zr, "amount": amount, "settled_at": settled, "now": now}
+	}
+	good := zapFor(1000, aliceSK, e)
+	f.add("payments: settled at the quote's expiration and matched later, then replayed", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			step(zapFor(1, aliceSK, e), "1", created+5, created+5),
+			step(good, "1000", created+600, created+900),
+			step(good, "1000", created+600, created+901),
+		}}, obj{"outcomes": []any{[]any{"amount", nil}, []any{"taken", "queued"}, []any{"second", nil}}, "held": 2, "paid": true})
+	f.add("payments: settled a second after the quote's expiration: held", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			step(good, "1000", created+601, created+602),
+		}}, obj{"outcomes": []any{[]any{"late", nil}}, "held": 1, "paid": false})
+	forged := good
+	forged.Sig = strings.Repeat("0", 128)
+	f.add("payments: not counted — a forged request, no e, a wallet amount other than the request's; then any key's zap", "payment_script",
+		obj{"announcement": ann, "order": orderRumor, "price": "1000", "now": created, "steps": []any{
+			step(forged, "1000", created+5, created+5),
+			step(zapFor(1000, aliceSK, nil), "1000", created+5, created+5),
+			step(good, "999", created+5, created+5),
+			step(zapFor(1000, 0x1234, e), "1000", created+6, created+6),
+		}}, obj{"outcomes": []any{[]any{"none", nil}, []any{"none", nil}, []any{"none", nil}, []any{"taken", "queued"}}, "held": 0, "paid": true})
+	return f
+}

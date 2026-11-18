@@ -52,19 +52,12 @@ type vecFile struct {
 		ShownAt      []*uint64 `json:"shown_at"`
 		Expect       [][]string
 	} `json:"equivocation_pairs"`
-	DestinationRequest struct {
-		Request  nip01.Event
-		OwedMsat int64 `json:"owed_msat"`
-		Invoices []struct {
-			Case, HRP string
-			Pay       bool
-		}
-	} `json:"destination_request"`
 }
 
 func load(t testing.TB) vecFile {
 	var v vecFile
 	vectors.Load(t, "snp05.json", &v)
+	migrate(t, &v)
 	return v
 }
 
@@ -162,8 +155,8 @@ func TestBuildClosed(t *testing.T) {
 	if err != nil || parsed.Closed == nil || *parsed.Closed != closed || Cutoff(o, parsed) != closed {
 		t.Fatal(err, parsed)
 	}
-	if last := ev.Tags[len(ev.Tags)-1]; !reflect.DeepEqual(last, []string{"closed", "1731001800"}) {
-		t.Fatal(last)
+	if tag := ev.Tags[2]; !reflect.DeepEqual(tag, []string{"closed", "1731001800"}) { // the spec's order: e, reward, closed
+		t.Fatal(tag)
 	}
 	if Equivocates(o, parsed, r) {
 		t.Fatal("closed is not compared")
@@ -444,179 +437,4 @@ func TestAuditEdges(t *testing.T) {
 	if (Finding{Kind: Omission}).ProvablyFalse() {
 		t.Fatal()
 	}
-}
-
-func TestDestinationRequest(t *testing.T) {
-	v := load(t)
-	o := offerOf(t, v)
-	dr := v.DestinationRequest
-	if _, err := ParseDestinationRequest(&dr.Request); err == nil {
-		t.Fatal("the vector rumor has no id; parsing requires one")
-	}
-	// The vector rumor is shown without its id: compute it, then parse.
-	rumor := dr.Request
-	rumor.ID = evt.ID(&rumor)
-	req, err := ParseDestinationRequest(&rumor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.OwedMsat().Int64() != dr.OwedMsat || req.Unit != UnitSat {
-		t.Fatal(req)
-	}
-	// The issuer's builder gives the same rumor from the receipt.
-	r, _ := ParseReceipt(&v.Receipts[0].Receipt, o)
-	built, err := NewDestinationRequest(r, req.Identity, rumor.Content, rumor.CreatedAt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b := built.Rumor(); b.ID != rumor.ID {
-		t.Fatalf("built %v", b)
-	}
-	if _, err := NewDestinationRequest(r, fmt.Sprintf("%064x", 5), "", 1); !errors.Is(err, ErrNoPay) {
-		t.Fatal(err)
-	}
-	usd := *r
-	usd.Reward.Unit = "usd"
-	if _, err := NewDestinationRequest(&usd, req.Identity, "", 1); !errors.Is(err, ErrUnit) {
-		t.Fatal(err)
-	}
-	for _, c := range dr.Invoices {
-		msat, ok := HRPMsat(c.HRP, "lnbc")
-		pay := ok && msat != nil && msat.Int64() == dr.OwedMsat
-		if pay != c.Pay {
-			t.Errorf("%s: pay %v", c.Case, pay)
-		}
-		reply := built.Reply(c.HRP+"1qqqqsomedata", 1731004100)
-		inv, err := built.CheckReply(&reply, "lnbc", false)
-		if (err == nil) != c.Pay {
-			t.Errorf("%s: CheckReply %q %v", c.Case, inv, err)
-		}
-	}
-	good := built.Reply("lnbc2220n1pjqqqq", 1)
-	if _, err := built.CheckReply(&good, "lnbc", true); !errors.Is(err, ErrPaidAgain) {
-		t.Fatal("paid twice")
-	}
-	for name, mut := range map[string]func(e *nip01.Event){
-		"other author": func(e *nip01.Event) { e.PubKey = built.Issuer },
-		"other e":      func(e *nip01.Event) { e.Tags = [][]string{{"e", fmt.Sprintf("%064x", 1)}} },
-		"kind":         func(e *nip01.Event) { e.Kind = 1 },
-	} {
-		e := good
-		mut(&e)
-		e.ID = evt.ID(&e)
-		if _, err := built.CheckReply(&e, "lnbc", false); !errors.Is(err, ErrReply) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	bad := good
-	bad.Content = "not an invoice"
-	bad.ID = evt.ID(&bad)
-	if _, err := built.CheckReply(&bad, "lnbc", false); !errors.Is(err, ErrInvoice) {
-		t.Fatal(err)
-	}
-	none := built.Reply("lnbc1pjqqqq", 1)
-	if _, err := built.CheckReply(&none, "lnbc", false); !errors.Is(err, ErrAmount) {
-		t.Fatal(err)
-	}
-}
-
-func TestParseRequestRefusals(t *testing.T) {
-	v := load(t)
-	base := v.DestinationRequest.Request
-	cases := map[string]func(e *nip01.Event){
-		"kind":         func(e *nip01.Event) { e.Kind = 4 },
-		"no p":         func(e *nip01.Event) { e.Tags = e.Tags[1:] },
-		"amount zero":  func(e *nip01.Event) { e.Tags[2] = []string{"amount", "0", "sat"} },
-		"amount short": func(e *nip01.Event) { e.Tags[2] = []string{"amount", "1"} },
-		"unit usd":     func(e *nip01.Event) { e.Tags[2] = []string{"amount", "1", "usd"} },
-		"e not hex":    func(e *nip01.Event) { e.Tags[1] = []string{"e", "x"} },
-		"two e":        func(e *nip01.Event) { e.Tags = append(e.Tags, e.Tags[1]) },
-	}
-	for name, f := range cases {
-		e := base
-		e.Tags = append([][]string{}, base.Tags...)
-		f(&e)
-		e.ID = evt.ID(&e)
-		if _, err := ParseDestinationRequest(&e); err == nil {
-			t.Errorf("%s parsed", name)
-		}
-	}
-	e := base
-	e.Tags = [][]string{base.Tags[0], base.Tags[1], {"amount", "222000", "msat"}}
-	e.ID = evt.ID(&e)
-	if r, err := ParseDestinationRequest(&e); err != nil || r.OwedMsat().Int64() != 222000 {
-		t.Fatal(err)
-	}
-}
-
-func TestHRP(t *testing.T) {
-	cases := []struct {
-		hrp, network string
-		msat         int64 // -1: no amount
-		ok           bool
-	}{
-		{"lnbc", "lnbc", -1, true},
-		{"lnbc1", "lnbc", 100_000_000_000, true},
-		{"lnbc2m", "lnbc", 200_000_000, true},
-		{"lnbc25u", "lnbc", 2_500_000, true},
-		{"lnbc2220n", "lnbc", 222_000, true},
-		{"lnbc10p", "lnbc", 1, true},
-		{"lnbc1p", "lnbc", 0, false},  // a tenth of a millisatoshi
-		{"lnbc01n", "lnbc", 0, false}, // leading zero
-		{"lnbc0n", "lnbc", 0, false},  // zero
-		{"lnbcn", "lnbc", 0, false},   // multiplier without amount
-		{"lnbc2x", "lnbc", 0, false},  // unknown multiplier
-		{"lnbcrt2220n", "lnbc", 0, false},
-		{"lntb2220n", "lnbc", 0, false},
-		{"lntb2220n", "lntb", 222_000, true},
-		{"lnbc2220n", "", 0, false},
-	}
-	for _, c := range cases {
-		msat, ok := HRPMsat(c.hrp, c.network)
-		if ok != c.ok || ok && (c.msat == -1) != (msat == nil) || ok && msat != nil && msat.Int64() != c.msat {
-			t.Errorf("%s/%s: %v %v", c.hrp, c.network, msat, ok)
-		}
-	}
-	if m, ok := InvoiceMsat("LNBC2220N1PJQQQQ", "lnbc"); !ok || m.Int64() != 222000 {
-		t.Fatal("upper-case invoice")
-	}
-	for _, bad := range []string{"Lnbc2220n1pj", "lnbc2220n", ""} {
-		if _, ok := InvoiceMsat(bad, "lnbc"); ok {
-			t.Errorf("%q read", bad)
-		}
-	}
-}
-
-func FuzzHRP(f *testing.F) {
-	f.Add("lnbc2220n", "lnbc")
-	f.Add("lnbc2220000p", "lnbc")
-	f.Fuzz(func(t *testing.T, hrp, network string) {
-		m, ok := HRPMsat(hrp, network)
-		if ok && m != nil && m.Sign() <= 0 {
-			t.Fatalf("%q: non-positive amount %v", hrp, m)
-		}
-		_, _ = InvoiceMsat(hrp, network)
-	})
-}
-
-func FuzzParseReceipt(f *testing.F) {
-	v := load(f)
-	o := offerOf(f, v)
-	base := v.Receipts[0].Receipt
-	f.Add(base.Tags[2][1], base.Tags[2][2], base.Tags[2][3], base.Tags[2][4], base.Tags[5][1])
-	f.Fuzz(func(t *testing.T, id, amount, weight, minH, key string) {
-		ev := nip01.Event{Kind: KindReceipt, CreatedAt: 1, Tags: [][]string{base.Tags[0], base.Tags[1], {"pay", id, amount, weight, minH}, {"n", key}}}
-		if err := ev.Sign(sk(issuerSK)); err != nil {
-			t.Fatal(err)
-		}
-		r, err := ParseReceipt(&ev, o)
-		if err != nil {
-			return
-		}
-		again := r.Event()
-		if again.Tags[2][1] != id || again.Tags[2][2] != amount || again.Tags[3][1] != key {
-			t.Fatalf("not canonical: %v vs %v", again.Tags, ev.Tags)
-		}
-		_ = Audit(o, r, nil)
-	})
 }

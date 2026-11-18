@@ -27,8 +27,7 @@ type Config struct {
 	Services map[string]Terms
 	// MaxOpen bounds the orders quoted or queued and not ended (0: no bound); one more is refused busy.
 	MaxOpen int
-	// QuoteTTL is how long a quote stays payable, in seconds, at least 1: its expiration is now + QuoteTTL, and the
-	// invoice's own expiry is at most that (SNP-06 §Paying, step 1).
+	// QuoteTTL is how long a quote stays payable, in seconds, at least 1: its expiration is now + QuoteTTL.
 	QuoteTTL int64
 	// Store keeps the order book; nil is a new MemoryProviderStore. A provider over a store resumes where the last
 	// one over it stopped.
@@ -46,15 +45,14 @@ const (
 	Repeat
 	// Refuse: answer a failed status with Decision.Reason.
 	Refuse
-	// QuoteIt: the order is taken and a payment is due; issue an invoice and answer with the quote.
+	// QuoteIt: the order is taken and a payment is due; price it and answer with the quote.
 	QuoteIt
 	// Take: the order is taken and nothing is due; answer queued.
 	Take
 )
 
 // Decision is Decide's result. Order is set for Refuse past check 1, QuoteIt and Take; Cap, in Unit, when the
-// service prices the order's algorithm; QuoteExpiration, for QuoteIt, is the quote's expiration (now + QuoteTTL):
-// the invoice issued for it must expire at most then.
+// service prices the order's algorithm; QuoteExpiration, for QuoteIt, is the quote's expiration (now + QuoteTTL).
 type Decision struct {
 	Action          Action
 	Reason          Reason
@@ -131,21 +129,26 @@ type Entry struct {
 	Reason Reason
 	Quote  *Quote
 	Paid   bool
-	Notes  []string
-	Ended  int64 // when it became done or failed (refused orders: when refused)
+	// Held are payments received for the order that do not take it — settled after its quote expired, a second one,
+	// or another amount — kept for the operator to refund, never silently (SNP-06 §Paying, step 5). An entry with a
+	// held payment is not forgotten until Refunded.
+	Held  []HeldPayment
+	Notes []string
+	Ended int64 // when it became done or failed (refused orders: when refused)
 	// Arrival orders the entries as they arrived (1, 2, …): expiring quotes end in that order.
 	Arrival int64
 }
 
 func (e *Entry) open() bool { return e.Taken && !e.State.Final() }
 
-// InvoiceFunc issues the invoice of a quote due for d.Order (d.Cap in d.Unit when the service prices it), expiring at
-// most at d.QuoteExpiration. An error leaves the order unanswered and not held: the customer's resend tries again.
-type InvoiceFunc func(d Decision) (string, error)
+// PriceFunc prices a quote due for d.Order, in msat: positive, and at most the cap (d.Cap in d.Unit) when the service
+// prices the order's algorithm in sat or msat. An error leaves the order unanswered and not held: the customer's
+// resend tries again.
+type PriceFunc func(d Decision) (*big.Int, error)
 
-// ErrInvoiceExpiry is an issued invoice not in BOLT11 form or expiring after its quote: no quote is sent and the
-// order is not held (SNP-06 §Paying, step 1: the provider MUST NOT issue a longer one).
-var ErrInvoiceExpiry = errors.New("snp06: the invoice is not in BOLT11 form or expires after its quote")
+// ErrAsk is a price that is not positive, or above the announced cap: no quote is sent and the order is not held
+// (SNP-06 §Pricing: a provider MUST NOT ask more).
+var ErrAsk = errors.New("snp06: the price is not positive, or above the announced cap")
 
 // ProviderStore keeps a provider's order book: every Entry it holds. Save writes an entry (new or changed), Delete
 // forgets one, Load returns all of them when a Provider starts.
@@ -193,6 +196,7 @@ func (m *MemoryProviderStore) Delete(id string) error {
 
 func cloneEntry(e Entry) Entry {
 	e.Notes = append([]string(nil), e.Notes...)
+	e.Held = append([]HeldPayment(nil), e.Held...)
 	e.Order.Relays = append([]string(nil), e.Order.Relays...)
 	if e.Quote != nil {
 		q := *e.Quote
@@ -283,7 +287,7 @@ func (p *Provider) byArrival() []*Entry {
 func (e *Entry) quoted() bool { return e.Quote != nil && !e.Paid && e.State == "" }
 
 // Expired returns the orders whose quote has expired unpaid at now, in arrival order. Nothing ends them: look up
-// each one's payment (by its invoice's payment hash), then call Paid with its settle time if one was found, else
+// each one's payment (in the wallet and among the zap receipts naming the order), then call Payment with its settle time if one was found, else
 // Unpaid (SNP-06 §Paying, step 4). Until then each stays quoted, counts as open and is answered with its quote.
 func (p *Provider) Expired(now int64) []string {
 	var out []string
@@ -306,8 +310,8 @@ func (p *Provider) Unpaid(id string, now int64) ([]Message, error) {
 }
 
 // Receive applies a received kind:1724 rumor (already unwrapped, its seal author checked) at now. When a quote is
-// due, issue makes its invoice; on its error nothing is sent and the order is not held.
-func (p *Provider) Receive(r *nip01.Event, now int64, issue InvoiceFunc) ([]Message, error) {
+// due, price sets its amount; on its error, or a price ErrAsk refuses, nothing is sent and the order is not held.
+func (p *Provider) Receive(r *nip01.Event, now int64, price PriceFunc) ([]Message, error) {
 	id := evt.ID(r)
 	e, held := p.orders[id]
 	d := Decide(&p.cfg, held, r, now, p.openCount())
@@ -325,15 +329,19 @@ func (p *Provider) Receive(r *nip01.Event, now int64, issue InvoiceFunc) ([]Mess
 		fresh.Order, fresh.Taken, fresh.State = d.Order, true, Queued
 		return []Message{p.status(fresh, now)}, p.add(fresh)
 	case QuoteIt:
-		inv, err := issue(d)
+		amount, err := price(d)
 		if err != nil {
-			return nil, fmt.Errorf("snp06: issue an invoice: %w", err)
+			return nil, fmt.Errorf("snp06: price the quote: %w", err)
 		}
-		if !InvoiceWithin(inv, d.QuoteExpiration) {
-			return nil, ErrInvoiceExpiry
+		if amount == nil || amount.Sign() <= 0 {
+			return nil, ErrAsk
+		}
+		if ceiling, ok := capMsat(d); ok && amount.Cmp(ceiling) > 0 {
+			return nil, ErrAsk
 		}
 		fresh.Order, fresh.Taken = d.Order, true
-		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: id, Invoice: inv, Expiration: d.QuoteExpiration}
+		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: id, AmountMsat: new(big.Int).Set(amount),
+			Expiration: d.QuoteExpiration}
 		fresh.Quote.Rumor()
 		return []Message{p.latest(fresh, now)}, p.add(fresh)
 	}
@@ -347,7 +355,8 @@ func (p *Provider) add(e *Entry) error {
 	return p.save(e)
 }
 
-// Paid records, at now, a payment matched to the order's invoice (by its payment hash) that settled at settledAt:
+// Paid records, at now, a payment matched to the order's quote (a received zap naming it, Payment) that settled at
+// settledAt:
 // one settled at or before the quote's expiration queues the order, even when now is past it (a restart, a lookup
 // in flight). A payment settled later, or for an order not quoted, already paid or ended, changes nothing
 // (SNP-06 §Paying, step 3).
@@ -408,7 +417,7 @@ func (p *Provider) Forget(now int64) error {
 	for _, e := range p.byArrival() {
 		refused := !e.Taken && min(e.Expiration, e.Ended+RefusedKeep) <= now
 		ended := e.Taken && e.Expiration <= now && e.State.Final() && e.Ended+keepSeconds <= now
-		if refused || ended {
+		if (refused || ended) && len(e.Held) == 0 {
 			if err := p.store.Delete(e.ID); err != nil {
 				return fmt.Errorf("snp06: forget order %s: %w", e.ID, err)
 			}

@@ -63,7 +63,7 @@ func TestR4B04CustomerGap(t *testing.T) {
 	store := &MemoryCustomerStore{}
 	recv := &MemoryReceived{}
 	open := func() *Customer {
-		c, err := NewCustomer(&o, termsOf(t, v.Announcement), recv, "lnbc", 60, store)
+		c, err := NewCustomer(&o, termsOf(t, v.Announcement), recv, 60, store)
 		if err != nil {
 			t.Fatal(err)
 		}

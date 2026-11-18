@@ -24,7 +24,8 @@ type step struct {
 		Kind    string
 		Now     int64
 		Rumor   *nip01.Event
-		Invoice string
+		Invoice string // a legacy order step's invoice (migrate)
+		Amount  string // an order step's price in msat
 		Order   string
 		Record  string
 		Reason  string
@@ -114,6 +115,7 @@ type vecFile struct {
 func load(t *testing.T) vecFile {
 	var v vecFile
 	vectors.Load(t, "snp06.json", &v)
+	migrate(t, &v)
 	return v
 }
 
@@ -151,7 +153,7 @@ var actions = map[Action]string{Drop: "drop", Repeat: "repeat", Refuse: "refuse"
 // compact is a message as the vectors write it.
 func compact(m Message) map[string]any {
 	if m.Quote != nil {
-		return map[string]any{"kind": KindQuote, "e": m.Quote.Order, "invoice": m.Quote.Invoice, "expiration": m.Quote.Expiration}
+		return map[string]any{"kind": KindQuote, "e": m.Quote.Order, "amount": m.Quote.AmountMsat.String(), "expiration": m.Quote.Expiration}
 	}
 	s := m.Status
 	out := map[string]any{"kind": KindStatus, "e": s.Order, "state": string(s.State), "notes": append([]string{}, s.Notes...)}
@@ -215,11 +217,15 @@ func providerStep(t *testing.T, p *Provider, s step) []Message {
 	var err error
 	switch in.Kind {
 	case "order":
-		out, err = p.Receive(in.Rumor, in.Now, func(d Decision) (string, error) {
+		out, err = p.Receive(in.Rumor, in.Now, func(d Decision) (*big.Int, error) {
 			if d.QuoteExpiration != in.Now+p.cfg.QuoteTTL {
 				t.Fatalf("%s: quote expiration %d", s.Case, d.QuoteExpiration)
 			}
-			return in.Invoice, nil
+			a, ok := new(big.Int).SetString(in.Amount, 10)
+			if !ok {
+				t.Fatalf("%s: amount %q", s.Case, in.Amount)
+			}
+			return a, nil
 		})
 	case "paid":
 		out, err = p.Paid(in.Order, in.SettledAt, in.Now)
@@ -279,39 +285,8 @@ func TestVectorsProviderScript(t *testing.T) {
 	}
 }
 
-func TestVectorsProviderInvoices(t *testing.T) {
-	var v struct {
-		ProviderInvoices []struct {
-			Case, Invoice string
-			Now           int64
-			QuoteTTL      int64 `json:"quote_ttl"`
-			Expiry        *int64
-			OK            bool `json:"ok"`
-		} `json:"provider_invoices"`
-	}
-	vectors.Load(t, "snp06.json", &v)
-	if len(v.ProviderInvoices) == 0 {
-		t.Fatal("no provider_invoices")
-	}
-	for _, c := range v.ProviderInvoices {
-		e, ok := InvoiceExpiry(c.Invoice)
-		if ok != (c.Expiry != nil) || ok && e.Int64() != *c.Expiry {
-			t.Errorf("%s: expiry %v %v, want %v", c.Case, e, ok, c.Expiry)
-		}
-		if InvoiceWithin(c.Invoice, c.Now+c.QuoteTTL) != c.OK {
-			t.Errorf("%s: want ok %v", c.Case, c.OK)
-		}
-	}
-	// The provider quotes only with such an invoice: an invoice outliving its quote is an error, the order not held.
+func TestProviderConfig(t *testing.T) {
 	full := load(t)
-	p, _ := NewProvider(config(t, full))
-	long := v.ProviderInvoices[2]
-	if _, err := p.Receive(&full.Order, long.Now, func(Decision) (string, error) { return long.Invoice, nil }); !errors.Is(err, ErrInvoiceExpiry) {
-		t.Fatal(err)
-	}
-	if _, held := p.Get(full.OrderID); held {
-		t.Fatal("held")
-	}
 	if _, err := NewProvider(Config{PubKey: full.Provider, QuoteTTL: 0}); err == nil {
 		t.Fatal("quote TTL 0")
 	}
@@ -321,7 +296,7 @@ func TestVectorsQuotes(t *testing.T) {
 	v := load(t)
 	for _, c := range v.Quotes {
 		o := order(t, c.Order)
-		_, err := CheckQuote(&c.Quote, &o, termsOf(t, c.Announcement), c.Now, c.Margin, c.Network, c.PaidBefore)
+		_, err := CheckQuote(&c.Quote, &o, termsOf(t, c.Announcement), c.Now, c.Margin, c.PaidBefore)
 		var qe *QuoteError
 		switch {
 		case c.Expect.Pay && err != nil, !c.Expect.Pay && (!errors.As(err, &qe) || qe.Reason != *c.Expect.Reason):
@@ -378,7 +353,7 @@ func TestVectorsCustomerScript(t *testing.T) {
 		open := func() {
 			for name, r := range cs.Orders {
 				o := order(t, r)
-				c, err := NewCustomer(&o, terms, recv, cs.Network, cs.Margin, store)
+				c, err := NewCustomer(&o, terms, recv, cs.Margin, store)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -548,16 +523,24 @@ func TestProviderEdges(t *testing.T) {
 	}
 	p, _ := NewProvider(config(t, v))
 	fail := errors.New("wallet down")
-	out, err := p.Receive(&v.Order, 1731000000, func(Decision) (string, error) { return "", fail })
+	out, err := p.Receive(&v.Order, 1731000000, func(Decision) (*big.Int, error) { return nil, fail })
 	if !errors.Is(err, fail) || len(out) != 0 {
 		t.Fatal(err)
 	}
 	if _, held := p.Get(v.OrderID); held || p.Open() != 0 {
-		t.Fatal("an order whose invoice failed is not held")
+		t.Fatal("an order whose pricing failed is not held")
+	}
+	// A price that is not positive, or above the announced cap (1 sat), is refused: no quote, the order not held.
+	for _, ask := range []*big.Int{nil, big.NewInt(0), big.NewInt(-1), big.NewInt(1001)} {
+		if _, err := p.Receive(&v.Order, 1731000000, func(Decision) (*big.Int, error) { return ask, nil }); !errors.Is(err, ErrAsk) {
+			t.Fatal(ask, err)
+		}
+	}
+	if _, held := p.Get(v.OrderID); held {
+		t.Fatal("held")
 	}
 	var d Decision
-	inv, _ := oneValue(&v.Quotes[0].Quote, "invoice") // 1 sat, expiring at 1731000600 with its quote
-	out, err = p.Receive(&v.Order, 1731000000, func(x Decision) (string, error) { d = x; return inv, nil })
+	out, err = p.Receive(&v.Order, 1731000000, func(x Decision) (*big.Int, error) { d = x; return big.NewInt(1000), nil })
 	if err != nil || len(out) != 1 || out[0].Quote == nil || d.Cap.Int64() != 1 || d.Unit != "sat" || p.Open() != 1 {
 		t.Fatal(err, out, d)
 	}
@@ -578,15 +561,15 @@ func TestProviderEdges(t *testing.T) {
 func TestCustomerEdges(t *testing.T) {
 	v := load(t)
 	o := order(t, v.Order)
-	if _, err := NewCustomer(&Order{}, Terms{}, &MemoryReceived{}, "lnbc", 60, nil); err == nil {
+	if _, err := NewCustomer(&Order{}, Terms{}, &MemoryReceived{}, 60, nil); err == nil {
 		t.Fatal("an order without id")
 	}
 	bad := o
 	bad.Z = "x"
-	if _, err := NewCustomer(&bad, termsOf(t, v.Announcement), &MemoryReceived{}, "lnbc", 60, nil); err == nil || errors.Is(err, ErrTermsVersion) {
+	if _, err := NewCustomer(&bad, termsOf(t, v.Announcement), &MemoryReceived{}, 60, nil); err == nil || errors.Is(err, ErrTermsVersion) {
 		t.Fatal("an order without a Z-bit", err)
 	}
-	c, _ := NewCustomer(&o, termsOf(t, v.Announcement), &MemoryReceived{}, "lnbc", 60, nil)
+	c, _ := NewCustomer(&o, termsOf(t, v.Announcement), &MemoryReceived{}, 60, nil)
 	if err := c.Paid(); err != nil || c.Phase() != Placed || c.Reason() != "" {
 		t.Fatal("paid before a quote changes nothing")
 	}
@@ -602,9 +585,9 @@ func TestCustomerEdges(t *testing.T) {
 	if _, err := ParseStatus(&nip01.Event{Kind: KindOrder}); !errors.Is(err, ErrKind) {
 		t.Fatal(err)
 	}
-	q := Quote{Provider: v.Provider, CreatedAt: 5, Order: o.ID, Invoice: "lnbc10n1x", Expiration: 10}
+	q := Quote{Provider: v.Provider, CreatedAt: 5, Order: o.ID, AmountMsat: big.NewInt(1000), Expiration: 10}
 	r := q.Rumor()
-	if p, err := ParseQuote(&r); err != nil || p != q {
+	if p, err := ParseQuote(&r); err != nil || p.AmountMsat.Cmp(q.AmountMsat) != 0 || p.ID != q.ID || p.Expiration != 10 {
 		t.Fatal(err, fmt.Sprint(p))
 	}
 }
@@ -626,15 +609,15 @@ func TestR3A09TermsOfTheOrdersVersion(t *testing.T) {
 		n++
 		other := termsOf(t, c.Announcement)
 		// the order of the vector's other cases names the main version: terms of another one are refused
-		if _, err := CheckQuote(&c.Quote, &o, other, c.Now, c.Margin, c.Network, c.PaidBefore); !errors.Is(err, ErrTermsVersion) {
+		if _, err := CheckQuote(&c.Quote, &o, other, c.Now, c.Margin, c.PaidBefore); !errors.Is(err, ErrTermsVersion) {
 			t.Errorf("%s: %v, want ErrTermsVersion", c.Case, err)
 		}
-		if _, err := NewCustomer(&o, other, &MemoryReceived{}, "lnbc", 60, nil); !errors.Is(err, ErrTermsVersion) {
+		if _, err := NewCustomer(&o, other, &MemoryReceived{}, 60, nil); !errors.Is(err, ErrTermsVersion) {
 			t.Errorf("%s: NewCustomer %v, want ErrTermsVersion", c.Case, err)
 		}
 		// and the case's own order, naming that version, takes them
 		co := order(t, c.Order)
-		if _, err := NewCustomer(&co, other, &MemoryReceived{}, "lnbc", 60, nil); err != nil {
+		if _, err := NewCustomer(&co, other, &MemoryReceived{}, 60, nil); err != nil {
 			t.Errorf("%s: NewCustomer %v", c.Case, err)
 		}
 	}
@@ -643,7 +626,7 @@ func TestR3A09TermsOfTheOrdersVersion(t *testing.T) {
 	}
 	for name, bad := range map[string]Terms{"no version": {Address: main.Address}, "no address": {Version: main.Version},
 		"another service": {Version: main.Version, Address: o.Service + "x"}} {
-		if _, err := NewCustomer(&o, bad, &MemoryReceived{}, "lnbc", 60, nil); !errors.Is(err, ErrTermsVersion) {
+		if _, err := NewCustomer(&o, bad, &MemoryReceived{}, 60, nil); !errors.Is(err, ErrTermsVersion) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

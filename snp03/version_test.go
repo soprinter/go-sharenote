@@ -93,7 +93,7 @@ func TestDueNoPayment(t *testing.T) {
 
 func TestValidateKinds(t *testing.T) {
 	v := load(t)
-	for _, ev := range []nip01.Event{v.Provider, v.NSP, v.Pay, v.PayLightning} {
+	for _, ev := range []nip01.Event{v.Provider, sampleNSPEvent(t, 1), v.Pay, v.PayLightning} {
 		if err := Validate(&ev); err != nil {
 			t.Fatal(ev.Kind, err)
 		}

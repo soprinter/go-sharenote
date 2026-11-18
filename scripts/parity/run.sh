@@ -3,7 +3,8 @@
 # any difference in their canonical outputs (scripts/parity/README.md).
 #   scripts/parity/run.sh
 # Environment: JS_DIR (default ../sharenotejs, built), PY_DIR (default ../sharenotelib), PYTHON (default
-# $PY_DIR/.venv/bin/python, else python3), VECTORS (default testdata/vectors).
+# $PY_DIR/.venv/bin/python, else python3), VECTORS (default testdata/vectors), P3_VECTORS (default
+# testdata/vectors-p3: the files this SDK generates for rules snps does not hold yet).
 set -eu
 cd "$(dirname "$0")/../.."
 root=$(pwd)
@@ -13,6 +14,7 @@ if [ -z "${PYTHON:-}" ]; then
 	if [ -x "$PY_DIR/.venv/bin/python" ]; then PYTHON="$PY_DIR/.venv/bin/python"; else PYTHON=python3; fi
 fi
 VECTORS=${VECTORS:-testdata/vectors}
+P3_VECTORS=${P3_VECTORS:-testdata/vectors-p3}
 [ -f "$JS_DIR/dist/index.js" ] || { echo "sharenotejs is not built: run npm run build in $JS_DIR" >&2; exit 2; }
 
 out=$(mktemp -d)
@@ -21,7 +23,7 @@ go build -o "$out/sharenote-vectors" ./cmd/sharenote-vectors
 
 status=0
 n=0
-for f in "$VECTORS"/*.json scripts/parity/extra.json; do
+for f in "$VECTORS"/*.json "$P3_VECTORS"/*.json scripts/parity/extra.json; do
 	name=$(basename "$f" .json)
 	abs="$root/$f"
 	"$out/sharenote-vectors" "$abs" >"$out/$name.go.json"

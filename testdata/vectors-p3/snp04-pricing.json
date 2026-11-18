@@ -1,0 +1,1863 @@
+{
+ "about": "Offers with pricing (pot, per_note, an unknown case) and stratum tags; per_note periods; the cap in list order in units of 1/W (msat × W(z) for lightning) and each identity's amount per part; an ln: guest's pay with its carried remainder; usernames and options.",
+ "cases": [
+  {
+   "case": "offer: pot with a reward and lightning",
+   "event": {
+    "id": "e006c12e6d353ff7d99334ba5c8c18e46d6a937c4793fde25b878be19bab194e",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "b5c3d379652b782ddad18dbc0025b8aa86e406f154be262cf108685ab9178f0ae1294e71cfbaa9fe03c624bd84fc2d3189df5e335201bf114cd43adb08e069c8"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note with a stratum",
+   "event": {
+    "id": "a89810e369d091f3263f53d395c5151a5ef5fa6b2e99a684b37302cec412bc63",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "86400"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "91c3c79d00d2923a24b079d21623aace5aedbc786bc4eb8d435717efc6f69b8a158affc0bb136f5009dec8760aefca85820d6b2af9cbd7b8e8ef1da475c52ddf"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": true,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: no pricing: promises no pay",
+   "event": {
+    "id": "f708d0f9fc54404cbaab9b87ec5fdf0d52fc6d1bed01894a1008c16d0f97ff96",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "a5bda810e286973ebd64a50299b08d1e93b6c1d910987d9ee81ff48fbd287f2824590887c399beaf2a6fca93d11190001fae6f5c127180b91fbf6666829fe60e"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: an unknown pricing case: valid, pays nothing",
+   "event": {
+    "id": "d167649fdbe0e79c5dddcebe632e0a0919b4909aa94f1b620ae52566981b3f68",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "auction",
+      "x"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "f2ea41e0216c00a6e6fcfb8ca6195487323f70d7e240e8e748cd1a2eb83e28010c635fa99f5be74f9d1132bcfca2161777bf575e49cdbb2daefac8a1674ecd20"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note with an unknown method: pays nothing",
+   "event": {
+    "id": "f2baff0ff2372bcc92789caaeb04b69b1741ecdb9b67ba5b73f38b6219fc75d2",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "86400"
+     ],
+     [
+      "method",
+      "bolt12"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "3843002426526a04365590303c0d59d52c33934f65ee500dc08e509b94448ab27031c5814f86122408641ef2bb982e8c719d1f1a15e6936a677d79872e502a5c"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: a reward without pricing",
+   "event": {
+    "id": "6821b29559faf0397cf158a0889caa37bdbcc3d7131e22bff4e180fd9a87d8e7",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "54b17c22fb058e9518e77b37063caef44478aca884be5ddd4634cae21e1a988459ca08bb58001764dd83d526443213254b291749b3821de26b45e4b769620968"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "reward exactly once with pricing pot, never with per_note or without pricing",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: pot without a reward",
+   "event": {
+    "id": "39c9a488948accd1f20df4ab08a6a6409dd50abae84b9ce9d4b27a9d5c43407d",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "f6a69b70e0631c779289040fdbdf01b25a0b6a0a9d44674d36afff7b44daf2758fd22b35c583b0793e854331dd926836ac8059607166d79b6085284427653a32"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "reward exactly once with pricing pot, never with per_note or without pricing",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note with a reward",
+   "event": {
+    "id": "de692a663714d3cca0224896c8526239c977dad2e31f0b2aaf7bebbd6607b9bf",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "86400"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "c75258f9a85ea4f314117a2b7737faa207ee42ff6d46661f0d88c5839972ad23ccb8f8695dda7886397201e513f66b6385e7b570d6bbb9d0e5e0f749667921ab"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "reward exactly once with pricing pot, never with per_note or without pricing",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: a method without pricing",
+   "event": {
+    "id": "f94edf7a26e5b87168029a26ffc979a734a33a06ef08e5c8d918c5c860923239",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "86fde2ec89028793487d66462aa0c01526f10f3ffe86e4abed849d58a577ad40c9e24b696a634668b72164dd3b9e4ba133a221b41978fb933035338eb56dfa51"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "method with pricing only, one or more",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: pricing without a method",
+   "event": {
+    "id": "04c5ef0d4d8a4ef97a7b625cef0a892ac5950dceac3c22689bfeab206ff7bac1",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "bd447dc1005fcbe31be5e2a6999a751b2f0ebcf550660720d805a38c8acc6a07679ef45ee3f92ca1a7f9e536ed3b1f54ddf03018c0cd8dfead927797a7833e6d"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "method with pricing only, one or more",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note without a stratum",
+   "event": {
+    "id": "ad8a5a96b01b823bf9f4c5af9666ba077f8a6fa24b343028452495db61e93e7c",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "86400"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "254989b899f8e192cf27a1e45611601c7137108da7c60b2e6b290962c6600ebd90dce59a3027f0a453b38c2cb6e79d386203f365c175428ce616fe767864b2bc"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "per_note with a stratum and exactly one method",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note with two methods",
+   "event": {
+    "id": "654177112902e486b3ddbc067a73d42ace9180b20f1f406b110d6c9900088555",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "86400"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "method",
+      "bolt12"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "ea750d07973b12660e316435510d10b1676a1167a09e85a02dd3412c216b3aa89ddd6cd1d2f54e0dc9c560057c994548c5364374d457b87611a1bd9cf5e72a7a"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "per_note with a stratum and exactly one method",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note period 3599",
+   "event": {
+    "id": "9e6e5375660dac2c18587bbd70ac4b6491d03c90deabd720bcd9423f19e4da83",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1",
+      "1",
+      "3599"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "e0b7a3e8cd79434fa279e493a63003005049288b6ab49602c6b5e2d1a38a7caba6485c315f0356fb99fe9a0e478f5172fc31504e1ff279ac8329684f07c1c4b7"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note period 3600, the shortest",
+   "event": {
+    "id": "a7819acfbfabe0429ace357441d9c80bfabd107112bb12f3ef3ac6df08afdde4",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1",
+      "1",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "617b1c447b28481d35151dadee2544561188ba36d8fdac47aa344cbe99002a1381e9e322e7bdb9d4ae6cfcaf1fa2d1f31fa547535a5d540947fcbb5319604050"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": true,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note period 2^53",
+   "event": {
+    "id": "2f5135f540e1d7fd2a85ae7287731b26ea66937923a12a1fd357f1c4f69330fc",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1",
+      "1",
+      "9007199254740992"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "542d2ce28c03fd114f52ce744860ff978c8fc3bb2dd3741f8d6613e0515be2946e0f38f05d10d7f72fa6ab3c7aad61264b8e6587dfda06cf52f85cc8c5b8c506"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note rate 0",
+   "event": {
+    "id": "a2cb2541f24cd8e333d8724402626f280c782dac6eb21cad1fbdf6d58da998a9",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "0",
+      "1",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "60016651f7778e3205731eae950cffca44602313d1f245c33fa5069c5f9398ad227efb3a401dda718542e2e2af845d9c350f3f3dbd92a583133d755ea8f3c12d"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: per_note cap of 40 digits",
+   "event": {
+    "id": "1cef788378aa066426c8b0390ddc0b1a3dc31d63f0133c2912669c5b50ff69b9",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1",
+      "9999999999999999999999999999999999999999",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "9b7b9afb6827cd3a2c4ab48a76010271ba0b8ae369cdf9bf9ca9859c89dab252ef15096c3fee19980cbeb44794d6cc2bcf7d8bc5de1f05daba18f9dfa8d63848"
+   },
+   "expect": {
+    "pays": true,
+    "per_note": true,
+    "rule": null,
+    "valid": true
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: two pricing tags",
+   "event": {
+    "id": "44f6f4ffa4034c334d655510faa012631ec0fe3d20644cc3eb96109add904d2f",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "pricing",
+      "pot"
+     ],
+     [
+      "reward",
+      "1000",
+      "sat"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "5441312a864cf4b5cec925e22b9ede19e4a1cb1c18c618966d2aac0934c501bc4bde4647e1c8a8647e4fc140d610923d46aac94c79bd6d32b400919155f92c1e"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "at most one pricing",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: a stratum with a target",
+   "event": {
+    "id": "3b04babc041d03f21b5a1f0f47b65ff1bd9fd947a3404b4cc0cd334acc878c04",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "target",
+      "abababababababababababababababababababababababababababababababab"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "216c99548e25a3f32da41b79e08be67d1b21d2efdf4b999f2d3d8543c02e640e86dd89fe266449964b88485ac48a0710b931f6c8c4aa523b92694420484f1d53"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "stratum only without target and via",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: a stratum ws:// url",
+   "event": {
+    "id": "1023e478e777f3aaf6e8bee41d1c29fb569da2b9418e50f4ef25bc363d984a3d",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "stratum",
+      "ws://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "8be45f55ecfdfd33f50b2f77ac639b035e40827b663245dccd08dad5fb19de80ff3cbd082d96f002960225e5f792203ca7b64bbecb061d59ce469a8d7cc5e9e7"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: a stratum without a port",
+   "event": {
+    "id": "ec6919b9d09c5addfca886805497605207f334fb314a9aefeff456f4ad3c2d88",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "33308646deabc000b4d2449af980063273e0b9f5e9c656d29eb33853e8bdee9050b2dc1b1eb557eb03a577e332698e23098540aa9b482b6471ba9a215ed7c282"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: a stratum rig key off the curve",
+   "event": {
+    "id": "95862eb791d7f5e0e4de1b5a00641bd30b420311a20d82a8e8b32ca4497b8e89",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "stratum",
+      "stratum+ssl://pool.example.com:443",
+      "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "5b2d518c15bc7addd182b94b4b654e6e5a580fa4b2e1cb8e3cac1e18748c648bcba05dbf1103aa0c077a2fe80c8f4285d458b88bfa7d436f17251ac2332e96d7"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "every listed tag well-formed",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "case": "offer: 9 stratum tags",
+   "event": {
+    "id": "4acb7d0419139e4e81d95d5e7a975a110cfaa64b853762019ca938c6e6a10eed",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ]
+    ],
+    "content": "",
+    "sig": "a1d91a68272ffeea981ce8119909d2d382af689f472dbc04b174fc373dd1fa32a599e681980d83b623468c98a059f4478243052610eb32163de4e8291c8f6d91"
+   },
+   "expect": {
+    "pays": false,
+    "per_note": false,
+    "rule": "at most 8 stratum",
+    "valid": false
+   },
+   "kind": "offer"
+  },
+  {
+   "at": 1730999999,
+   "case": "period: before created_at",
+   "expect": {
+    "end": null,
+    "period": null,
+    "start": null
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "22937f32c4ba372165c8634f25a651d1edc4c0f734fa1a2276e41a0727414259",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "closes",
+      "1731012600"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "9c72a0366c5ddfaa2eb289cfd259f7ba4694b1dc740387de3dcc96e15df64853d7b19052ef9cdd140f5d3bddd982ea4b8ea124468242abfe7fa34e62d9b124e9"
+   }
+  },
+  {
+   "at": 1731000000,
+   "case": "period: at created_at: period 0",
+   "expect": {
+    "end": 1731003600,
+    "period": 0,
+    "start": 1731000000
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "22937f32c4ba372165c8634f25a651d1edc4c0f734fa1a2276e41a0727414259",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "closes",
+      "1731012600"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "9c72a0366c5ddfaa2eb289cfd259f7ba4694b1dc740387de3dcc96e15df64853d7b19052ef9cdd140f5d3bddd982ea4b8ea124468242abfe7fa34e62d9b124e9"
+   }
+  },
+  {
+   "at": 1731003599,
+   "case": "period: the last second of period 0",
+   "expect": {
+    "end": 1731003600,
+    "period": 0,
+    "start": 1731000000
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "22937f32c4ba372165c8634f25a651d1edc4c0f734fa1a2276e41a0727414259",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "closes",
+      "1731012600"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "9c72a0366c5ddfaa2eb289cfd259f7ba4694b1dc740387de3dcc96e15df64853d7b19052ef9cdd140f5d3bddd982ea4b8ea124468242abfe7fa34e62d9b124e9"
+   }
+  },
+  {
+   "at": 1731003600,
+   "case": "period: period 1",
+   "expect": {
+    "end": 1731007200,
+    "period": 1,
+    "start": 1731003600
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "22937f32c4ba372165c8634f25a651d1edc4c0f734fa1a2276e41a0727414259",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "closes",
+      "1731012600"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "9c72a0366c5ddfaa2eb289cfd259f7ba4694b1dc740387de3dcc96e15df64853d7b19052ef9cdd140f5d3bddd982ea4b8ea124468242abfe7fa34e62d9b124e9"
+   }
+  },
+  {
+   "at": 1731010800,
+   "case": "period: the last period, cut at closes",
+   "expect": {
+    "end": 1731012600,
+    "period": 3,
+    "start": 1731010800
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "22937f32c4ba372165c8634f25a651d1edc4c0f734fa1a2276e41a0727414259",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "closes",
+      "1731012600"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "9c72a0366c5ddfaa2eb289cfd259f7ba4694b1dc740387de3dcc96e15df64853d7b19052ef9cdd140f5d3bddd982ea4b8ea124468242abfe7fa34e62d9b124e9"
+   }
+  },
+  {
+   "at": 1731012600,
+   "case": "period: at closes: no period",
+   "expect": {
+    "end": null,
+    "period": null,
+    "start": null
+   },
+   "kind": "period_of",
+   "offer": {
+    "id": "22937f32c4ba372165c8634f25a651d1edc4c0f734fa1a2276e41a0727414259",
+    "pubkey": "a2d1f592a7eeceda238e2b1203e798a1b7e842a3fedcddebd2e9b008f32ccefc",
+    "created_at": 1731000000,
+    "kind": 1726,
+    "tags": [
+     [
+      "g",
+      "sha256d"
+     ],
+     [
+      "z",
+      "20z00"
+     ],
+     [
+      "pricing",
+      "per_note",
+      "1000",
+      "10000",
+      "3600"
+     ],
+     [
+      "method",
+      "lightning"
+     ],
+     [
+      "stratum",
+      "stratum+tcp://pool.example.com:3333",
+      "218ab84839e49256b55bc7a5cb250fc0df781f6017abcb611b6734d212459e92"
+     ],
+     [
+      "closes",
+      "1731012600"
+     ],
+     [
+      "relay",
+      "wss://relay.example"
+     ]
+    ],
+    "content": "",
+    "sig": "9c72a0366c5ddfaa2eb289cfd259f7ba4694b1dc740387de3dcc96e15df64853d7b19052ef9cdd140f5d3bddd982ea4b8ea124468242abfe7fa34e62d9b124e9"
+   }
+  },
+  {
+   "cap": "10000",
+   "cap_applied": "0",
+   "case": "SNP-04's example: rate 1000, cap 10000, z 20z00",
+   "expect": {
+    "amounts": [
+     [
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+      "3000"
+     ],
+     [
+      "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+      "4000"
+     ],
+     [
+      "c3bb02673c15e350c1a10d91a9a78f63ee0b4b3f3e4611e06d40c245308bd613",
+      "3000"
+     ]
+    ],
+    "paid": [
+     "356811923176489970264571492362373784095686656000",
+     "1427247692705959881058285969449495136382746624000",
+     "713623846352979940529142984724747568191373312000",
+     "1070435769529469910793714477087121352287059968000"
+    ],
+    "spent": "3568119231764899702645714923623737840956866560000"
+   },
+   "kind": "part_amounts",
+   "notes": [
+    {
+     "identity": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+     "zbit": "20z00"
+    },
+    {
+     "identity": "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+     "zbit": "22z00"
+    },
+    {
+     "identity": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+     "zbit": "21z00"
+    },
+    {
+     "identity": "c3bb02673c15e350c1a10d91a9a78f63ee0b4b3f3e4611e06d40c245308bd613",
+     "zbit": "22z00"
+    }
+   ],
+   "rate": "1000",
+   "z": "20z00"
+  },
+  {
+   "cap": "10000",
+   "cap_applied": "3568119231764899702645714923623737840956866560000",
+   "case": "a later part once the cap is spent: every note 0",
+   "expect": {
+    "amounts": [
+     [
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+      "0"
+     ]
+    ],
+    "paid": [
+     "0"
+    ],
+    "spent": "0"
+   },
+   "kind": "part_amounts",
+   "notes": [
+    {
+     "identity": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+     "zbit": "20z00"
+    }
+   ],
+   "rate": "1000",
+   "z": "20z00"
+  },
+  {
+   "cap": "100000",
+   "cap_applied": "0",
+   "case": "a note at z + 2 is due 4 · rate",
+   "expect": {
+    "amounts": [
+     [
+      "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+      "4000"
+     ]
+    ],
+    "paid": [
+     "1427247692705959881058285969449495136382746624000"
+    ],
+    "spent": "1427247692705959881058285969449495136382746624000"
+   },
+   "kind": "part_amounts",
+   "notes": [
+    {
+     "identity": "5d45cb81aa765d69ca52e3869491ecf0e8fdf6a63d64e65b5213647ee4973ae5",
+     "zbit": "22z00"
+    }
+   ],
+   "rate": "1000",
+   "z": "20z00"
+  },
+  {
+   "cap": "10000",
+   "cap_applied": "3389713270176654717513429177442550948909023232000",
+   "case": "the cap crossed mid-note from a cap_applied: what is left",
+   "expect": {
+    "amounts": [
+     [
+      "c3bb02673c15e350c1a10d91a9a78f63ee0b4b3f3e4611e06d40c245308bd613",
+      "500"
+     ],
+     [
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+      "0"
+     ]
+    ],
+    "paid": [
+     "178405961588244985132285746181186892047843328000",
+     "0"
+    ],
+    "spent": "178405961588244985132285746181186892047843328000"
+   },
+   "kind": "part_amounts",
+   "notes": [
+    {
+     "identity": "c3bb02673c15e350c1a10d91a9a78f63ee0b4b3f3e4611e06d40c245308bd613",
+     "zbit": "22z00"
+    },
+    {
+     "identity": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+     "zbit": "20z00"
+    }
+   ],
+   "rate": "1000",
+   "z": "20z00"
+  },
+  {
+   "cap": "1000000",
+   "cap_applied": "0",
+   "case": "a fractional weight: the remainder below one msat dropped",
+   "expect": {
+    "amounts": [
+     [
+      "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+      "4"
+     ]
+    ],
+    "paid": [
+     "1513824782917859978603244481841367261615820143"
+    ],
+    "spent": "1513824782917859978603244481841367261615820143"
+   },
+   "kind": "part_amounts",
+   "notes": [
+    {
+     "identity": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+     "zbit": "20z50"
+    }
+   ],
+   "rate": "3",
+   "z": "20z00"
+  },
+  {
+   "carry": "0",
+   "case": "ln: guest: 3 shares at z and one at z - 1",
+   "expect": {
+    "pay": "3500",
+    "rest": "0"
+   },
+   "kind": "ln_guest",
+   "rate": "1000",
+   "shares": [
+    "20z00",
+    "20z00",
+    "20z00",
+    "19z00"
+   ],
+   "z": "20z00"
+  },
+  {
+   "carry": "0",
+   "case": "ln: guest: a share worth less than a msat, carried",
+   "expect": {
+    "pay": "0",
+    "rest": "348449143727040986586495598010130648530944000"
+   },
+   "kind": "ln_guest",
+   "rate": "1000",
+   "shares": [
+    "10z00"
+   ],
+   "z": "20z00"
+  },
+  {
+   "carry": "356811923176489970264571492362373784095686655",
+   "case": "ln: guest: the carry completes a msat",
+   "expect": {
+    "pay": "1",
+    "rest": "680564733841876926926749214863536422911999"
+   },
+   "kind": "ln_guest",
+   "rate": "1000",
+   "shares": [
+    "1z00"
+   ],
+   "z": "20z00"
+  },
+  {
+   "case": "username: a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102/asic1",
+   "expect": {
+    "error": null,
+    "identity": "key",
+    "key": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "name": null,
+    "worker": "asic1"
+   },
+   "input": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102/asic1",
+   "kind": "username"
+  },
+  {
+   "case": "username: npub15exmg83fdryyns49v9d6p4hgzee55mf7d6nwe4hn4jmat8d2jypq0utlvu",
+   "expect": {
+    "error": null,
+    "identity": "key",
+    "key": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
+    "name": null,
+    "worker": ""
+   },
+   "input": "npub15exmg83fdryyns49v9d6p4hgzee55mf7d6nwe4hn4jmat8d2jypq0utlvu",
+   "kind": "username"
+  },
+  {
+   "case": "username: Alice@Example.com/asic1",
+   "expect": {
+    "error": null,
+    "identity": "nip05",
+    "key": null,
+    "name": "alice@example.com",
+    "worker": "asic1"
+   },
+   "input": "Alice@Example.com/asic1",
+   "kind": "username"
+  },
+  {
+   "case": "username: ln:alice+tips@example.com/asic1",
+   "expect": {
+    "error": null,
+    "identity": "ln",
+    "key": null,
+    "name": "alice+tips@example.com",
+    "worker": "asic1"
+   },
+   "input": "ln:alice+tips@example.com/asic1",
+   "kind": "username"
+  },
+  {
+   "case": "username: rig-7",
+   "expect": {
+    "error": null,
+    "identity": "rig",
+    "key": null,
+    "name": "rig-7",
+    "worker": ""
+   },
+   "input": "rig-7",
+   "kind": "username"
+  },
+  {
+   "case": "username: A64DB41E2968C849C2A5615BA0D6E816734A6D3E6EA6ECD6F3ACB7D59DAA9102",
+   "expect": {
+    "error": null,
+    "identity": "rig",
+    "key": null,
+    "name": "A64DB41E2968C849C2A5615BA0D6E816734A6D3E6EA6ECD6F3ACB7D59DAA9102",
+    "worker": ""
+   },
+   "input": "A64DB41E2968C849C2A5615BA0D6E816734A6D3E6EA6ECD6F3ACB7D59DAA9102",
+   "kind": "username"
+  },
+  {
+   "case": "username: ",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "",
+   "kind": "username"
+  },
+  {
+   "case": "username: alice@example.com/a/b",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "alice@example.com/a/b",
+   "kind": "username"
+  },
+  {
+   "case": "username: alice@example.com/",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "alice@example.com/",
+   "kind": "username"
+  },
+  {
+   "case": "username: alice@example.com/wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "alice@example.com/wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+   "kind": "username"
+  },
+  {
+   "case": "username: alice@localhost",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "alice@localhost",
+   "kind": "username"
+  },
+  {
+   "case": "username: ln:alice",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "ln:alice",
+   "kind": "username"
+  },
+  {
+   "case": "username: ln:Alice@example.com",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "ln:Alice@example.com",
+   "kind": "username"
+  },
+  {
+   "case": "username: btc:bc1q",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "btc:bc1q",
+   "kind": "username"
+  },
+  {
+   "case": "username: rig:7",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "rig:7",
+   "kind": "username"
+  },
+  {
+   "case": "username: a@b@c.com",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "a@b@c.com",
+   "kind": "username"
+  },
+  {
+   "case": "username: rig‮7",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "rig‮7",
+   "kind": "username"
+  },
+  {
+   "case": "username: rig\u00007",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "rig\u00007",
+   "kind": "username"
+  },
+  {
+   "case": "username: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "error": "bad-username",
+    "identity": null,
+    "key": null,
+    "name": null,
+    "worker": null
+   },
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "username"
+  },
+  {
+   "case": "options: x and unknown keys ignored",
+   "expect": {
+    "error": null,
+    "options": [
+     [
+      "d",
+      "512",
+      false
+     ]
+    ]
+   },
+   "kind": "options",
+   "known": [
+    "d"
+   ],
+   "password": "x,d=512,foo=1"
+  },
+  {
+   "case": "options: a known critical key",
+   "expect": {
+    "error": null,
+    "options": [
+     [
+      "d",
+      "1",
+      true
+     ]
+    ]
+   },
+   "kind": "options",
+   "known": [
+    "d"
+   ],
+   "password": "!d=1"
+  },
+  {
+   "case": "options: an unknown critical key: bad-option",
+   "expect": {
+    "error": "bad-option",
+    "options": null
+   },
+   "kind": "options",
+   "known": [
+    "d"
+   ],
+   "password": "d=1,!mode=solo"
+  },
+  {
+   "case": "options: v1 knows no key: any critical key refused",
+   "expect": {
+    "error": "bad-option",
+    "options": null
+   },
+   "kind": "options",
+   "known": null,
+   "password": "!d=1"
+  },
+  {
+   "case": "options: split at the first =",
+   "expect": {
+    "error": null,
+    "options": [
+     [
+      "d",
+      "a=b",
+      false
+     ]
+    ]
+   },
+   "kind": "options",
+   "known": [
+    "d"
+   ],
+   "password": "d=a=b"
+  }
+ ],
+ "snp": "SNP-04 (P3)"
+}

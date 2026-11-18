@@ -12,7 +12,7 @@ import (
 
 // Destination is a `pay` tag: a method and where to pay.
 type Destination struct {
-	Method      string // lightning or onchain
+	Method      string // v1: lightning; a tag of another method is kept and skipped
 	Destination string
 }
 
@@ -25,6 +25,8 @@ type Min struct {
 // Pay is a kind:31726 announcement (SNP-03 §Pay): where to pay its author for one chain (D a chain id) or over
 // Lightning for anything (D = "lightning").
 type Pay struct {
+	// ID is the event id, set by ParsePay: the version a receipt names.
+	ID           string
 	PubKey       string
 	D            string
 	Destinations []Destination // in order of preference
@@ -60,6 +62,10 @@ func (p *Pay) Build(secretKey string) (nip01.Event, error) {
 
 // Expired reports whether the announcement is expired at now.
 func (p *Pay) Expired(now uint64) bool { return expired(p.Expiration, p.HasExpiration, now) }
+
+// Lightning returns the first lightning destination: where a payer pays by this announcement. ok is false when it
+// has none: it pays nothing.
+func (p *Pay) Lightning() (Destination, bool) { return p.Select(Lightning) }
 
 // Select returns the first destination, in the payee's order of preference, whose method the payer supports.
 func (p *Pay) Select(supported ...string) (Destination, bool) {
@@ -140,37 +146,29 @@ func Filter(identity, chain string) nip01.SubscriptionFilter {
 }
 
 // ParsePay validates a kind:31726 event: a valid signature, exactly one d (a chain id or "lightning"), one or more
-// pay tags (["pay","lightning",<address or LNURL>] or ["pay","onchain",<address>]; lightning only when d is
-// "lightning"; never a destination carrying a secret such as a wallet connection), at most one min (decimal amount
-// and a unit), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
+// pay tags (["pay", <method>, <destination>]; v1 has lightning — a Lightning address or LNURL, never a destination
+// carrying a secret such as a wallet connection —; a tag of another method is kept and skipped by payers, so an
+// announcement without a lightning destination is valid and pays nothing), at most one min (decimal amount and a
+// unit), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
 func ParsePay(ev *nip01.Event) (Pay, error) {
 	d, err := checkHead(ev, KindPay)
 	if err != nil {
 		return Pay{}, err
 	}
-	if d != Lightning && !IsChainID(d) {
+	if d != Lightning && !IsGenesisID(d) {
 		return Pay{}, fail(ErrD, "d %q is neither a chain id nor lightning", d)
 	}
 	exp, hasExp, err := Expiration(ev)
 	if err != nil {
 		return Pay{}, err
 	}
-	p := Pay{PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
+	p := Pay{ID: ev.ID, PubKey: ev.PubKey, D: d, Content: ev.Content, CreatedAt: ev.CreatedAt, Expiration: exp, HasExpiration: hasExp}
 	for _, t := range evt.All(ev, "pay") {
-		if len(t) < 3 || t[2] == "" {
+		if len(t) < 3 || t[1] == "" || t[2] == "" {
 			return Pay{}, fail(ErrPayTag, "%v", t)
 		}
-		switch t[1] {
-		case Lightning:
-			if isSecret(t[2]) {
-				return Pay{}, fail(ErrPayTag, "a destination carrying a secret must not be announced")
-			}
-		case OnChain:
-			if d == Lightning {
-				return Pay{}, fail(ErrPayTag, "a lightning announcement has lightning destinations only")
-			}
-		default:
-			return Pay{}, fail(ErrPayTag, "unknown method %q", t[1])
+		if t[1] == Lightning && isSecret(t[2]) {
+			return Pay{}, fail(ErrPayTag, "a destination carrying a secret must not be announced")
 		}
 		p.Destinations = append(p.Destinations, Destination{Method: t[1], Destination: t[2]})
 	}
