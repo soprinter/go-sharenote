@@ -13,7 +13,7 @@ import (
 func TestPlanSettlesZapCap(t *testing.T) {
 	big2 := map[uint64]int64{0: 5e17, 1: 5e17}
 	l, due := owing(big2)
-	ss, rest, _, err := PlanSettles(due, nil, l, nil, noCap)
+	ss, rest, _, _, err := PlanSettles(due, nil, l, nil, noCap)
 	if err != nil || len(ss) != 1 || ss[0].First != rid(0) || len(rest) != 1 || rest[0].Period != 1 {
 		t.Fatal(ss, rest, err)
 	}
@@ -25,22 +25,22 @@ func TestPlanSettlesZapCap(t *testing.T) {
 		h[k] = 5000000
 	}
 	l, due = owing(h)
-	ss, rest, _, err = PlanSettles(due, nil, l, nil, big.NewInt(100000000))
+	ss, rest, _, _, err = PlanSettles(due, nil, l, nil, big.NewInt(100000000))
 	if err != nil || len(ss) != 20 || sumOf(ss) != 100000000 || len(rest) != 4 || rest[0].Period != 20 {
 		t.Fatal(len(ss), sumOf(ss), rest, err)
 	}
 	// Exactly at the bound plans, one msat below it leaves the last period.
-	if ss, _, _, _ := PlanSettles(due, nil, l, nil, big.NewInt(99999999)); len(ss) != 19 {
+	if ss, _, _, _, _ := PlanSettles(due, nil, l, nil, big.NewInt(99999999)); len(ss) != 19 {
 		t.Fatal(len(ss))
 	}
 	// A maxSendable past MaxZapMsat is capped at it.
 	l, due = owing(big2)
-	if ss, rest, _, err := PlanSettles(due, nil, l, nil, new(big.Int).Lsh(big.NewInt(1), 200)); err != nil || len(ss) != 1 || len(rest) != 1 {
+	if ss, rest, _, _, err := PlanSettles(due, nil, l, nil, new(big.Int).Lsh(big.NewInt(1), 200)); err != nil || len(ss) != 1 || len(rest) != 1 {
 		t.Fatal(ss, rest, err)
 	}
 	// N2SF-4: a missing or non-positive maxSendable is bound 0: every period held at the destination, no error.
 	for name, mx := range map[string]*big.Int{"nil": nil, "0": big.NewInt(0), "-1": big.NewInt(-1)} {
-		if ss, rest, held, err := PlanSettles(due, nil, l, nil, mx); err != nil || len(ss) != 0 || len(rest) != 0 || len(held) != 2 {
+		if ss, rest, held, _, err := PlanSettles(due, nil, l, nil, mx); err != nil || len(ss) != 0 || len(rest) != 0 || len(held) != 2 {
 			t.Errorf("maxSendable %s: %v %v %v %v", name, ss, rest, held, err)
 		}
 	}
@@ -55,7 +55,7 @@ func TestPlanSettlesRangeCut(t *testing.T) {
 		h[k] = 2e16
 	}
 	l, due := owing(h)
-	ss, rest, _, err := PlanSettles(due, nil, l, nil, noCap)
+	ss, rest, _, _, err := PlanSettles(due, nil, l, nil, noCap)
 	if err != nil || len(ss) != 1 || !ss[0].IsRange() || ss[0].First != rid(0) || ss[0].Last != rid(45) ||
 		ss[0].Msat.Cmp(big.NewInt(46*2e16)) != 0 || len(rest) != 26 || rest[0].Period != 46 {
 		t.Fatal(ss, len(rest), err)
@@ -64,12 +64,12 @@ func TestPlanSettlesRangeCut(t *testing.T) {
 		t.Fatal(v)
 	}
 	// Too small for even two periods of the run: no range, singles that fit.
-	if ss, rest, _, err := PlanSettles(due, nil, l, nil, big.NewInt(3e16)); err != nil || len(ss) != 1 || ss[0].IsRange() || len(rest) != 71 {
+	if ss, rest, _, _, err := PlanSettles(due, nil, l, nil, big.NewInt(3e16)); err != nil || len(ss) != 1 || ss[0].IsRange() || len(rest) != 71 {
 		t.Fatal(ss, len(rest), err)
 	}
 	// The oldest period owes more than the server takes: held; the 3 others planned.
 	l, due = owing(map[uint64]int64{0: 1000, 1: 10, 2: 10, 3: 10})
-	ss, rest, held, err := PlanSettles(due, nil, l, nil, big.NewInt(500))
+	ss, rest, held, _, err := PlanSettles(due, nil, l, nil, big.NewInt(500))
 	if err != nil || len(ss) != 3 || ss[0].First != rid(1) || len(rest) != 0 || len(held) != 1 || held[0].Period != 0 {
 		t.Fatal(ss, rest, held, err)
 	}
@@ -88,7 +88,7 @@ func TestPlanSettlesCapProgress(t *testing.T) {
 	var sent []Sent
 	paid := map[uint64]bool{}
 	for round := range 200 {
-		ss, rest, held, err := PlanSettles(due, sent, l, nil, maxSendable)
+		ss, rest, held, _, err := PlanSettles(due, sent, l, nil, maxSendable)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func TestPlanLnPeriodsLedger(t *testing.T) {
 		due = append(due, LnDue{Offer: offer, Start: k * 3600})
 	}
 	l.periods[3*3600] = [2]int64{4 * 3600, 0} // owes nothing: dropped, no error
-	ps, rest, _, err := PlanLnPeriods(due, nil, "alice@ln.example", l, nil, big.NewInt(100000000))
+	ps, rest, _, _, err := PlanLnPeriods(due, nil, "alice@ln.example", l, nil, big.NewInt(100000000))
 	if err != nil || len(ps) != 20 || len(rest) != 3 || ps[3].Start != 4*3600 || ps[0].End != 3600 || ps[0].Msat.Int64() != 5000000 {
 		t.Fatal(len(ps), len(rest), err)
 	}
@@ -171,19 +171,19 @@ func TestPlanLnPeriodsLedger(t *testing.T) {
 	}
 	// A period past the bound on its own is held; the others go.
 	l.periods[0] = [2]int64{3600, 2e8}
-	ps, rest, held, err := PlanLnPeriods(due, nil, "alice@ln.example", l, nil, big.NewInt(100000000))
+	ps, rest, held, _, err := PlanLnPeriods(due, nil, "alice@ln.example", l, nil, big.NewInt(100000000))
 	if err != nil || len(ps) != 20 || ps[0].Start != 3600 || len(rest) != 2 || len(held) != 1 || held[0].Start != 0 {
 		t.Fatal(len(ps), rest, held, err)
 	}
 	// N2SF-4: no usable maxSendable holds every open period, no error.
 	for name, mx := range map[string]*big.Int{"nil": nil, "0": big.NewInt(0)} {
-		if ps, rest, held, err := PlanLnPeriods(due, nil, "alice@ln.example", l, nil, mx); err != nil || len(ps) != 0 || len(rest) != 0 || len(held) != 23 {
+		if ps, rest, held, _, err := PlanLnPeriods(due, nil, "alice@ln.example", l, nil, mx); err != nil || len(ps) != 0 || len(rest) != 0 || len(held) != 23 {
 			t.Errorf("maxSendable %s: %d %d %d %v", name, len(ps), len(rest), len(held), err)
 		}
 	}
 	// Two periods of 5·10^17 at noCap: one planned, one left.
 	l2 := &lnLedger{offer: offer, periods: map[uint64][2]int64{0: {3600, 5e17}, 3600: {7200, 5e17}}}
-	ps, rest, _, err = PlanLnPeriods([]LnDue{{offer, 0}, {offer, 3600}}, nil, "alice@ln.example", l2, nil, noCap)
+	ps, rest, _, _, err = PlanLnPeriods([]LnDue{{offer, 0}, {offer, 3600}}, nil, "alice@ln.example", l2, nil, noCap)
 	if err != nil || len(ps) != 1 || len(rest) != 1 {
 		t.Fatal(ps, rest, err)
 	}

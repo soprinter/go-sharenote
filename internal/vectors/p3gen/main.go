@@ -94,10 +94,13 @@ func (f *file) add(name, kind string, in obj, expect obj) {
 	if _, ok := c["max_sendable"]; !ok && (kind == "plan_settles" || kind == "plan_ln_periods") {
 		c["max_sendable"] = strconv.FormatInt(snp05.MaxZapMsat, 10)
 	}
-	// N2SF-4: every plan names the periods held at the destination; none unless the case says so.
+	// N2SF-4, N2SF-10: every plan names the periods held at the destination and those carried below the least; none
+	// unless the case says so.
 	if _, ok := expect["error"]; !ok && (kind == "plan_settles" || kind == "plan_ln_periods") {
-		if _, ok := expect["held"]; !ok {
-			expect["held"] = []any{}
+		for _, k := range []string{"held", "carried"} {
+			if _, ok := expect[k]; !ok {
+				expect[k] = []any{}
+			}
 		}
 	}
 	f.cases = append(f.cases, c)
@@ -1575,21 +1578,42 @@ func snp05File() *file {
 	badCap := planIn(periods(2, "100"))
 	badCap["max_sendable"] = "0"
 	f.add("a maxSendable of 0: every period held (no-pay-address), no error", "plan_settles", badCap, obj{"tags": []any{}, "rest": []any{}, "held": ks(0, 2)})
-	// N2SF-1 (SNPS-0038): one zap carries at least the server's minSendable; a plan below it restarts after its oldest
-	// period; when none reaches it nothing is planned and everything waits (below-min).
+	// N2SF-1, N2SF-10, N2SF-14 (SNPS-0038, SNPS-0043, SNPS-0046): one zap carries at least the server's minSendable, in
+	// one linear pass: all owed below it is carried (below-min); a plan below it is planned again, without a range, from
+	// the oldest period owing it alone, the periods before held; with none, every period is held (no-pay-address).
 	bounded := func(name string, owed []any, minSendable, maxSendable string, x obj) {
 		c := planIn(owed)
 		c["min_sendable"], c["max_sendable"] = minSendable, maxSendable
 		f.add(name, "plan_settles", c, x)
 	}
 	pair := []any{obj{"receipt": rid(0), "period": uint64(0), "msat": "600000"}, obj{"receipt": rid(1), "period": uint64(1), "msat": "1200000"}}
-	bounded("minSendable 1000000, maxSendable 1500000, owed 600000 and 1200000: the plan restarts at period 1, period 0 waits", pair, "1000000", "1500000",
-		obj{"tags": singles(1, 2, "1200000"), "rest": ks(0, 1)})
+	bounded("minSendable 1000000, maxSendable 1500000, owed 600000 and 1200000: period 1 paid alone, period 0 held", pair, "1000000", "1500000",
+		obj{"tags": singles(1, 2, "1200000"), "rest": []any{}, "held": ks(0, 1)})
+	// N2SDKR2-UX-01: a period below the least whose later periods are each too large to share a zap with it is held
+	// (the payee's range), never promised to a later zap; the later periods are paid one zap at a time.
+	ux01 := append(slices.Clone(pair), obj{"receipt": rid(2), "period": uint64(2), "msat": "1200000"}, obj{"receipt": rid(3), "period": uint64(3), "msat": "1200000"})
+	bounded("minSendable 1000000, maxSendable 1500000, owed 600000 then three of 1200000: one 1200000 paid, two wait, period 0 held", ux01, "1000000", "1500000",
+		obj{"tags": singles(1, 2, "1200000"), "rest": ks(2, 4), "held": ks(0, 1)})
 	stall := append([]any{obj{"receipt": rid(0), "period": uint64(0), "msat": "90000"}}, periods(6, "20000")[1:]...)
-	bounded("minSendable 95000, maxSendable 100000, 90000 then five of 20000: the five are one zap", stall, "95000", "100000",
-		obj{"tags": singles(1, 6, "20000"), "rest": ks(0, 1)})
-	bounded("everything owed below minSendable: nothing planned, every period waits", periods(3, "10"), "31", "1000",
-		obj{"tags": []any{}, "rest": ks(0, 3)})
+	bounded("minSendable 95000, maxSendable 100000, 90000 then five of 20000: no zap fits the range, every period held", stall, "95000", "100000",
+		obj{"tags": []any{}, "rest": []any{}, "held": ks(0, 6)})
+	bounded("everything owed below minSendable: nothing planned, every period carried", periods(3, "10"), "31", "1000",
+		obj{"tags": []any{}, "rest": []any{}, "carried": ks(0, 3)})
+	// N2SDKR2-ATT-01 (SNPS-0043): min = max, 999 msat in each of 100 periods: one linear plan, every period held.
+	bounded("minSendable = maxSendable = 1000, 100 periods of 999: every period held", periods(100, "999"), "1000", "1000",
+		obj{"tags": []any{}, "rest": []any{}, "held": ks(0, 100)})
+	bounded("minSendable = maxSendable = 1998, 100 periods of 999: a range of two, 98 wait", periods(100, "999"), "1998", "1998",
+		obj{"tags": []any{[]any{"settles", rid(0), "1998", rid(1)}}, "rest": ks(2, 100)})
+	bounded("minSendable = maxSendable = 30, three of 10: one zap of exactly 30", periods(3, "10"), "30", "30",
+		obj{"tags": singles(0, 3, "10"), "rest": []any{}})
+	// N2SDKR2-ATT-02 (SNPS-0044): past 24 periods the range is planned first and pushes out period 1, which fits the
+	// bounds alone; planned again without a range from it: [950, 10 × 5] = 1000.
+	att02 := []any{obj{"receipt": rid(1), "period": uint64(1), "msat": "950"}}
+	for k := uint64(3); k <= 32; k++ {
+		att02 = append(att02, obj{"receipt": rid(k), "period": k, "msat": "10"})
+	}
+	bounded("[900, 1000], 950 in period 1 and 10 in periods 3..32: the range is below the least, planned again from period 1 without a range", att02, "900", "1000",
+		obj{"tags": append([]any{[]any{"settles", rid(1), "950"}}, singles(3, 8, "10")...), "rest": ks(8, 33)})
 	bounded("the sum at minSendable exactly: planned", periods(3, "10"), "30", "1000", obj{"tags": singles(0, 3, "10"), "rest": []any{}})
 	bounded("a minSendable above maxSendable: no zap reaches the server, every period held", periods(3, "10"), "2000", "1000",
 		obj{"tags": []any{}, "rest": []any{}, "held": ks(0, 3)})
@@ -2169,8 +2193,10 @@ func snp05File() *file {
 		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "amount"})
 	lnp("a period paid 1 msat over: the other period settles", "2001", [][]string{lnTag, {"period", off, "1731000000", "1731003600", "1201"}, two[2]}, false, true,
 		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "amount"})
-	lnp("a period with a wrong end: the other period settles", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, false, true,
+	lnp("a period with a wrong end: the other period settles", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003599", "1200"}, two[2]}, false, true,
 		[]any{[]any{off, 1731003600, 1731007200, "800"}}, []any{0, "unknown"})
+	// N2SF-11: two period tags sharing a second name one period twice: the zap is not in form.
+	lnp("a period ending one second into the next one's tag: not in form", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731003601", "1200"}, two[2]}, false, false, nil)
 	lnp("not one of the offer's periods", "1200", [][]string{lnTag, {"period", off, "1731000001", "1731003601", "1200"}}, false, true, []any{}, []any{0, "unknown"})
 	lnp("another offer's period", "1200", [][]string{lnTag, {"period", rid(401), "1731000000", "1731003600", "1200"}}, false, true, []any{}, []any{0, "unknown"})
 	// P3F5-5 (P3R5-AUD-03): an ln: zap's period tags name one offer, so <paid> is per offer.
@@ -2180,6 +2206,15 @@ func snp05File() *file {
 	lnp("a period msat of 4400 digits: not in form", "800", [][]string{lnTag, {"period", off, "1731000000", "1731003600", digits(longDigits)}, two[2]}, false, false, nil)
 	lnp("a period start of 4400 digits: not in form", "800", [][]string{lnTag, {"period", off, digits(longDigits), "1731003600", "800"}}, false, false, nil)
 	lnp("one of the two periods", "800", [][]string{lnTag, two[2]}, false, true, []any{[]any{off, 1731003600, 1731007200, "800"}})
+	// N2SF-11 (SNPS-0045): a period tag may name a range of consecutive periods, the first's start to the last's end,
+	// its msat their sum — all of it settles, or none of it.
+	lnRange := []string{"period", off, "1731000000", "1731007200", "2000"}
+	lnp("a range over both periods", "2000", [][]string{lnTag, lnRange}, false, true, []any{[]any{off, 1731000000, 1731007200, "2000"}})
+	lnp("a range over a period paid before: settles nothing", "2000", [][]string{lnTag, lnRange}, true, true, []any{}, []any{0, "already-paid"})
+	lnp("a range 1 msat short: settles nothing", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731007200", "1999"}}, false, true, []any{}, []any{0, "amount"})
+	lnp("a range ending inside a period: unknown", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731005000", "2000"}}, false, true, []any{}, []any{0, "unknown"})
+	lnp("a range ending past the last period: unknown", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731010800", "2000"}}, false, true, []any{}, []any{0, "unknown"})
+	lnp("a range and a period tag overlapping: not in form", "2800", [][]string{lnTag, lnRange, two[2]}, false, false, nil)
 	// P3F10-5: an ln: payout carries one e tag, its periods' offer.
 	lnE := func(name string, tags [][]string) {
 		history("ln payout: "+name, "judge_ln_payouts", lnIn, []vz{{id: zapID(0), at: 1700001000, signer: issuer, amount: "2000", tags: tags, noE: true}},
@@ -2254,7 +2289,9 @@ func snp05File() *file {
 			rest2 = append(rest2, p)
 		}
 	}
-	lnBooks("26 open periods: the 24 oldest in one zap, 2 wait", owed26, owed26, []any{}, open24, rest2)
+	// N2SF-11: past 24 periods owing something, an ln: guest's contiguous run folds into one range tag.
+	lnBooks("26 open periods: one range tag over all of them", owed26, owed26, []any{}, []any{[]any{off, "1731000000", fmt.Sprint(1731003600 + 3600*25), "2600"}}, []any{})
+	_, _ = open24, rest2
 	// P3R14-MON-01: one zap carries at most the guest server's maxSendable (and MaxZapMsat); the rest wait.
 	var owed24, fit20, wait4 []any
 	for k := uint64(0); k < 24; k++ {
@@ -2283,10 +2320,28 @@ func snp05File() *file {
 	for k := uint64(1); k <= 5; k++ {
 		stallLn = append(stallLn, []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), "20000"})
 	}
-	lnCap("minSendable 95000: the plan restarts after the oldest period, the five of 20000 go", stallLn, "100000", stallLn[1:], stallLn[:1])
+	// N2SF-10/14: [95000, 100000], 90000 then five of 20000: no period owes the least alone, the oldest-first plan
+	// is below it — every period held (the guest's server range); 90000 alone is carried (all owed below the least).
+	lnCap("minSendable 95000: no zap fits the server's range, every period held", stallLn, "100000", []any{}, []any{}, stallLn...)
 	f.cases[len(f.cases)-1]["min_sendable"] = "95000"
-	lnCap("everything owed below minSendable: nothing planned, every period waits", stallLn[:1], "100000", []any{}, stallLn[:1])
+	lnCap("everything owed below minSendable: nothing planned, every period carried", stallLn[:1], "100000", []any{}, []any{})
 	f.cases[len(f.cases)-1]["min_sendable"] = "95000"
+	f.cases[len(f.cases)-1]["expect"].(obj)["carried"] = []any{[]any{off, uint64(1731000000), uint64(1731003600), "90000"}}
+	// N2SF-11 (SNPS-0045): an ln: guest owed 30 msat a period at minSendable 1000 — 40 consecutive periods fold into
+	// one range of 1200; 24 of them (720) are all carried.
+	var tiny []any
+	for k := uint64(0); k < 40; k++ {
+		tiny = append(tiny, []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), "30"})
+	}
+	lnCap("40 periods of 30 msat at minSendable 1000: one range of 1200", tiny, "100000", []any{[]any{off, "1731000000", fmt.Sprint(1731003600 + 3600*39), "1200"}}, []any{})
+	f.cases[len(f.cases)-1]["min_sendable"] = "1000"
+	lnCap("24 periods of 30 msat at minSendable 1000: all carried", tiny[:24], "100000", []any{}, []any{})
+	f.cases[len(f.cases)-1]["min_sendable"] = "1000"
+	carried24 := []any{}
+	for k := uint64(0); k < 24; k++ {
+		carried24 = append(carried24, []any{off, 1731000000 + 3600*k, 1731003600 + 3600*k, "30"})
+	}
+	f.cases[len(f.cases)-1]["expect"].(obj)["carried"] = carried24
 	legacySNP05(f)
 	return f
 }

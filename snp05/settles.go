@@ -1,6 +1,7 @@
 package snp05
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math/big"
@@ -98,68 +99,74 @@ type owedDue struct {
 	Msat *big.Int
 }
 
-// planOwed returns the settles tags of one payout zap over owed — the payee's periods of one offer the issuer may pay,
-// oldest first, ascending, each owing at most zapMax — their sum, and the owed periods left for a later zap (SNP-05
-// §Settling). planBounded gives it the periods its wallet-judged books leave open, each at the ledger's msat, minus
-// those held (owing more than zapMax on their own: a gap, N2SF-3), and zapMax, the most one zap to the payee carries
-// (zapBounds: the payee server's maxSendable, at most MaxZapMsat, P3R14-MON-01); nothing owed something plans no tag.
-// A period with nothing owed to the payee (Msat 0) may be listed to join two runs; it is only ever named inside a
-// range, never by a single tag or as a range end (P3R2-COR-03), and is never left over. Past MaxSettles periods owed
-// something, one range folds a contiguous run (periods k, k+1, …: a range settles every period between its ends, so
-// it never spans a gap — a period paid already, held, or one whose final part is not published): the run with the
-// most periods owed something, the oldest on a tie, trimmed to ends owed something (P3R2-COR-01: a run behind
-// isolated periods is still folded, so one zap carries as much as one zap can and a payout never stalls on the same
-// isolated periods), then cut after its last period that keeps its msat within zapMax; a run left with fewer than two
-// periods owed something is no range. The other periods owed something follow one tag each, oldest first, each one
-// that keeps the zap within MaxSettles tags and zapMax msat; the rest are left.
-func planOwed(owed []owedDue, zapMax *big.Int) (tags []Settles, sum *big.Int, rest []owedDue) {
-	var some []int // indices of the periods owed something
-	for i, d := range owed {
-		if d.Msat.Sign() > 0 {
-			some = append(some, i)
-		}
-	}
-	tags = []Settles{}
-	sum = new(big.Int)
-	a, b := -1, -1
-	if len(some) > MaxSettles {
-		a, b = foldRun(owed, zapMax)
-	}
-	if a >= 0 {
-		for _, d := range owed[a : b+1] {
-			sum.Add(sum, d.Msat)
-		}
-		tags = append(tags, Settles{First: owed[a].Receipt, Msat: new(big.Int).Set(sum), Last: owed[b].Receipt})
-	}
-	for _, i := range some {
-		if a >= 0 && i >= a && i <= b {
-			continue
-		}
-		next := new(big.Int).Add(sum, owed[i].Msat)
-		if len(tags) < MaxSettles && next.Cmp(zapMax) <= 0 {
-			tags = append(tags, Settles{First: owed[i].Receipt, Msat: new(big.Int).Set(owed[i].Msat)})
-			sum = next
-		} else {
-			rest = append(rest, owed[i])
-		}
-	}
-	return tags, sum, rest
+// zapPlan is one payout zap planned over a list of open periods (SNP-05 §Settling): the range [a, b] (indices into the
+// list, a = -1 for none), the indices named by one tag each, oldest first, the zap's sum and the indices owing
+// something it leaves for a later zap.
+type zapPlan struct {
+	a, b    int
+	singles []int
+	sum     *big.Int
+	left    []int
 }
 
-// foldRun returns the range planOwed folds, as indices [a, b] into owed, or -1, -1 for none: the contiguous run with
-// the most periods owed something (the oldest on a tie), from its first period owed something to its last one whose
-// running msat is within zapMax, when that holds at least two periods owed something. No period of owed owes more
-// than zapMax on its own (planBounded holds those), so the cut keeps the run's first period.
-func foldRun(owed []owedDue, zapMax *big.Int) (a, b int) {
+// planOwed plans one payout zap over xs — the payee's open periods of one offer, oldest first, each owing at most
+// zapMax (planBounded holds the others) — where msat is what a period owes and next reports whether a period directly
+// follows another (a range settles every period between its ends, so it never spans a gap: a period paid already,
+// held, or not open). zapMax is the most one zap to the payee carries (zapBounds). A period owing nothing (msat 0)
+// may be listed to join two runs; it is only ever named inside a range, never by a single tag or as a range end
+// (P3R2-COR-03), and never left over. With fold, past MaxSettles periods owed something, one range folds a contiguous
+// run: the run with the most periods owed something, the oldest on a tie, trimmed to ends owed something
+// (P3R2-COR-01), then cut after its last period that keeps its msat within zapMax; a run left with fewer than two
+// periods owed something is no range. The other periods owed something follow one tag each, oldest first, each one
+// that keeps the zap within MaxSettles tags and zapMax msat; the rest are left. Without fold there is no range.
+func planOwed[T any](xs []T, msat func(T) *big.Int, next func(prev, cur T) bool, zapMax *big.Int, fold bool) zapPlan {
+	p := zapPlan{a: -1, b: -1, sum: new(big.Int)}
+	n := 0
+	for _, x := range xs {
+		if msat(x).Sign() > 0 {
+			n++
+		}
+	}
+	if fold && n > MaxSettles {
+		p.a, p.b = foldRun(xs, msat, next, zapMax)
+	}
+	if p.a >= 0 {
+		for _, x := range xs[p.a : p.b+1] {
+			p.sum.Add(p.sum, msat(x))
+		}
+	}
+	tags := 0
+	if p.a >= 0 {
+		tags = 1
+	}
+	for i, x := range xs {
+		m := msat(x)
+		if m.Sign() == 0 || p.a >= 0 && i >= p.a && i <= p.b {
+			continue
+		}
+		if s := new(big.Int).Add(p.sum, m); tags < MaxSettles && s.Cmp(zapMax) <= 0 {
+			p.singles, p.sum, tags = append(p.singles, i), s, tags+1
+		} else {
+			p.left = append(p.left, i)
+		}
+	}
+	return p
+}
+
+// foldRun returns the range planOwed folds, as indices [a, b] into xs, or -1, -1 for none: the contiguous run with the
+// most periods owed something (the oldest on a tie), from its first period owed something to its last one whose
+// running msat is within zapMax, when that holds at least two periods owed something. No period of xs owes more than
+// zapMax on its own (planBounded holds those), so the cut keeps the run's first period.
+func foldRun[T any](xs []T, msat func(T) *big.Int, next func(prev, cur T) bool, zapMax *big.Int) (a, b int) {
 	bestA, bestN := -1, 0
-	for start := 0; start < len(owed); {
+	for start := 0; start < len(xs); {
 		end := start
-		for end+1 < len(owed) && owed[end+1].Period == owed[end].Period+1 {
+		for end+1 < len(xs) && next(xs[end], xs[end+1]) {
 			end++
 		}
 		first, n := -1, 0
 		for i := start; i <= end; i++ {
-			if owed[i].Msat.Sign() > 0 {
+			if msat(xs[i]).Sign() > 0 {
 				if first < 0 {
 					first = i
 				}
@@ -175,11 +182,11 @@ func foldRun(owed []owedDue, zapMax *big.Int) (a, b int) {
 		return -1, -1
 	}
 	sum, last, n := new(big.Int), -1, 0
-	for i := bestA; i < len(owed) && (i == bestA || owed[i].Period == owed[i-1].Period+1); i++ {
-		if sum.Add(sum, owed[i].Msat).Cmp(zapMax) > 0 {
+	for i := bestA; i < len(xs) && (i == bestA || next(xs[i-1], xs[i])); i++ {
+		if sum.Add(sum, msat(xs[i])).Cmp(zapMax) > 0 {
 			break
 		}
-		if owed[i].Msat.Sign() > 0 {
+		if msat(xs[i]).Sign() > 0 {
 			last, n = i, n+1
 		}
 	}
@@ -211,49 +218,90 @@ func zapBounds(minSendable, maxSendable *big.Int) (lo, hi *big.Int) {
 	return lo, hi
 }
 
-// planBounded is SNP-05 §Settling's frame around one zap's plan (N2SF-1, N2SF-3, N2SF-4). items are the open
-// periods, ascending; msat is what each owes. An item owing more than hi on its own is held: no zap to this
-// destination can carry it, so it is left out before planning (a gap, as a paid period) and returned in held. plan
-// plans the others, oldest first, within hi, and returns its result, its sum and the items it leaves. When the sum
-// is below lo, planning restarts after the oldest item owing something, until a plan reaches lo; when none can
-// (what is owed from there on is below lo), nothing is planned and every item owing something is left in rest, to be
-// carried (SNP-08 below-min). rest holds no item owing nothing. A restart re-plans the suffix, so the cost is one plan
-// per restart; what is owed from a start on bounds the restarts (they stop once it is below lo).
-func planBounded[T, R any](items []T, msat func(T) *big.Int, lo, hi *big.Int, plan func([]T) (R, *big.Int, []T)) (got R, rest, held []T) {
-	var cand []T
-	var some []int
-	for _, it := range items {
-		m := msat(it)
-		if m.Cmp(hi) > 0 {
-			held = append(held, it)
-			continue
+// bounded is the outcome of planBounded over a list of open periods, as indices into it: the zap's range [a, b] (a =
+// -1 for none) and its periods named one tag each (none: nothing is sent), its sum, and the periods owing something it
+// leaves for a later zap (rest), holds at the destination (held) or carries below the least (carried), each ascending.
+type bounded struct {
+	a, b                int
+	singles             []int
+	sum                 *big.Int
+	rest, held, carried []int
+}
+
+// planBounded is SNP-05 §Settling's frame around one zap's plan (N2SF-3, N2SF-10, N2SF-14): one linear pass, at most
+// two plans. xs are the open periods, ascending; msat is what each owes, next whether one directly follows another.
+// A period owing more than hi on its own is held — no zap to this destination carries it — and left out before
+// planning (a gap, as a paid period). Of the others: when all they owe is below lo, nothing is sent and every one
+// owing something is carried (SNP-08 below-min: a later zap pays it once more is owed). Else the zap is planned oldest
+// first (planOwed, folding past MaxSettles); a plan reaching lo is sent, and what it leaves waits (rest). A plan below
+// lo is planned again, without a range, from the oldest period owing at least lo on its own (it fits: none owes more
+// than hi), the periods before it held; with no such period nothing is sent and every period owing something is held
+// (SNP-08 no-pay-address: enough is owed, but no zap within the server's range carries it — the payee's action). A
+// period owing nothing is never in rest, held or carried.
+func planBounded[T any](xs []T, msat func(T) *big.Int, next func(prev, cur T) bool, lo, hi *big.Int) bounded {
+	out := bounded{a: -1, b: -1, sum: new(big.Int)}
+	var cand []int // indices of the periods owing at most hi
+	total := new(big.Int)
+	for i, x := range xs {
+		if m := msat(x); m.Cmp(hi) <= 0 {
+			cand = append(cand, i)
+			total.Add(total, m)
 		}
-		if m.Sign() > 0 {
-			some = append(some, len(cand))
-		}
-		cand = append(cand, it)
 	}
-	suffix := make([]*big.Int, len(cand)+1)
-	suffix[len(cand)] = new(big.Int)
-	for k := len(cand) - 1; k >= 0; k-- {
-		suffix[k] = new(big.Int).Add(suffix[k+1], msat(cand[k]))
-	}
-	for j, k := range some {
-		if suffix[k].Cmp(lo) < 0 {
-			break
+	from := func(k int) []T {
+		ys := make([]T, 0, len(cand)-k)
+		for _, i := range cand[k:] {
+			ys = append(ys, xs[i])
 		}
-		g, sum, left := plan(cand[k:])
-		if sum.Cmp(lo) >= 0 {
-			for _, q := range some[:j] {
-				rest = append(rest, cand[q])
+		return ys
+	}
+	start := -1 // the position in cand the sent zap is planned from
+	var p zapPlan
+	if total.Cmp(lo) >= 0 {
+		if p = planOwed(from(0), msat, next, hi, true); p.sum.Cmp(lo) >= 0 {
+			start = 0
+		} else {
+			for k, i := range cand {
+				if msat(xs[i]).Cmp(lo) >= 0 {
+					start, p = k, planOwed(from(k), msat, next, hi, false)
+					break
+				}
 			}
-			return g, append(rest, left...), held
 		}
 	}
-	for _, q := range some {
-		rest = append(rest, cand[q])
+	pos := make([]int, len(xs)) // position in cand, -1 when held over hi
+	for i := range pos {
+		pos[i] = -1
 	}
-	return got, rest, held
+	for k, i := range cand {
+		pos[i] = k
+	}
+	left := map[int]bool{}
+	if start >= 0 {
+		at := func(j int) int { return cand[start+j] }
+		if p.a >= 0 {
+			out.a, out.b = at(p.a), at(p.b)
+		}
+		for _, j := range p.singles {
+			out.singles = append(out.singles, at(j))
+		}
+		for _, j := range p.left {
+			left[at(j)] = true
+		}
+		out.sum = p.sum
+	}
+	for i, x := range xs {
+		switch k := pos[i]; {
+		case msat(x).Sign() == 0:
+		case k < 0 || total.Cmp(lo) >= 0 && (start < 0 || k < start):
+			out.held = append(out.held, i)
+		case total.Cmp(lo) < 0:
+			out.carried = append(out.carried, i)
+		case left[i]:
+			out.rest = append(out.rest, i)
+		}
+	}
+	return out
 }
 
 // ReceiptRef is what a receipt id names for a payout check: the offer, whether it is a pot receipt, its period index
@@ -861,13 +909,17 @@ func checkRange(l Ledger, done *settled, offer string, first, last ReceiptRef, h
 	return cut, ""
 }
 
-// LnPeriod is one period an ln: guest's payout zap pays (SNP-05 §Settling, P3R1-MON-04): the offer, the period's
-// bounds [Start, End) and the msat paid for it.
+// LnPeriod is what one period tag of an ln: guest's payout zap pays (SNP-05 §Settling, P3R1-MON-04): the offer, the
+// bounds [Start, End) — one period's, or from the start of one period to the end of a later one, a range of
+// consecutive periods (N2SF-11) — and the msat paid for them.
 type LnPeriod struct {
 	Offer      string
 	Start, End uint64
 	Msat       *big.Int
 }
+
+// span is the time the tag names as a Span (From the start, To the last second before the end).
+func (p LnPeriod) span() Span { return Span{Offer: p.Offer, From: p.Start, To: p.End - 1} }
 
 // Tag returns ["period", <offer id>, <start>, <end>, <msat>].
 func (p LnPeriod) Tag() []string {
@@ -903,12 +955,12 @@ func LnGuestZap(guest, serverKey string, periods []LnPeriod, relays []string, cr
 
 // ParseLnPeriods reads an ln: guest payout's period tags: each ["period", <offer id>, <start>, <end>, <msat>], 64-hex
 // offer, start < end numbers of at most 2^53 − 1, msat a positive decimal; 1 to MaxSettles of them, all of one offer
-// (P3F5-5, as settles tags name receipts of one offer), no start twice, adding up to amount (a positive zap amount),
+// (P3F5-5, as settles tags name receipts of one offer), no two overlapping in time (N2SF-11: a tag may name a range of
+// consecutive periods, so two tags sharing a second would name one period twice), adding up to amount (a positive zap amount),
 // no settles tag beside them, and exactly one e tag naming that offer (P3F10-5, ErrPayoutOffer).
 func ParseLnPeriods(tags [][]string, amount *big.Int) ([]LnPeriod, error) {
 	var out []LnPeriod
 	sum := new(big.Int)
-	seen := map[string]bool{}
 	for _, t := range tags {
 		if len(t) == 0 {
 			continue
@@ -930,11 +982,6 @@ func ParseLnPeriods(tags [][]string, amount *big.Int) ([]LnPeriod, error) {
 		if len(out) > 0 && t[1] != out[0].Offer {
 			return nil, settlesErr("period tags of two offers (an ln: payout names one offer, P3F5-5)")
 		}
-		k := t[1] + ":" + t[2]
-		if seen[k] {
-			return nil, settlesErr("period %s named twice", k)
-		}
-		seen[k] = true
 		m, _ := evt.ParseBig(t[4], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
 		sum.Add(sum, m)
 		out = append(out, LnPeriod{Offer: t[1], Start: start, End: end, Msat: m})
@@ -944,6 +991,12 @@ func ParseLnPeriods(tags [][]string, amount *big.Int) ([]LnPeriod, error) {
 		return nil, settlesErr("%d period tags, want 1 to %d", len(out), MaxSettles)
 	case amount == nil || amount.Sign() <= 0 || sum.Cmp(amount) != 0:
 		return nil, settlesErr("periods add up to %s msat, the zap's amount is %v", sum, amount)
+	}
+	byStart := slices.SortedFunc(slices.Values(out), func(a, b LnPeriod) int { return cmp.Compare(a.Start, b.Start) })
+	for i := 1; i < len(byStart); i++ {
+		if byStart[i].Start < byStart[i-1].End {
+			return nil, settlesErr("period tags %d..%d and %d..%d overlap", byStart[i-1].Start, byStart[i-1].End, byStart[i].Start, byStart[i].End)
+		}
 	}
 	if e, err := payoutOffer(tags); err != nil || e != out[0].Offer {
 		return nil, ErrPayoutOffer
@@ -960,8 +1013,8 @@ type LnLedger interface {
 	// (P3F9-1), never a key taken from a zap or a receipt; every key it ever learned for the guest is kept (P3F10-7).
 	ServerKey(key string) bool
 	// Owed returns, for the issuer's offer and a period starting at start, the period's end (SNP-04 §Per note: the
-	// offer's period grid) and the guest's pay for it; ok is false when the offer is not the issuer's or start is not
-	// one of its periods' starts.
+	// offer's period grid, whose next period starts at that end) and the guest's pay for it; ok is false when the
+	// offer is not the issuer's or start is not one of its periods' starts.
 	Owed(offer string, start uint64) (end uint64, msat *big.Int, ok bool)
 }
 
@@ -977,17 +1030,36 @@ type LnPayoutVerdict struct {
 	PaidMsat *big.Int
 }
 
-// lnKey is the key of an ln: guest's period: its offer and start.
-func lnKey(offer string, start uint64) string { return offer + ":" + strconv.FormatUint(start, 10) }
+// lnOwed is the guest's pay over the periods an ln: period tag names, walked period by period from its start (each
+// next period starting at the previous one's end, SNP-04 §Per note), and whether its bounds are those of one period
+// or of a range of consecutive ones (N2SF-11). A nil msat is a period the ledger gives no pay for.
+func lnOwed(l LnLedger, p LnPeriod) (*big.Int, bool) {
+	sum := new(big.Int)
+	for s := p.Start; ; {
+		end, m, ok := l.Owed(p.Offer, s)
+		if !ok || end <= s || end > p.End {
+			return nil, false
+		}
+		if m == nil || sum == nil {
+			sum = nil
+		} else {
+			sum.Add(sum, m)
+		}
+		if end == p.End {
+			return sum, true
+		}
+		s = end
+	}
+}
 
 // judgeLnInOrder judges ln: payout zaps in the order given, adding every period a good tag settles to paid.
-func judgeLnInOrder(zaps []*ZapRequest, guest string, l LnLedger, paid map[string]bool) []LnPayoutVerdict {
+func judgeLnInOrder(zaps []*ZapRequest, guest string, l LnLedger, paid *settled) []LnPayoutVerdict {
 	out := make([]LnPayoutVerdict, 0, len(zaps))
 	for _, z := range zaps {
 		v := judgeLnPayout(z, guest, l, paid)
 		v.PaidMsat = new(big.Int)
 		for _, p := range v.Periods {
-			paid[lnKey(p.Offer, p.Start)] = true
+			paid.add(p.span())
 			v.PaidMsat.Add(v.PaidMsat, p.Msat)
 		}
 		out = append(out, v)
@@ -1000,11 +1072,12 @@ func judgeLnInOrder(zaps []*ZapRequest, guest string, l LnLedger, paid map[strin
 // JudgePayouts (P3F8-2, P3F9-1: signed by the guest's Lightning-address server key, the ledger's); the others in the payment order (PaidBefore, P3F7-4), the verdicts in that order. Zap level —
 // any failure is the verdict's Err: its zap request signed by the offer's issuer; its payee tag "ln:<guest>"; its
 // period tags in form for its amount, all of one offer, its one e tag (ParseLnPeriods, P3F5-5, P3F10-5). Tag level, each period tag on its
-// own, the first reason that applies: TagUnknown when it is not one of the issuer's periods by its exact bounds (a
-// wrong end included), TagAlreadyPaid when a good tag of a zap earlier in the judging order paid it, TagAmount when its
-// msat is not the guest's pay for it. The issuer does not judge its own books with it (PlanLnPeriods, P3F8-1).
+// own, the first reason that applies: TagUnknown when its bounds are not those of one of the issuer's periods or of a
+// range of its consecutive periods (a wrong end included, N2SF-11), TagAlreadyPaid when a good tag of a zap earlier in
+// the judging order paid one of its periods, TagAmount when its msat is not the guest's pay over its periods. A range
+// is checked period by period (lnOwed): an ln: guest's periods are the ledger's own, no receipt names them. The issuer does not judge its own books with it (PlanLnPeriods, P3F8-1).
 func JudgeLnPayouts(payments []PaidZap, guest string, l LnLedger) []LnPayoutVerdict {
-	paid := map[string]bool{} // offer:start settled by a good tag
+	paid := newSettled() // the time of each offer a good tag settled
 	idx, errs := readerOrder(payments, l)
 	out := make([]LnPayoutVerdict, 0, len(payments))
 	for _, i := range idx {
@@ -1019,7 +1092,7 @@ func JudgeLnPayouts(payments []PaidZap, guest string, l LnLedger) []LnPayoutVerd
 	return out
 }
 
-func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid map[string]bool) LnPayoutVerdict {
+func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid *settled) LnPayoutVerdict {
 	var v LnPayoutVerdict
 	if z.Signer == "" || z.Signer != l.Issuer() {
 		v.Err = ErrPayoutSigner
@@ -1035,12 +1108,12 @@ func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid map[string]bool
 		return v
 	}
 	for i, p := range ps {
-		end, owed, ok := l.Owed(p.Offer, p.Start)
+		owed, ok := lnOwed(l, p)
 		reason := ""
 		switch {
-		case !ok || end != p.End:
+		case !ok:
 			reason = TagUnknown
-		case paid[lnKey(p.Offer, p.Start)]:
+		case paid.has(p.span()):
 			reason = TagAlreadyPaid
 		case owed == nil || owed.Cmp(p.Msat) != 0:
 			reason = TagAmount

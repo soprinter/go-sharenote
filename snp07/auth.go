@@ -235,7 +235,9 @@ func (clientCodec) Unmarshal(data []byte, v any) error {
 	return proto.Unmarshal(data, v.(proto.Message))
 }
 
-// Client calls an NSP endpoint's Templates service, signing every call over the exact bytes it sends.
+// Client calls an NSP endpoint's Templates service, signing every call over the exact bytes it sends. A call identical
+// to an earlier one (the same method and request bytes: the same auth event but for its created_at) is signed at a
+// created_at past the earlier one's, so the NSP never answers it auth-replayed (SNP-07 §Auth, N2SF-13).
 type Client struct {
 	Conn        grpc.ClientConnInterface
 	Signer      nip98.EventSigner // the client key
@@ -245,6 +247,8 @@ type Client struct {
 
 	mu     sync.Mutex
 	offset time.Duration
+	signed map[[32]byte]int64 // the created_at each call was last signed at, by the hash of its method and bytes
+	swept  int64              // the second signed was last swept at
 }
 
 // SetClockOffset sets the endpoint's clock offset (ClockOffset).
@@ -260,13 +264,44 @@ func (c *Client) now() time.Time {
 	return n().Add(c.offset)
 }
 
+// signedMemory is how long a client remembers the created_at it signed a call at: past it the clock has moved on.
+const signedMemory = 5
+
+// stamp is the created_at to sign a call to method with request bytes b at: now, or one second past the created_at
+// the same call was last signed at when that is not earlier (SNP-07 §Auth, N2SF-13: an event id covers created_at
+// in whole seconds, so two identical calls in one second would be one event, the second refused auth-replayed).
+func (c *Client) stamp(method string, b []byte) time.Time {
+	at := c.now()
+	k := sha256.Sum256(append([]byte(method+"\x00"), b...))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.signed == nil {
+		c.signed = map[[32]byte]int64{}
+	}
+	sec := at.Unix()
+	if last, ok := c.signed[k]; ok && last >= sec {
+		at = time.Unix(last+1, 0)
+		sec = last + 1
+	}
+	if now := at.Unix(); now > c.swept { // at most one sweep a second: a call costs O(1) amortized
+		c.swept = now
+		for q, s := range c.signed {
+			if s < now-signedMemory {
+				delete(c.signed, q)
+			}
+		}
+	}
+	c.signed[k] = sec
+	return at
+}
+
 // prepare encodes req deterministically, signs the call over those bytes and returns the context and the bytes.
 func (c *Client) prepare(ctx context.Context, method string, req proto.Message) (context.Context, encoded, error) {
 	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
 	if err != nil {
 		return nil, nil, err
 	}
-	ev, err := nip98.SignEvent(ctx, c.Signer, nip98.Request{URL: CallURL(c.EndpointURL, method), Method: "POST", Body: append([]byte{}, b...)}, c.now())
+	ev, err := nip98.SignEvent(ctx, c.Signer, nip98.Request{URL: CallURL(c.EndpointURL, method), Method: "POST", Body: append([]byte{}, b...)}, c.stamp(method, b))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -701,21 +701,22 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		ss, rest, held, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c}, mn, mx)
+		ss, rest, held, carried, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c}, mn, mx)
 		if err != nil {
 			return planError(err), nil
 		}
-		tags, left, hold := []any{}, []any{}, []any{}
+		tags := []any{}
 		for _, s := range ss {
 			tags = append(tags, strs(s.Tag()))
 		}
-		for _, d := range rest {
-			left = append(left, d.Period)
+		ks := func(ds []snp05.Due) []any {
+			out := []any{}
+			for _, d := range ds {
+				out = append(out, d.Period)
+			}
+			return out
 		}
-		for _, d := range held {
-			hold = append(hold, d.Period)
-		}
-		return obj{"tags": tags, "rest": left, "held": hold}, nil
+		return obj{"tags": tags, "rest": ks(rest), "held": ks(held), "carried": ks(carried)}, nil
 	case "judge_payouts":
 		zaps, err := p3Zaps(c)
 		if err != nil {
@@ -772,7 +773,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		ps, rest, held, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c}, mn, mx)
+		ps, rest, held, carried, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c}, mn, mx)
 		if err != nil {
 			return planError(err), nil
 		}
@@ -783,7 +784,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 			}
 			return out
 		}
-		return obj{"periods": list(ps), "rest": list(rest), "held": list(held)}, nil
+		return obj{"periods": list(ps), "rest": list(rest), "held": list(held), "carried": list(carried)}, nil
 
 	// ---------------------------------------------------------------- SNP-06
 	case "quote":

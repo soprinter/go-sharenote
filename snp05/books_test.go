@@ -77,7 +77,7 @@ func TestBackDatedReceiptNeverRepaid(t *testing.T) {
 		"the single failed":            {sentOf(z1, SentFailed, 0), sentOf(z2, SentSettled, 1700003600)},
 		"the single paid by the payee": {sentOf(z2, SentSettled, 1700003600)},
 	} {
-		ss, rest, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
+		ss, rest, _, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
 		got, left := planned(t, ss, rest, l)
 		if err != nil || !slices.Equal(got, []uint64{0, 6, 7, 8, 9}) || len(left) != 0 {
 			t.Errorf("%s: planned %v left %v (%v), want 0 6 7 8 9", name, got, left, err)
@@ -96,7 +96,7 @@ func TestAlreadyPaidIsNeverReopened(t *testing.T) {
 		"the longer first":  {sentOf(z1, SentSettled, 20), sentOf(z2, SentSettled, 10)},
 		"one settle time":   {sentOf(z1, SentSettled, 10), sentOf(z2, SentSettled, 10)},
 	} {
-		ss, rest, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
+		ss, rest, _, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
 		got, _ := planned(t, ss, rest, l)
 		if err != nil || !slices.Equal(got, []uint64{0, 1, 2, 3, 4, 9}) {
 			t.Errorf("%s: planned %v (%v), want 0..4 and 9", name, got, err)
@@ -104,7 +104,7 @@ func TestAlreadyPaidIsNeverReopened(t *testing.T) {
 	}
 	// A single refused already-paid names its own period, which the earlier tag settled.
 	sent := []Sent{sentOf(zapN(1, one100(2)), SentSettled, 1), sentOf(zapN(2, one100(2), one100(3)), SentSettled, 2)}
-	ss, rest, _, err := PlanSettles(dueAll(5), sent, l, nil, noCap)
+	ss, rest, _, _, err := PlanSettles(dueAll(5), sent, l, nil, noCap)
 	if got, _ := planned(t, ss, rest, l); err != nil || !slices.Equal(got, []uint64{0, 1, 4}) {
 		t.Fatal(got, err)
 	}
@@ -129,25 +129,25 @@ func TestReopenRule(t *testing.T) {
 		sentOf(anotherPayee, SentSettled, 4),                                            // refused whole: 7 open
 		sentOf(zapN(6, one100(5)), SentSettled, 5),                                      // settles 5
 	}
-	ss, rest, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
+	ss, rest, _, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
 	got, _ := planned(t, ss, rest, l)
 	if err != nil || !slices.Equal(got, []uint64{0, 1, 2, 3, 4, 6, 7}) {
 		t.Fatalf("planned %v (%v), want 0..4, 6, 7", got, err)
 	}
 	// Once the pending payment settles, its range is judged: 8 and 9 settled.
 	sent[4].State, sent[4].SettledAt = SentSettled, 6
-	ss, rest, _, _ = PlanSettles(dueAll(10), sent, l, nil, noCap)
+	ss, rest, _, _, _ = PlanSettles(dueAll(10), sent, l, nil, noCap)
 	if got, _ = planned(t, ss, rest, l); slices.Contains(got, 8) || slices.Contains(got, 9) {
 		t.Fatal(got)
 	}
 	// Once it fails instead, it names nothing.
 	sent[4].State = SentFailed
-	ss, rest, _, _ = PlanSettles(dueAll(10), sent, l, nil, noCap)
+	ss, rest, _, _, _ = PlanSettles(dueAll(10), sent, l, nil, noCap)
 	if got, _ = planned(t, ss, rest, l); !slices.Contains(got, 8) || !slices.Contains(got, 9) {
 		t.Fatal(got)
 	}
 	// Everything paid: nothing owed, no error (P3F9-5).
-	if ss, rest, _, err := PlanSettles(dueAll(2), []Sent{sentOf(zapN(1, rng(0, 1, 200)), SentSettled, 1)}, l, nil, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
+	if ss, rest, _, _, err := PlanSettles(dueAll(2), []Sent{sentOf(zapN(1, rng(0, 1, 200)), SentSettled, 1)}, l, nil, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
 		t.Fatal("nothing owed planned", ss, rest, err)
 	}
 }
@@ -167,11 +167,11 @@ func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 		"an unknown state":     {{Zap: z, PaymentHash: hashOf(z.ID), State: 3}},
 		"settled after 2^53-1": {sentOf(z, SentSettled, 1<<53)},
 	} {
-		if _, _, _, err := PlanSettles(dueAll(3), sent, l, nil, noCap); !errors.Is(err, ErrSent) {
+		if _, _, _, _, err := PlanSettles(dueAll(3), sent, l, nil, noCap); !errors.Is(err, ErrSent) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, _, err := PlanSettles(dueAll(3), []Sent{sentOf(z, SentPending, 1<<60)}, l, nil, noCap); err != nil {
+	if _, _, _, _, err := PlanSettles(dueAll(3), []Sent{sentOf(z, SentPending, 1<<60)}, l, nil, noCap); err != nil {
 		t.Fatal("a pending payment's settle time is not read", err)
 	}
 	for name, due := range map[string][]Due{
@@ -181,7 +181,7 @@ func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 		"two offers":     {{Receipt: rid(3), Period: 3}, {Receipt: rid(90), Period: 5}},
 		"not ascending":  {{Receipt: rid(3), Period: 3}, {Receipt: rid(2), Period: 2}},
 	} {
-		if _, _, _, err := PlanSettles(due, nil, l, nil, noCap); !errors.Is(err, ErrSettles) {
+		if _, _, _, _, err := PlanSettles(due, nil, l, nil, noCap); !errors.Is(err, ErrSettles) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -189,19 +189,19 @@ func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 	l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 	l.pot = 445000
 	pot := []Due{{Receipt: rid(50)}}
-	if ss, _, _, err := PlanSettles(pot, nil, l, nil, noCap); err != nil || len(ss) != 1 || ss[0].Msat.Int64() != 445000 {
+	if ss, _, _, _, err := PlanSettles(pot, nil, l, nil, noCap); err != nil || len(ss) != 1 || ss[0].Msat.Int64() != 445000 {
 		t.Fatal(ss, err)
 	}
 	paidPot := zapN(1, Settles{First: rid(50), Msat: big.NewInt(445000)})
-	if ss, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentSettled, 1)}, l, nil, noCap); err != nil || len(ss) != 0 {
+	if ss, _, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentSettled, 1)}, l, nil, noCap); err != nil || len(ss) != 0 {
 		t.Fatal("a settled pot planned again", ss, err)
 	}
-	if ss, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentPending, 0)}, l, nil, noCap); err != nil || len(ss) != 0 {
+	if ss, _, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentPending, 0)}, l, nil, noCap); err != nil || len(ss) != 0 {
 		t.Fatal("a pending pot planned again", ss, err)
 	}
 	// A pot in a unit not settled by zap owes no msat: refused, never planned at 0 (P3F9-4).
 	l.pot = 0
-	if _, _, _, err := PlanSettles(pot, nil, l, nil, noCap); !errors.Is(err, ErrSettles) {
+	if _, _, _, _, err := PlanSettles(pot, nil, l, nil, noCap); !errors.Is(err, ErrSettles) {
 		t.Fatal("a pot of no msat", err)
 	}
 }
@@ -230,7 +230,7 @@ func FuzzPlanSettlesBooks(f *testing.F) {
 			st := SentState(b[i+2] % 3)
 			sent = append(sent, sentOf(zapN(i, s), st, uint64(b[i+2]>>2)))
 		}
-		ss, rest, _, err := PlanSettles(dueAll(12), sent, l, nil, noCap)
+		ss, rest, _, _, err := PlanSettles(dueAll(12), sent, l, nil, noCap)
 		if err != nil {
 			if !errors.Is(err, ErrSettles) {
 				t.Fatal(err)
@@ -305,21 +305,26 @@ func TestPlanLnPeriods(t *testing.T) {
 		sentOf(lnZap(5, due[0]), SentSettled, 3), // already paid by 1
 	}
 	ds := lnDues(due)
-	ps, rest, _, err := PlanLnPeriods(ds, sent, "alice@ln.example", l, nil, noCap)
-	if err != nil || len(ps) != 24 || ps[0].Start != 2*3600 || ps[1].Start != 3*3600 || ps[2].Start != 5*3600 || len(rest) != 3 {
-		t.Fatal(len(ps), len(rest), err)
+	ps, rest, _, _, err := PlanLnPeriods(ds, sent, "alice@ln.example", l, nil, noCap)
+	// 27 open periods (2, 3, 5..29): past 24 the run 5..29 folds into one range tag (N2SF-11), 2 and 3 one tag each.
+	if err != nil || len(ps) != 3 || ps[0].Start != 5*3600 || ps[0].End != 30*3600 || ps[0].Msat.Int64() != 2500 ||
+		ps[1].Start != 2*3600 || ps[2].Start != 3*3600 || len(rest) != 0 {
+		t.Fatal(ps, len(rest), err)
 	}
-	if ps, rest, _, err := PlanLnPeriods(ds[:2], sent, "alice@ln.example", l, nil, noCap); err != nil || len(ps) != 0 || len(rest) != 0 {
+	if z := lnZap(6, ps...); judgeLn(z, "alice@ln.example", l).Err != nil || len(judgeLn(z, "alice@ln.example", l).Refused) != 0 {
+		t.Fatal(judgeLn(z, "alice@ln.example", l))
+	}
+	if ps, rest, _, _, err := PlanLnPeriods(ds[:2], sent, "alice@ln.example", l, nil, noCap); err != nil || len(ps) != 0 || len(rest) != 0 {
 		t.Fatal("nothing owed: no periods, no error (P3F9-5)", ps, rest, err)
 	}
 	for name, d := range map[string][]LnDue{
 		"not ascending": {ds[1], ds[0]}, "not a period": {{offer, 1}}, "another offer": {ds[0], {rid(501), 3600}},
 	} {
-		if _, _, _, err := PlanLnPeriods(d, nil, "alice@ln.example", l, nil, noCap); !errors.Is(err, ErrSettles) {
+		if _, _, _, _, err := PlanLnPeriods(d, nil, "alice@ln.example", l, nil, noCap); !errors.Is(err, ErrSettles) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, _, err := PlanLnPeriods(ds, append(sent, sent[0]), "alice@ln.example", l, nil, noCap); !errors.Is(err, ErrSent) {
+	if _, _, _, _, err := PlanLnPeriods(ds, append(sent, sent[0]), "alice@ln.example", l, nil, noCap); !errors.Is(err, ErrSent) {
 		t.Fatal(err)
 	}
 }

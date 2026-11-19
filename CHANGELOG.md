@@ -8,6 +8,23 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK follow-up R2 fixes (n2/sdk-followup, 2026-11-19)
+
+- **Breaking** (SNPS-0043/0044/0046, N2SF-10, N2SF-14, deletion of the restart) `PlanSettles` and `PlanLnPeriods`
+  return a fourth list, `carried`: `(tags|periods, rest, held, carried, err)`. One linear pass, at most two plans
+  (`planBounded`): all owed within the bound below `minSendable` → carried (SNP-08 below-min); else the oldest-first
+  plan is sent when it reaches the least; else planned once more without a range from the oldest period owing the
+  least alone, the periods before it held; with none, everything held (no-pay-address). 10 000-period attack tests
+  (min = max), `FuzzPlanSettles` re-stated on the new invariants.
+- **Breaking** (SNPS-0045, N2SF-11) an `ln:` `period` tag may name a range of consecutive periods: `PlanLnPeriods`
+  folds a run past 24 periods like `PlanSettles` (a period owing 0 joins a run); `ParseLnPeriods` refuses two tags
+  sharing a second (replaces "a start twice"); `JudgeLnPayouts` sums a range from `LnLedger.Owed`, period by period,
+  and tracks paid time as spans. `LnLedger` is unchanged. New `FuzzPlanLnPeriods`.
+- (SNPS-0042, N2SF-13) `snp07.Client` signs a call identical to an earlier one (one method, one request bytes) one
+  second past the earlier one's `created_at`, so a resubmission or immediate reopen is never `auth-replayed`; other
+  calls keep the clock's second.
+- CLI: `plan_settles` / `plan_ln_periods` output `carried`; p3gen vectors re-expected and extended.
+
 ### Changed — N2 SDK follow-up R1 fixes (n2/sdk-followup, 2026-11-19)
 
 - **Breaking** (SNPS-0038, N2SF-1, deletion) a Pay announcement has no `min`: `snp03.Min`, `Pay.Min`, `Pay.Due`,
