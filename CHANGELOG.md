@@ -8,6 +8,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK follow-up R1 fixes (n2/sdk-followup, 2026-11-19)
+
+- **Breaking** (SNPS-0038, N2SF-1, deletion) a Pay announcement has no `min`: `snp03.Min`, `Pay.Min`, `Pay.Due`,
+  `Due`/`DuePay`/`DueCarry`/`DueNone` and `ErrMin` are deleted; a `min` tag is ignored. `PlanSettles(due, sent, l,
+  minSendable, maxSendable)` and `PlanLnPeriods(…, minSendable, maxSendable)` take both server bounds: a plan whose
+  sum is below `minSendable` restarts after its oldest period owing something; when none reaches it nothing is
+  planned and every open period is in `rest` (SNP-08 `below-min`).
+- **Breaking** (SNPS-0040, SNPS-0041, N2SF-3, N2SF-4) both planners return a third list, `held`: the periods owing
+  more than the bound on their own, left out before folding (a gap the run splits at, so the run behind still folds).
+  A nil or non-positive `maxSendable`, or a `minSendable` above it, is bound 0 — every open period held, no error
+  (`ErrSettles` is only a due list that is not the ledger's).
+- **Breaking** (SNPS-0039, N2SF-2) `snp06.Provider.Receive` refuses a price past `snp05.MaxZapMsat` with `ErrAsk`
+  (nothing sent, the order not held); `Quote.Rumor()` and `Message.Rumor()` return `(nip01.Event, error)` and refuse
+  (`ErrQuote`) an amount ≤ 0 or past `MaxZapMsat`.
+- CLI: plans read `min_sendable` (optional) and write `held`; `payment_script` writes `{"refused": "ask", "kept"}`
+  when the price is refused; `min_due` and the `min_payments` output deleted; the Pay output has no `min`.
+- Tests: `snp05/n2sf_test.go` (restart, held gap, held list, bounds progress attack, ln bounds), `FuzzPlanSettles`
+  with both bounds and `held`, `snp03` `TestPayMinIgnored`, `snp06` provider refusal at …581 / quote at …580.
+
 ### Changed — N2 SDK follow-up (n2/sdk-followup, 2026-11-19)
 
 - **Breaking** (SNPS-0001, P3R14-MON-01) `PlanSettles(due, sent, l, maxSendable)` and `PlanLnPeriods(due, sent,

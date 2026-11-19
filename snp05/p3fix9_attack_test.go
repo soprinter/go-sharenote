@@ -359,13 +359,13 @@ func TestPlanSettlesPaysTheLedgersAmount(t *testing.T) {
 	l := hours(4)
 	l.owed[2] = 250
 	due := []snp05.Due{{Receipt: rid(2), Period: 2}}
-	ss, _, err := snp05.PlanSettles(due, nil, l, big.NewInt(snp05.MaxZapMsat))
+	ss, _, _, err := snp05.PlanSettles(due, nil, l, nil, big.NewInt(snp05.MaxZapMsat))
 	if err != nil || len(ss) != 1 || ss[0].Msat.Int64() != 250 {
 		t.Fatal(periodsOf(ss), err)
 	}
 	paid := zapOf(t, request(t, issuerSK, pub(serverSK), 1, ss...))
 	for run := range 3 {
-		ss, rest, err := snp05.PlanSettles(due, []snp05.Sent{sentOf(paid, 1, snp05.SentSettled, 5)}, l, big.NewInt(snp05.MaxZapMsat))
+		ss, rest, _, err := snp05.PlanSettles(due, []snp05.Sent{sentOf(paid, 1, snp05.SentSettled, 5)}, l, nil, big.NewInt(snp05.MaxZapMsat))
 		if err != nil || len(ss) != 0 || len(rest) != 0 {
 			t.Fatalf("run %d: %v %v", run, periodsOf(ss), err)
 		}
@@ -390,7 +390,7 @@ func TestShortTagOverAPaidPeriodIsNoGift(t *testing.T) {
 			[]string{"0006=100", "0008=100"}},
 		"full, settled after the single: a gift": {[]snp05.Sent{sentOf(paid6, 1, snp05.SentSettled, 1), sentOf(full, 3, snp05.SentSettled, 2)}, nil},
 	} {
-		ss, _, err := snp05.PlanSettles(due, c.sent, l, big.NewInt(snp05.MaxZapMsat))
+		ss, _, _, err := snp05.PlanSettles(due, c.sent, l, nil, big.NewInt(snp05.MaxZapMsat))
 		if got := periodsOf(ss); err != nil || !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v (%v), want %v", name, got, err, c.want)
 		}
@@ -406,17 +406,17 @@ func TestHoldPastTimeoutNeverPaysTwice(t *testing.T) {
 	for k := range uint64(24) {
 		due = append(due, snp05.Due{Receipt: rid(k), Period: k})
 	}
-	ss, _, err := snp05.PlanSettles(due, nil, l, big.NewInt(snp05.MaxZapMsat))
+	ss, _, _, err := snp05.PlanSettles(due, nil, l, nil, big.NewInt(snp05.MaxZapMsat))
 	if err != nil || len(ss) != 24 {
 		t.Fatal(len(ss), err)
 	}
 	z1 := zapOf(t, request(t, issuerSK, pub(serverSK), 1, ss...))
 	timedOut := sentOf(z1, 1, snp05.SentPending, 0)
-	if again, _, err := snp05.PlanSettles(due, []snp05.Sent{timedOut}, l, big.NewInt(snp05.MaxZapMsat)); err != nil || len(again) != 0 {
+	if again, _, _, err := snp05.PlanSettles(due, []snp05.Sent{timedOut}, l, nil, big.NewInt(snp05.MaxZapMsat)); err != nil || len(again) != 0 {
 		t.Fatal("a timed-out payment's periods planned again", periodsOf(again), err)
 	}
 	timedOut.State, timedOut.SettledAt = snp05.SentSettled, 100
-	if again, _, err := snp05.PlanSettles(due, []snp05.Sent{timedOut}, l, big.NewInt(snp05.MaxZapMsat)); err != nil || len(again) != 0 {
+	if again, _, _, err := snp05.PlanSettles(due, []snp05.Sent{timedOut}, l, nil, big.NewInt(snp05.MaxZapMsat)); err != nil || len(again) != 0 {
 		t.Fatal("periods of the late-settled payment planned again", periodsOf(again), err)
 	}
 }
@@ -438,7 +438,7 @@ func TestPlanSettlesScale(t *testing.T) {
 	}
 	fast := &indexed{books: l, ids: rec}
 	start := time.Now()
-	ss, rest, err := snp05.PlanSettles([]snp05.Due{{Receipt: rid(n), Period: n}}, sent, fast, big.NewInt(snp05.MaxZapMsat))
+	ss, rest, _, err := snp05.PlanSettles([]snp05.Due{{Receipt: rid(n), Period: n}}, sent, fast, nil, big.NewInt(snp05.MaxZapMsat))
 	took := time.Since(start)
 	if err != nil || len(ss) != 1 || ss[0].First != rid(n) || len(rest) != 0 {
 		t.Fatal(periodsOf(ss), err)

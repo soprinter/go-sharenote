@@ -102,23 +102,20 @@ Each of `provider`, `nsp`, `pay` parsed and validated:
 - `nsp`: `{"valid", "address", "usable": [group id…]}` — the NSP announcement parsed (SNP-03 §NSP: `NspTerms`
   protojson) and the ids of the groups a v1 reader (the go-sharenote registry, no capability) uses, in content order;
   `address` and `usable` `null` when it is not valid.
-- `pay`: `{"valid", "address", "pay": [[method, destination]…], "min": [amount, unit] | null, "relays": […],
-  "content"}`
+- `pay`: `{"valid", "address", "pay": [[method, destination]…], "relays": […], "content"}` (a Pay has no `min`,
+  N2SF-1: a `min` tag is ignored)
 - `withdrawal`: per case, `{"case", "withdrawn", "expired", "live"}` — the announcement against the deletions a
   client holds at `now`: `withdrawn` by a deletion (SNP-03 §Withdrawal), `expired` when its valid `expiration` is at
   most `now`, `live` when neither and its `expiration`, if any, is valid.
 - `expiration_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind.
 - `provider_url`: per case, `{"case", "valid"}` — the announcement parsed by its kind (a provider with a `url` is not
   valid).
-- `tag_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind (`max`, `horizon`, `price`, `fee`,
-  `min` at their bounds; `g` and `price` twice for one algorithm).
+- `tag_edges`: per case, `{"case", "valid"}` — the announcement parsed by its kind (`max`, `horizon`, `price`, `fee`
+  at their bounds; `g` and `price` twice for one algorithm; a Pay's `min` tag ignored).
 - `versions`: per case, `{"case", "newest", "valid"}` — of the case's `events`, the newest version at `address` (the
   author's events of its kind whose first `d` is its `d` and whose id and signature check; greatest `created_at`,
   then lowest id): `newest` its id (`null` when there is none), `valid` whether it is a valid announcement (an
   invalid newest leaves the address without one; no older version is used).
-- `min_payments`: per case, `{"case", "due"}` — the Pay announcement parsed, and what a payer does with
-  `payment_msat` (a payment in msat; `min` is in msat or sat, P3R14-EXT-01): `pay`, `carry` (below `min`) or `none`
-  (a payment of 0).
 
 ### `snp04.json`
 
@@ -301,7 +298,6 @@ fails the run.
 | `rig` | `rig` (as in snp08.json), `steps` (as in snp08.json; an input `kind` may also be `progress`: the running ask's progress status, none when nothing runs) | `steps`: per step `{"case", "statuses"}` |
 | `block_zbit` | `bits` (compact, a number), `zbit` | `max` — the largest Z-bit whose target is at least the parent target of `bits`, `clamped` — `zbit` clamped to it (SNP-07 §Blocks); each `null` when no Z-bit reaches the target |
 | `versions` | `address`, `events` | `newest`, `valid` — as `versions` of `snp03.json` |
-| `min_due` | `announcement` (a Pay), `payment_msat` (a decimal) | `due` — as `min_payments` of `snp03.json` |
 | `time_roll` | `template_time`, `time` | `in_range` — whether `time` lies in the rolling range, `template_time` to `template_time` + 600 |
 | `epochs` | `e0`, `period`, `steps`: each `{"now"}` (Unix seconds) or `{"recover": h}` | `valid` — the schedule; `steps` (none when invalid): per step, fed in order to one fresh epoch state, `{"ok", "highest"}` for a recovery — whether it was taken (a floor `h + 2` that cannot be advertised is refused, the floor unchanged) — or `{"advertised", "highest"}` for the window at `now`: `{"epoch", "until", "accepting"}`, `null` when there is none to advertise (nothing changes); `highest` the highest epoch issued after the step |
 | `unpaid` | `price_header`, `origin` | `status`, `error` — a call with no `Sharenote` notes |
@@ -355,8 +351,8 @@ or rumor whose `created_at` is above 2^53 − 1 (JS-1): an offer's `rule` and a 
 | `part` | `offer`, `receipt` | `malformed` |
 | `audit_period` | `offer`, `parts`, `found` (`record`, `created_at`, `minted`) | `findings` — per part, in part order, the finding kinds sorted (`["consistent"]` when none) |
 | `equivocation` | `offer`, `pair` | `equivocates` |
-| `plan_settles` | `owed` (`receipt`, `period`, oldest first; the msat is the ledger's, P3F9-4), `sent` (the issuer's own wallet payments, P3F8-1: `id`, `created_at`, `signer`, `p`, `amount`, `tags` of the zap request, `payment_hash`, `state` — `settled`, `pending`, `failed` —, `settled_at`), `max_sendable` (the payee server's maxSendable, a canonical decimal of any length, P3R14-MON-01), and the ledger as `judge_payouts` | `tags` — the settles tags (`[]` when nothing is open: no error, P3F9-5), `rest` — the periods left; or only `error`: `sent` when the books are not a wallet's (a hash twice or not hex, an unknown state, a settle time past 2^53 − 1), `settles` when the due list is not the ledger's (a due receipt not a held final part of one offer, not ascending, a pot owing no msat, a `max_sendable` of 0) |
-| `plan_ln_periods` | `ln_due` (`[offer, start]` as strings, ascending; end and msat are `ln_owed`'s, P3R10-MON-02), `sent` (as above), `issuer`, `guest`, `ln_owed`, `max_sendable` (as above) | `periods` — the oldest open periods, at most 24 and `max_sendable` (a period owing 0 dropped) (`[offer, start, end, msat]`, start and end numbers), `rest` — the others; both `[]` when nothing is open; or only `error` (`sent`, `settles`) when the input is refused |
+| `plan_settles` | `owed` (`receipt`, `period`, oldest first; the msat is the ledger's, P3F9-4), `sent` (the issuer's own wallet payments, P3F8-1: `id`, `created_at`, `signer`, `p`, `amount`, `tags` of the zap request, `payment_hash`, `state` — `settled`, `pending`, `failed` —, `settled_at`), `min_sendable` and `max_sendable` (the payee server's bounds, each a canonical decimal of any length or absent — `min_sendable` absent is 1 msat, `max_sendable` absent holds everything; P3R14-MON-01, N2SF-1/4), and the ledger as `judge_payouts` | `tags` — the settles tags (`[]` when nothing is open: no error, P3F9-5), `rest` — the periods left for a later zap (also every open period when no plan reaches `min_sendable`), `held` — the periods owing more than the bound on their own (SNP-08 `no-pay-address`); or only `error`: `sent` when the books are not a wallet's (a hash twice or not hex, an unknown state, a settle time past 2^53 − 1), `settles` when the due list is not the ledger's (a due receipt not a held final part of one offer, not ascending, a pot owing no msat) |
+| `plan_ln_periods` | `ln_due` (`[offer, start]` as strings, ascending; end and msat are `ln_owed`'s, P3R10-MON-02), `sent` (as above), `issuer`, `guest`, `ln_owed`, `min_sendable`, `max_sendable` (as above) | `periods` — the oldest open periods, at most 24 and the bound, at least `min_sendable` (a period owing 0 dropped; a restart after the oldest when below it) (`[offer, start, end, msat]`, start and end numbers), `rest` — the others waiting, `held` — those over the bound on their own; all `[]` when nothing is open; or only `error` (`sent`, `settles`) when the input is refused |
 | `judge_payouts` | `zaps` (`id`, `created_at`, `signer`, `p`, `amount`, `tags`, `payment_hash`, `receipt_id`, `receipt_pubkey`, `receipt_created_at`, in any order), `issuer`, `payee`, `receipts` (id → `offer`, `pot`, `period`, `final`), `period_owed`, `pot_owed`, `not_final`, `server_keys` (the payee's LNURL-pay server keys, P3F9-1) | `verdicts` — one per payment: those whose receipt `created_at` is at most 2^53 − 1 in the payment order (`receipt_created_at`, then `receipt_id`; P3F7-4), then the others by `receipt_id` (P3F8-2): `id`, `receipt_id`, `receipt` (`null`, or why the receipt does not count: `created-at-range`, `payment-hash`, `receipt-signer` — not one of `server_keys` (P3F10-4: `p` is never judged) —, `receipt-duplicate` — not the first of its `payment_hash`), `ok`, `spans` (`[pot, from, to]`, single tags first), `refused` (`[index, reason]`), `paid_msat`; `paid_msat` — their sum |
 | `judge_ln_payouts` | `zaps` (as above), `issuer`, `guest`, `ln_owed` (`[offer, start, end, msat]`), `server_keys` | `verdicts` — as above with `periods` (`[offer, start, end, msat]`) for `spans`; `paid_msat` |
 | `quote` | `order`, `quote`, `announcement`, `now`, `margin`, `paid_before` | `pay`, `reason` |

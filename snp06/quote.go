@@ -21,13 +21,18 @@ type Quote struct {
 	Expiration int64
 }
 
-// Rumor returns the quote's kind:1725 rumor, its ID computed (and set on q).
-func (q *Quote) Rumor() nip01.Event {
+// Rumor returns the quote's kind:1725 rumor, its ID computed (and set on q). It refuses (ErrQuote) an amount that is
+// not positive or past snp05.MaxZapMsat: ParseQuote would read it as not valid (SNP-06 step 1, N2SF-2), so no such
+// quote is ever written.
+func (q *Quote) Rumor() (nip01.Event, error) {
+	if q.AmountMsat == nil || q.AmountMsat.Sign() <= 0 || q.AmountMsat.Cmp(big.NewInt(snp05.MaxZapMsat)) > 0 {
+		return nip01.Event{}, ErrQuote
+	}
 	r := nip01.Event{PubKey: q.Provider, CreatedAt: q.CreatedAt, Kind: KindQuote, Content: "", Tags: [][]string{
 		{"e", q.Order}, {"amount", q.AmountMsat.String()}, {"expiration", strconv.FormatInt(q.Expiration, 10)}}}
 	r.ID = evt.ID(&r)
 	q.ID = r.ID
-	return r
+	return r, nil
 }
 
 // ErrQuote is wrapped by every ParseQuote failure.

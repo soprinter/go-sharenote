@@ -99,28 +99,28 @@ type owedDue struct {
 }
 
 // planOwed returns the settles tags of one payout zap over owed — the payee's periods of one offer the issuer may pay,
-// oldest first, ascending — and the owed periods left for a later zap (SNP-05 §Settling). PlanSettles gives it the
-// periods its wallet-judged books leave open, each at the ledger's msat, and zapMax, the most one zap to the payee
-// carries (zapCap: the payee server's maxSendable, at most MaxZapMsat, P3R14-MON-01); nothing owed something plans
-// no tag. A period with nothing owed to the payee (Msat 0) may be listed to join two runs; it is only ever named
-// inside a range, never by a single tag or as a range end (P3R2-COR-03), and is never left over. Past MaxSettles
-// periods owed something, one range folds a contiguous run (periods k, k+1, …: a range settles every period between
-// its ends, so it never spans a gap — a period paid already, or one whose final part is not published): the run with
-// the most periods owed something, the oldest on a tie, trimmed to ends owed something (P3R2-COR-01: a run behind
+// oldest first, ascending, each owing at most zapMax — their sum, and the owed periods left for a later zap (SNP-05
+// §Settling). planBounded gives it the periods its wallet-judged books leave open, each at the ledger's msat, minus
+// those held (owing more than zapMax on their own: a gap, N2SF-3), and zapMax, the most one zap to the payee carries
+// (zapBounds: the payee server's maxSendable, at most MaxZapMsat, P3R14-MON-01); nothing owed something plans no tag.
+// A period with nothing owed to the payee (Msat 0) may be listed to join two runs; it is only ever named inside a
+// range, never by a single tag or as a range end (P3R2-COR-03), and is never left over. Past MaxSettles periods owed
+// something, one range folds a contiguous run (periods k, k+1, …: a range settles every period between its ends, so
+// it never spans a gap — a period paid already, held, or one whose final part is not published): the run with the
+// most periods owed something, the oldest on a tie, trimmed to ends owed something (P3R2-COR-01: a run behind
 // isolated periods is still folded, so one zap carries as much as one zap can and a payout never stalls on the same
-// isolated periods), then cut after its last period that keeps its msat within zapMax; a run left with fewer than
-// two periods owed something is no range. The other periods owed something follow one tag each, oldest first, each
-// one that keeps the zap within MaxSettles tags and zapMax msat; the rest are left. A period owing more than zapMax
-// on its own is always left: its payee's server cannot take it (a hold at the destination, SNP-08 no-pay-address).
-func planOwed(owed []owedDue, zapMax *big.Int) (tags []Settles, rest []Due) {
+// isolated periods), then cut after its last period that keeps its msat within zapMax; a run left with fewer than two
+// periods owed something is no range. The other periods owed something follow one tag each, oldest first, each one
+// that keeps the zap within MaxSettles tags and zapMax msat; the rest are left.
+func planOwed(owed []owedDue, zapMax *big.Int) (tags []Settles, sum *big.Int, rest []owedDue) {
 	var some []int // indices of the periods owed something
 	for i, d := range owed {
 		if d.Msat.Sign() > 0 {
 			some = append(some, i)
 		}
 	}
-	tags, rest = []Settles{}, []Due{}
-	sum := new(big.Int)
+	tags = []Settles{}
+	sum = new(big.Int)
 	a, b := -1, -1
 	if len(some) > MaxSettles {
 		a, b = foldRun(owed, zapMax)
@@ -140,15 +140,16 @@ func planOwed(owed []owedDue, zapMax *big.Int) (tags []Settles, rest []Due) {
 			tags = append(tags, Settles{First: owed[i].Receipt, Msat: new(big.Int).Set(owed[i].Msat)})
 			sum = next
 		} else {
-			rest = append(rest, owed[i].Due)
+			rest = append(rest, owed[i])
 		}
 	}
-	return tags, rest
+	return tags, sum, rest
 }
 
 // foldRun returns the range planOwed folds, as indices [a, b] into owed, or -1, -1 for none: the contiguous run with
 // the most periods owed something (the oldest on a tie), from its first period owed something to its last one whose
-// running msat is within zapMax, when that holds at least two periods owed something.
+// running msat is within zapMax, when that holds at least two periods owed something. No period of owed owes more
+// than zapMax on its own (planBounded holds those), so the cut keeps the run's first period.
 func foldRun(owed []owedDue, zapMax *big.Int) (a, b int) {
 	bestA, bestN := -1, 0
 	for start := 0; start < len(owed); {
@@ -188,16 +189,71 @@ func foldRun(owed []owedDue, zapMax *big.Int) (a, b int) {
 	return bestA, last
 }
 
-// zapCap is the most one zap to a payee carries: its LNURL server's maxSendable, at most MaxZapMsat (SNP-05 §Settling,
-// P3R14-MON-01). A missing or non-positive maxSendable is the caller's input error.
-func zapCap(maxSendable *big.Int) (*big.Int, error) {
-	if maxSendable == nil || maxSendable.Sign() <= 0 {
-		return nil, settlesErr("the payee server's maxSendable is not a positive msat")
+// zapBounds is the least and the most one zap to a payee carries (SNP-05 §Settling, P3R14-MON-01, N2SF-1, N2SF-4):
+// its LNURL server's minSendable, at least 1 msat (a zap's amount is positive; a missing one is 1), and its
+// maxSendable, at most MaxZapMsat. A missing or non-positive maxSendable, or a minSendable above it, is a server no
+// zap can pay: hi is 0, so every period owing something is held at the destination (SNP-08 no-pay-address) — never an
+// error of the caller.
+func zapBounds(minSendable, maxSendable *big.Int) (lo, hi *big.Int) {
+	lo, hi = big.NewInt(1), new(big.Int)
+	if minSendable != nil && minSendable.Cmp(lo) > 0 {
+		lo = minSendable
 	}
-	if maxSendable.Cmp(maxZapMsat) > 0 {
-		return maxZapMsat, nil
+	if maxSendable != nil && maxSendable.Sign() > 0 {
+		hi = maxSendable
+		if hi.Cmp(maxZapMsat) > 0 {
+			hi = maxZapMsat
+		}
 	}
-	return maxSendable, nil
+	if lo.Cmp(hi) > 0 {
+		hi = new(big.Int)
+	}
+	return lo, hi
+}
+
+// planBounded is SNP-05 §Settling's frame around one zap's plan (N2SF-1, N2SF-3, N2SF-4). items are the open
+// periods, ascending; msat is what each owes. An item owing more than hi on its own is held: no zap to this
+// destination can carry it, so it is left out before planning (a gap, as a paid period) and returned in held. plan
+// plans the others, oldest first, within hi, and returns its result, its sum and the items it leaves. When the sum
+// is below lo, planning restarts after the oldest item owing something, until a plan reaches lo; when none can
+// (what is owed from there on is below lo), nothing is planned and every item owing something is left in rest, to be
+// carried (SNP-08 below-min). rest holds no item owing nothing. A restart re-plans the suffix, so the cost is one plan
+// per restart; what is owed from a start on bounds the restarts (they stop once it is below lo).
+func planBounded[T, R any](items []T, msat func(T) *big.Int, lo, hi *big.Int, plan func([]T) (R, *big.Int, []T)) (got R, rest, held []T) {
+	var cand []T
+	var some []int
+	for _, it := range items {
+		m := msat(it)
+		if m.Cmp(hi) > 0 {
+			held = append(held, it)
+			continue
+		}
+		if m.Sign() > 0 {
+			some = append(some, len(cand))
+		}
+		cand = append(cand, it)
+	}
+	suffix := make([]*big.Int, len(cand)+1)
+	suffix[len(cand)] = new(big.Int)
+	for k := len(cand) - 1; k >= 0; k-- {
+		suffix[k] = new(big.Int).Add(suffix[k+1], msat(cand[k]))
+	}
+	for j, k := range some {
+		if suffix[k].Cmp(lo) < 0 {
+			break
+		}
+		g, sum, left := plan(cand[k:])
+		if sum.Cmp(lo) >= 0 {
+			for _, q := range some[:j] {
+				rest = append(rest, cand[q])
+			}
+			return g, append(rest, left...), held
+		}
+	}
+	for _, q := range some {
+		rest = append(rest, cand[q])
+	}
+	return got, rest, held
 }
 
 // ReceiptRef is what a receipt id names for a payout check: the offer, whether it is a pot receipt, its period index

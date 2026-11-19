@@ -12,6 +12,7 @@ import (
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp05"
 )
 
 // Keep is how long a provider keeps a quoted or queued order after it is done or failed, at least.
@@ -107,12 +108,13 @@ type Message struct {
 	Status *Status
 }
 
-// Rumor returns the message's rumor.
-func (m Message) Rumor() nip01.Event {
+// Rumor returns the message's rumor; a Quote's refuses an amount no zap can pay (Quote.Rumor, N2SF-2) — a Provider
+// never sends one.
+func (m Message) Rumor() (nip01.Event, error) {
 	if m.Quote != nil {
 		return m.Quote.Rumor()
 	}
-	return m.Status.Rumor()
+	return m.Status.Rumor(), nil
 }
 
 // Entry is the provider's record of one order.
@@ -142,9 +144,10 @@ func (e *Entry) open() bool { return e.Taken && !e.State.Final() }
 // resend tries again.
 type PriceFunc func(d Decision) (*big.Int, error)
 
-// ErrAsk is a price that is not positive, or above the announced cap: no quote is sent and the order is not held
-// (SNP-06 §Pricing: a provider MUST NOT ask more).
-var ErrAsk = errors.New("snp06: the price is not positive, or above the announced cap")
+// ErrAsk is a price that is not positive, above the announced cap, or past snp05.MaxZapMsat (no zap can pay it, so
+// the quote would not be valid, N2SF-2): no quote is sent and the order is not held (SNP-06 §Pricing: a provider
+// MUST NOT ask more).
+var ErrAsk = errors.New("snp06: the price is not positive, above the announced cap, or past the most one zap carries")
 
 // ProviderStore keeps a provider's order book: every Entry it holds and every PaymentRecord (by payment hash).
 // Save writes an entry (new or changed), Delete forgets one, Load returns all of them when a Provider starts;
@@ -375,7 +378,7 @@ func (p *Provider) Receive(r *nip01.Event, now int64, price PriceFunc) ([]Messag
 		if err != nil {
 			return nil, fmt.Errorf("snp06: price the quote: %w", err)
 		}
-		if amount == nil || amount.Sign() <= 0 {
+		if amount == nil || amount.Sign() <= 0 || amount.Cmp(big.NewInt(snp05.MaxZapMsat)) > 0 {
 			return nil, ErrAsk
 		}
 		if ceiling, ok := capMsat(d); ok && amount.Cmp(ceiling) > 0 {
@@ -384,7 +387,9 @@ func (p *Provider) Receive(r *nip01.Event, now int64, price PriceFunc) ([]Messag
 		fresh.Order, fresh.Taken = d.Order, true
 		fresh.Quote = &Quote{Provider: p.cfg.PubKey, CreatedAt: uint64(now), Order: id, AmountMsat: new(big.Int).Set(amount),
 			Expiration: d.QuoteExpiration}
-		fresh.Quote.Rumor()
+		if _, err := fresh.Quote.Rumor(); err != nil { // checked above: never refused
+			return nil, err
+		}
 		return []Message{p.latest(fresh, now)}, p.add(fresh)
 	}
 	return nil, fmt.Errorf("snp06: action %d", d.Action)

@@ -28,7 +28,10 @@ func FuzzParse(f *testing.F) {
 				}
 			}
 			if q, err := ParseQuote(&r); err == nil {
-				again := q.Rumor()
+				again, err := q.Rumor()
+				if err != nil {
+					t.Fatal("a quote read back does not build:", err)
+				}
 				if p, err := ParseQuote(&again); err != nil || p.ID != q.ID {
 					t.Fatal("quote round trip")
 				}

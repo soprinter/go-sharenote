@@ -9151,7 +9151,7 @@
    "kind": "nsp"
   },
   {
-   "case": "Pay min 99999999999999999999",
+   "case": "Pay with a min tag 99999999999999999999 (no rule: ignored, N2SF-1)",
    "event": {
     "kind": 31726,
     "id": "a8616aab5e1b27c6ea4da364149f50b7fd78463f420576884f081ec9d797983d",
@@ -9179,7 +9179,7 @@
    "kind": "pay"
   },
   {
-   "case": "Pay min 01",
+   "case": "Pay with a min tag 01 (no rule: ignored, N2SF-1)",
    "event": {
     "kind": 31726,
     "id": "4a203181125df3de152f20fbee849a008f89eea23615a18d1287ef6ec3f534fc",
@@ -9207,7 +9207,7 @@
    "kind": "pay"
   },
   {
-   "case": "Pay min -0",
+   "case": "Pay with a min tag -0 (no rule: ignored, N2SF-1)",
    "event": {
     "kind": 31726,
     "id": "4034e1899bad9fb48bf437ebbab39de82a36f66aad93a1d6d3c4e67a97094f7e",
@@ -13143,7 +13143,7 @@
   },
   {
    "address": "31726:a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102:lightning",
-   "case": "versions: a newer version with a min of -0",
+   "case": "versions: a newer version with two expiration tags",
    "events": [
     {
      "kind": 31726,
@@ -13166,7 +13166,7 @@
     },
     {
      "kind": 31726,
-     "id": "176cb198496cabb717ffd750f6f1290c14b4956e70150983268c0a65de096ca4",
+     "id": "52988fb5cc4554f98c50f3bd9ec34eee77e318b08f1d22900ca4f26ef2dea106",
      "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
      "created_at": 1731000001,
      "tags": [
@@ -13180,13 +13180,16 @@
        "alice@ln.example"
       ],
       [
-       "min",
-       "-0",
-       "sat"
+       "expiration",
+       "1731999999"
+      ],
+      [
+       "expiration",
+       "1731999999"
       ]
      ],
      "content": "",
-     "sig": "25876e59cfed0563d0491a27e11ede287a3924638eeec78b1024a0489cf9aeaea08b18ee880b8feba7f7ee66d5f90fa8778ab43a8d962beac61d1ce5a0ef2e16"
+     "sig": "41a7c95cbf7be156d02a57ffbd8d868496c72b342d00aac6d9caf21706caf5d5d784440037b31863e8c351d742a7609c4afcc6a94b0ea5b364a3820395aa5ae9"
     }
    ],
    "kind": "versions"
@@ -13359,7 +13362,7 @@
    "events": [
     {
      "kind": 31726,
-     "id": "6f15f59ea9d027f5c02233ca172df1f584c14b997df9dfd49d40053bffbbb632",
+     "id": "eff7ecde35b621d2166c8da6c858169a82209e45b06344339455a327de3527e5",
      "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
      "created_at": 1731000000,
      "tags": [
@@ -13373,13 +13376,12 @@
        "alice@ln.example"
       ],
       [
-       "min",
-       "01",
-       "sat"
+       "relay",
+       "ws://r.example"
       ]
      ],
      "content": "x",
-     "sig": "b96381e556a5170f232b1831e23297bc61b05baf4c50fad582f4a87eae01e27b41105b2e22f8a78459b95c265f32aae78e509d3cb67b597affbef33b57ed4217"
+     "sig": "685141dd287bc493434d1c7460e27cf9529063e18601762bd72b9d15f95ebb0e1b3153b7b725b2a6a9e0fb87cfdcc89347d2066a4577ec62ca65aed6b1e4e685"
     },
     {
      "kind": 31726,
@@ -13402,7 +13404,7 @@
     },
     {
      "kind": 31726,
-     "id": "2140c82aa464d08b82f386e4a7975b4ada5fab1e1faaeec7816533a5bc17f5d7",
+     "id": "a356b8ba749d8461e8360a87557adbc47060081f571549f02408a7e675b570ee",
      "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
      "created_at": 1731000000,
      "tags": [
@@ -13416,13 +13418,12 @@
        "alice@ln.example"
       ],
       [
-       "min",
-       "",
-       "sat"
+       "expiration",
+       "01"
       ]
      ],
      "content": "z",
-     "sig": "6fa2b7ee5c09bd43d2113d839ec609bd4411d166fb89927bf4a307f7290591de5897a07e547c1a58d584f663dee3fbf09764b0666b31075e128167a2178de786"
+     "sig": "966e19b0115a5b1a1c9c15a5342e0c80bf875b3754b4f8b2ddcec799ea94aab47a878834030d1c26330d558a563996fe125147e865467be19a1b733b7cd14ed5"
     }
    ],
    "kind": "versions"
@@ -13863,233 +13864,6 @@
     }
    ],
    "kind": "versions"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "824cafe1b67553ce64311882ed63cb8467f7a95b229330a0d7710e4ec4245e63",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ]
-    ],
-    "content": "",
-    "sig": "039652e310cf4f3a8aa3c9ac36306f75a71890e3ee71590ebb96ab3fe94b93643756e162b3c98f141519e6a76444852b072c46733f609e92ef57484218a07014"
-   },
-   "case": "min: none, 0 msat",
-   "kind": "min_due",
-   "payment_msat": "0"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "cf0753bc92f212736125ee01c7a48a9ce0e5fe9b0f24647d4302d03b53a721c9",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1",
-      "msat"
-     ]
-    ],
-    "content": "",
-    "sig": "2fdf53752fc77482ab2317d46744225ca14723258d7d6cb185d62b671ecaf125fc9387a6dedd0621156b0c279032a6408bd509e0e07d2312aedfa83dc5b94ab5"
-   },
-   "case": "min: 1 msat, 0 msat",
-   "kind": "min_due",
-   "payment_msat": "0"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "7e563e5c99b52c7fc43b5f91e8da21fec480021421e5e9ce55d538e555f4df8a",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1",
-      "sat"
-     ]
-    ],
-    "content": "",
-    "sig": "15c2355bd5b14d604d2df7f9f80cee47d5415542fe933ffa1742d318cf27ece5b11b789b6e712e99a1b5cab08134ba37434df13258bbffd298aa00662678f0fb"
-   },
-   "case": "min: 1 sat, 999 msat",
-   "kind": "min_due",
-   "payment_msat": "999"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "7e563e5c99b52c7fc43b5f91e8da21fec480021421e5e9ce55d538e555f4df8a",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1",
-      "sat"
-     ]
-    ],
-    "content": "",
-    "sig": "15c2355bd5b14d604d2df7f9f80cee47d5415542fe933ffa1742d318cf27ece5b11b789b6e712e99a1b5cab08134ba37434df13258bbffd298aa00662678f0fb"
-   },
-   "case": "min: 1 sat, 1000 msat",
-   "kind": "min_due",
-   "payment_msat": "1000"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "c39dc54df76f40396c9637b4231dcb1838a32ae2367f8d7b0eefd553d792cc1c",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1001",
-      "msat"
-     ]
-    ],
-    "content": "",
-    "sig": "491cec3fa1ef2a74be6d10be0d1d81bdfaec4d292f1d0a0c39051c06cac93cfd088b55246104b26a7bb68d97690ad9532c0f102b7de33b8cd183717caa7dc657"
-   },
-   "case": "min: 1001 msat, 1000 msat",
-   "kind": "min_due",
-   "payment_msat": "1000"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "a8616aab5e1b27c6ea4da364149f50b7fd78463f420576884f081ec9d797983d",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "99999999999999999999",
-      "sat"
-     ]
-    ],
-    "content": "",
-    "sig": "9f13addc7305adaefca225b32d54cde5680bac11e8320b16909211d3f64e8f5e39465bbbb5b988edd55a3312a3b5dead157806c17df68a68bbd3534fc3d351fd"
-   },
-   "case": "min: 20 digits of sat, the same in msat",
-   "kind": "min_due",
-   "payment_msat": "99999999999999999999000"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "a8616aab5e1b27c6ea4da364149f50b7fd78463f420576884f081ec9d797983d",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "99999999999999999999",
-      "sat"
-     ]
-    ],
-    "content": "",
-    "sig": "9f13addc7305adaefca225b32d54cde5680bac11e8320b16909211d3f64e8f5e39465bbbb5b988edd55a3312a3b5dead157806c17df68a68bbd3534fc3d351fd"
-   },
-   "case": "min: 20 digits of sat, one msat less",
-   "kind": "min_due",
-   "payment_msat": "99999999999999999998999"
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "aaece706027c4017127d38e20f2d8c7015332d786c58a5682d7765df6d4890b8",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "18446744073709551616",
-      "msat"
-     ]
-    ],
-    "content": "",
-    "sig": "3a752b786e13297677b7ca4e32210f495556767f66ff7c78993224e62045de95c9d0daa90e5cc8302b42bc15247c8ab2a1db34b2b68772d4acaefe618be386a8"
-   },
-   "case": "min: 2^64 msat, 2^64 msat",
-   "kind": "min_due",
-   "payment_msat": "18446744073709551616"
   },
   {
    "case": "rig: want lowered to or below the progress",

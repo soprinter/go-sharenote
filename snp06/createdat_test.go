@@ -21,7 +21,7 @@ func TestCreatedAtRange(t *testing.T) {
 	if d := Decide(&cfg, false, &late, 1731000000, 0); d.Action != Drop {
 		t.Fatal(d.Action)
 	}
-	q := (&Quote{Provider: v.Provider, CreatedAt: 1 << 53, Order: v.OrderID, AmountMsat: bigOne(), Expiration: 10}).Rumor()
+	q, _ := (&Quote{Provider: v.Provider, CreatedAt: 1 << 53, Order: v.OrderID, AmountMsat: bigOne(), Expiration: 10}).Rumor()
 	if _, err := ParseQuote(&q); !errors.Is(err, ErrCreatedAt) {
 		t.Fatal(err)
 	}

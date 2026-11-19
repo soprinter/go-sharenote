@@ -44,12 +44,12 @@ func r2a(add func(string, string, obj), step func(string, obj) obj, owner string
 	versions("a newer valid version", lnAddr, v1, payAt(at+1, ln, "new"))
 	versions("a newer version with an onchain destination under lightning", lnAddr, v1,
 		payAt(at+1, with(ln, []string{"pay", "onchain", "fc1qexample"}), ""))
-	versions("a newer version with a min of -0", lnAddr, v1, payAt(at+1, with(ln, []string{"min", "-0", "sat"}), ""))
+	versions("a newer version with two expiration tags", lnAddr, v1, payAt(at+1, with(ln, []string{"expiration", "1731999999"}, []string{"expiration", "1731999999"}), ""))
 	versions("a newer version with a relay not wss", lnAddr, v1, payAt(at+1, with(ln, []string{"relay", "https://r.example"}), ""))
 	versions("a newer version with an expiration of 2^53", lnAddr, v1, payAt(at+1, with(ln, []string{"expiration", two53}), ""))
 	versions("three at one created_at", lnAddr, payAt(at, ln, "x"), payAt(at, ln, "y"), payAt(at, ln, "z"))
-	versions("three at one created_at, two invalid", lnAddr, payAt(at, with(ln, []string{"min", "01", "sat"}), "x"),
-		payAt(at, ln, "y"), payAt(at, with(ln, []string{"min", "", "sat"}), "z"))
+	versions("three at one created_at, two invalid", lnAddr, payAt(at, with(ln, []string{"relay", "ws://r.example"}), "x"),
+		payAt(at, ln, "y"), payAt(at, with(ln, []string{"expiration", "01"}), "z"))
 	forged := payAt(at+1, ln, "forged")
 	forged.Sig = strings.Repeat("00", 64)
 	versions("a newer event with a forged signature", lnAddr, v1, forged)
@@ -71,22 +71,6 @@ func r2a(add func(string, string, obj), step func(string, obj) obj, owner string
 		signedAt(31724, provider, at+1, with(provTags, []string{"url", "https://p.example"}), ""))
 	versions("a d with colons", fmt.Sprintf("31724:%s:a:b", pub(provider)),
 		signedAt(31724, provider, at, with([][]string{{"d", "a:b"}}, provTags[1:]...), ""))
-	// SNP-03 min (msat or sat, P3R14-EXT-01) against a payment in msat.
-	minDue := func(name string, minTag []string, msat string) {
-		tags := ln
-		if minTag != nil {
-			tags = with(ln, append([]string{"min"}, minTag...))
-		}
-		add("min: "+name, "min_due", obj{"announcement": payAt(at, tags, ""), "payment_msat": msat})
-	}
-	minDue("none, 0 msat", nil, "0")
-	minDue("1 msat, 0 msat", []string{"1", "msat"}, "0")
-	minDue("1 sat, 999 msat", []string{"1", "sat"}, "999")
-	minDue("1 sat, 1000 msat", []string{"1", "sat"}, "1000")
-	minDue("1001 msat, 1000 msat", []string{"1001", "msat"}, "1000")
-	minDue("20 digits of sat, the same in msat", []string{digit, "sat"}, digit+"000")
-	minDue("20 digits of sat, one msat less", []string{digit, "sat"}, digit[:len(digit)-1]+"8999")
-	minDue("2^64 msat, 2^64 msat", []string{two64, "msat"}, two64)
 	// SNP-08: a version lowering want to or below the progress ends the ask done at once.
 	ask := func(dd string, created, exp int64, extra ...[]string) nip01.Event {
 		tags := [][]string{{"d", dd}, {"expiration", fmt.Sprint(exp)}, {"b", strings.Repeat("cd", 32)}}

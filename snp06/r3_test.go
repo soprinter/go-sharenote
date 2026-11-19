@@ -19,7 +19,7 @@ func TestCustomerLimitZero(t *testing.T) {
 	unpriced := priced
 	unpriced.Prices = nil
 	q := Quote{Provider: v.Provider, CreatedAt: 1731000000, Order: o.ID, AmountMsat: big.NewInt(1000), Expiration: 1731000600}
-	r := q.Rumor()
+	r, _ := q.Rumor()
 	for name, terms := range map[string]Terms{"priced": priced, "unpriced": unpriced} {
 		quote := func(limit *big.Int) error {
 			c, err := NewCustomer(&o, terms, &MemoryReceived{}, 60, nil)

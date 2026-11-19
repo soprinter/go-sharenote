@@ -306,8 +306,8 @@ func TestVectorsProviderScript(t *testing.T) {
 			}
 			for _, m := range providerStep(t, p, s) {
 				got = append(got, compact(m))
-				r := m.Rumor()
-				if r.Kind != KindQuote && r.Kind != KindStatus || r.PubKey != v.Provider {
+				r, err := m.Rumor()
+				if err != nil || r.Kind != KindQuote && r.Kind != KindStatus || r.PubKey != v.Provider {
 					t.Fatal("message rumor")
 				}
 			}
@@ -634,7 +634,7 @@ func TestCustomerEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := Quote{Provider: v.Provider, CreatedAt: 5, Order: o.ID, AmountMsat: big.NewInt(1000), Expiration: 10}
-	r := q.Rumor()
+	r, _ := q.Rumor()
 	if p, err := ParseQuote(&r); err != nil || p.AmountMsat.Cmp(q.AmountMsat) != 0 || p.ID != q.ID || p.Expiration != 10 {
 		t.Fatal(err, fmt.Sprint(p))
 	}

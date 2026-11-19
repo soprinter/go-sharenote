@@ -2,7 +2,6 @@ package snp03
 
 import (
 	"errors"
-	"math/big"
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -17,12 +16,6 @@ type versionsFile struct {
 		Newest  *string
 		Valid   bool
 	}
-	MinPayments []struct {
-		Case         string
-		Announcement nip01.Event
-		PaymentMsat  string `json:"payment_msat"`
-		Expect       string
-	} `json:"min_payments"`
 }
 
 // The newest signed version of an address is the announcement; an invalid newest leaves the address with none, never
@@ -56,42 +49,6 @@ func TestVectorVersions(t *testing.T) {
 		if err == nil && cur.ID != *c.Newest {
 			t.Errorf("%s: current %s is not the newest", c.Case, cur.ID)
 		}
-	}
-}
-
-// min (msat or sat) is compared with a payment in msat (P3R14-EXT-01).
-func TestVectorMinPayments(t *testing.T) {
-	var v versionsFile
-	vectors.Load(t, "snp03.json", &v)
-	if len(v.MinPayments) == 0 {
-		t.Fatal("no min_payments")
-	}
-	for _, c := range v.MinPayments {
-		p, err := ParsePay(&c.Announcement)
-		if err != nil {
-			t.Fatal(c.Case, err)
-		}
-		amount, ok := new(big.Int).SetString(c.PaymentMsat, 10)
-		if !ok {
-			t.Fatal(c.Case, c.PaymentMsat)
-		}
-		if got := p.Due(amount); got.String() != c.Expect {
-			t.Errorf("%s: %s, want %s", c.Case, got, c.Expect)
-		}
-	}
-}
-
-func TestDueNoPayment(t *testing.T) {
-	p := Pay{Min: &Min{Amount: "1", Unit: "sat"}}
-	if p.Due(nil) != DueNone || p.Due(big.NewInt(-1)) != DueNone {
-		t.Fatal("a nil or negative amount is no payment")
-	}
-	if (&Pay{}).Due(big.NewInt(1)) != DuePay {
-		t.Fatal("no min: any payment pays")
-	}
-	// MON-08: 0 is nothing to pay, with or without a min (a zap's amount is positive).
-	if (&Pay{}).Due(big.NewInt(0)) != DueNone || (&Pay{Min: &Min{Amount: "0", Unit: "sat"}}).Due(big.NewInt(0)) != DueNone {
-		t.Fatal("a payment of 0 is DueNone")
 	}
 }
 

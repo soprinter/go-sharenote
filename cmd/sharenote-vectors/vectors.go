@@ -285,13 +285,9 @@ func payOut(ev *nip01.Event) obj {
 	for _, d := range p.Destinations {
 		pay = append(pay, []any{d.Method, d.Destination})
 	}
-	var least any
-	if p.Min != nil {
-		least = []any{p.Min.Amount, p.Min.Unit}
-	}
 	relays := []string{}
 	relays = append(relays, p.Relays...)
-	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "pay": pay, "min": least, "relays": relays, "content": p.Content}
+	return obj{"valid": true, "address": snp03.AddressOf(ev).String(), "pay": pay, "relays": relays, "content": p.Content}
 }
 
 // announcementValid validates an announcement by its kind.
@@ -341,11 +337,6 @@ func snp03File(b []byte) (obj, error) {
 			Address string        `json:"address"`
 			Events  []nip01.Event `json:"events"`
 		} `json:"versions"`
-		MinPayments []struct {
-			Case         string      `json:"case"`
-			Announcement nip01.Event `json:"announcement"`
-			PaymentMsat  string      `json:"payment_msat"`
-		} `json:"min_payments"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, err
@@ -353,18 +344,6 @@ func snp03File(b []byte) (obj, error) {
 	versions, err := versionsOut(v.Versions)
 	if err != nil {
 		return nil, err
-	}
-	mins := []any{}
-	for _, c := range v.MinPayments {
-		p, err := snp03.ParsePay(&c.Announcement)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", c.Case, err)
-		}
-		amount, ok := new(big.Int).SetString(c.PaymentMsat, 10)
-		if !ok {
-			return nil, fmt.Errorf("%s: payment_msat %q", c.Case, c.PaymentMsat)
-		}
-		mins = append(mins, obj{"case": c.Case, "due": p.Due(amount).String()})
 	}
 	withdrawal := []any{}
 	for _, c := range v.Withdrawal {
@@ -386,7 +365,7 @@ func snp03File(b []byte) (obj, error) {
 	}
 	return obj{"provider": providerOut(&v.Provider), "nsp": nspOut(&v.NSP), "pay": payOut(&v.Pay),
 		"withdrawal": withdrawal, "expiration_edges": edges, "provider_url": urls, "tag_edges": tags,
-		"versions": versions, "min_payments": mins}, nil
+		"versions": versions}, nil
 }
 
 // versionsOut is, per case, the newest version at the address (its id, null when none) and whether the address has

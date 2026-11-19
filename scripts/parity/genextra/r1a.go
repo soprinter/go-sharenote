@@ -58,7 +58,7 @@ func r1a(add func(string, string, obj), prov func(...[]string) nip01.Event, _ fu
 		add("NSP ppm "+ppm, "nsp", obj{"event": nspAnnouncement(0x5E4, ppm)})
 	}
 	for _, m := range []string{digit, "01", "-0"} {
-		add("Pay min "+m, "pay", obj{"event": signed(31726, 0xA11CE, [][]string{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}, {"min", m, "sat"}}, "")})
+		add("Pay with a min tag "+m+" (no rule: ignored, N2SF-1)", "pay", obj{"event": signed(31726, 0xA11CE, [][]string{{"d", "lightning"}, {"pay", "lightning", "alice@ln.example"}, {"min", m, "sat"}}, "")})
 	}
 	// SNP-06: the provider's horizon (default one day) and at most 8 relays.
 	short := prov([]string{"max", "100"}, []string{"horizon", "600"}, []string{"price", "1", "sat", "sha256d", "16z00"})

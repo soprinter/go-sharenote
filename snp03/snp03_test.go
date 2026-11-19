@@ -97,7 +97,7 @@ func TestVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pay.Min == nil || pay.Min.Amount != "100" || len(pay.Relays) != 1 {
+	if len(pay.Destinations) != 1 || len(pay.Relays) != 1 {
 		t.Fatal(pay)
 	}
 	for key, ev := range map[string]*nip01.Event{"provider": &v.Provider, "nsp": &v.NSP, "pay": &v.Pay} {
@@ -221,28 +221,20 @@ func TestProviderRules(t *testing.T) {
 
 func TestPayRules(t *testing.T) {
 	v := load(t)
-	d, p, m, r := v.Pay.Tags[0], v.Pay.Tags[1], v.Pay.Tags[2], v.Pay.Tags[3]
+	d, p, r := v.Pay.Tags[0], v.Pay.Tags[1], v.Pay.Tags[2]
 	ln := []string{"d", Lightning}
 	cases := map[string]struct {
 		f    func(e *nip01.Event)
 		want *Error
 	}{
 		"d neither":         {set([]string{"d", "bitcoin"}, p), ErrD},
-		"no pay":            {set(d, m), ErrPayTag},
+		"no pay":            {set(d, r), ErrPayTag},
 		"empty lightning":   {set(d, []string{"pay", "lightning", ""}), ErrPayTag},
 		"short lightning":   {set(d, []string{"pay", "lightning"}), ErrPayTag},
 		"secret in a 4th":   {set(d, []string{"pay", "onchain", "addr", "x?secret=1"}), ErrPayTag},
 		"2049-byte element": {set(d, []string{"pay", "onchain", strings.Repeat("a", 2049)}), ErrPayTag},
 		"wallet connection": {set(d, []string{"pay", "lightning", "nostr+walletconnect://abc?relay=wss://r&secret=00"}), ErrPayTag},
-		"two mins":          {set(d, p, m, m), ErrMin},
-		"min not decimal":   {set(d, p, []string{"min", "1e3", "sat"}), ErrMin},
-		"min no unit":       {set(d, p, []string{"min", "100"}), ErrMin},
-		// P3R14-EXT-01: a min is in msat or sat; any other unit makes the announcement not valid.
-		"min usd":            {set(d, p, []string{"min", "5", "usd"}), ErrMin},
-		"min SAT":            {set(d, p, []string{"min", "1", "SAT"}), ErrMin},
-		"min lightning-msat": {set(d, p, []string{"min", "1000", "lightning-msat"}), ErrMin},
-		"min empty unit":     {set(d, p, []string{"min", "1", ""}), ErrMin},
-		"relay ws":           {set(d, p, []string{"relay", "ws://alice.example"}), ErrRelay},
+		"relay ws":          {set(d, p, []string{"relay", "ws://alice.example"}), ErrRelay},
 	}
 	for name, c := range cases {
 		e := mutate(t, v.Pay, aliceSK, c.f)

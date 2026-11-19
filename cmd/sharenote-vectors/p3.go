@@ -117,7 +117,9 @@ type p3Case struct {
 		SettledAt   uint64     `json:"settled_at"`
 	} `json:"sent"`
 	LnDue [][]any `json:"ln_due"`
-	// P3R14-MON-01: the payee's LNURL-pay server's maxSendable (plan_settles, plan_ln_periods).
+	// P3R14-MON-01, N2SF-1/4: the payee's LNURL-pay server's minSendable and maxSendable (plan_settles,
+	// plan_ln_periods); either one absent is none (minSendable none: 1 msat; maxSendable none: everything held).
+	MinSendable string `json:"min_sendable"`
 	MaxSendable string `json:"max_sendable"`
 	Receipts    map[string]struct {
 		Offer  string `json:"offer"`
@@ -223,6 +225,21 @@ func p3File(b []byte) (obj, error) {
 
 // harnessDecimal reads a harness input number: a canonical decimal (digits, no sign, no leading zero) of any length, as
 // the JS and Python CLIs read it (an LNURL server's bound is no SNP field: SNP-01's 20 digits do not apply to it).
+// sendable reads the server bounds of a plan: each a canonical decimal of any length, or absent (nil).
+func sendable(c *p3Case) (lo, hi *big.Int, err error) {
+	if c.MinSendable != "" {
+		if lo, err = harnessDecimal("min_sendable", c.MinSendable); err != nil {
+			return nil, nil, err
+		}
+	}
+	if c.MaxSendable != "" {
+		if hi, err = harnessDecimal("max_sendable", c.MaxSendable); err != nil {
+			return nil, nil, err
+		}
+	}
+	return lo, hi, nil
+}
+
 func harnessDecimal(name, s string) (*big.Int, error) {
 	if !evt.IsDecimalN(s, len(s)) {
 		return nil, fmt.Errorf("%s: not a canonical decimal: %q", name, s)
@@ -680,22 +697,25 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		mx, err := harnessDecimal("max_sendable", c.MaxSendable)
+		mn, mx, err := sendable(c)
 		if err != nil {
 			return nil, err
 		}
-		ss, rest, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c}, mx)
+		ss, rest, held, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c}, mn, mx)
 		if err != nil {
 			return planError(err), nil
 		}
-		tags, left := []any{}, []any{}
+		tags, left, hold := []any{}, []any{}, []any{}
 		for _, s := range ss {
 			tags = append(tags, strs(s.Tag()))
 		}
 		for _, d := range rest {
 			left = append(left, d.Period)
 		}
-		return obj{"tags": tags, "rest": left}, nil
+		for _, d := range held {
+			hold = append(hold, d.Period)
+		}
+		return obj{"tags": tags, "rest": left, "held": hold}, nil
 	case "judge_payouts":
 		zaps, err := p3Zaps(c)
 		if err != nil {
@@ -748,11 +768,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 			}
 			due = append(due, p)
 		}
-		mx, err := harnessDecimal("max_sendable", c.MaxSendable)
+		mn, mx, err := sendable(c)
 		if err != nil {
 			return nil, err
 		}
-		ps, rest, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c}, mx)
+		ps, rest, held, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c}, mn, mx)
 		if err != nil {
 			return planError(err), nil
 		}
@@ -763,7 +783,7 @@ func p3Outcome(c *p3Case) (obj, error) {
 			}
 			return out
 		}
-		return obj{"periods": list(ps), "rest": list(rest)}, nil
+		return obj{"periods": list(ps), "rest": list(rest), "held": list(held)}, nil
 
 	// ---------------------------------------------------------------- SNP-06
 	case "quote":
@@ -810,7 +830,12 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := prov.Receive(c.Order, c.Now, func(snp06.Decision) (*big.Int, error) { return price, nil }); err != nil {
+		// N2SF-2: a price the provider refuses (ErrAsk: not positive, over the announced cap, past MaxZapMsat) sends
+		// nothing and holds nothing: the outcome is the refusal and whether the order is kept.
+		if _, err := prov.Receive(c.Order, c.Now, func(snp06.Decision) (*big.Int, error) { return price, nil }); errors.Is(err, snp06.ErrAsk) {
+			_, kept := prov.Get(c.Order.ID)
+			return obj{"refused": "ask", "kept": kept}, nil
+		} else if err != nil {
 			return nil, err
 		}
 		outcomes := []any{}

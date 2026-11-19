@@ -1,7 +1,6 @@
 package snp03
 
 import (
-	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,13 +15,6 @@ type Destination struct {
 	Destination string
 }
 
-// Min is the `min` tag: the smallest payment wanted, Unit "msat" or "sat" (P3R14-EXT-01: a payment by a Pay
-// announcement is a zap, in msat).
-type Min struct {
-	Amount string
-	Unit   string
-}
-
 // Pay is a kind:31726 announcement (SNP-03 §Pay): where to pay its author over Lightning, for anything. Its d is
 // always "lightning" (P3F13-3): an announcement with any other d is not valid in v1.
 type Pay struct {
@@ -30,7 +22,6 @@ type Pay struct {
 	ID           string
 	PubKey       string
 	Destinations []Destination // in order of preference
-	Min          *Min
 	Relays       []string
 	Content      string // a description for people, or empty
 	CreatedAt    uint64
@@ -39,14 +30,11 @@ type Pay struct {
 	HasExpiration bool
 }
 
-// Event returns the unsigned announcement: tags d, pay…, min, relay…, expiration; content the description.
+// Event returns the unsigned announcement: tags d, pay…, relay…, expiration; content the description.
 func (p *Pay) Event() nip01.Event {
 	tags := [][]string{{"d", Lightning}}
 	for _, d := range p.Destinations {
 		tags = append(tags, []string{"pay", d.Method, d.Destination})
-	}
-	if p.Min != nil {
-		tags = append(tags, []string{"min", p.Min.Amount, p.Min.Unit})
 	}
 	for _, r := range p.Relays {
 		tags = append(tags, []string{"relay", r})
@@ -77,55 +65,6 @@ func (p *Pay) Select(supported ...string) (Destination, bool) {
 	return Destination{}, false
 }
 
-// Due is what a payer does with a payment to a Pay announcement, by its min (SNP-03 §Pay).
-type Due int
-
-// The dues.
-const (
-	// DuePay: the payment reaches min, or the announcement has none: pay it.
-	DuePay Due = iota
-	// DueCarry: the payment is below min: carry it over to the next payment.
-	DueCarry
-	// DueNone: the payment is 0 (or none): nothing to pay — no zap of 0 msat is sent.
-	DueNone
-)
-
-// String returns pay, carry or none.
-func (d Due) String() string {
-	switch d {
-	case DuePay:
-		return "pay"
-	case DueCarry:
-		return "carry"
-	default:
-		return "none"
-	}
-}
-
-// msatPer is the msat in one of each unit a min is written in (1 sat = 1000 msat).
-var msatPer = map[string]int64{"sat": 1000, "msat": 1}
-
-// Due compares a payment of msat with the announcement's min (SNP-03 §Pay): every payment by a Pay announcement is a
-// zap, in msat, and a min is in msat or sat (ParsePay refuses any other unit, P3R14-EXT-01). A zero, negative or nil
-// payment is nothing to pay: DueNone (a zap's amount is positive).
-func (p *Pay) Due(msat *big.Int) Due {
-	if msat == nil || msat.Sign() <= 0 {
-		return DueNone
-	}
-	if p.Min == nil {
-		return DuePay
-	}
-	m, ok1 := evt.ParseBig(p.Min.Amount, evt.MaxDigits)
-	per, ok2 := msatPer[p.Min.Unit]
-	if !ok1 || !ok2 {
-		return DueNone // ParsePay never yields one
-	}
-	if msat.Cmp(m.Mul(m, big.NewInt(per))) < 0 {
-		return DueCarry
-	}
-	return DuePay
-}
-
 // Filter is the query a payer uses to find where to pay identity: its lightning announcement (SNP-03 §Pay).
 func Filter(identity string) nip01.SubscriptionFilter {
 	return nip01.SubscriptionFilter{Kinds: []int{KindPay}, Authors: []string{identity}, Tags: map[string][]string{"d": {Lightning}}}
@@ -136,8 +75,9 @@ func Filter(identity string) nip01.SubscriptionFilter {
 // IsLightningDestination (P3F5-10, P3F6-2), never a destination carrying a secret such as a wallet connection; the
 // method compared byte for byte, so "LIGHTNING" is another method; a new destination form such as a BOLT12 offer
 // comes under a new method name, never under lightning —; a tag of another method is kept and skipped by payers, so an
-// announcement without a lightning destination is valid and pays nothing), at most one min (a decimal amount and the
-// unit msat or sat: any other unit is not valid, P3R14-EXT-01), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
+// announcement without a lightning destination is valid and pays nothing), at most MaxRelays relay tags, each wss
+// (CheckRelays), and at most one expiration. Content is a description, or empty. There is no `min` tag (N2SF-1: the
+// smallest payment is the payee server's minSendable, SNP-05 §Settling); a tag of another name is ignored.
 func ParsePay(ev *nip01.Event) (Pay, error) {
 	d, err := checkHead(ev, KindPay)
 	if err != nil {
@@ -174,17 +114,6 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 	}
 	if len(pays) == 0 {
 		return Pay{}, fail(ErrPayTag, "no pay tag")
-	}
-	switch mins := evt.All(ev, "min"); len(mins) {
-	case 0:
-	case 1:
-		m := mins[0]
-		if len(m) < 3 || !evt.IsDecimal(m[1]) || msatPer[m[2]] == 0 {
-			return Pay{}, fail(ErrMin, "%v", m)
-		}
-		p.Min = &Min{Amount: m[1], Unit: m[2]}
-	default:
-		return Pay{}, fail(ErrMin, "%d min tags", len(mins))
 	}
 	if p.Relays, err = relays(ev); err != nil {
 		return Pay{}, err
