@@ -251,8 +251,15 @@ type Client struct {
 	swept  int64              // the second signed was last swept at
 }
 
-// SetClockOffset sets the endpoint's clock offset (ClockOffset).
-func (c *Client) SetClockOffset(d time.Duration) { c.mu.Lock(); c.offset = d; c.mu.Unlock() }
+// SetClockOffset sets the endpoint's clock offset (ClockOffset). The created_at signed so far were on the old clock
+// and are forgotten: a client ahead of the NSP, refused clock-skew, would otherwise sign its retry of the same call
+// one second past the refused one — ahead again, for as long as it retries (GO-SHARENOTE-0017, N2SF-PY-1).
+func (c *Client) SetClockOffset(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.offset = d
+	clear(c.signed)
+}
 
 func (c *Client) now() time.Time {
 	n := time.Now

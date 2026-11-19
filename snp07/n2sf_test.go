@@ -2,6 +2,7 @@ package snp07_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -99,5 +100,38 @@ func TestIdenticalCallsBounded(t *testing.T) {
 			t.Fatal("one event id accepted twice", i)
 		}
 		seen[id] = true
+	}
+}
+
+// GO-SHARENOTE-0017 (N2SF-PY-1): a client 2 min AHEAD of the NSP is refused clock-skew; after SetClockOffset its
+// identical retry authenticates — the second it was refused at is forgotten, not stamped past. A client 2 min BEHIND
+// alike.
+func TestIdenticalCallAfterClockOffset(t *testing.T) {
+	for _, lead := range []time.Duration{2 * time.Minute, -2 * time.Minute} {
+		now := nowT()
+		conn, srv := serve(t, now)
+		signer, _ := clientKey(t)
+		local := now.Add(lead)
+		c := &snp07.Client{Conn: conn, Signer: signer, EndpointURL: endpoint, Now: func() time.Time { return local }}
+		ctx := context.Background()
+		req := &snp07v1.ChainInfoRequest{WithEvents: true}
+		_, err := c.ChainInfo(ctx, req)
+		r, _ := snp07.ParseRefusal(err)
+		if r == nil || r.Code != snp07.CodeAuthInvalid || r.Metadata["why"] != snp07.WhyClockSkew {
+			t.Fatal(lead, "first call:", r, err)
+		}
+		ms, perr := strconv.ParseInt(r.Metadata["server_time"], 10, 64)
+		if perr != nil {
+			t.Fatal(lead, r.Metadata)
+		}
+		c.SetClockOffset(snp07.ClockOffset(ms, local, 0))
+		for i := range 2 { // the retry, then one more identical call
+			if _, err := c.ChainInfo(ctx, req); err != nil {
+				t.Fatal(lead, "identical retry after the offset", i, err)
+			}
+			if _, r := (<-srv.auth).Verify(); r != nil {
+				t.Fatal(lead, i, r)
+			}
+		}
 	}
 }

@@ -22,7 +22,8 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   and tracks paid time as spans. `LnLedger` is unchanged. New `FuzzPlanLnPeriods`.
 - (SNPS-0042, N2SF-13) `snp07.Client` signs a call identical to an earlier one (one method, one request bytes) one
   second past the earlier one's `created_at`, so a resubmission or immediate reopen is never `auth-replayed`; other
-  calls keep the clock's second.
+  calls keep the clock's second. `SetClockOffset` forgets those seconds (GO-SHARENOTE-0017, N2SF-PY-1): a client
+  ahead of the NSP, refused `clock-skew`, no longer signs its identical retry past the refused `created_at`.
 - CLI: `plan_settles` / `plan_ln_periods` output `carried`; p3gen vectors re-expected and extended.
 
 ### Changed — N2 SDK follow-up R1 fixes (n2/sdk-followup, 2026-11-19)
