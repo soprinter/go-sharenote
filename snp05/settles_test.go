@@ -54,6 +54,18 @@ func owing(msat map[uint64]int64) (*ledger, []Due) {
 	return l, due
 }
 
+// sparse is owing(msat) where every period between the listed ones has no final part yet: a gap no run spans
+// (N2SF-27 folds only across a gap that is final, owes nothing and is unpaid).
+func sparse(msat map[uint64]int64) (*ledger, []Due) {
+	l, due := owing(msat)
+	for p := due[0].Period; p < due[len(due)-1].Period; p++ {
+		if _, ok := msat[p]; !ok {
+			l.notFinal[p] = true
+		}
+	}
+	return l, due
+}
+
 // AllFinal: a period is final when some receipt id names it as its final part (notFinal lists exceptions).
 func (l *ledger) AllFinal(s Span) bool {
 	for p := range l.notFinal {
@@ -171,10 +183,20 @@ func TestPlanSettles72(t *testing.T) {
 	for k := uint64(31); k <= 102; k++ {
 		gapOwed[k] = 1
 	}
-	l, gap := owing(gapOwed)
+	l, gap := sparse(gapOwed)
 	ss, rest, _, _, err = PlanSettles(gap, nil, l, nil, noCap)
 	if err != nil || len(rest) != 0 || len(ss) != 2 || ss[0].First != rid(31) || ss[0].Last != rid(102) || ss[1].First != rid(3) {
 		t.Fatal(ss, rest, err)
+	}
+	// N2SF-27: the same periods with 4…30 final and owing nothing: the run spans them, one range 3…102.
+	if l, gap := owing(gapOwed); true {
+		ss, rest, _, _, err := PlanSettles(gap, nil, l, nil, noCap)
+		if err != nil || len(rest) != 0 || len(ss) != 1 || ss[0].First != rid(3) || ss[0].Last != rid(102) || sumOf(ss) != 73 {
+			t.Fatal(ss, rest, err)
+		}
+		if v := judge(l, zapWith(73, ss)); v.Err != nil || len(v.Refused) != 0 {
+			t.Fatal(v)
+		}
 	}
 	if v := judge(l, zapWith(73, ss)); v.Err != nil || len(v.Refused) != 0 || len(v.Spans) != 2 {
 		t.Fatal(v)
@@ -187,7 +209,7 @@ func TestPlanSettles72(t *testing.T) {
 	for k := uint64(100); k < 140; k++ {
 		isoOwed[k] = 5
 	}
-	isoL, iso := owing(isoOwed)
+	isoL, iso := sparse(isoOwed)
 	ss, rest, _, _, err = PlanSettles(iso, nil, isoL, nil, noCap)
 	if err != nil || len(ss) != 24 || ss[0].First != rid(100) || ss[0].Last != rid(139) || ss[0].Msat.Int64() != 200 ||
 		ss[23].First != rid(44) || len(rest) != 7 || rest[0].Period != 46 {
@@ -652,6 +674,11 @@ func (l *lnLedger) Owed(o string, start, end uint64) (*big.Int, bool) {
 		s = uint64(p[0])
 	}
 	return sum, start < end
+}
+
+func (l *lnLedger) PeriodEnd(o string, start uint64) (uint64, bool) {
+	p, ok := l.periods[start]
+	return uint64(p[0]), ok && o == l.offer
 }
 
 // judgeLn is z's verdict after the prior zaps.

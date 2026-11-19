@@ -96,6 +96,7 @@ type Due struct {
 // owedDue is a Due with the msat the ledger says the payee is owed for it.
 type owedDue struct {
 	Due
+	Pot  bool
 	Msat *big.Int
 }
 
@@ -1017,8 +1018,13 @@ type LnLedger interface {
 	// §Per note: the offer's period grid); ok is false otherwise: another offer, bounds off the grid, or an end past
 	// the last period that has ended (a period still running, or one in the future, has no pay yet). It answers in one
 	// step by grid arithmetic, summing only the periods that owe the guest something, never one step per period: a
-	// paid, issuer-signed range may span 2^40 periods, and every reader resolves it (N2SF-17).
+	// paid, issuer-signed range may span 2^40 periods, and every reader resolves it (N2SF-17). A share counts in the
+	// period holding the time the issuer accepted it, so an ended period's pay is fixed: the issuer's ledger never
+	// changes it and never un-ends a period (SNP-04 §Lightning-address guests, N2SF-24).
 	Owed(offer string, start, end uint64) (msat *big.Int, ok bool)
+	// PeriodEnd returns the end of the offer's ended period that starts at start, by grid arithmetic (SNP-04 §Per
+	// note); ok is false when start is not the start of one of the offer's ended periods (N2SF-25).
+	PeriodEnd(offer string, start uint64) (end uint64, ok bool)
 }
 
 // LnPayoutVerdict is one ln: guest's payout zap as JudgeLnPayouts judged it: Err the refusal of the payment as a whole
@@ -1031,9 +1037,6 @@ type LnPayoutVerdict struct {
 	Periods  []LnPeriod
 	Refused  []TagRefusal
 	PaidMsat *big.Int
-	// gifts are the period tags refused already-paid whose msat is the guest's pay over their periods: that msat
-	// reached the guest, so the issuer's books never pay those periods again (N2SF-18, as PayoutVerdict.gifts).
-	gifts []LnPeriod
 }
 
 // judgeLnInOrder judges ln: payout zaps in the order given, adding every period a good tag settles to paid.
@@ -1101,9 +1104,6 @@ func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid *settled) LnPay
 			reason = TagUnknown
 		case paid.has(p.span()):
 			reason = TagAlreadyPaid
-			if owed.Cmp(p.Msat) == 0 {
-				v.gifts = append(v.gifts, p)
-			}
 		case owed.Cmp(p.Msat) != 0:
 			reason = TagAmount
 		}

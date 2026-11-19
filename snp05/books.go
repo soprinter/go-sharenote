@@ -153,12 +153,12 @@ func disjoint(spans []Span) *settled {
 
 // PlanSettles returns the settles tags of the issuer's next payout zap to the ledger's payee, the periods left for a
 // later zap, the periods held at the destination and the periods carried below the least (SNP-05 §Settling). due is
-// the pot receipt, or every period of one offer whose final part is published and that is unpaid to the payee (each a
-// final part the ledger holds), ascending — those owing the payee nothing included, so a run spans them and folds
-// (N2SF-19: listed without them, a payee owed in alternate periods has no run and may never reach minSendable; those
-// before the oldest and after the newest period owing something may be left out); each pays what the ledger
-// says the payee is owed for it (Ledger.Owed, P3F9-4: the amount the judges compare the tag with), a pot a positive
-// msat (a pot in a unit not settled by zap is refused). sent is every payout payment
+// the pot receipt, or the periods of one offer whose final part is published, that are unpaid to the payee and owe it
+// something (each a final part the ledger holds), ascending; each pays what the ledger says the payee is owed for it
+// (Ledger.Owed, P3F9-4: the amount the judges compare the tag with), a pot a positive msat (a pot in a unit not
+// settled by zap is refused). A run spans the periods between two due ones that the ledger answers as all final,
+// owing the payee nothing and unpaid (N2SF-27: one Ledger call per pair of neighbours), so a payee owed in alternate
+// periods folds like one owed in every period; a period owing nothing may also be listed. sent is every payout payment
 // to the payee its own wallet made — the issuer's books are its wallet, never zap receipts (P3F8-1). The periods the
 // issuer must treat as paid are left out of due before planning:
 //   - those the settled payments' good tags settle, judged as JudgePayouts judges them but in the wallet's settlement
@@ -227,11 +227,22 @@ func PlanSettles(due []Due, sent []Sent, l Ledger, minSendable, maxSendable *big
 			return nil, nil, nil, nil, settlesErr("due pot %s: not settled by zap (no msat)", d.Receipt)
 		}
 		if !paid.has(sp) {
-			open = append(open, owedDue{d, m})
+			open = append(open, owedDue{d, r.Pot, m})
 		}
 	}
 	lo, hi := zapBounds(minSendable, maxSendable)
-	pb := planBounded(open, func(d owedDue) *big.Int { return d.Msat }, func(a, b owedDue) bool { return b.Period == a.Period+1 }, lo, hi)
+	next := func(a, b owedDue) bool { // b directly follows a, or every period between them folds (N2SF-27)
+		if b.Period == a.Period+1 {
+			return true
+		}
+		gap := Span{Offer: offer, From: a.Period + 1, To: b.Period - 1}
+		if a.Pot || b.Pot || paid.has(gap) || !l.AllFinal(gap) {
+			return false
+		}
+		m := l.Owed(gap)
+		return m != nil && m.Sign() == 0
+	}
+	pb := planBounded(open, func(d owedDue) *big.Int { return d.Msat }, next, lo, hi)
 	tags = []Settles{}
 	if pb.a >= 0 {
 		sum := new(big.Int)
@@ -276,43 +287,40 @@ func zapsAt(sent []Sent, idx []int) []*ZapRequest {
 	return out
 }
 
-// LnDue is one ended period of an offer an issuer plans an ln: guest's payout over: the offer and the period's bounds
-// (SNP-04 §Per note). The guest's pay for it is the ledger's (LnLedger.Owed), never the caller's (P3R10-MON-02, as Due
-// for PlanSettles); bounds that are not one of the ledger's ended periods are the caller's error.
+// LnDue is one ended period of an offer an issuer plans an ln: guest's payout over: the offer and the period's start
+// (SNP-04 §Per note). Its end is the ledger's (LnLedger.PeriodEnd: the offer's grid), so a due entry is one period by
+// construction (N2SF-25), and the guest's pay for it is the ledger's (LnLedger.Owed), never the caller's
+// (P3R10-MON-02, as Due for PlanSettles).
 type LnDue struct {
-	Offer      string
-	Start, End uint64
+	Offer string
+	Start uint64
 }
 
 // PlanLnPeriods returns the period tags of the issuer's next payout zap to an ln: guest (for LnGuestZap), the periods
 // left for a later zap, the periods held at the destination and the periods carried below the least (SNP-05
-// §Settling, P3F8-1). due is every ended period of one offer, by its bounds, ascending, not overlapping — those owing
-// the guest nothing included, so a run spans them and folds (N2SF-19; those before the oldest and after the newest
-// period owing something may be left out); each pays the ledger's msat (P3R10-MON-02). sent is every payout payment to
-// the guest its own wallet made. Left out of due: the periods the settled payments' good tags pay, judged as
-// JudgeLnPayouts judges them but in the wallet's settlement order; the periods of a tag refused already-paid whose msat
-// is the guest's pay over them — that msat reached the guest, and a range keeps all of its periods (N2SF-18, as
-// PlanSettles); and every period a pending payment's zap request names. A period tag refused for its amount or
-// bounds, or already-paid short or over, names nothing paid and its periods are owed again; a failed payment names
-// nothing. The open periods are planned as PlanSettles plans them (planBounded, N2SF-10, N2SF-14, N2SF-21): one tag
-// each, and past MaxSettles owing something one tag folds the contiguous run with the most periods owing something
-// into a range (N2SF-11: ["period", <offer>, <first start>, <last end>, <sum>]); a period owing nothing joins a run
-// and is never in rest, held or carried. Nothing open is no error (P3F9-5): no periods, nothing left, held or carried.
+// §Settling, P3F8-1). due is the ended periods of one offer unpaid to the guest and owing it something, by their
+// starts, ascending; each pays the ledger's msat (P3R10-MON-02). A run spans the periods between two due ones that the
+// ledger answers as owing the guest nothing and that no payment names (N2SF-27: one LnLedger.Owed call per pair of
+// neighbours), so a guest owed in alternate periods folds like one owed in every period; a period owing nothing may
+// also be listed. sent is every payout payment to the guest its own wallet made. The issuer never re-judges its own
+// payments against its ledger (N2SF-24): every period named by a zap request it signed for the guest, in form
+// (ParseLnPeriods), whose payment the wallet does not show failed — settled or pending — is left out of due, whatever
+// a judge would answer for that tag now. An ended period's pay is fixed (SNP-04 §Lightning-address guests), so the
+// issuer's own good tag stays good; a ledger that later changes an ended period's pay or un-ends a period (a late
+// share, a replica or a restore behind the clock) can never make the issuer pay one period twice. A failed payment
+// names nothing. The open periods are planned as PlanSettles plans them (planBounded, N2SF-10, N2SF-14, N2SF-21): one
+// tag each, and past MaxSettles owing something one tag folds the contiguous run with the most periods owing something
+// into a range (N2SF-11: ["period", <offer>, <first start>, <last end>, <sum>]); a period owing nothing joins a run and
+// is never in rest, held or carried. Nothing open is no error (P3F9-5): no periods, nothing left, held or carried. An
+// error is always the caller's input: books that are not a wallet's (ErrSent), or a due list that is not the ledger's
+// (ErrSettles: a start that is not one of the offer's ended periods, two offers, not ascending).
 func PlanLnPeriods(due []LnDue, sent []Sent, guest string, l LnLedger, minSendable, maxSendable *big.Int) (periods, rest, held, carried []LnPeriod, err error) {
-	order, err := walletOrder(sent)
-	if err != nil {
+	if _, err := walletOrder(sent); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	paid := newSettled()
-	var pending []Span
-	for _, v := range judgeLnInOrder(zapsAt(sent, order), guest, l, paid) {
-		for _, p := range v.gifts {
-			pending = append(pending, p.span())
-		}
-	}
-	blocked := paid.spans
+	var named []Span
 	for _, s := range sent {
-		if s.State != SentPending || s.Zap.Signer == "" || s.Zap.Signer != l.Issuer() {
+		if s.State == SentFailed || s.Zap.Signer == "" || s.Zap.Signer != l.Issuer() {
 			continue
 		}
 		if p, err := ParsePayee(s.Zap.Tags); err != nil || p != "ln:"+guest {
@@ -320,32 +328,43 @@ func PlanLnPeriods(due []LnDue, sent []Sent, guest string, l LnLedger, minSendab
 		}
 		if ps, err := ParseLnPeriods(s.Zap.Tags, s.Zap.AmountMsat); err == nil {
 			for _, p := range ps {
-				pending = append(pending, p.span())
+				named = append(named, p.span())
 			}
 		}
 	}
-	for _, set := range blocked {
-		pending = append(pending, set.all()...)
-	}
-	out := disjoint(pending)
+	out := disjoint(named)
 	var open []LnPeriod
-	prevEnd := uint64(0)
+	prev := uint64(0)
 	for i, d := range due {
-		owed, ok := l.Owed(d.Offer, d.Start, d.End)
+		end, ok := l.PeriodEnd(d.Offer, d.Start)
+		var owed *big.Int
+		if ok && end > d.Start {
+			owed, ok = l.Owed(d.Offer, d.Start, end)
+		}
 		switch {
-		case d.Start >= d.End || !ok || owed == nil || owed.Sign() < 0:
-			return nil, nil, nil, nil, settlesErr("due period %s:%d..%d is not one of the issuer's ended periods", d.Offer, d.Start, d.End)
-		case i > 0 && (d.Offer != due[0].Offer || d.Start < prevEnd):
+		case !ok || end <= d.Start || owed == nil || owed.Sign() < 0:
+			return nil, nil, nil, nil, settlesErr("due period %s:%d is not one of the issuer's ended periods", d.Offer, d.Start)
+		case i > 0 && (d.Offer != due[0].Offer || d.Start <= prev):
 			return nil, nil, nil, nil, settlesErr("due periods not of one offer, ascending")
 		}
-		prevEnd = d.End
-		p := LnPeriod{Offer: d.Offer, Start: d.Start, End: d.End, Msat: new(big.Int).Set(owed)}
+		prev = d.Start
+		p := LnPeriod{Offer: d.Offer, Start: d.Start, End: end, Msat: new(big.Int).Set(owed)}
 		if !out.has(p.span()) {
 			open = append(open, p)
 		}
 	}
 	lo, hi := zapBounds(minSendable, maxSendable)
-	pb := planBounded(open, func(p LnPeriod) *big.Int { return p.Msat }, func(a, b LnPeriod) bool { return b.Start == a.End }, lo, hi)
+	next := func(a, b LnPeriod) bool { // b directly follows a, or every period between them folds (N2SF-27)
+		if b.Start == a.End {
+			return true
+		}
+		if b.Start < a.End || out.has(Span{Offer: a.Offer, From: a.End, To: b.Start - 1}) {
+			return false
+		}
+		m, ok := l.Owed(a.Offer, a.End, b.Start)
+		return ok && m != nil && m.Sign() == 0
+	}
+	pb := planBounded(open, func(p LnPeriod) *big.Int { return p.Msat }, next, lo, hi)
 	periods = []LnPeriod{}
 	if pb.a >= 0 {
 		sum := new(big.Int)

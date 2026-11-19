@@ -63,7 +63,7 @@ func TestPlanSettlesRangePushesOut(t *testing.T) {
 	for k := uint64(3); k <= 32; k++ {
 		h[k] = 10
 	}
-	l, due := owing(h)
+	l, due := sparse(h) // period 2 not final yet: 950 is no part of the run (N2SF-27)
 	ss, rest, held, carried, err := PlanSettles(due, nil, l, big.NewInt(900), big.NewInt(1000))
 	if err != nil || len(ss) != 6 || ss[0].First != rid(1) || sumOf(ss) != 1000 || len(rest) != 25 || len(held) != 0 || len(carried) != 0 {
 		t.Fatal(ss, rest, held, carried, err)
@@ -95,7 +95,7 @@ func TestPlanSettlesTightBoundsLinear(t *testing.T) {
 	var lnDue []LnDue
 	for k := range uint64(n) {
 		lnl.periods[k*3600] = [2]int64{int64(k+1) * 3600, 999}
-		lnDue = append(lnDue, LnDue{Offer: rid(500), Start: k * 3600, End: (k + 1) * 3600})
+		lnDue = append(lnDue, LnDue{Offer: rid(500), Start: k * 3600})
 	}
 	start = time.Now()
 	ps, lrest, lheld, lcarried, err := PlanLnPeriods(lnDue, nil, "alice@ln.example", lnl, big.NewInt(1000), big.NewInt(1000))
@@ -253,7 +253,7 @@ func TestPlanLnPeriodsBounds(t *testing.T) {
 	}}
 	var due []LnDue
 	for _, s := range []uint64{0, 3600, 7200, 10800, 14400, 18000, 21600, 25200} {
-		due = append(due, LnDue{Offer: offer, Start: s, End: s + 3600})
+		due = append(due, LnDue{Offer: offer, Start: s})
 	}
 	// [95000, 100000]: the oldest-first plan [90000] is below the least; 25200 owes 96000 alone, so the zap pays it and
 	// every older period owing something is carried; 21600 is held over the most.
@@ -341,7 +341,7 @@ func TestLnRangeJudge(t *testing.T) {
 	var due []LnDue
 	for k := range uint64(40) {
 		l.periods[k*3600] = [2]int64{int64(k+1) * 3600, 30}
-		due = append(due, LnDue{offer, k * 3600, (k + 1) * 3600})
+		due = append(due, LnDue{offer, k * 3600})
 	}
 	ps, rest, held, carried, err := PlanLnPeriods(due, nil, "alice@ln.example", l, big.NewInt(1000), noCap)
 	if err != nil || len(ps) != 1 || ps[0].Start != 0 || ps[0].End != 40*3600 || ps[0].Msat.Int64() != 1200 || len(rest)+len(held)+len(carried) != 0 {
@@ -367,7 +367,8 @@ func TestLnRangeJudge(t *testing.T) {
 
 // FuzzPlanLnPeriods (N2SF-10/11/14): any ledger of consecutive periods and bounds — the planned ln: zap is within the
 // bounds and MaxSettles tags, its tags never overlap and are judged without refusal, and the tags and the rest, held
-// and carried lists cover exactly the periods owing something.
+// and carried lists cover exactly the periods owing something — so a range spans a period not due only when it owes
+// nothing (N2SF-27).
 func FuzzPlanLnPeriods(f *testing.F) {
 	f.Add([]byte{1, 1, 0, 3, 2, 1}, uint16(0), uint16(0))
 	f.Add([]byte{30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30}, uint16(1000), uint16(800))
@@ -387,7 +388,7 @@ func FuzzPlanLnPeriods(f *testing.F) {
 			}
 			l.periods[s] = [2]int64{int64(s) + 3600, m}
 			if b%7 != 3 { // some periods not due: gaps
-				due = append(due, LnDue{offer, s, s + 3600})
+				due = append(due, LnDue{offer, s})
 				if m > 0 {
 					some++
 				}

@@ -38,6 +38,13 @@ func (g *gridLedger) Owed(offer string, start, end uint64) (*big.Int, bool) {
 	return sum, true
 }
 
+func (g *gridLedger) PeriodEnd(offer string, start uint64) (uint64, bool) {
+	if offer != g.offer || start < g.created || (start-g.created)%g.length != 0 || start+g.length > g.ended {
+		return 0, false
+	}
+	return start + g.length, true
+}
+
 func lnZapN(t *testing.T, n int, ps ...LnPeriod) *ZapRequest {
 	t.Helper()
 	z, err := LnGuestZap("alice@ln.example", serverKey, ps, []string{"wss://r.example"}, 1)
@@ -68,7 +75,7 @@ func TestLnRangeNeverWalks(t *testing.T) {
 	}
 	// The issuer's books: that settled range keeps its periods out; a new one is planned past it.
 	g.pay[far*hour-hour] = 0
-	due := []LnDue{{g.offer, 0, hour}, {g.offer, 5 * hour, 6 * hour}, {g.offer, far*hour - hour, far * hour}}
+	due := []LnDue{{g.offer, 0}, {g.offer, 5 * hour}, {g.offer, far*hour - hour}}
 	if ps, rest, held, carried, err := PlanLnPeriods(due, []Sent{sentOf(past, SentSettled, 1)}, "alice@ln.example", g, nil, noCap); err != nil ||
 		len(ps)+len(rest)+len(held)+len(carried) != 0 {
 		t.Fatal(ps, rest, held, carried, err)
@@ -78,18 +85,19 @@ func TestLnRangeNeverWalks(t *testing.T) {
 	}
 }
 
-// N2SF-18 (SNPS-0049): the settles gift rule holds for ln: ranges. A wallet that paid B alone, then crashed and settled
-// a range A..C, sent the guest A, B and C's pay and B's again: the range is refused already-paid, and the issuer's
-// books keep A and C paid — never paid a third time. A range short or over its periods' pay names nothing paid.
+// N2SF-18 (SNPS-0049), N2SF-24: a wallet that paid B alone, then crashed and settled a range A..C, sent the guest A, B
+// and C's pay and B's again: readers refuse the range already-paid, and the issuer's books keep A and C paid — never
+// paid a third time. A settled range short or over its periods' pay keeps them out too: the issuer never re-judges
+// its own settled payment (fail closed).
 func TestLnRangeGift(t *testing.T) {
 	offer := rid(500)
 	l := &lnLedger{offer: offer, periods: map[uint64][2]int64{0: {3600, 100}, 3600: {7200, 100}, 7200: {10800, 100}}}
-	due := []LnDue{{offer, 0, 3600}, {offer, 3600, 7200}, {offer, 7200, 10800}}
+	due := []LnDue{{offer, 0}, {offer, 3600}, {offer, 7200}}
 	b := lnZapN(t, 1, LnPeriod{offer, 3600, 7200, big.NewInt(100)})
 	for _, c := range []struct {
 		msat int64
 		open []uint64
-	}{{300, nil}, {299, []uint64{0, 7200}}, {301, []uint64{0, 7200}}} {
+	}{{300, nil}, {299, nil}, {301, nil}} {
 		ac := lnZapN(t, 2, LnPeriod{offer, 0, 10800, big.NewInt(c.msat)})
 		if v := judgeLn(ac, "alice@ln.example", l, b); !slices.Equal(v.Refused, []TagRefusal{{0, TagAlreadyPaid}}) {
 			t.Fatal(c.msat, v)
@@ -105,9 +113,9 @@ func TestLnRangeGift(t *testing.T) {
 	}
 }
 
-// N2SF-19 (SNPS-0050): a payee owed in alternate periods is folded when due lists every final unpaid period, those
-// owing nothing included: 30 periods of 40 msat in the odd periods 1..59 at [1000, 10^8] are one range of 1200. Listed
-// without the periods owing nothing, no run reaches the least (the caller's input, documented).
+// N2SF-19, N2SF-27 (SNPS-0050, SNPS-0056): a payee owed in alternate periods is folded: 30 periods of 40 msat in the
+// odd periods 1..59 at [1000, 10^8] are one range of 1200, whether due lists the periods owing nothing or not — the
+// planner asks the ledger about the gap between two due periods.
 func TestPlanAlternatePeriodsFold(t *testing.T) {
 	h := map[uint64]int64{}
 	for k := uint64(1); k <= 59; k++ {
@@ -128,8 +136,9 @@ func TestPlanAlternatePeriodsFold(t *testing.T) {
 			odd = append(odd, d)
 		}
 	}
-	if ss, _, _, carried, err := PlanSettles(odd, nil, l, big.NewInt(1000), big.NewInt(1e8)); err != nil || len(ss) != 0 || len(carried) != 30 {
-		t.Fatal(ss, carried, err)
+	if ss2, rest, held, carried, err := PlanSettles(odd, nil, l, big.NewInt(1000), big.NewInt(1e8)); err != nil || len(ss2) != 1 || ss2[0].First != rid(1) || ss2[0].Last != rid(59) || sumOf(ss2) != 1200 ||
+		len(rest)+len(held)+len(carried) != 0 {
+		t.Fatal(ss2, rest, held, carried, err)
 	}
 	// ln: every ended period listed, the even ones owing nothing.
 	offer := rid(500)
@@ -137,11 +146,21 @@ func TestPlanAlternatePeriodsFold(t *testing.T) {
 	var lnDue []LnDue
 	for k := uint64(1); k <= 59; k++ {
 		lnl.periods[k*3600] = [2]int64{int64(k+1) * 3600, h[k]}
-		lnDue = append(lnDue, LnDue{offer, k * 3600, (k + 1) * 3600})
+		lnDue = append(lnDue, LnDue{offer, k * 3600})
 	}
 	ps, lrest, lheld, lcarried, err := PlanLnPeriods(lnDue, nil, "alice@ln.example", lnl, big.NewInt(1000), big.NewInt(1e8))
 	if err != nil || len(ps) != 1 || ps[0].Start != 3600 || ps[0].End != 60*3600 || ps[0].Msat.Int64() != 1200 || len(lrest)+len(lheld)+len(lcarried) != 0 {
 		t.Fatal(ps, lrest, lheld, lcarried, err)
+	}
+	var lnOdd []LnDue
+	for _, d := range lnDue {
+		if h[d.Start/3600] > 0 {
+			lnOdd = append(lnOdd, d)
+		}
+	}
+	ps, lrest, lheld, lcarried, err = PlanLnPeriods(lnOdd, nil, "alice@ln.example", lnl, big.NewInt(1000), big.NewInt(1e8))
+	if err != nil || len(ps) != 1 || ps[0].Start != 3600 || ps[0].End != 60*3600 || ps[0].Msat.Int64() != 1200 || len(lrest)+len(lheld)+len(lcarried) != 0 {
+		t.Fatal("odd periods only", ps, lrest, lheld, lcarried, err)
 	}
 }
 

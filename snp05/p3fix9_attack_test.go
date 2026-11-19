@@ -316,6 +316,10 @@ func (l lnBooks) Owed(offer string, start, end uint64) (*big.Int, bool) {
 	return big.NewInt(1200), true
 }
 
+func (l lnBooks) PeriodEnd(offer string, start uint64) (uint64, bool) {
+	return 3600, offer == l.offer && start == 0
+}
+
 // P3F9-1: a payee that moved its Lightning address has two server keys; receipts of either count, a third key's never.
 func TestPayeeAddressChange(t *testing.T) {
 	l := hours(3)

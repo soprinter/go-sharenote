@@ -154,7 +154,7 @@ func TestPlanLnPeriodsLedger(t *testing.T) {
 	var due []LnDue
 	for k := range uint64(24) {
 		l.periods[k*3600] = [2]int64{int64(k+1) * 3600, 5000000}
-		due = append(due, LnDue{Offer: offer, Start: k * 3600, End: (k + 1) * 3600})
+		due = append(due, LnDue{Offer: offer, Start: k * 3600})
 	}
 	l.periods[3*3600] = [2]int64{4 * 3600, 0} // owes nothing: dropped, no error
 	ps, rest, _, _, err := PlanLnPeriods(due, nil, "alice@ln.example", l, nil, big.NewInt(100000000))
@@ -183,7 +183,7 @@ func TestPlanLnPeriodsLedger(t *testing.T) {
 	}
 	// Two periods of 5·10^17 at noCap: one planned, one left.
 	l2 := &lnLedger{offer: offer, periods: map[uint64][2]int64{0: {3600, 5e17}, 3600: {7200, 5e17}}}
-	ps, rest, _, _, err = PlanLnPeriods([]LnDue{{offer, 0, 3600}, {offer, 3600, 7200}}, nil, "alice@ln.example", l2, nil, noCap)
+	ps, rest, _, _, err = PlanLnPeriods([]LnDue{{offer, 0}, {offer, 3600}}, nil, "alice@ln.example", l2, nil, noCap)
 	if err != nil || len(ps) != 1 || len(rest) != 1 {
 		t.Fatal(ps, rest, err)
 	}

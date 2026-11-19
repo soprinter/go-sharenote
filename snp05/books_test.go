@@ -277,8 +277,9 @@ func dueOfTags(ss []Settles, l *ledger) []Due {
 	return out
 }
 
-// P3F8-1: an ln: guest's plan follows the wallet too: settled periods and pending ones stay out, a period refused for
-// its amount is owed again, a failed payment names nothing, the 24 oldest open periods go in one zap.
+// P3F8-1: an ln: guest's plan follows the wallet too: settled periods and pending ones stay out — a settled one even
+// when its tag is short (N2SF-24: the issuer never re-judges its own payment) —, a failed payment names nothing, past
+// 24 open periods a run folds.
 func TestPlanLnPeriods(t *testing.T) {
 	offer := rid(500)
 	l := &lnLedger{offer: offer, periods: map[uint64][2]int64{}}
@@ -299,16 +300,16 @@ func TestPlanLnPeriods(t *testing.T) {
 	short.Msat = big.NewInt(99)
 	sent := []Sent{
 		sentOf(lnZap(1, due[0], due[1]), SentSettled, 1),
-		sentOf(lnZap(2, short), SentSettled, 2),  // amount: 2 owed again
+		sentOf(lnZap(2, short), SentSettled, 2),  // settled: 2 out, whatever its amount (N2SF-24)
 		sentOf(lnZap(3, due[3]), SentFailed, 0),  // failed: 3 open
 		sentOf(lnZap(4, due[4]), SentPending, 0), // pending: 4 out
 		sentOf(lnZap(5, due[0]), SentSettled, 3), // already paid by 1
 	}
 	ds := lnDues(due)
 	ps, rest, _, _, err := PlanLnPeriods(ds, sent, "alice@ln.example", l, nil, noCap)
-	// 27 open periods (2, 3, 5..29): past 24 the run 5..29 folds into one range tag (N2SF-11), 2 and 3 one tag each.
-	if err != nil || len(ps) != 3 || ps[0].Start != 5*3600 || ps[0].End != 30*3600 || ps[0].Msat.Int64() != 2500 ||
-		ps[1].Start != 2*3600 || ps[2].Start != 3*3600 || len(rest) != 0 {
+	// 26 open periods (3, 5..29): past 24 the run 5..29 folds into one range tag (N2SF-11), 3 one tag.
+	if err != nil || len(ps) != 2 || ps[0].Start != 5*3600 || ps[0].End != 30*3600 || ps[0].Msat.Int64() != 2500 ||
+		ps[1].Start != 3*3600 || len(rest) != 0 {
 		t.Fatal(ps, len(rest), err)
 	}
 	if z := lnZap(6, ps...); judgeLn(z, "alice@ln.example", l).Err != nil || len(judgeLn(z, "alice@ln.example", l).Refused) != 0 {
@@ -318,8 +319,8 @@ func TestPlanLnPeriods(t *testing.T) {
 		t.Fatal("nothing owed: no periods, no error (P3F9-5)", ps, rest, err)
 	}
 	for name, d := range map[string][]LnDue{
-		"not ascending": {ds[1], ds[0]}, "not a period": {{offer, 1, 3600}}, "another offer": {ds[0], {rid(501), 3600, 7200}},
-		"overlapping": {ds[0], {offer, 1800, 3600}}, "not ended": {{offer, 30 * 3600, 31 * 3600}}, "empty": {{offer, 3600, 3600}},
+		"not ascending": {ds[1], ds[0]}, "not a period": {{offer, 1}}, "another offer": {ds[0], {rid(501), 3600}},
+		"twice": {ds[0], ds[0]}, "not ended": {{offer, 30 * 3600}}, "inside a period": {{offer, 1800}},
 	} {
 		if _, _, _, _, err := PlanLnPeriods(d, nil, "alice@ln.example", l, nil, noCap); !errors.Is(err, ErrSettles) {
 			t.Errorf("%s: %v", name, err)
@@ -482,7 +483,7 @@ var noCap = new(big.Int).Lsh(big.NewInt(1), 70)
 func lnDues(ps []LnPeriod) []LnDue {
 	out := make([]LnDue, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, LnDue{Offer: p.Offer, Start: p.Start, End: p.End})
+		out = append(out, LnDue{Offer: p.Offer, Start: p.Start})
 	}
 	return out
 }

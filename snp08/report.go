@@ -154,7 +154,8 @@ const (
 	FlagCapReached Flag = "cap-reached"
 	// FlagBelowMin: some unpaid amount is in periods each owing less than the guest's server's minSendable that no zap
 	// carries now (SNP-05 §Settling, N2SF-10, N2SF-21: the carried list of snp05.PlanSettles / PlanLnPeriods); it waits
-	// for a later zap of at least minSendable. It is not a failed payment, nor the guest's action.
+	// for a later zap of at least minSendable. It is not a failed payment. A lower minSendable on the guest's Lightning
+	// server pays it sooner, and a server whose maxSendable is below twice its minSendable may never take one (N2SF-26).
 	FlagBelowMin Flag = "below-min"
 	// FlagPeriodOpen: some unpaid amount is from a period not yet ended, or whose final part is not yet published:
 	// it is paid after that part (SNP-05 §Settling) — routine settlement lag, never money owed late (P3R2-UX-02).

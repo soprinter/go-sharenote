@@ -8,6 +8,23 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK follow-up R4 fixes (n2/sdk-followup, 2026-11-19)
+
+- **Breaking** (SNPS-0053, N2SF-24) `PlanLnPeriods` never re-judges the issuer's own payments: every period named by
+  an issuer zap request for the guest (in form) whose payment is settled or pending stays paid, whatever a judge
+  answers for its tags now (a late share, a ledger behind the clock). The ln: gift rule is subsumed and deleted
+  (`LnPayoutVerdict.gifts`). `LnLedger.Owed` doc: an ended period's pay is fixed. Attack test
+  `TestLnSettledNeverRejudged`.
+- **Breaking** (SNPS-0054, N2SF-25, deletion) `LnDue.End` is removed: a due entry is one period by its start; the end
+  is the ledger's new `LnLedger.PeriodEnd(offer, start) (end, ok)`. Attack test `TestLnDueIsOnePeriod`.
+- (SNPS-0056, N2SF-27, deletion of the N2SF-19 caller rule) `PlanSettles` / `PlanLnPeriods` fold across a gap
+  between two due periods that the ledger answers as owing nothing, final (ln: ended) and unpaid — one ledger call
+  per pair of neighbours; callers list only owing periods. Attack test `TestPlannersFoldAcrossGaps`.
+- (SNPS-0055, N2SF-26) snp08 `FlagBelowMin` doc: no longer "not the guest's action"; a lower minSendable pays it
+  sooner, a server whose maxSendable is below twice its minSendable may never take one.
+- CLI: `ln_due` entries are `[offer, start]`. Vectors regenerated (plan_settles gaps not final unless a case says
+  otherwise; new fold-across-gap, late-share, ledger-behind and A/B/C cases).
+
 ### Changed — N2 SDK follow-up R3 fixes (n2/sdk-followup, 2026-11-19)
 
 - **Breaking** (SNPS-0048, N2SF-17) `LnLedger.Owed(offer, start, end) (msat, ok)` answers a span — one ended period

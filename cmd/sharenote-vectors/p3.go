@@ -995,17 +995,16 @@ func p3Sent(c *p3Case) ([]snp05.Sent, error) {
 	return out, nil
 }
 
-// lnDueOf reads an ln_due entry [offer, start, end] (P3R10-MON-02: the msat is the ledger's).
+// lnDueOf reads an ln_due entry [offer, start] (P3R10-MON-02: the msat is the ledger's; N2SF-25: so is the end).
 func lnDueOf(d []any) (snp05.LnDue, error) {
-	if len(d) != 3 {
+	if len(d) != 2 {
 		return snp05.LnDue{}, fmt.Errorf("ln_due entry %v", d)
 	}
-	start, err1 := strconv.ParseUint(fmt.Sprint(d[1]), 10, 64)
-	end, err2 := strconv.ParseUint(fmt.Sprint(d[2]), 10, 64)
-	if err1 != nil || err2 != nil {
+	start, err := strconv.ParseUint(fmt.Sprint(d[1]), 10, 64)
+	if err != nil {
 		return snp05.LnDue{}, fmt.Errorf("ln_due entry %v", d)
 	}
-	return snp05.LnDue{Offer: fmt.Sprint(d[0]), Start: start, End: end}, nil
+	return snp05.LnDue{Offer: fmt.Sprint(d[0]), Start: start}, nil
 }
 
 // tagRefusals writes a payout's refused tags as [[index, reason], …] (P3F5-4): the index counts the zap's settles
@@ -1058,6 +1057,17 @@ func (l *p3LnLedger) Owed(offer string, start, end uint64) (*big.Int, bool) {
 		}
 	}
 	return nil, false
+}
+
+// PeriodEnd is the end of the period ln_owed lists starting at start (N2SF-25).
+func (l *p3LnLedger) PeriodEnd(offer string, start uint64) (uint64, bool) {
+	for _, o := range l.c.LnOwed {
+		if len(o) == 4 && o[0] == offer && fmt.Sprint(o[1]) == strconv.FormatUint(start, 10) {
+			e, err := strconv.ParseUint(fmt.Sprint(o[2]), 10, 64)
+			return e, err == nil
+		}
+	}
+	return 0, false
 }
 
 // AllFinal: every period of the span has its final part, but those not_final lists.

@@ -63,13 +63,20 @@ func numbered(ps []any) []any {
 	return out
 }
 
-// lnDue is the ln_due of a plan_ln_periods case: each period's [offer, start, end] (P3R10-MON-02: the msat is the
-// ledger's; N2SF-17: the ledger answers a span, so the due period names its end).
+// uint64Of reads a period index written as any Go integer.
+func uint64Of(v any) uint64 {
+	n, err := strconv.ParseUint(fmt.Sprint(v), 10, 64)
+	must(err)
+	return n
+}
+
+// lnDue is the ln_due of a plan_ln_periods case: each period's [offer, start] (P3R10-MON-02: the msat is the ledger's;
+// N2SF-25: so is the end — a due entry is one period).
 func lnDue(ps []any) []any {
 	out := []any{}
 	for _, p := range ps {
 		q := p.([]any)
-		out = append(out, []any{q[0], q[1], q[2]})
+		out = append(out, []any{q[0], q[1]})
 	}
 	return out
 }
@@ -1410,18 +1417,30 @@ func snp05File() *file {
 	// settled_at — the wallet's settlement order), and the ledger the sent zaps are judged against (as judge_payouts').
 	// planIn is a case with nothing sent, its ledger the owed periods' final parts of offer o.
 	// P3F9-4: a due period is its receipt and index; the msat it pays is the ledger's period_owed.
+	// planIn is a plan_settles case over the periods owed, nothing sent. A period between two of them that is not
+	// listed has no final part yet (not_final), so no run spans it (N2SF-27 folds only across final periods owing
+	// nothing); finalGaps sets not_final to [] for the cases where the gap is final and owes nothing.
 	planIn := func(owed []any) obj {
 		rs, po := obj{}, obj{}
-		due := []any{}
+		due, notFinal, listed := []any{}, []any{}, map[uint64]bool{}
 		for _, d := range owed {
 			d := d.(obj)
 			rs[d["receipt"].(string)] = obj{"offer": offerO, "pot": false, "period": d["period"], "final": true}
 			po[fmt.Sprint(d["period"])] = d["msat"]
 			due = append(due, obj{"receipt": d["receipt"], "period": d["period"]})
+			listed[uint64Of(d["period"])] = true
 		}
-		return obj{"owed": due, "sent": []any{}, "receipts": rs, "period_owed": po, "payee": pub(aliceSK), "not_final": []any{},
+		if len(owed) > 0 {
+			for k := uint64Of(owed[0].(obj)["period"]); k < uint64Of(owed[len(owed)-1].(obj)["period"]); k++ {
+				if !listed[k] {
+					notFinal = append(notFinal, k)
+				}
+			}
+		}
+		return obj{"owed": due, "sent": []any{}, "receipts": rs, "period_owed": po, "payee": pub(aliceSK), "not_final": notFinal,
 			"pot_owed": "0", "issuer": pub(issuerSK)}
 	}
+	finalGaps := func(c obj) obj { c["not_final"] = []any{}; return c }
 	// P3F9-5: nothing owed is no error; a refused input is {"error": "settles" | "sent"}.
 	nothing := obj{"tags": []any{}, "rest": []any{}}
 	var owed72 []any
@@ -1447,6 +1466,9 @@ func snp05File() *file {
 	}
 	f.add("an isolated oldest period before a run of 72 at 1 msat: one zap carries all 73", "plan_settles", planIn(owedStall),
 		obj{"tags": []any{[]any{"settles", rid(31), "72", rid(102)}, []any{"settles", rid(3), "1"}}, "rest": []any{}})
+	// N2SF-27 (SNPS-0056): the same with 4…30 final and owing nothing, not listed: the run spans them, one range.
+	f.add("an isolated oldest period before a run of 72, the gap final and owing nothing: one range of 73", "plan_settles", finalGaps(planIn(owedStall)),
+		obj{"tags": []any{[]any{"settles", rid(3), "73", rid(102)}}, "rest": []any{}})
 	// A run of 30 (0…29), a gap (30…39 not owed: paid, or the final part not published), then a run of 32
 	// (40…71): the longer run folds, the 23 oldest of the other run one each, the 7 newest of it left.
 	var owedMix, tagsMix, restMix []any
@@ -1634,7 +1656,14 @@ func snp05File() *file {
 	for k := uint64(1); k <= 59; k += 2 {
 		oddCarried = append(oddCarried, k)
 	}
-	bounded("40 msat in the odd periods 1..59, the even ones not due: no run, all 30 carried", odd, "1000", "100000000",
+	// N2SF-27 (SNPS-0056): the even ones not due, final and owing nothing: the planner folds across them all the same.
+	f.add("40 msat in the odd periods 1..59, the even ones not due: one range of 1200", "plan_settles",
+		func() obj {
+			c := finalGaps(planIn(odd))
+			c["min_sendable"], c["max_sendable"] = "1000", "100000000"
+			return c
+		}(), obj{"tags": []any{[]any{"settles", rid(1), "1200", rid(59)}}, "rest": []any{}})
+	bounded("40 msat in the odd periods 1..59, the even ones not due and not final: no run, all 30 carried", odd, "1000", "100000000",
 		obj{"tags": []any{}, "rest": []any{}, "carried": oddCarried})
 	bounded("minSendable = maxSendable = 1998, 100 periods of 999: a range of two, 98 wait", periods(100, "999"), "1998", "1998",
 		obj{"tags": []any{[]any{"settles", rid(0), "1998", rid(1)}}, "rest": ks(2, 100)})
@@ -2304,8 +2333,10 @@ func snp05File() *file {
 	both := []any{lp1, lp2}
 	lnBooks("nothing sent: both periods", lnOwed, both, []any{}, both, []any{})
 	lnBooks("the first period settled: the second", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "settled", 10)}, []any{lp2}, []any{})
-	lnBooks("the first period paid 1 msat short: owed again", lnOwed, both,
-		[]any{lnSent(1, [][]string{{"period", off, "1731000000", "1731003600", "1199"}}, "1199", "settled", 10)}, both, []any{})
+	// N2SF-24 (SNPS-0053): the issuer never re-judges its own settled payment — a period it paid stays paid, whatever
+	// a judge answers for the tag now.
+	lnBooks("the first period settled 1 msat short: stays paid (never re-judged)", lnOwed, both,
+		[]any{lnSent(1, [][]string{{"period", off, "1731000000", "1731003600", "1199"}}, "1199", "settled", 10)}, []any{lp2}, []any{})
 	lnBooks("the first period pending: stays out", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "pending", 0)}, []any{lp2}, []any{})
 	lnBooks("the first period's payment failed: names nothing", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}, both, []any{})
 	lnBooks("both paid: nothing owed, no error", lnOwed, both, []any{lnSent(1, two[1:], "2000", "settled", 10)}, []any{}, []any{})
@@ -2315,9 +2346,9 @@ func snp05File() *file {
 	// short names nothing paid.
 	lnBooks("a range over a period paid alone, at its full pay: a gift, nothing owed", lnOwed, both,
 		[]any{lnSent(1, [][]string{two[2]}, "800", "settled", 10), lnSent(2, [][]string{lnRange}, "2000", "settled", 11)}, []any{}, []any{})
-	lnBooks("a range over a period paid alone, 1 msat short: the other period owed again", lnOwed, both,
+	lnBooks("a range over a period paid alone, 1 msat short: settled, so both stay paid (N2SF-24)", lnOwed, both,
 		[]any{lnSent(1, [][]string{two[2]}, "800", "settled", 10), lnSent(2, [][]string{{"period", off, "1731000000", "1731007200", "1999"}}, "1999", "settled", 11)},
-		[]any{lp1}, []any{})
+		[]any{}, []any{})
 	// P3R10-MON-02: a period the ledger owes the guest nothing for is dropped, as plan_settles drops it.
 	lp0 := []any{off, "1731007200", "1731010800", "0"}
 	lnBooks("a period owing nothing: dropped, no error", append(append([]any{}, lnOwed...), lp0), []any{lp1, lp2, lp0}, []any{}, both, []any{})
@@ -2397,6 +2428,33 @@ func snp05File() *file {
 	lnCap("40 msat in the odd periods 1..59, the even ones due at 0: one range of 1200", altLn, "100000000",
 		[]any{[]any{off, fmt.Sprint(1731000000 + 3600), fmt.Sprint(1731003600 + 3600*59), "1200"}}, []any{})
 	f.cases[len(f.cases)-1]["min_sendable"] = "1000"
+	// N2SF-27 (SNPS-0056): the even ones not due: the ledger answers each gap as owing nothing, the run folds the same.
+	var oddLn []any
+	for _, p := range altLn {
+		if p.([]any)[3] != "0" {
+			oddLn = append(oddLn, p)
+		}
+	}
+	lnBooks("40 msat in the odd periods 1..59, the even ones not due: one range of 1200", altLn, oddLn, []any{},
+		[]any{[]any{off, fmt.Sprint(1731000000 + 3600), fmt.Sprint(1731003600 + 3600*59), "1200"}}, []any{})
+	f.cases[len(f.cases)-1]["min_sendable"], f.cases[len(f.cases)-1]["max_sendable"] = "1000", "100000000"
+	// N2SF-24 (SNPS-0053), attack: 24 hourly periods of 30 paid by one settled range of 720; a late share then raises
+	// period 23 to 31 (a ledger breaking SNP-04's fixed pay), or the ledger has ended only 4 periods (a replica or a
+	// restore behind the clock): the issuer's books keep all of them paid — nothing planned again.
+	var day []any
+	for k := uint64(0); k < 24; k++ {
+		day = append(day, []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), "30"})
+	}
+	dayPaid := []any{lnSent(1, [][]string{{"period", off, "1731000000", fmt.Sprint(1731000000 + 3600*24), "720"}}, "720", "settled", 10)}
+	late := slices.Clone(day)
+	late[23] = []any{off, fmt.Sprint(1731000000 + 3600*23), fmt.Sprint(1731000000 + 3600*24), "31"}
+	lnBooks("a settled range of 24, then a late share in its last period: nothing paid again", late, late, dayPaid, []any{}, []any{})
+	lnBooks("a settled range of 24, the ledger behind it (4 periods ended): nothing paid again", day[:4], day[:4], dayPaid, []any{}, []any{})
+	// N2SF-25 (SNPS-0054): a due entry is one period: A, B, C at 100, B paid alone — A and C are planned.
+	abc := []any{[]any{off, "1731000000", "1731003600", "100"}, []any{off, "1731003600", "1731007200", "100"}, []any{off, "1731007200", "1731010800", "100"}}
+	lnBooks("A, B, C at 100, B paid alone: A and C planned", abc, abc, []any{lnSent(1, [][]string{{"period", off, "1731003600", "1731007200", "100"}}, "100", "settled", 10)},
+		[]any{abc[0], abc[2]}, []any{})
+	lnBooks("a due start inside a period: refused", abc, []any{[]any{off, "1731001800", "1731003600", "0"}}, []any{}, nil, nil)
 	legacySNP05(f)
 	return f
 }
