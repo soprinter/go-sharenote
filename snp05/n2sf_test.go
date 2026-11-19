@@ -18,23 +18,23 @@ func periodsOf(ds []Due) []uint64 {
 	return out
 }
 
-// N2SF-1, N2SF-10, N2SF-14 (SNPS-0038, SNPS-0043, SNPS-0046): the planners take the server's minSendable in one
-// linear pass: a plan reaching it is sent; all owed below it is carried (below-min); a plan below it is planned again
-// from the oldest period owing it alone, the periods before it held; with none, everything is held (no-pay-address).
+// N2SF-1, N2SF-10, N2SF-14, N2SF-21 (SNPS-0038, SNPS-0043, SNPS-0046, SNPS-0052): the planners take the server's
+// minSendable in one linear pass: a plan reaching it is sent; a plan below it is planned again from the oldest period
+// owing it alone; every other period owing something is carried (below-min) — held (no-pay-address) is only a period
+// over the most, or every period when the server takes no zap.
 func TestPlanSettlesMinSendable(t *testing.T) {
 	// minSendable 1 000 000, maxSendable 1 500 000, owed [600 000, 1 200 000]: [600 000] alone is below the least
-	// (and 1 800 000 is over the most), so the zap pays period 1 and period 0 is held: no zap within the server's
-	// range carries it beside what is owed now (SNP-08 no-pay-address, the payee's action).
+	// (and 1 800 000 is over the most), so the zap pays period 1 and period 0 is carried, as it is when owed alone.
 	l, due := owing(map[uint64]int64{0: 600000, 1: 1200000})
 	ss, rest, held, carried, err := PlanSettles(due, nil, l, big.NewInt(1000000), big.NewInt(1500000))
-	if err != nil || len(ss) != 1 || ss[0].First != rid(1) || len(rest) != 0 || !slices.Equal(periodsOf(held), []uint64{0}) || len(carried) != 0 {
+	if err != nil || len(ss) != 1 || ss[0].First != rid(1) || len(rest) != 0 || len(held) != 0 || !slices.Equal(periodsOf(carried), []uint64{0}) {
 		t.Fatal(ss, rest, held, carried, err)
 	}
 	// minSendable 95 000, maxSendable 100 000, a first period of 90 000 then five of 20 000: the oldest-first plan is
-	// [90 000], no period owes 95 000 alone: everything is held — the server's range is too narrow for what is owed.
+	// [90 000], no period owes 95 000 alone: nothing is sent, everything is carried — never the payee's action.
 	l, due = owing(map[uint64]int64{0: 90000, 1: 20000, 2: 20000, 3: 20000, 4: 20000, 5: 20000})
 	ss, rest, held, carried, err = PlanSettles(due, nil, l, big.NewInt(95000), big.NewInt(100000))
-	if err != nil || len(ss) != 0 || len(rest) != 0 || len(held) != 6 || len(carried) != 0 {
+	if err != nil || len(ss) != 0 || len(rest) != 0 || len(held) != 0 || len(carried) != 6 {
 		t.Fatal(ss, rest, held, carried, err)
 	}
 	// Everything owed is below minSendable: nothing planned, every period carried (SNP-08 below-min), nothing held.
@@ -75,7 +75,7 @@ func TestPlanSettlesRangePushesOut(t *testing.T) {
 
 // N2SDKR2-ATT-01 (SNPS-0043), attack: a payee whose own server answers minSendable = maxSendable and who is owed just
 // below it in each of 10 000 periods never stalls the issuer's payout run: one plan is linear (formerly a restart per
-// period, ~10 s at 8 760 periods). Everything is held (enough is owed, no zap fits the range).
+// period, ~10 s at 8 760 periods). Everything is carried (no zap fits the range; N2SF-21: only the server holds).
 func TestPlanSettlesTightBoundsLinear(t *testing.T) {
 	const n = 10000
 	h := map[uint64]int64{}
@@ -88,14 +88,14 @@ func TestPlanSettlesTightBoundsLinear(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatal("plan took", d)
 	}
-	if err != nil || len(ss) != 0 || len(rest) != 0 || len(held) != n || len(carried) != 0 {
+	if err != nil || len(ss) != 0 || len(rest) != 0 || len(held) != 0 || len(carried) != n {
 		t.Fatal(len(ss), len(rest), len(held), len(carried), err)
 	}
 	lnl := &lnLedger{offer: rid(500), periods: map[uint64][2]int64{}}
 	var lnDue []LnDue
 	for k := range uint64(n) {
 		lnl.periods[k*3600] = [2]int64{int64(k+1) * 3600, 999}
-		lnDue = append(lnDue, LnDue{Offer: rid(500), Start: k * 3600})
+		lnDue = append(lnDue, LnDue{Offer: rid(500), Start: k * 3600, End: (k + 1) * 3600})
 	}
 	start = time.Now()
 	ps, lrest, lheld, lcarried, err := PlanLnPeriods(lnDue, nil, "alice@ln.example", lnl, big.NewInt(1000), big.NewInt(1000))
@@ -103,8 +103,8 @@ func TestPlanSettlesTightBoundsLinear(t *testing.T) {
 		t.Fatal("ln plan took", d)
 	}
 	// An ln: guest's run folds (N2SF-11): one range of one period is no range, so with min = max = 1000 no zap fits
-	// 999-msat periods either: all held.
-	if err != nil || len(ps) != 0 || len(lrest) != 0 || len(lheld) != n || len(lcarried) != 0 {
+	// 999-msat periods either: all carried.
+	if err != nil || len(ps) != 0 || len(lrest) != 0 || len(lheld) != 0 || len(lcarried) != n {
 		t.Fatal(len(ps), len(lrest), len(lheld), len(lcarried), err)
 	}
 	// At [1998, 1998] two consecutive periods are one zap: the range folds the run and is cut at two periods.
@@ -181,7 +181,7 @@ func TestPlanSettlesHeldList(t *testing.T) {
 
 // Attack (a payee server whose bounds are tight, a ledger of uneven periods): retrying the plan after each payout
 // never plans a zap outside [minSendable, maxSendable], never a period twice, ends with every period paid, held or
-// below minSendable together with every period after it, and the held ones are exactly those over the bound.
+// carried, the held ones exactly those over the bound and every carried one owing less than minSendable (N2SF-21).
 func TestPlanSettlesBoundsProgress(t *testing.T) {
 	for _, bounds := range [][2]int64{{1, 30000}, {25000, 30000}, {29000, 30000}, {30000, 30000}} {
 		h := map[uint64]int64{}
@@ -205,22 +205,17 @@ func TestPlanSettlesBoundsProgress(t *testing.T) {
 				t.Fatal(bounds, "held:", held)
 			}
 			if len(ss) == 0 {
-				// The end: nothing waits; what is left is carried (all of it below the least) or held (enough owed, no
-				// zap within the range carries it, no open period owing the least alone).
+				// The end: nothing waits; what is left is carried (each period below the least) or held (over the most).
 				if len(rest) != 0 {
 					t.Fatal(bounds, "an empty plan leaves periods waiting:", rest)
 				}
-				var owed int64
 				for _, d := range carried {
-					owed += h[d.Period]
-				}
-				if len(carried) > 0 && owed >= bounds[0] {
-					t.Fatal(bounds, "carried while the least is owed:", carried)
-				}
-				for _, d := range held {
-					if d.Period != 50 && h[d.Period] >= bounds[0] {
-						t.Fatal(bounds, "held a period that pays alone:", d.Period)
+					if h[d.Period] >= bounds[0] {
+						t.Fatal(bounds, "carried a period owing the least alone:", d.Period)
 					}
+				}
+				if !slices.Equal(periodsOf(held), []uint64{50}) {
+					t.Fatal(bounds, "held:", held)
 				}
 				for k := range uint64(120) {
 					if h[k] > 0 && !paid[k] && !slices.Contains(periodsOf(held), k) && !slices.Contains(periodsOf(carried), k) {
@@ -258,12 +253,12 @@ func TestPlanLnPeriodsBounds(t *testing.T) {
 	}}
 	var due []LnDue
 	for _, s := range []uint64{0, 3600, 7200, 10800, 14400, 18000, 21600, 25200} {
-		due = append(due, LnDue{Offer: offer, Start: s})
+		due = append(due, LnDue{Offer: offer, Start: s, End: s + 3600})
 	}
 	// [95000, 100000]: the oldest-first plan [90000] is below the least; 25200 owes 96000 alone, so the zap pays it and
-	// every older period owing something is held; 21600 is held over the most.
+	// every older period owing something is carried; 21600 is held over the most.
 	ps, rest, held, carried, err := PlanLnPeriods(due, nil, "alice@ln.example", l, big.NewInt(95000), big.NewInt(100000))
-	if err != nil || len(ps) != 1 || ps[0].Start != 25200 || len(rest) != 0 || len(held) != 7 || len(carried) != 0 {
+	if err != nil || len(ps) != 1 || ps[0].Start != 25200 || len(rest) != 0 || len(held) != 1 || held[0].Start != 21600 || len(carried) != 6 {
 		t.Fatal(ps, rest, held, carried, err)
 	}
 	if _, err := LnGuestZap("alice@ln.example", serverKey, ps, []string{"wss://r.example"}, 1); err != nil {
@@ -346,7 +341,7 @@ func TestLnRangeJudge(t *testing.T) {
 	var due []LnDue
 	for k := range uint64(40) {
 		l.periods[k*3600] = [2]int64{int64(k+1) * 3600, 30}
-		due = append(due, LnDue{offer, k * 3600})
+		due = append(due, LnDue{offer, k * 3600, (k + 1) * 3600})
 	}
 	ps, rest, held, carried, err := PlanLnPeriods(due, nil, "alice@ln.example", l, big.NewInt(1000), noCap)
 	if err != nil || len(ps) != 1 || ps[0].Start != 0 || ps[0].End != 40*3600 || ps[0].Msat.Int64() != 1200 || len(rest)+len(held)+len(carried) != 0 {
@@ -392,7 +387,7 @@ func FuzzPlanLnPeriods(f *testing.F) {
 			}
 			l.periods[s] = [2]int64{int64(s) + 3600, m}
 			if b%7 != 3 { // some periods not due: gaps
-				due = append(due, LnDue{offer, s})
+				due = append(due, LnDue{offer, s, s + 3600})
 				if m > 0 {
 					some++
 				}

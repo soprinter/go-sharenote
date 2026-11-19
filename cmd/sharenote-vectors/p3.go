@@ -995,16 +995,17 @@ func p3Sent(c *p3Case) ([]snp05.Sent, error) {
 	return out, nil
 }
 
-// lnDueOf reads an ln_due entry [offer, start] (P3R10-MON-02: end and msat are the ledger's).
+// lnDueOf reads an ln_due entry [offer, start, end] (P3R10-MON-02: the msat is the ledger's).
 func lnDueOf(d []any) (snp05.LnDue, error) {
-	if len(d) != 2 {
+	if len(d) != 3 {
 		return snp05.LnDue{}, fmt.Errorf("ln_due entry %v", d)
 	}
-	start, err := strconv.ParseUint(fmt.Sprint(d[1]), 10, 64)
-	if err != nil {
+	start, err1 := strconv.ParseUint(fmt.Sprint(d[1]), 10, 64)
+	end, err2 := strconv.ParseUint(fmt.Sprint(d[2]), 10, 64)
+	if err1 != nil || err2 != nil {
 		return snp05.LnDue{}, fmt.Errorf("ln_due entry %v", d)
 	}
-	return snp05.LnDue{Offer: fmt.Sprint(d[0]), Start: start}, nil
+	return snp05.LnDue{Offer: fmt.Sprint(d[0]), Start: start, End: end}, nil
 }
 
 // tagRefusals writes a payout's refused tags as [[index, reason], …] (P3F5-4): the index counts the zap's settles
@@ -1026,23 +1027,37 @@ func (l *p3Ledger) Issuer() string { return l.c.Issuer }
 
 func (l *p3Ledger) ServerKey(k string) bool { return slices.Contains(l.c.ServerKeys, k) }
 
-// p3LnLedger is a judge_ln_payouts case's ledger: ln_owed lists the issuer's periods [offer, start, end, msat] the
-// guest is owed.
+// p3LnLedger is a judge_ln_payouts case's ledger: ln_owed lists the issuer's ended periods [offer, start, end, msat]
+// (consecutive: each next one starts at the previous one's end), the last ended period last. Owed takes those listed
+// from start, so it costs what the list does, never what the span does (N2SF-17).
 type p3LnLedger struct{ c *p3Case }
 
 func (l *p3LnLedger) Issuer() string { return l.c.Issuer }
 
 func (l *p3LnLedger) ServerKey(k string) bool { return slices.Contains(l.c.ServerKeys, k) }
 
-func (l *p3LnLedger) Owed(offer string, start uint64) (uint64, *big.Int, bool) {
+func (l *p3LnLedger) Owed(offer string, start, end uint64) (*big.Int, bool) {
+	sum, at, in := new(big.Int), start, false
 	for _, o := range l.c.LnOwed {
-		if len(o) == 4 && o[0] == offer && fmt.Sprint(o[1]) == strconv.FormatUint(start, 10) {
-			end, _ := strconv.ParseUint(fmt.Sprint(o[2]), 10, 64)
-			m, _ := new(big.Int).SetString(fmt.Sprint(o[3]), 10)
-			return end, m, true
+		if len(o) != 4 || o[0] != offer {
+			continue
+		}
+		s, _ := strconv.ParseUint(fmt.Sprint(o[1]), 10, 64)
+		e, _ := strconv.ParseUint(fmt.Sprint(o[2]), 10, 64)
+		if !in && s != start {
+			continue
+		}
+		if s != at || e > end {
+			return nil, false
+		}
+		in = true
+		m, _ := new(big.Int).SetString(fmt.Sprint(o[3]), 10)
+		sum.Add(sum, m)
+		if at = e; at == end {
+			return sum, true
 		}
 	}
-	return 0, nil, false
+	return nil, false
 }
 
 // AllFinal: every period of the span has its final part, but those not_final lists.

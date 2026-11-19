@@ -309,11 +309,11 @@ type lnBooks struct{ offer string }
 
 func (l lnBooks) Issuer() string          { return pub(issuerSK) }
 func (l lnBooks) ServerKey(k string) bool { return k == pub(serverSK) }
-func (l lnBooks) Owed(offer string, start uint64) (uint64, *big.Int, bool) {
-	if offer != l.offer || start != 0 {
-		return 0, nil, false
+func (l lnBooks) Owed(offer string, start, end uint64) (*big.Int, bool) {
+	if offer != l.offer || start != 0 || end != 3600 {
+		return nil, false
 	}
-	return 3600, big.NewInt(1200), true
+	return big.NewInt(1200), true
 }
 
 // P3F9-1: a payee that moved its Lightning address has two server keys; receipts of either count, a third key's never.

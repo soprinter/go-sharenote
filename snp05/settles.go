@@ -228,24 +228,22 @@ type bounded struct {
 	rest, held, carried []int
 }
 
-// planBounded is SNP-05 §Settling's frame around one zap's plan (N2SF-3, N2SF-10, N2SF-14): one linear pass, at most
-// two plans. xs are the open periods, ascending; msat is what each owes, next whether one directly follows another.
-// A period owing more than hi on its own is held — no zap to this destination carries it — and left out before
-// planning (a gap, as a paid period). Of the others: when all they owe is below lo, nothing is sent and every one
-// owing something is carried (SNP-08 below-min: a later zap pays it once more is owed). Else the zap is planned oldest
-// first (planOwed, folding past MaxSettles); a plan reaching lo is sent, and what it leaves waits (rest). A plan below
-// lo is planned again, without a range, from the oldest period owing at least lo on its own (it fits: none owes more
-// than hi), the periods before it held; with no such period nothing is sent and every period owing something is held
-// (SNP-08 no-pay-address: enough is owed, but no zap within the server's range carries it — the payee's action). A
-// period owing nothing is never in rest, held or carried.
+// planBounded is SNP-05 §Settling's frame around one zap's plan (N2SF-3, N2SF-10, N2SF-14, N2SF-21): one linear pass,
+// at most two plans. xs are the open periods, ascending; msat is what each owes, next whether one directly follows
+// another. A period owing more than hi on its own is held — no zap to this destination carries it (hi 0, a server
+// taking no zap, holds every period owing something) — and left out before planning (a gap, as a paid period). The
+// zap is planned oldest first (planOwed, folding past MaxSettles); a plan reaching lo is sent, and what it leaves waits
+// (rest). A plan below lo is planned again, without a range, from the oldest period owing at least lo on its own (it
+// fits: none owes more than hi) and sent; with none, nothing is sent. Every other period owing something — each owes
+// less than lo — is carried to a later zap (SNP-08 below-min). So whether a period is held depends only on its own
+// msat and the server's bounds, never on what else is owed (N2SF-21). A period owing nothing is never in rest, held
+// or carried.
 func planBounded[T any](xs []T, msat func(T) *big.Int, next func(prev, cur T) bool, lo, hi *big.Int) bounded {
 	out := bounded{a: -1, b: -1, sum: new(big.Int)}
 	var cand []int // indices of the periods owing at most hi
-	total := new(big.Int)
 	for i, x := range xs {
-		if m := msat(x); m.Cmp(hi) <= 0 {
+		if msat(x).Cmp(hi) <= 0 {
 			cand = append(cand, i)
-			total.Add(total, m)
 		}
 	}
 	from := func(k int) []T {
@@ -256,25 +254,23 @@ func planBounded[T any](xs []T, msat func(T) *big.Int, next func(prev, cur T) bo
 		return ys
 	}
 	start := -1 // the position in cand the sent zap is planned from
-	var p zapPlan
-	if total.Cmp(lo) >= 0 {
-		if p = planOwed(from(0), msat, next, hi, true); p.sum.Cmp(lo) >= 0 {
-			start = 0
-		} else {
-			for k, i := range cand {
-				if msat(xs[i]).Cmp(lo) >= 0 {
-					start, p = k, planOwed(from(k), msat, next, hi, false)
-					break
-				}
+	p := planOwed(from(0), msat, next, hi, true)
+	if p.sum.Cmp(lo) >= 0 {
+		start = 0
+	} else {
+		for k, i := range cand {
+			if msat(xs[i]).Cmp(lo) >= 0 {
+				start, p = k, planOwed(from(k), msat, next, hi, false)
+				break
 			}
 		}
 	}
-	pos := make([]int, len(xs)) // position in cand, -1 when held over hi
-	for i := range pos {
-		pos[i] = -1
+	held := make([]bool, len(xs))
+	for i := range held {
+		held[i] = true
 	}
-	for k, i := range cand {
-		pos[i] = k
+	for _, i := range cand {
+		held[i] = false
 	}
 	left := map[int]bool{}
 	if start >= 0 {
@@ -290,15 +286,19 @@ func planBounded[T any](xs []T, msat func(T) *big.Int, next func(prev, cur T) bo
 		}
 		out.sum = p.sum
 	}
+	sent := map[int]bool{}
+	for _, i := range out.singles {
+		sent[i] = true
+	}
 	for i, x := range xs {
-		switch k := pos[i]; {
-		case msat(x).Sign() == 0:
-		case k < 0 || total.Cmp(lo) >= 0 && (start < 0 || k < start):
+		switch {
+		case msat(x).Sign() == 0 || out.a >= 0 && i >= out.a && i <= out.b || sent[i]:
+		case held[i]:
 			out.held = append(out.held, i)
-		case total.Cmp(lo) < 0:
-			out.carried = append(out.carried, i)
 		case left[i]:
 			out.rest = append(out.rest, i)
+		default:
+			out.carried = append(out.carried, i)
 		}
 	}
 	return out
@@ -1012,10 +1012,13 @@ type LnLedger interface {
 	// ServerKey reports whether key is the nostrPubkey of the LNURL-pay server the guest's Lightning address answered
 	// (P3F9-1), never a key taken from a zap or a receipt; every key it ever learned for the guest is kept (P3F10-7).
 	ServerKey(key string) bool
-	// Owed returns, for the issuer's offer and a period starting at start, the period's end (SNP-04 §Per note: the
-	// offer's period grid, whose next period starts at that end) and the guest's pay for it; ok is false when the
-	// offer is not the issuer's or start is not one of its periods' starts.
-	Owed(offer string, start uint64) (end uint64, msat *big.Int, ok bool)
+	// Owed returns the guest's pay over [start, end) of the issuer's offer — its msat, never nil when ok — when start
+	// and end are the bounds of one of the offer's ENDED periods or of a range of its consecutive ended periods (SNP-04
+	// §Per note: the offer's period grid); ok is false otherwise: another offer, bounds off the grid, or an end past
+	// the last period that has ended (a period still running, or one in the future, has no pay yet). It answers in one
+	// step by grid arithmetic, summing only the periods that owe the guest something, never one step per period: a
+	// paid, issuer-signed range may span 2^40 periods, and every reader resolves it (N2SF-17).
+	Owed(offer string, start, end uint64) (msat *big.Int, ok bool)
 }
 
 // LnPayoutVerdict is one ln: guest's payout zap as JudgeLnPayouts judged it: Err the refusal of the payment as a whole
@@ -1028,28 +1031,9 @@ type LnPayoutVerdict struct {
 	Periods  []LnPeriod
 	Refused  []TagRefusal
 	PaidMsat *big.Int
-}
-
-// lnOwed is the guest's pay over the periods an ln: period tag names, walked period by period from its start (each
-// next period starting at the previous one's end, SNP-04 §Per note), and whether its bounds are those of one period
-// or of a range of consecutive ones (N2SF-11). A nil msat is a period the ledger gives no pay for.
-func lnOwed(l LnLedger, p LnPeriod) (*big.Int, bool) {
-	sum := new(big.Int)
-	for s := p.Start; ; {
-		end, m, ok := l.Owed(p.Offer, s)
-		if !ok || end <= s || end > p.End {
-			return nil, false
-		}
-		if m == nil || sum == nil {
-			sum = nil
-		} else {
-			sum.Add(sum, m)
-		}
-		if end == p.End {
-			return sum, true
-		}
-		s = end
-	}
+	// gifts are the period tags refused already-paid whose msat is the guest's pay over their periods: that msat
+	// reached the guest, so the issuer's books never pay those periods again (N2SF-18, as PayoutVerdict.gifts).
+	gifts []LnPeriod
 }
 
 // judgeLnInOrder judges ln: payout zaps in the order given, adding every period a good tag settles to paid.
@@ -1073,9 +1057,11 @@ func judgeLnInOrder(zaps []*ZapRequest, guest string, l LnLedger, paid *settled)
 // any failure is the verdict's Err: its zap request signed by the offer's issuer; its payee tag "ln:<guest>"; its
 // period tags in form for its amount, all of one offer, its one e tag (ParseLnPeriods, P3F5-5, P3F10-5). Tag level, each period tag on its
 // own, the first reason that applies: TagUnknown when its bounds are not those of one of the issuer's periods or of a
-// range of its consecutive periods (a wrong end included, N2SF-11), TagAlreadyPaid when a good tag of a zap earlier in
-// the judging order paid one of its periods, TagAmount when its msat is not the guest's pay over its periods. A range
-// is checked period by period (lnOwed): an ln: guest's periods are the ledger's own, no receipt names them. The issuer does not judge its own books with it (PlanLnPeriods, P3F8-1).
+// range of its consecutive periods, ended (a wrong end, or one past the last ended period, included: N2SF-11,
+// N2SF-17), TagAlreadyPaid when a good tag of a zap earlier in the judging order paid one of its periods, TagAmount
+// when its msat is not the guest's pay over its periods. A tag is resolved in one step (LnLedger.Owed): an ln: guest's
+// periods are the ledger's own, no receipt names them. The issuer does not judge its own books with it (PlanLnPeriods,
+// P3F8-1).
 func JudgeLnPayouts(payments []PaidZap, guest string, l LnLedger) []LnPayoutVerdict {
 	paid := newSettled() // the time of each offer a good tag settled
 	idx, errs := readerOrder(payments, l)
@@ -1108,14 +1094,17 @@ func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid *settled) LnPay
 		return v
 	}
 	for i, p := range ps {
-		owed, ok := lnOwed(l, p)
+		owed, ok := l.Owed(p.Offer, p.Start, p.End)
 		reason := ""
 		switch {
-		case !ok:
+		case !ok || owed == nil:
 			reason = TagUnknown
 		case paid.has(p.span()):
 			reason = TagAlreadyPaid
-		case owed == nil || owed.Cmp(p.Msat) != 0:
+			if owed.Cmp(p.Msat) == 0 {
+				v.gifts = append(v.gifts, p)
+			}
+		case owed.Cmp(p.Msat) != 0:
 			reason = TagAmount
 		}
 		if reason != "" {

@@ -239,8 +239,8 @@ func TestPlanSettlesZeros(t *testing.T) {
 // FuzzPlanSettles: whatever is owed and whatever the payee server's minSendable and maxSendable, the plan is at most
 // MaxSettles tags with at most one range and a sum within maxSendable (P3R14-MON-01) and at least minSendable
 // (N2SF-1), every tag and range end owes something, the tags and the rest, held and carried lists cover exactly the
-// periods owed something, a period is carried only when all owed within the bound is below minSendable (N2SF-10), a
-// period within the bound is held only when it owes less than minSendable alone (N2SF-14), and the zap checks.
+// periods owed something, held is exactly the periods over the bound and every carried period owes less than
+// minSendable alone (N2SF-21), and the zap checks.
 func FuzzPlanSettles(f *testing.F) {
 	f.Add([]byte{1, 1, 0, 1, 2, 1, 1, 1, 0, 0, 3}, uint16(0), uint16(0))
 	f.Add([]byte{1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13}, uint16(7), uint16(5))
@@ -285,40 +285,36 @@ func FuzzPlanSettles(f *testing.F) {
 		over := func(d Due) bool {
 			return big.NewInt(l.owed[d.Period]).Cmp(maxSendable) > 0 || lo > maxSendable.Int64() && maxSendable != noCap
 		}
-		var within int64 // what the periods within the bound owe
-		for _, d := range owed {
-			if !over(d) {
-				within += l.owed[d.Period]
-			}
-		}
 		for _, d := range slices.Concat(rest, carried) {
 			if over(d) || l.owed[d.Period] == 0 {
 				t.Fatal("left or carried but held or owing nothing", d)
 			}
 		}
-		// N2SF-10: carried only when all the periods within the bound owe is below the least, and then all of them are.
-		if len(carried) > 0 && within >= lo || within < lo && within > 0 && len(ss) > 0 {
-			t.Fatal("carried while the least is owed, or a zap below it", carried, within, lo)
+		// N2SF-21: held is exactly the periods over the bound (all of them at a server taking no zap); every carried
+		// period owes less than the least on its own; a sent zap reaches the least.
+		for _, d := range owed {
+			if over(d) && l.owed[d.Period] > 0 && !slices.Contains(held, d) {
+				t.Fatal("over the bound but not held", d)
+			}
+		}
+		for _, d := range held {
+			if !over(d) {
+				t.Fatal("held within the bound", d)
+			}
+		}
+		for _, d := range carried {
+			if l.owed[d.Period] >= lo {
+				t.Fatal("carried a period owing the least alone", d)
+			}
 		}
 		if len(ss) == 0 {
-			// N2SF-14: an empty zap with the least owed holds everything, and no period within the bound owes it alone.
 			if len(rest) != 0 || len(held)+len(carried) != some {
 				t.Fatal(len(rest), len(held), len(carried), some)
-			}
-			for _, d := range held {
-				if !over(d) && l.owed[d.Period] >= lo {
-					t.Fatal("an empty zap holds a period that pays alone", d)
-				}
 			}
 			return
 		}
 		if sumOf(ss) < lo {
 			t.Fatal("a zap below minSendable", sumOf(ss), lo)
-		}
-		for _, d := range held {
-			if !over(d) && l.owed[d.Period] >= lo {
-				t.Fatal("held within the bound but paying alone", d)
-			}
 		}
 		covered := 0
 		v := judge(l, zapWith(sumOf(ss), ss))
@@ -639,12 +635,23 @@ type lnLedger struct {
 func (l *lnLedger) Issuer() string { return issuerKey }
 
 func (l *lnLedger) ServerKey(k string) bool { return k == serverKey }
-func (l *lnLedger) Owed(o string, start uint64) (uint64, *big.Int, bool) {
-	p, ok := l.periods[start]
-	if o != l.offer || !ok {
-		return 0, nil, false
+
+// Owed follows the listed periods from start to end: each step needs a period of the map, so it costs what the map
+// holds, never what the span does (N2SF-17).
+func (l *lnLedger) Owed(o string, start, end uint64) (*big.Int, bool) {
+	if o != l.offer {
+		return nil, false
 	}
-	return uint64(p[0]), big.NewInt(p[1]), true
+	sum := new(big.Int)
+	for s := start; s != end; {
+		p, ok := l.periods[s]
+		if !ok || uint64(p[0]) > end {
+			return nil, false
+		}
+		sum.Add(sum, big.NewInt(p[1]))
+		s = uint64(p[0])
+	}
+	return sum, start < end
 }
 
 // judgeLn is z's verdict after the prior zaps.

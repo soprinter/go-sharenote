@@ -318,7 +318,8 @@ func TestPlanLnPeriods(t *testing.T) {
 		t.Fatal("nothing owed: no periods, no error (P3F9-5)", ps, rest, err)
 	}
 	for name, d := range map[string][]LnDue{
-		"not ascending": {ds[1], ds[0]}, "not a period": {{offer, 1}}, "another offer": {ds[0], {rid(501), 3600}},
+		"not ascending": {ds[1], ds[0]}, "not a period": {{offer, 1, 3600}}, "another offer": {ds[0], {rid(501), 3600, 7200}},
+		"overlapping": {ds[0], {offer, 1800, 3600}}, "not ended": {{offer, 30 * 3600, 31 * 3600}}, "empty": {{offer, 3600, 3600}},
 	} {
 		if _, _, _, _, err := PlanLnPeriods(d, nil, "alice@ln.example", l, nil, noCap); !errors.Is(err, ErrSettles) {
 			t.Errorf("%s: %v", name, err)
@@ -481,7 +482,7 @@ var noCap = new(big.Int).Lsh(big.NewInt(1), 70)
 func lnDues(ps []LnPeriod) []LnDue {
 	out := make([]LnDue, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, LnDue{Offer: p.Offer, Start: p.Start})
+		out = append(out, LnDue{Offer: p.Offer, Start: p.Start, End: p.End})
 	}
 	return out
 }

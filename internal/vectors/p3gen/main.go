@@ -51,13 +51,25 @@ const (
 
 func sk(n uint64) string { return fmt.Sprintf("%064x", n) }
 
-// lnDue is the ln_due of a plan_ln_periods case: each period's [offer, start] (P3R10-MON-02: end and msat are the
-// ledger's).
+// numbered is ln periods [offer, start, end, msat] with start and end as numbers, as the outcomes write them.
+func numbered(ps []any) []any {
+	out := []any{}
+	for _, p := range ps {
+		q := p.([]any)
+		st, _ := strconv.ParseUint(q[1].(string), 10, 64)
+		en, _ := strconv.ParseUint(q[2].(string), 10, 64)
+		out = append(out, []any{q[0], st, en, q[3]})
+	}
+	return out
+}
+
+// lnDue is the ln_due of a plan_ln_periods case: each period's [offer, start, end] (P3R10-MON-02: the msat is the
+// ledger's; N2SF-17: the ledger answers a span, so the due period names its end).
 func lnDue(ps []any) []any {
 	out := []any{}
 	for _, p := range ps {
 		q := p.([]any)
-		out = append(out, []any{q[0], q[1]})
+		out = append(out, []any{q[0], q[1], q[2]})
 	}
 	return out
 }
@@ -1587,21 +1599,43 @@ func snp05File() *file {
 		f.add(name, "plan_settles", c, x)
 	}
 	pair := []any{obj{"receipt": rid(0), "period": uint64(0), "msat": "600000"}, obj{"receipt": rid(1), "period": uint64(1), "msat": "1200000"}}
-	bounded("minSendable 1000000, maxSendable 1500000, owed 600000 and 1200000: period 1 paid alone, period 0 held", pair, "1000000", "1500000",
-		obj{"tags": singles(1, 2, "1200000"), "rest": []any{}, "held": ks(0, 1)})
-	// N2SDKR2-UX-01: a period below the least whose later periods are each too large to share a zap with it is held
-	// (the payee's range), never promised to a later zap; the later periods are paid one zap at a time.
+	// N2SF-21 (SNPS-0052): a period below the least is carried whatever else is owed — held is only a period over the
+	// most, or every period at a server taking no zap — so its flag never flips between runs.
+	bounded("minSendable 1000000, maxSendable 1500000, owed 600000 and 1200000: period 1 paid alone, period 0 carried", pair, "1000000", "1500000",
+		obj{"tags": singles(1, 2, "1200000"), "rest": []any{}, "carried": ks(0, 1)})
 	ux01 := append(slices.Clone(pair), obj{"receipt": rid(2), "period": uint64(2), "msat": "1200000"}, obj{"receipt": rid(3), "period": uint64(3), "msat": "1200000"})
-	bounded("minSendable 1000000, maxSendable 1500000, owed 600000 then three of 1200000: one 1200000 paid, two wait, period 0 held", ux01, "1000000", "1500000",
-		obj{"tags": singles(1, 2, "1200000"), "rest": ks(2, 4), "held": ks(0, 1)})
+	bounded("minSendable 1000000, maxSendable 1500000, owed 600000 then three of 1200000: one 1200000 paid, two wait, period 0 carried", ux01, "1000000", "1500000",
+		obj{"tags": singles(1, 2, "1200000"), "rest": ks(2, 4), "carried": ks(0, 1)})
+	trio := append(slices.Clone(pair), obj{"receipt": rid(2), "period": uint64(2), "msat": "400000"})
+	bounded("minSendable 1000000, maxSendable 1500000, owed 600000, 1200000 and 400000: 600000 and 400000 paid, 1200000 waits", trio, "1000000", "1500000",
+		obj{"tags": []any{[]any{"settles", rid(0), "600000"}, []any{"settles", rid(2), "400000"}}, "rest": ks(1, 2)})
 	stall := append([]any{obj{"receipt": rid(0), "period": uint64(0), "msat": "90000"}}, periods(6, "20000")[1:]...)
-	bounded("minSendable 95000, maxSendable 100000, 90000 then five of 20000: no zap fits the range, every period held", stall, "95000", "100000",
-		obj{"tags": []any{}, "rest": []any{}, "held": ks(0, 6)})
+	bounded("minSendable 95000, maxSendable 100000, 90000 then five of 20000: no zap planned, every period carried", stall, "95000", "100000",
+		obj{"tags": []any{}, "rest": []any{}, "carried": ks(0, 6)})
 	bounded("everything owed below minSendable: nothing planned, every period carried", periods(3, "10"), "31", "1000",
 		obj{"tags": []any{}, "rest": []any{}, "carried": ks(0, 3)})
-	// N2SDKR2-ATT-01 (SNPS-0043): min = max, 999 msat in each of 100 periods: one linear plan, every period held.
-	bounded("minSendable = maxSendable = 1000, 100 periods of 999: every period held", periods(100, "999"), "1000", "1000",
-		obj{"tags": []any{}, "rest": []any{}, "held": ks(0, 100)})
+	// N2SDKR2-ATT-01 (SNPS-0043): min = max, 999 msat in each of 100 periods: one linear plan, every period carried.
+	bounded("minSendable = maxSendable = 1000, 100 periods of 999: every period carried", periods(100, "999"), "1000", "1000",
+		obj{"tags": []any{}, "rest": []any{}, "carried": ks(0, 100)})
+	// N2SF-19 (SNPS-0050): the due periods are every final unpaid period, those owing nothing included, so a payee
+	// owed 40 msat in the odd periods 1..59 is one range of 1200 at [1000, 10^8]; listed without the even ones, no run
+	// folds and all 30 are carried.
+	var alt, odd []any
+	for k := uint64(1); k <= 59; k++ {
+		d := obj{"receipt": rid(k), "period": k, "msat": fmt.Sprint(40 * (k % 2))}
+		alt = append(alt, d)
+		if k%2 == 1 {
+			odd = append(odd, d)
+		}
+	}
+	bounded("40 msat in the odd periods 1..59, the even ones due at 0: one range of 1200", alt, "1000", "100000000",
+		obj{"tags": []any{[]any{"settles", rid(1), "1200", rid(59)}}, "rest": []any{}})
+	oddCarried := []any{}
+	for k := uint64(1); k <= 59; k += 2 {
+		oddCarried = append(oddCarried, k)
+	}
+	bounded("40 msat in the odd periods 1..59, the even ones not due: no run, all 30 carried", odd, "1000", "100000000",
+		obj{"tags": []any{}, "rest": []any{}, "carried": oddCarried})
 	bounded("minSendable = maxSendable = 1998, 100 periods of 999: a range of two, 98 wait", periods(100, "999"), "1998", "1998",
 		obj{"tags": []any{[]any{"settles", rid(0), "1998", rid(1)}}, "rest": ks(2, 100)})
 	bounded("minSendable = maxSendable = 30, three of 10: one zap of exactly 30", periods(3, "10"), "30", "30",
@@ -2214,6 +2248,10 @@ func snp05File() *file {
 	lnp("a range 1 msat short: settles nothing", "1999", [][]string{lnTag, {"period", off, "1731000000", "1731007200", "1999"}}, false, true, []any{}, []any{0, "amount"})
 	lnp("a range ending inside a period: unknown", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731005000", "2000"}}, false, true, []any{}, []any{0, "unknown"})
 	lnp("a range ending past the last period: unknown", "2000", [][]string{lnTag, {"period", off, "1731000000", "1731010800", "2000"}}, false, true, []any{}, []any{0, "unknown"})
+	// N2SF-17 (SNPS-0048): a reader's ledger answers only ended periods, in one step: a range of 2^40 periods ending past
+	// the last ended one is unknown, never walked.
+	lnp("a range of 2^40 periods past the last ended period: unknown", "2000",
+		[][]string{lnTag, {"period", off, "1731000000", fmt.Sprint(uint64(1731000000) + 3600<<40), "2000"}}, false, true, []any{}, []any{0, "unknown"})
 	lnp("a range and a period tag overlapping: not in form", "2800", [][]string{lnTag, lnRange, two[2]}, false, false, nil)
 	// P3F10-5: an ln: payout carries one e tag, its periods' offer.
 	lnE := func(name string, tags [][]string) {
@@ -2272,6 +2310,14 @@ func snp05File() *file {
 	lnBooks("the first period's payment failed: names nothing", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}, both, []any{})
 	lnBooks("both paid: nothing owed, no error", lnOwed, both, []any{lnSent(1, two[1:], "2000", "settled", 10)}, []any{}, []any{})
 	lnBooks("a due period the ledger does not hold: refused", lnOwed, []any{[]any{off, "1731000001", "1731003600", "1200"}}, []any{}, nil, nil)
+	// N2SF-18 (SNPS-0049): the settles gift rule for an ln: range — the second period paid alone, then a range over both
+	// settled at their full pay is refused already-paid, and its other period is never paid again; a range 1 msat
+	// short names nothing paid.
+	lnBooks("a range over a period paid alone, at its full pay: a gift, nothing owed", lnOwed, both,
+		[]any{lnSent(1, [][]string{two[2]}, "800", "settled", 10), lnSent(2, [][]string{lnRange}, "2000", "settled", 11)}, []any{}, []any{})
+	lnBooks("a range over a period paid alone, 1 msat short: the other period owed again", lnOwed, both,
+		[]any{lnSent(1, [][]string{two[2]}, "800", "settled", 10), lnSent(2, [][]string{{"period", off, "1731000000", "1731007200", "1999"}}, "1999", "settled", 11)},
+		[]any{lp1}, []any{})
 	// P3R10-MON-02: a period the ledger owes the guest nothing for is dropped, as plan_settles drops it.
 	lp0 := []any{off, "1731007200", "1731010800", "0"}
 	lnBooks("a period owing nothing: dropped, no error", append(append([]any{}, lnOwed...), lp0), []any{lp1, lp2, lp0}, []any{}, both, []any{})
@@ -2320,10 +2366,11 @@ func snp05File() *file {
 	for k := uint64(1); k <= 5; k++ {
 		stallLn = append(stallLn, []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), "20000"})
 	}
-	// N2SF-10/14: [95000, 100000], 90000 then five of 20000: no period owes the least alone, the oldest-first plan
-	// is below it — every period held (the guest's server range); 90000 alone is carried (all owed below the least).
-	lnCap("minSendable 95000: no zap fits the server's range, every period held", stallLn, "100000", []any{}, []any{}, stallLn...)
+	// N2SF-21: [95000, 100000], 90000 then five of 20000: no period owes the least alone, the oldest-first plan is
+	// below it — nothing planned, every period carried, as 90000 alone is.
+	lnCap("minSendable 95000: no zap planned, every period carried", stallLn, "100000", []any{}, []any{})
 	f.cases[len(f.cases)-1]["min_sendable"] = "95000"
+	f.cases[len(f.cases)-1]["expect"].(obj)["carried"] = numbered(stallLn)
 	lnCap("everything owed below minSendable: nothing planned, every period carried", stallLn[:1], "100000", []any{}, []any{})
 	f.cases[len(f.cases)-1]["min_sendable"] = "95000"
 	f.cases[len(f.cases)-1]["expect"].(obj)["carried"] = []any{[]any{off, uint64(1731000000), uint64(1731003600), "90000"}}
@@ -2342,6 +2389,14 @@ func snp05File() *file {
 		carried24 = append(carried24, []any{off, 1731000000 + 3600*k, 1731003600 + 3600*k, "30"})
 	}
 	f.cases[len(f.cases)-1]["expect"].(obj)["carried"] = carried24
+	// N2SF-19: every ended period due, those owing nothing included — 40 msat in the odd hours 1..59: one range of 1200.
+	var altLn []any
+	for k := uint64(1); k <= 59; k++ {
+		altLn = append(altLn, []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), fmt.Sprint(40 * (k % 2))})
+	}
+	lnCap("40 msat in the odd periods 1..59, the even ones due at 0: one range of 1200", altLn, "100000000",
+		[]any{[]any{off, fmt.Sprint(1731000000 + 3600), fmt.Sprint(1731003600 + 3600*59), "1200"}}, []any{})
+	f.cases[len(f.cases)-1]["min_sendable"] = "1000"
 	legacySNP05(f)
 	return f
 }

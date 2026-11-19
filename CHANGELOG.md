@@ -8,6 +8,22 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK follow-up R3 fixes (n2/sdk-followup, 2026-11-19)
+
+- **Breaking** (SNPS-0048, N2SF-17) `LnLedger.Owed(offer, start, end) (msat, ok)` answers a span — one ended period
+  or a range of consecutive ended ones — in one step (grid arithmetic, summing only periods with pay); ok is false
+  past the last ended period. The per-period walk (`lnOwed`) is deleted. `LnDue` gains `End`; due periods are
+  ascending and not overlapping. Attack test: a 2^40-period range resolved at once, unknown while not ended.
+- (SNPS-0049, N2SF-18) `PlanLnPeriods` keeps the periods of a tag refused already-paid at the guest's pay over them
+  paid (a range keeps all of them), as `PlanSettles` does.
+- (SNPS-0050, N2SF-19) `PlanSettles` / `PlanLnPeriods` docs: due is every final (ended) unpaid period, those owing
+  nothing included, so alternate-period earners fold.
+- (SNPS-0052, N2SF-21, deletion) `planBounded`: held is only a period over the most (or all, at a server taking no
+  zap); every other unsent period is carried. The total-below-the-least test is gone.
+- (SNPS-0051, N2SF-20) `snp07.Client.SetClockOffset` also resets the sweep mark, so a negative offset no longer stops
+  the identical-call memory's sweep.
+- CLI: `ln_due` entries `[offer, start, end]`; the ln ledger answers spans. p3gen vectors re-expected and extended.
+
 ### Changed — N2 SDK follow-up R2 fixes (n2/sdk-followup, 2026-11-19)
 
 - **Breaking** (SNPS-0043/0044/0046, N2SF-10, N2SF-14, deletion of the restart) `PlanSettles` and `PlanLnPeriods`
