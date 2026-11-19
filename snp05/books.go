@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
+	"maps"
 	"math/big"
 	"slices"
 
@@ -69,45 +69,81 @@ func issuersOwn(z *ZapRequest, issuer, payee string) bool {
 	return err == nil && p == payee
 }
 
-// wholeOffer is every period of an offer as one span.
-func wholeOffer(offer string) Span { return Span{Offer: offer, From: 0, To: math.MaxUint64} }
+// ErrBooksBehind is a plan refused because the issuer's books cannot read one of its own payments (SNP-05 §Settling,
+// N2SF-32): a settled or pending payout zap it signed for the payee names a receipt its ledger does not hold (a
+// replica or a restore behind its own receipts), or the msat of the tags its books read does not add up to the zap's
+// amount (a tag of a later version, such as settles2, or one not in form). Planning then could pay a period that
+// payment paid, so nothing is planned for the payee until the ledger holds the receipt (or the issuer re-fetches it)
+// or the SDK reads that zap; the caller alerts its operator. Always a *BooksBehindError.
+var ErrBooksBehind = errors.New("snp05: books behind")
 
-// named is every span an issuer's payout zap to the ledger's payee names, for its books (SNP-05 §Settling, N2SF-29):
-// each settles tag on its own, whatever the rest of the zap (its sum, its count, its e tag) — a single tag its
-// receipt's pot or period, a range its periods from one end's to the other's (ends of another shape: each end
-// alone). A tag naming a receipt the ledger does not hold (a ledger behind the issuer's own receipts) names the whole
-// of every offer the zap names — each e tag's, each held receipt's —, pot and periods, until the ledger holds it.
-func named(z *ZapRequest, l Ledger) []Span {
+// BooksBehindError names what the issuer's books cannot read (ErrBooksBehind): the receipt ids its own payments name
+// that the ledger does not hold, and the payment hashes of its own payments whose tags the books read do not add up
+// to their zap's amount; each ascending, each once.
+type BooksBehindError struct {
+	Receipts []string
+	Payments []string
+}
+
+func (e *BooksBehindError) Error() string {
+	return fmt.Sprintf("%v: receipts the ledger lacks %v, payments read short %v", ErrBooksBehind, e.Receipts, e.Payments)
+}
+
+// Is makes errors.Is(err, ErrBooksBehind) hold.
+func (e *BooksBehindError) Is(target error) bool { return target == ErrBooksBehind }
+
+// behind collects a BooksBehindError: the receipt ids the ledger lacks and the payments read short.
+type behind struct{ receipts, payments map[string]bool }
+
+func newBehind() *behind { return &behind{receipts: map[string]bool{}, payments: map[string]bool{}} }
+
+// err is the BooksBehindError of what b collected, nil when nothing.
+func (b *behind) err() error {
+	if len(b.receipts)+len(b.payments) == 0 {
+		return nil
+	}
+	return &BooksBehindError{Receipts: slices.Sorted(maps.Keys(b.receipts)), Payments: slices.Sorted(maps.Keys(b.payments))}
+}
+
+// named is every span the issuer's own payment s to the ledger's payee names, for its books (SNP-05 §Settling,
+// N2SF-29): each settles tag in form (readSettles) on its own, whatever the rest of the zap (its count, its e tag) —
+// a single tag its receipt's pot or period, a range its periods from one end's to the other's (ends of another shape:
+// each end alone). What the books cannot read goes to b (N2SF-32): a receipt id the ledger does not hold, and the
+// payment when its tags in form do not add up to its zap's amount.
+func named(s Sent, l Ledger, b *behind) []Span {
+	z := s.Zap
 	if !issuersOwn(z, l.Issuer(), l.Payee()) {
 		return nil
 	}
 	var out []Span
-	offers := map[string]bool{}
-	behind := false
+	sum := new(big.Int)
+	held := func(id string) (ReceiptRef, bool) {
+		r, ok := l.Receipt(id)
+		if !ok {
+			b.receipts[id] = true
+		}
+		return r, ok
+	}
 	one := func(r ReceiptRef) Span {
-		offers[r.Offer] = true
 		if r.Pot {
 			return Span{Offer: r.Offer, Pot: true}
 		}
 		return Span{Offer: r.Offer, From: r.Period, To: r.Period}
 	}
 	for _, t := range z.Tags {
-		if len(t) < 2 || t[0] != "settles" || !evt.IsHex64(t[1]) {
-			if len(t) > 1 && t[0] == "e" && evt.IsHex64(t[1]) {
-				offers[t[1]] = true
-			}
+		st, ok := readSettles(t)
+		if !ok {
 			continue
 		}
-		f, okF := l.Receipt(t[1])
+		sum.Add(sum, st.Msat)
+		f, okF := held(st.First)
 		var la ReceiptRef
-		okL, isRange := false, len(t) > 3 && evt.IsHex64(t[3])
-		if isRange {
-			la, okL = l.Receipt(t[3])
+		okL := false
+		if st.IsRange() {
+			la, okL = held(st.Last)
 		}
-		behind = behind || !okF || isRange && !okL
 		switch {
 		case okF && okL && !f.Pot && !la.Pot && f.Offer == la.Offer:
-			offers[f.Offer] = true
 			out = append(out, Span{Offer: f.Offer, From: min(f.Period, la.Period), To: max(f.Period, la.Period)})
 		default:
 			if okF {
@@ -118,10 +154,8 @@ func named(z *ZapRequest, l Ledger) []Span {
 			}
 		}
 	}
-	if behind {
-		for o := range offers {
-			out = append(out, Span{Offer: o, Pot: true}, wholeOffer(o))
-		}
+	if z.AmountMsat == nil || sum.Cmp(z.AmountMsat) != 0 {
+		b.payments[s.PaymentHash] = true
 	}
 	return out
 }
@@ -167,9 +201,10 @@ func disjoint(spans []Span) *settled {
 // every payout payment to the payee its own wallet made — the issuer's books are its wallet, never zap receipts
 // (P3F8-1). The issuer never judges its own payments (N2SF-29, as N2SF-24 for ln:): every period and pot named by a
 // zap request it signed for the payee whose payment the wallet does not show failed — settled or pending — is left
-// out of due, each settles tag on its own whatever the rest of its zap (named: a ledger behind its own receipts
-// keeps the zap's whole offers out), so a ledger that answers otherwise later never makes it pay one period twice,
-// and a retry never folds a period that may be paid into a range. A failed payment names nothing.
+// out of due, each settles tag in form on its own whatever the rest of its zap (named), so a ledger that answers
+// otherwise later never makes it pay one period twice, and a retry never folds a period that may be paid into a range.
+// A failed payment names nothing. Books it cannot read refuse the plan (ErrBooksBehind, N2SF-32): such a payment names
+// a receipt the ledger does not hold, or its tags in form do not add up to its zap's amount.
 //
 // Then, of the open periods: with at most MaxSettles owed something, one tag each; past that one range folds the
 // contiguous run with the most periods owed something, the oldest on a tie, trimmed to ends owed something, and the
@@ -184,17 +219,21 @@ func disjoint(spans []Span) *settled {
 // something — each below minSendable — is carried (SNP-08 below-min). Only a period over the most, or every period
 // at a server taking no zap, is held. A period owing nothing is only ever named inside the range and never in rest,
 // held or carried. Nothing open owed something is no error (P3F9-5): no tags, nothing left, held or carried — a
-// paid-up payee. An error is always the caller's input: books that are not a wallet's (ErrSent), or a due list that
-// is not the ledger's (ErrSettles).
+// paid-up payee. An error is always the caller's input, in this order: books that are not a wallet's (ErrSent),
+// books its ledger cannot read (*BooksBehindError), or a due list that is not the ledger's (ErrSettles).
 func PlanSettles(due []Due, sent []Sent, l Ledger, minSendable, maxSendable *big.Int) (tags []Settles, rest, held, carried []Due, err error) {
 	if err := checkSent(sent); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	var blocked []Span
+	b := newBehind()
 	for _, s := range sent {
 		if s.State != SentFailed {
-			blocked = append(blocked, named(s.Zap, l)...)
+			blocked = append(blocked, named(s, l, b)...)
 		}
+	}
+	if err := b.err(); err != nil {
+		return nil, nil, nil, nil, err
 	}
 	paid := disjoint(blocked)
 	var open []owedDue
@@ -293,24 +332,29 @@ type LnDue struct {
 // also be listed. sent is every payout payment to the guest its own wallet made. The issuer never re-judges its own
 // payments against its ledger (N2SF-24): every period named by a zap request it signed for the guest whose payment
 // the wallet does not show failed — settled or pending —, each period tag on its own whatever the rest of its zap
-// (lnNamed, N2SF-29), is left out of due, whatever a judge would answer for that tag now. An ended period's pay is
+// (lnNamed, N2SF-29), is left out of due, whatever a judge would answer for that tag now; a payment whose tags in
+// form do not add up to its zap's amount refuses the plan (ErrBooksBehind, N2SF-32). An ended period's pay is
 // fixed (SNP-04 §Lightning-address guests), so the issuer's own good tag stays good; a ledger that later changes an
 // ended period's pay or un-ends a period (a replica or a restore behind the clock) can never make the issuer pay one
 // period twice. A failed payment names nothing. The open periods are planned as PlanSettles plans them (planBounded, N2SF-10, N2SF-14, N2SF-21): one
 // tag each, and past MaxSettles owing something one tag folds the contiguous run with the most periods owing something
 // into a range (N2SF-11: ["period", <offer>, <first start>, <last end>, <sum>]); a period owing nothing joins a run and
 // is never in rest, held or carried. Nothing open is no error (P3F9-5): no periods, nothing left, held or carried. An
-// error is always the caller's input: books that are not a wallet's (ErrSent), or a due list that is not the ledger's
-// (ErrSettles: a start that is not one of the offer's ended periods, two offers, not ascending).
+// error is always the caller's input, in this order: books that are not a wallet's (ErrSent), books it cannot read
+// (*BooksBehindError), or a due list that is not the ledger's (ErrSettles: a start that is not one of the offer's ended periods, two offers, not ascending).
 func PlanLnPeriods(due []LnDue, sent []Sent, guest string, l LnLedger, minSendable, maxSendable *big.Int) (periods, rest, held, carried []LnPeriod, err error) {
 	if err := checkSent(sent); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	var named []Span
+	b := newBehind()
 	for _, s := range sent {
 		if s.State != SentFailed && issuersOwn(s.Zap, l.Issuer(), "ln:"+guest) {
-			named = append(named, lnNamed(s.Zap.Tags)...)
+			named = append(named, lnNamed(s, b)...)
 		}
+	}
+	if err := b.err(); err != nil {
+		return nil, nil, nil, nil, err
 	}
 	out := disjoint(named)
 	var open []LnPeriod
@@ -357,20 +401,21 @@ func PlanLnPeriods(due []LnDue, sent []Sent, guest string, l LnLedger, minSendab
 	return periods, pick(open, pb.rest), pick(open, pb.held), pick(open, pb.carried), nil
 }
 
-// lnNamed is every span the period tags of an issuer's ln: payout zap name, for its books (SNP-05 §Settling,
-// N2SF-29): each tag on its own — <offer id> 64 lowercase hex, <start> below <end>, both numbers —, whatever the rest
-// of its zap (its msat, its sum, its count, its e tag, a tag of another name beside it).
-func lnNamed(tags [][]string) []Span {
+// lnNamed is every span the period tags of the issuer's own ln: payment s name, for its books (SNP-05 §Settling,
+// N2SF-29): each tag in form (readLnPeriod) on its own, whatever the rest of its zap (its count, its e tag). When the
+// tags in form do not add up to the zap's amount (a tag of a later version, or one not in form) the payment goes to b
+// (N2SF-32).
+func lnNamed(s Sent, b *behind) []Span {
 	var out []Span
-	for _, t := range tags {
-		if len(t) < 4 || t[0] != "period" || !evt.IsHex64(t[1]) {
-			continue
+	sum := new(big.Int)
+	for _, t := range s.Zap.Tags {
+		if p, ok := readLnPeriod(t); ok {
+			sum.Add(sum, p.Msat)
+			out = append(out, p.span())
 		}
-		start, ok1 := evt.ParseNumber(t[2])
-		end, ok2 := evt.ParseNumber(t[3])
-		if ok1 && ok2 && start < end {
-			out = append(out, Span{Offer: t[1], From: start, To: end - 1})
-		}
+	}
+	if s.Zap.AmountMsat == nil || sum.Cmp(s.Zap.AmountMsat) != 0 {
+		b.payments[s.PaymentHash] = true
 	}
 	return out
 }

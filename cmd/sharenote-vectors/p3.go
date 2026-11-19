@@ -956,10 +956,16 @@ func p3Zaps(c *p3Case) ([]snp05.PaidZap, error) {
 }
 
 // planError is a planner's refusal of its input (P3F9-5): {"error": "sent"} for books that are not a wallet's,
-// {"error": "settles"} for a due list that is not the ledger's. Nothing owed is no error.
+// {"error": "books-behind", "receipts": [...], "payments": [...]} for books the ledger cannot read (N2SF-32: the
+// receipt ids it lacks and the payment hashes read short, each ascending), {"error": "settles"} for a due list that is
+// not the ledger's. Nothing owed is no error.
 func planError(err error) obj {
-	if errors.Is(err, snp05.ErrSent) {
+	var bb *snp05.BooksBehindError
+	switch {
+	case errors.Is(err, snp05.ErrSent):
 		return obj{"error": "sent"}
+	case errors.As(err, &bb):
+		return obj{"error": "books-behind", "receipts": strs(bb.Receipts), "payments": strs(bb.Payments)}
 	}
 	return obj{"error": "settles"}
 }

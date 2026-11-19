@@ -143,11 +143,16 @@ func TestOwnPaymentsNeverJudged(t *testing.T) {
 	if ss, rest, _, _, err := PlanSettles(dueAll(2), []Sent{sentOf(zapN(1, rng(0, 1, 200)), SentSettled)}, l, nil, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
 		t.Fatal("nothing owed planned", ss, rest, err)
 	}
-	// A tag naming a receipt the ledger does not hold (a ledger behind its own receipts) keeps the zap's whole offer
-	// out until the ledger holds it.
+	// A tag naming a receipt the ledger does not hold (a ledger behind its own receipts) refuses the plan (N2SF-32),
+	// before a due list that is not the ledger's and after books that are not a wallet's.
 	behind := []Sent{sentOf(zapN(3, Settles{First: rid(300), Msat: big.NewInt(5)}), SentSettled)}
-	if ss, rest, _, _, err := PlanSettles(dueAll(10), behind, l, nil, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
-		t.Fatal("an offer planned while the ledger is behind a payment", ss, rest, err)
+	mustBehind(t, func() error { _, _, _, _, err := PlanSettles(dueAll(10), behind, l, nil, noCap); return err }, []string{rid(300)}, nil)
+	mustBehind(t, func() error {
+		_, _, _, _, err := PlanSettles([]Due{{Receipt: rid(500), Period: 500}}, behind, l, nil, noCap)
+		return err
+	}, []string{rid(300)}, nil)
+	if _, _, _, _, err := PlanSettles(dueAll(10), append(behind, behind[0]), l, nil, noCap); !errors.Is(err, ErrSent) || errors.Is(err, ErrBooksBehind) {
+		t.Fatal("books not a wallet's:", err)
 	}
 }
 
@@ -236,7 +241,7 @@ func FuzzPlanSettlesBooks(f *testing.F) {
 			if s.State == SentFailed {
 				continue
 			}
-			for _, sp := range named(s.Zap, l) {
+			for _, sp := range named(s, l, newBehind()) {
 				for p := sp.From; p <= sp.To && p < 12; p++ {
 					blocked[p] = true
 				}

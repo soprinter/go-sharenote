@@ -53,13 +53,11 @@ func ParseSettles(tags [][]string, amount *big.Int) ([]Settles, error) {
 		if len(t) == 0 || t[0] != "settles" {
 			continue
 		}
-		if len(t) < 3 || !evt.IsHex64(t[1]) || !evt.IsDecimal(t[2]) || len(t) > 3 && !evt.IsHex64(t[3]) {
+		s, ok := readSettles(t)
+		if !ok {
 			return nil, settlesErr("%v not in form", t)
 		}
-		s := Settles{First: t[1]}
-		s.Msat, _ = evt.ParseBig(t[2], evt.MaxDigits) // IsDecimal above: at most 20 digits
-		if len(t) > 3 {
-			s.Last = t[3]
+		if s.IsRange() {
 			ranges++
 		}
 		for _, id := range []string{s.First, s.Last} {
@@ -83,6 +81,21 @@ func ParseSettles(tags [][]string, amount *big.Int) ([]Settles, error) {
 		return nil, settlesErr("settles add up to %s msat, the zap's amount is %v", sum, amount)
 	}
 	return out, nil
+}
+
+// readSettles reads one settles tag in form: ["settles", <receipt id>, <msat>] or ["settles", <first receipt id>,
+// <msat>, <last receipt id>], 64-hex ids and a decimal msat (a 4th element always makes a range; elements after it
+// are ignored). ParseSettles and the issuer's books (named) read a tag alike.
+func readSettles(t []string) (Settles, bool) {
+	if len(t) < 3 || t[0] != "settles" || !evt.IsHex64(t[1]) || !evt.IsDecimal(t[2]) || len(t) > 3 && !evt.IsHex64(t[3]) {
+		return Settles{}, false
+	}
+	s := Settles{First: t[1]}
+	s.Msat, _ = evt.ParseBig(t[2], evt.MaxDigits) // IsDecimal above: at most 20 digits
+	if len(t) > 3 {
+		s.Last = t[3]
+	}
+	return s, true
 }
 
 // Due is one settlement a payee is owed: a pot receipt, or a period (by its index) whose final part is Receipt. What
@@ -928,6 +941,22 @@ func LnGuestZap(guest, serverKey string, periods []LnPeriod, relays []string, cr
 	return z, nil
 }
 
+// readLnPeriod reads one period tag in form: ["period", <offer id>, <start>, <end>, <msat>], 64-hex offer, start <
+// end numbers of at most 2^53 − 1, msat a positive decimal. ParseLnPeriods and the issuer's books (lnNamed) read a
+// tag alike.
+func readLnPeriod(t []string) (LnPeriod, bool) {
+	if len(t) < 5 || t[0] != "period" || !evt.IsHex64(t[1]) || !evt.IsPositiveDecimal(t[4]) {
+		return LnPeriod{}, false
+	}
+	start, ok1 := evt.ParseNumber(t[2])
+	end, ok2 := evt.ParseNumber(t[3])
+	if !ok1 || !ok2 || start >= end {
+		return LnPeriod{}, false
+	}
+	m, _ := evt.ParseBig(t[4], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
+	return LnPeriod{Offer: t[1], Start: start, End: end, Msat: m}, true
+}
+
 // ParseLnPeriods reads an ln: guest payout's period tags: each ["period", <offer id>, <start>, <end>, <msat>], 64-hex
 // offer, start < end numbers of at most 2^53 − 1, msat a positive decimal; 1 to MaxSettles of them, all of one offer
 // (P3F5-5, as settles tags name receipts of one offer), no two overlapping in time (N2SF-11: a tag may name a range of
@@ -946,20 +975,15 @@ func ParseLnPeriods(tags [][]string, amount *big.Int) ([]LnPeriod, error) {
 		if t[0] != "period" {
 			continue
 		}
-		if len(t) < 5 || !evt.IsHex64(t[1]) || !evt.IsPositiveDecimal(t[4]) {
+		p, ok := readLnPeriod(t)
+		if !ok {
 			return nil, settlesErr("%v not in form", t)
 		}
-		start, ok1 := evt.ParseNumber(t[2])
-		end, ok2 := evt.ParseNumber(t[3])
-		if !ok1 || !ok2 || start >= end {
-			return nil, settlesErr("%v not in form", t)
-		}
-		if len(out) > 0 && t[1] != out[0].Offer {
+		if len(out) > 0 && p.Offer != out[0].Offer {
 			return nil, settlesErr("period tags of two offers (an ln: payout names one offer, P3F5-5)")
 		}
-		m, _ := evt.ParseBig(t[4], evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
-		sum.Add(sum, m)
-		out = append(out, LnPeriod{Offer: t[1], Start: start, End: end, Msat: m})
+		sum.Add(sum, p.Msat)
+		out = append(out, p)
 	}
 	switch {
 	case len(out) == 0 || len(out) > MaxSettles:

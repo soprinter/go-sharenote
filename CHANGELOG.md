@@ -8,6 +8,21 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK fix 3 (n2/sdk-fix3, 2026-11-19, N2SF-32)
+
+- **Breaking** (SNPS-0062, SNPS-0063, deletion) `PlanSettles` and `PlanLnPeriods` refuse books they cannot read with
+  `*BooksBehindError` (`errors.Is(err, ErrBooksBehind)`), naming the receipt ids the ledger lacks (`Receipts`) and the
+  payment hashes whose tags in form do not add up to their zap's amount (`Payments`), each ascending. Order of the
+  refusals: `ErrSent`, then `ErrBooksBehind`, then `ErrSettles`. Deleted: the whole-offer block (`wholeOffer`, the
+  `e`-tag offers, the 2^64 − 1 span), which missed a zap with no `e` tag (double pay) and stopped a payee silently
+  for ever. A failed payment still names and reads nothing.
+- `readSettles` / `readLnPeriod`: one per-tag form shared by `ParseSettles` / `ParseLnPeriods` and the books; the
+  books' `period` tag now needs its `<msat>` (positive), as readers do.
+- Attack tests `TestSettlesLedgerBehindItsReceipts` (rewritten), `TestBooksBehindWithoutETag`,
+  `TestOwnZapOfANewerFormBlocks` (settles2, period2, bonus); `FuzzNamed` checks the lists; `TestDisjointWholeOffer`
+  → `TestDisjointAtTheBounds`.
+- CLI: `{"error": "books-behind", "receipts": [...], "payments": [...]}`. Vectors regenerated.
+
 ### Changed — N2 SDK fix 2 (n2/sdk-fix2, 2026-11-19, N2SF-29)
 
 - **Breaking** (SNPS-0057, deletion) `PlanSettles` never judges the issuer's own payments: every span a settled or
