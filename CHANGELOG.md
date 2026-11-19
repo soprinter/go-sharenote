@@ -8,6 +8,22 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK fix 2 (n2/sdk-fix2, 2026-11-19, N2SF-29)
+
+- **Breaking** (SNPS-0057, deletion) `PlanSettles` never judges the issuer's own payments: every span a settled or
+  pending payment names is kept out (as `PlanLnPeriods` since N2SF-24). Deleted: `Sent.SettledAt`, the wallet
+  settlement order, `PayoutVerdict.gifts`, the reopen rule and the already-paid-at-full-msat gift. A tag naming a
+  receipt the ledger does not hold keeps the zap's whole offer out (pot and periods) until the ledger holds it.
+  Attack tests `TestSettlesLedgerBehindItsReceipts`, `TestSettlesOwnRangeNeverRejudged`.
+- **Breaking** (SNPS-0058) the books read each `settles` / `period` tag on its own (`named`, `lnNamed`): a zap of the
+  issuer's whose zap level does not read (sum, count, `e`, a future tag) still blocks its periods. Attack test
+  `TestOwnZapOfANewerFormBlocks`; `FuzzNamed`.
+- **Breaking** (SNPS-0061, deletion) `PlanSettles` refuses a due list holding the pot and periods (`ErrSettles`);
+  `owedDue.Pot` and the pot test of the fold are deleted. Attack test `TestPotIsPlannedAlone`.
+- (SNPS-0060) `LnLedger.Owed` doc: a period has ended once no share accepted inside it can still be recorded.
+- `disjoint` merges spans up to 2^64 − 1 without overflow (`TestDisjointWholeOffer`).
+- CLI: `sent` entries have no `settled_at`. Vectors regenerated.
+
 ### Changed — N2 SDK follow-up R4 fixes (n2/sdk-followup, 2026-11-19)
 
 - **Breaking** (SNPS-0053, N2SF-24) `PlanLnPeriods` never re-judges the issuer's own payments: every period named by

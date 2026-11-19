@@ -1413,9 +1413,8 @@ func snp05File() *file {
 	// Settles.
 	rid := func(k uint64) string { return fmt.Sprintf("%064x", k+1) }
 	// P3F8-1: a plan_settles case is the issuer's next payout: owed (the payee's due periods, ascending), sent (every
-	// payout payment to the payee its own wallet made: the zap request, payment_hash, state settled / pending / failed,
-	// settled_at — the wallet's settlement order), and the ledger the sent zaps are judged against (as judge_payouts').
-	// planIn is a case with nothing sent, its ledger the owed periods' final parts of offer o.
+	// payout payment to the payee its own wallet made: the zap request, payment_hash, state settled / pending / failed),
+	// and the ledger the receipt ids resolve against (N2SF-29: the issuer never judges its own payments).
 	// P3F9-4: a due period is its receipt and index; the msat it pays is the ledger's period_owed.
 	// planIn is a plan_settles case over the periods owed, nothing sent. A period between two of them that is not
 	// listed has no final part yet (not_final), so no run spans it (N2SF-27 folds only across final periods owing
@@ -1639,9 +1638,9 @@ func snp05File() *file {
 	// N2SDKR2-ATT-01 (SNPS-0043): min = max, 999 msat in each of 100 periods: one linear plan, every period carried.
 	bounded("minSendable = maxSendable = 1000, 100 periods of 999: every period carried", periods(100, "999"), "1000", "1000",
 		obj{"tags": []any{}, "rest": []any{}, "carried": ks(0, 100)})
-	// N2SF-19 (SNPS-0050): the due periods are every final unpaid period, those owing nothing included, so a payee
-	// owed 40 msat in the odd periods 1..59 is one range of 1200 at [1000, 10^8]; listed without the even ones, no run
-	// folds and all 30 are carried.
+	// N2SF-27 (SNPS-0050, SNPS-0056): a payee owed 40 msat in the odd periods 1..59 is one range of 1200 at [1000, 10^8],
+	// the even ones listed at 0 or not listed but final and owing nothing; not final, no run folds and all 30 are
+	// carried.
 	var alt, odd []any
 	for k := uint64(1); k <= 59; k++ {
 		d := obj{"receipt": rid(k), "period": k, "msat": fmt.Sprint(40 * (k % 2))}
@@ -2105,7 +2104,7 @@ func snp05File() *file {
 	for k := uint64(0); k < 10; k++ {
 		due10 = append(due10, obj{"receipt": rid(k), "period": k})
 	}
-	sentOf := func(z vz, state string, at uint64) obj {
+	sentOf := func(z vz, state string) obj {
 		if z.signer == "" {
 			z.signer = issuer
 		}
@@ -2118,7 +2117,7 @@ func snp05File() *file {
 			tags = withOffer(tags, offerO)
 		}
 		return obj{"id": z.id, "created_at": z.at, "signer": z.signer, "p": payee, "amount": z.amount, "tags": tags,
-			"payment_hash": h, "state": state, "settled_at": at}
+			"payment_hash": h, "state": state}
 	}
 	books := func(name string, sent []any, periods ...uint64) {
 		c := ledgerIn(nil)
@@ -2141,70 +2140,77 @@ func snp05File() *file {
 	}
 	single3 := vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(3), "100"}}}
 	range15 := vz{id: zapID(2), at: 1700003600, amount: "500", tags: [][]string{{"settles", rid(1), "500", rid(5)}}}
-	books("the single failed, its receipt back-dated: the retry's range stays settled, 1..5 never paid again",
-		[]any{sentOf(single3, "failed", 0), sentOf(range15, "settled", 1700003610)}, 0, 6, 7, 8, 9)
+	books("the single failed, its receipt back-dated: the retry's range stays paid, 1..5 never paid again",
+		[]any{sentOf(single3, "failed"), sentOf(range15, "settled")}, 0, 6, 7, 8, 9)
 	books("a zap request the payee paid itself is not in the wallet: 1..5 never paid again",
-		[]any{sentOf(range15, "settled", 1700003610)}, 0, 6, 7, 8, 9)
+		[]any{sentOf(range15, "settled")}, 0, 6, 7, 8, 9)
+	// N2SF-29 (SNPS-0057): the issuer never judges its own payments: every period a settled or pending payment names
+	// stays paid, whatever a judge answers for its tag now (already-paid, amount, not-final, unknown, range-end).
 	r57 := vz{id: zapID(1), at: 1700000000, amount: "300", tags: [][]string{{"settles", rid(5), "300", rid(7)}}}
 	r58 := vz{id: zapID(2), at: 1700003600, amount: "400", tags: [][]string{{"settles", rid(5), "400", rid(8)}}}
-	books("a crash retry's longer range settled first: 5..8 settled, the shorter refused already-paid",
-		[]any{sentOf(r57, "settled", 1700003700), sentOf(r58, "settled", 1700003650)}, 0, 1, 2, 3, 4, 9)
-	books("the shorter range settled first: the longer refused already-paid, period 8 not paid again (its msat reached the payee)",
-		[]any{sentOf(r57, "settled", 1700000010), sentOf(r58, "settled", 1700003650)}, 0, 1, 2, 3, 4, 9)
-	books("one settle time: the lower payment hash first",
-		[]any{sentOf(r58, "settled", 1700003650), sentOf(r57, "settled", 1700003650)}, 0, 1, 2, 3, 4, 9)
-	books("a range refused for its amount: its periods owed again in full",
-		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "250", tags: [][]string{{"settles", rid(0), "250", rid(2)}}}, "settled", 1700000010)},
-		0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-	books("a tag refused not-final or unknown beside a good one: only the good one's period settled",
-		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "205", tags: [][]string{{"settles", rid(4), "100"}, {"settles", rid(62), "100"}, {"settles", rid(300), "5"}}}, "settled", 1700000010)},
-		0, 1, 2, 3, 5, 6, 7, 8, 9)
+	books("a crash retry's longer range beside the shorter, both settled: 5..8 stay paid",
+		[]any{sentOf(r57, "settled"), sentOf(r58, "settled")}, 0, 1, 2, 3, 4, 9)
+	books("a range of its own a judge refuses for its amount: 0..2 stay paid (never judged)",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "250", tags: [][]string{{"settles", rid(0), "250", rid(2)}}}, "settled")},
+		3, 4, 5, 6, 7, 8, 9)
+	books("a single through a part that is not final: its period stays paid",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "200", tags: [][]string{{"settles", rid(4), "100"}, {"settles", rid(62), "100"}}}, "settled")},
+		0, 1, 3, 5, 6, 7, 8, 9)
+	// N2SF-29 (SNPS-0057, N2SDKR5-ATT-01): a tag naming a receipt the ledger does not hold — a ledger behind the
+	// issuer's own receipts (a replica, a restore) — keeps the zap's whole offer out until the ledger holds it.
+	books("a tag naming a receipt the ledger does not hold (a ledger behind its receipts): the whole offer stays out",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "105", tags: [][]string{{"settles", rid(4), "100"}, {"settles", rid(300), "5"}}}, "settled")})
+	books("a range whose last receipt the ledger does not hold yet: the whole offer stays out",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "4000", tags: [][]string{{"settles", rid(0), "4000", rid(39)}}}, "settled")})
 	books("pending payments: every period they name stays out until the wallet shows the outcome",
-		[]any{sentOf(single3, "pending", 0), sentOf(vz{id: zapID(3), at: 1700000000, amount: "200", tags: [][]string{{"settles", rid(8), "200", rid(9)}}}, "pending", 0)},
+		[]any{sentOf(single3, "pending"), sentOf(vz{id: zapID(3), at: 1700000000, amount: "200", tags: [][]string{{"settles", rid(8), "200", rid(9)}}}, "pending")},
 		0, 1, 2, 4, 5, 6, 7)
-	books("a failed payment names nothing", []any{sentOf(single3, "failed", 0)}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-	books("a zap refused whole (another payee) names nothing",
+	books("a failed payment names nothing", []any{sentOf(single3, "failed")}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	books("a zap to another payee names nothing",
 		[]any{func() obj {
-			o := sentOf(single3, "settled", 1700000010)
+			o := sentOf(single3, "settled")
 			o["tags"] = [][]string{{"payee", pub(bobSK)}, {"settles", rid(3), "100"}}
 			return o
 		}()}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	books("a zap another key signed names nothing",
+		[]any{func() obj { z := single3; z.signer = pub(mallorySK); return sentOf(z, "settled") }()}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 	books("everything paid: nothing owed",
-		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "1000", tags: [][]string{{"settles", rid(0), "1000", rid(9)}}}, "settled", 1700000010)})
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "1000", tags: [][]string{{"settles", rid(0), "1000", rid(9)}}}, "settled")})
 	badBooks("one payment hash listed twice: not a wallet's books",
-		[]any{sentOf(single3, "settled", 1700000010), sentOf(single3, "failed", 0)}, "sent")
+		[]any{sentOf(single3, "settled"), sentOf(single3, "failed")}, "sent")
 	badBooks("a payment hash not 64 lowercase hex: not a wallet's books",
 		[]any{func() obj {
-			o := sentOf(single3, "settled", 1)
+			o := sentOf(single3, "settled")
 			o["payment_hash"] = "C" + hashOf(rcptOf(zapID(1)))[1:]
 			return o
 		}()}, "sent")
-	badBooks("a settle time past 2^53 − 1: not a wallet's books", []any{sentOf(single3, "settled", 1<<53)}, "sent")
-	badBooks("an unknown state: not a wallet's books", []any{sentOf(single3, "sent", 0)}, "sent")
+	badBooks("an unknown state: not a wallet's books", []any{sentOf(single3, "sent")}, "sent")
 	nf := ledgerIn(nil)
 	nf["owed"], nf["sent"] = []any{obj{"receipt": rid(60), "period": 9}}, []any{}
 	f.add("issuer books: a due receipt that is not its period's final part: refused", "plan_settles", nf, obj{"error": "settles"})
-	// P3R9-COR-03: a range refused already-paid whose msat is short is no gift: its other periods are owed again,
-	// whatever the wallet order; at its full msat it is a gift, never repaid.
+	// N2SF-29: a range of its own over a period it paid before keeps every period it names paid, short or full.
 	single6 := vz{id: zapID(1), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(6), "100"}}}
 	short57 := vz{id: zapID(2), at: 1700000100, amount: "1", tags: [][]string{{"settles", rid(5), "1", rid(7)}}}
 	full57 := vz{id: zapID(3), at: 1700000100, amount: "300", tags: [][]string{{"settles", rid(5), "300", rid(7)}}}
-	books("a short range over a paid period, settled after it: no gift, 5 and 7 owed again",
-		[]any{sentOf(single6, "settled", 1700000010), sentOf(short57, "settled", 1700000110)}, 0, 1, 2, 3, 4, 5, 7, 8, 9)
-	books("a short range over a paid period, settled before it: 5 and 7 owed again",
-		[]any{sentOf(single6, "settled", 1700000110), sentOf(short57, "settled", 1700000010)}, 0, 1, 2, 3, 4, 5, 7, 8, 9)
-	books("a full range over a paid period: a gift, 5 and 7 never repaid",
-		[]any{sentOf(single6, "settled", 1700000010), sentOf(full57, "settled", 1700000110)}, 0, 1, 2, 3, 4, 8, 9)
+	books("a short range over a paid period: 5..7 stay paid",
+		[]any{sentOf(single6, "settled"), sentOf(short57, "settled")}, 0, 1, 2, 3, 4, 8, 9)
+	books("a full range over a paid period: 5..7 stay paid",
+		[]any{sentOf(single6, "settled"), sentOf(full57, "settled")}, 0, 1, 2, 3, 4, 8, 9)
 	// P3F9-3 (P3R9-ATT-02): a pay call that timed out is pending until the wallet shows the outcome: a held HTLC
 	// settled after the timeout never has its periods paid again.
 	all10 := vz{id: zapID(4), at: 1700000000, amount: "1000", tags: [][]string{{"settles", rid(0), "1000", rid(9)}}}
-	books("a pay call that timed out (pending): its periods stay out", []any{sentOf(all10, "pending", 0)})
-	// P3F10-5: a zap without its e tag settles nothing whatever its outcome: pending or settled, it names nothing paid.
+	books("a pay call that timed out (pending): its periods stay out", []any{sentOf(all10, "pending")})
+	books("the timed-out payment settled after the timeout: nothing paid twice", []any{sentOf(all10, "settled")})
+	// N2SF-29 (SNPS-0058, N2SDKR5-EXT-01): the issuer's own zap names each settles tag on its own, whatever its zap
+	// level: without its e tag, with an amount that is not its tags' sum beside a tag of a later version, pending or
+	// settled, it keeps its periods out (a reader settles nothing of it).
 	all10NoE := all10
 	all10NoE.noE = true
-	books("a pending zap without its e tag: names nothing, every period owed", []any{sentOf(all10NoE, "pending", 0)}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-	books("a settled zap without its e tag: settles nothing, every period owed", []any{sentOf(all10NoE, "settled", 1700000010)}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-	books("the timed-out payment settled after the timeout: nothing paid twice", []any{sentOf(all10, "settled", 1700009999)})
+	books("a pending zap without its e tag: its periods stay out", []any{sentOf(all10NoE, "pending")})
+	books("a settled zap without its e tag: its periods stay out", []any{sentOf(all10NoE, "settled")})
+	books("a settled zap with a later version's tag and an amount past its tags' sum: its periods stay out",
+		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "350", tags: [][]string{{"settles", rid(0), "300", rid(2)}, {"bonus", "50"}}}, "settled")},
+		3, 4, 5, 6, 7, 8, 9)
 	// P3F9-4: a pot due pays the ledger's pot_owed; a pot in a unit not settled by zap (pot_owed 0) is refused.
 	potIn := ledgerIn(nil)
 	potIn["owed"], potIn["sent"] = []any{obj{"receipt": rid(50), "period": 0}}, []any{}
@@ -2212,6 +2218,14 @@ func snp05File() *file {
 	potZero := ledgerIn(nil)
 	potZero["owed"], potZero["sent"], potZero["pot_owed"] = []any{obj{"receipt": rid(50), "period": 0}}, []any{}, "0"
 	f.add("issuer books: a pot owing no msat (a unit not settled by zap): refused", "plan_settles", potZero, obj{"error": "settles"})
+	// N2SF-29 (SNPS-0061, N2SDKR5-PAR-01): a pot is planned alone: a due list holding the pot and periods is refused,
+	// in either order (no range ever ends at a pot receipt).
+	potFirst := ledgerIn(nil)
+	potFirst["owed"], potFirst["sent"] = []any{obj{"receipt": rid(50), "period": 0}, obj{"receipt": rid(1), "period": 1}, obj{"receipt": rid(2), "period": 2}}, []any{}
+	f.add("issuer books: the pot due beside periods: refused", "plan_settles", potFirst, obj{"error": "settles"})
+	potLast := ledgerIn(nil)
+	potLast["owed"], potLast["sent"] = []any{obj{"receipt": rid(8), "period": 8}, obj{"receipt": rid(9), "period": 9}, obj{"receipt": rid(50), "period": 10}}, []any{}
+	f.add("issuer books: periods due, then the pot: refused", "plan_settles", potLast, obj{"error": "settles"})
 	// MON-04: an ln: guest's payout names each period; a period paid before is never paid again.
 	off := rid(400)
 	// P3R2-MON-06, AUD-04: ln_owed lists the issuer's periods [offer, start, end, msat] the guest is owed; a period
@@ -2326,35 +2340,34 @@ func snp05File() *file {
 		}
 		f.add("ln issuer books: "+name, "plan_ln_periods", c, x)
 	}
-	lnSent := func(id int, tags [][]string, amount, state string, at uint64) obj {
+	lnSent := func(id int, tags [][]string, amount, state string) obj {
 		return obj{"id": zapID(id), "created_at": 1700000000, "signer": issuer, "p": server, "amount": amount,
-			"tags": withOffer(append([][]string{lnTag}, tags...), off), "payment_hash": hashOf(rcptOf(zapID(id))), "state": state, "settled_at": at}
+			"tags": withOffer(append([][]string{lnTag}, tags...), off), "payment_hash": hashOf(rcptOf(zapID(id))), "state": state}
 	}
 	both := []any{lp1, lp2}
 	lnBooks("nothing sent: both periods", lnOwed, both, []any{}, both, []any{})
-	lnBooks("the first period settled: the second", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "settled", 10)}, []any{lp2}, []any{})
+	lnBooks("the first period settled: the second", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "settled")}, []any{lp2}, []any{})
 	// N2SF-24 (SNPS-0053): the issuer never re-judges its own settled payment — a period it paid stays paid, whatever
 	// a judge answers for the tag now.
 	lnBooks("the first period settled 1 msat short: stays paid (never re-judged)", lnOwed, both,
-		[]any{lnSent(1, [][]string{{"period", off, "1731000000", "1731003600", "1199"}}, "1199", "settled", 10)}, []any{lp2}, []any{})
-	lnBooks("the first period pending: stays out", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "pending", 0)}, []any{lp2}, []any{})
-	lnBooks("the first period's payment failed: names nothing", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}, both, []any{})
-	lnBooks("both paid: nothing owed, no error", lnOwed, both, []any{lnSent(1, two[1:], "2000", "settled", 10)}, []any{}, []any{})
+		[]any{lnSent(1, [][]string{{"period", off, "1731000000", "1731003600", "1199"}}, "1199", "settled")}, []any{lp2}, []any{})
+	lnBooks("the first period pending: stays out", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "pending")}, []any{lp2}, []any{})
+	lnBooks("the first period's payment failed: names nothing", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "failed")}, both, []any{})
+	lnBooks("both paid: nothing owed, no error", lnOwed, both, []any{lnSent(1, two[1:], "2000", "settled")}, []any{}, []any{})
 	lnBooks("a due period the ledger does not hold: refused", lnOwed, []any{[]any{off, "1731000001", "1731003600", "1200"}}, []any{}, nil, nil)
-	// N2SF-18 (SNPS-0049): the settles gift rule for an ln: range — the second period paid alone, then a range over both
-	// settled at their full pay is refused already-paid, and its other period is never paid again; a range 1 msat
-	// short names nothing paid.
-	lnBooks("a range over a period paid alone, at its full pay: a gift, nothing owed", lnOwed, both,
-		[]any{lnSent(1, [][]string{two[2]}, "800", "settled", 10), lnSent(2, [][]string{lnRange}, "2000", "settled", 11)}, []any{}, []any{})
+	// N2SF-24, N2SF-29: the second period paid alone, then a range over both settled: whatever a judge answers for the
+	// range (already-paid), both periods stay paid, at its full pay or short.
+	lnBooks("a range over a period paid alone, at its full pay: nothing owed", lnOwed, both,
+		[]any{lnSent(1, [][]string{two[2]}, "800", "settled"), lnSent(2, [][]string{lnRange}, "2000", "settled")}, []any{}, []any{})
 	lnBooks("a range over a period paid alone, 1 msat short: settled, so both stay paid (N2SF-24)", lnOwed, both,
-		[]any{lnSent(1, [][]string{two[2]}, "800", "settled", 10), lnSent(2, [][]string{{"period", off, "1731000000", "1731007200", "1999"}}, "1999", "settled", 11)},
+		[]any{lnSent(1, [][]string{two[2]}, "800", "settled"), lnSent(2, [][]string{{"period", off, "1731000000", "1731007200", "1999"}}, "1999", "settled")},
 		[]any{}, []any{})
 	// P3R10-MON-02: a period the ledger owes the guest nothing for is dropped, as plan_settles drops it.
 	lp0 := []any{off, "1731007200", "1731010800", "0"}
 	lnBooks("a period owing nothing: dropped, no error", append(append([]any{}, lnOwed...), lp0), []any{lp1, lp2, lp0}, []any{}, both, []any{})
 	f.add("ln issuer books: one payment hash listed twice: not a wallet's books", "plan_ln_periods",
 		obj{"guest": "alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "ln_due": lnDue(both), "server_keys": []any{server},
-			"sent": []any{lnSent(1, [][]string{two[1]}, "1200", "settled", 10), lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}},
+			"sent": []any{lnSent(1, [][]string{two[1]}, "1200", "settled"), lnSent(1, [][]string{two[1]}, "1200", "failed")}},
 		obj{"error": "sent"})
 	var owed26, open24, rest2 []any
 	for k := uint64(0); k < 26; k++ {
@@ -2420,7 +2433,7 @@ func snp05File() *file {
 		carried24 = append(carried24, []any{off, 1731000000 + 3600*k, 1731003600 + 3600*k, "30"})
 	}
 	f.cases[len(f.cases)-1]["expect"].(obj)["carried"] = carried24
-	// N2SF-19: every ended period due, those owing nothing included — 40 msat in the odd hours 1..59: one range of 1200.
+	// N2SF-27: 40 msat in the odd hours 1..59, the even ones listed at 0: one range of 1200.
 	var altLn []any
 	for k := uint64(1); k <= 59; k++ {
 		altLn = append(altLn, []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), fmt.Sprint(40 * (k % 2))})
@@ -2438,21 +2451,31 @@ func snp05File() *file {
 	lnBooks("40 msat in the odd periods 1..59, the even ones not due: one range of 1200", altLn, oddLn, []any{},
 		[]any{[]any{off, fmt.Sprint(1731000000 + 3600), fmt.Sprint(1731003600 + 3600*59), "1200"}}, []any{})
 	f.cases[len(f.cases)-1]["min_sendable"], f.cases[len(f.cases)-1]["max_sendable"] = "1000", "100000000"
-	// N2SF-24 (SNPS-0053), attack: 24 hourly periods of 30 paid by one settled range of 720; a late share then raises
-	// period 23 to 31 (a ledger breaking SNP-04's fixed pay), or the ledger has ended only 4 periods (a replica or a
+	// N2SF-24 (SNPS-0053), attack: 24 hourly periods of 30 paid by one settled range of 720; the ledger then raises
+	// period 23 to 31 (a ledger breaking SNP-04's fixed pay: a share recorded after the period ended), or the ledger has ended only 4 periods (a replica or a
 	// restore behind the clock): the issuer's books keep all of them paid — nothing planned again.
 	var day []any
 	for k := uint64(0); k < 24; k++ {
 		day = append(day, []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), "30"})
 	}
-	dayPaid := []any{lnSent(1, [][]string{{"period", off, "1731000000", fmt.Sprint(1731000000 + 3600*24), "720"}}, "720", "settled", 10)}
+	dayPaid := []any{lnSent(1, [][]string{{"period", off, "1731000000", fmt.Sprint(1731000000 + 3600*24), "720"}}, "720", "settled")}
 	late := slices.Clone(day)
 	late[23] = []any{off, fmt.Sprint(1731000000 + 3600*23), fmt.Sprint(1731000000 + 3600*24), "31"}
-	lnBooks("a settled range of 24, then a late share in its last period: nothing paid again", late, late, dayPaid, []any{}, []any{})
+	lnBooks("a settled range of 24, then a ledger answering more for its last period: nothing paid again", late, late, dayPaid, []any{}, []any{})
+	// N2SF-29 (SNPS-0058, N2SDKR5-EXT-01): a settled issuer zap with a later version's tag beside its period tag and an
+	// amount past the tag's msat: a reader settles nothing of it, the issuer's books keep its period paid.
+	lnBooks("a settled zap with a later version's tag and an amount past its tags' sum: its period stays paid", lnOwed, both,
+		[]any{lnSent(1, [][]string{two[1], {"bonus", "50"}}, "1250", "settled")}, []any{lp2}, []any{})
+	lnBooks("a pending zap without its e tag: its period stays out", lnOwed, both,
+		[]any{func() obj {
+			o := lnSent(1, [][]string{two[1]}, "1200", "pending")
+			o["tags"] = [][]string{lnTag, two[1]}
+			return o
+		}()}, []any{lp2}, []any{})
 	lnBooks("a settled range of 24, the ledger behind it (4 periods ended): nothing paid again", day[:4], day[:4], dayPaid, []any{}, []any{})
 	// N2SF-25 (SNPS-0054): a due entry is one period: A, B, C at 100, B paid alone — A and C are planned.
 	abc := []any{[]any{off, "1731000000", "1731003600", "100"}, []any{off, "1731003600", "1731007200", "100"}, []any{off, "1731007200", "1731010800", "100"}}
-	lnBooks("A, B, C at 100, B paid alone: A and C planned", abc, abc, []any{lnSent(1, [][]string{{"period", off, "1731003600", "1731007200", "100"}}, "100", "settled", 10)},
+	lnBooks("A, B, C at 100, B paid alone: A and C planned", abc, abc, []any{lnSent(1, [][]string{{"period", off, "1731003600", "1731007200", "100"}}, "100", "settled")},
 		[]any{abc[0], abc[2]}, []any{})
 	lnBooks("a due start inside a period: refused", abc, []any{[]any{off, "1731001800", "1731003600", "0"}}, []any{}, nil, nil)
 	legacySNP05(f)

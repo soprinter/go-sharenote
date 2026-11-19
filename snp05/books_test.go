@@ -9,8 +9,8 @@ import (
 )
 
 // sentOf is one wallet payment of z: its hash hashOf(z.ID), state st, settled at at.
-func sentOf(z *ZapRequest, st SentState, at uint64) Sent {
-	return Sent{Zap: z, PaymentHash: hashOf(z.ID), State: st, SettledAt: at}
+func sentOf(z *ZapRequest, st SentState) Sent {
+	return Sent{Zap: z, PaymentHash: hashOf(z.ID), State: st}
 }
 
 // zapN is an issuer payout zap with id n over ss.
@@ -74,8 +74,8 @@ func TestBackDatedReceiptNeverRepaid(t *testing.T) {
 		t.Fatalf("a reader's <paid> %s, want 100 (the receipts' order)", paid)
 	}
 	for name, sent := range map[string][]Sent{
-		"the single failed":            {sentOf(z1, SentFailed, 0), sentOf(z2, SentSettled, 1700003600)},
-		"the single paid by the payee": {sentOf(z2, SentSettled, 1700003600)},
+		"the single failed":            {sentOf(z1, SentFailed), sentOf(z2, SentSettled)},
+		"the single paid by the payee": {sentOf(z2, SentSettled)},
 	} {
 		ss, rest, _, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
 		got, left := planned(t, ss, rest, l)
@@ -91,28 +91,23 @@ func TestBackDatedReceiptNeverRepaid(t *testing.T) {
 func TestAlreadyPaidIsNeverReopened(t *testing.T) {
 	l := hourly(10)
 	z1, z2 := zapN(1, rng(5, 7, 300)), zapN(2, rng(5, 8, 400))
-	for name, sent := range map[string][]Sent{
-		"the shorter first": {sentOf(z1, SentSettled, 10), sentOf(z2, SentSettled, 20)},
-		"the longer first":  {sentOf(z1, SentSettled, 20), sentOf(z2, SentSettled, 10)},
-		"one settle time":   {sentOf(z1, SentSettled, 10), sentOf(z2, SentSettled, 10)},
-	} {
-		ss, rest, _, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
-		got, _ := planned(t, ss, rest, l)
-		if err != nil || !slices.Equal(got, []uint64{0, 1, 2, 3, 4, 9}) {
-			t.Errorf("%s: planned %v (%v), want 0..4 and 9", name, got, err)
-		}
+	sent := []Sent{sentOf(z1, SentSettled), sentOf(z2, SentSettled)}
+	ss, rest, _, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
+	if got, _ := planned(t, ss, rest, l); err != nil || !slices.Equal(got, []uint64{0, 1, 2, 3, 4, 9}) {
+		t.Errorf("planned %v (%v), want 0..4 and 9", got, err)
 	}
 	// A single refused already-paid names its own period, which the earlier tag settled.
-	sent := []Sent{sentOf(zapN(1, one100(2)), SentSettled, 1), sentOf(zapN(2, one100(2), one100(3)), SentSettled, 2)}
-	ss, rest, _, _, err := PlanSettles(dueAll(5), sent, l, nil, noCap)
+	sent = []Sent{sentOf(zapN(1, one100(2)), SentSettled), sentOf(zapN(2, one100(2), one100(3)), SentSettled)}
+	ss, rest, _, _, err = PlanSettles(dueAll(5), sent, l, nil, noCap)
 	if got, _ := planned(t, ss, rest, l); err != nil || !slices.Equal(got, []uint64{0, 1, 4}) {
 		t.Fatal(got, err)
 	}
 }
 
-// P3F8-1: an order-free refusal — amount, not-final, range-end, unknown — or a zap refused whole names nothing paid:
-// its periods are owed again in full. A failed payment names nothing; a pending one names every period it names.
-func TestReopenRule(t *testing.T) {
+// N2SF-29 (SNPS-0057): the issuer never judges its own payments. Every period a settled or pending payment names
+// stays paid, whatever a judge answers for its tag (amount, not-final, range-end); a failed payment, a zap the
+// issuer did not sign and one to another payee name nothing.
+func TestOwnPaymentsNeverJudged(t *testing.T) {
 	l := hourly(10)
 	l.refs[rid(60)] = ReceiptRef{Offer: testOffer, Period: 4} // a part of period 4 that is not final
 	stranger := zapN(7, one100(6))
@@ -120,83 +115,85 @@ func TestReopenRule(t *testing.T) {
 	anotherPayee := zapN(8, one100(7))
 	anotherPayee.Tags[0] = []string{"payee", strangerKey}
 	sent := []Sent{
-		sentOf(zapN(1, rng(0, 2, 250)), SentSettled, 1),                                 // amount: 0..2 reopened
-		sentOf(zapN(2, Settles{First: rid(60), Msat: big.NewInt(100)}), SentSettled, 2), // not-final: 4 reopened
-		sentOf(zapN(3, Settles{First: rid(300), Msat: big.NewInt(5)}), SentSettled, 3),  // unknown
-		sentOf(zapN(4, one100(3)), SentFailed, 0),                                       // failed: 3 open
-		sentOf(zapN(5, rng(8, 9, 200)), SentPending, 0),                                 // pending: 8, 9 out
-		sentOf(stranger, SentPending, 0),                                                // not the issuer's: names nothing
-		sentOf(anotherPayee, SentSettled, 4),                                            // refused whole: 7 open
-		sentOf(zapN(6, one100(5)), SentSettled, 5),                                      // settles 5
+		sentOf(zapN(1, rng(0, 2, 250)), SentSettled),                                 // amount: 0..2 stay paid
+		sentOf(zapN(2, Settles{First: rid(60), Msat: big.NewInt(100)}), SentSettled), // not-final: 4 stays paid
+		sentOf(zapN(4, one100(3)), SentFailed),                                       // failed: 3 open
+		sentOf(zapN(5, rng(8, 9, 200)), SentPending),                                 // pending: 8, 9 out
+		sentOf(stranger, SentPending),                                                // not the issuer's: names nothing
+		sentOf(anotherPayee, SentSettled),                                            // another payee: 7 open
+		sentOf(zapN(6, one100(5)), SentSettled),                                      // 5 paid
 	}
 	ss, rest, _, _, err := PlanSettles(dueAll(10), sent, l, nil, noCap)
 	got, _ := planned(t, ss, rest, l)
-	if err != nil || !slices.Equal(got, []uint64{0, 1, 2, 3, 4, 6, 7}) {
-		t.Fatalf("planned %v (%v), want 0..4, 6, 7", got, err)
+	if err != nil || !slices.Equal(got, []uint64{3, 6, 7}) {
+		t.Fatalf("planned %v (%v), want 3, 6, 7", got, err)
 	}
-	// Once the pending payment settles, its range is judged: 8 and 9 settled.
-	sent[4].State, sent[4].SettledAt = SentSettled, 6
+	// Settled or pending alike; once it fails, it names nothing.
+	sent[3].State = SentSettled
 	ss, rest, _, _, _ = PlanSettles(dueAll(10), sent, l, nil, noCap)
 	if got, _ = planned(t, ss, rest, l); slices.Contains(got, 8) || slices.Contains(got, 9) {
 		t.Fatal(got)
 	}
-	// Once it fails instead, it names nothing.
-	sent[4].State = SentFailed
+	sent[3].State = SentFailed
 	ss, rest, _, _, _ = PlanSettles(dueAll(10), sent, l, nil, noCap)
 	if got, _ = planned(t, ss, rest, l); !slices.Contains(got, 8) || !slices.Contains(got, 9) {
 		t.Fatal(got)
 	}
 	// Everything paid: nothing owed, no error (P3F9-5).
-	if ss, rest, _, _, err := PlanSettles(dueAll(2), []Sent{sentOf(zapN(1, rng(0, 1, 200)), SentSettled, 1)}, l, nil, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
+	if ss, rest, _, _, err := PlanSettles(dueAll(2), []Sent{sentOf(zapN(1, rng(0, 1, 200)), SentSettled)}, l, nil, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
 		t.Fatal("nothing owed planned", ss, rest, err)
+	}
+	// A tag naming a receipt the ledger does not hold (a ledger behind its own receipts) keeps the zap's whole offer
+	// out until the ledger holds it.
+	behind := []Sent{sentOf(zapN(3, Settles{First: rid(300), Msat: big.NewInt(5)}), SentSettled)}
+	if ss, rest, _, _, err := PlanSettles(dueAll(10), behind, l, nil, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
+		t.Fatal("an offer planned while the ledger is behind a payment", ss, rest, err)
 	}
 }
 
-// P3F8-1: the issuer's books are a wallet's — one payment per hash, a known state, a settle time of at most 2^53 − 1;
-// due is the held final parts (or the pot) of one offer.
+// P3F8-1: the issuer's books are a wallet's — one payment per hash, a known state; due is the held final parts of one
+// offer, or its pot alone (N2SF-29).
 func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 	l := hourly(10)
 	l.refs[rid(60)] = ReceiptRef{Offer: testOffer, Period: 4}
 	l.refs[rid(90)] = ReceiptRef{Offer: otherOffer, Period: 5, Final: true}
 	z := zapN(1, one100(1))
 	for name, sent := range map[string][]Sent{
-		"a hash twice":         {sentOf(z, SentSettled, 1), sentOf(z, SentFailed, 0)},
-		"a short hash":         {{Zap: z, PaymentHash: "abc", State: SentSettled}},
-		"an upper-case hash":   {{Zap: z, PaymentHash: "C" + hashOf(z.ID)[1:], State: SentSettled}},
-		"no zap request":       {{PaymentHash: hashOf(z.ID), State: SentSettled}},
-		"an unknown state":     {{Zap: z, PaymentHash: hashOf(z.ID), State: 3}},
-		"settled after 2^53-1": {sentOf(z, SentSettled, 1<<53)},
+		"a hash twice":       {sentOf(z, SentSettled), sentOf(z, SentFailed)},
+		"a short hash":       {{Zap: z, PaymentHash: "abc", State: SentSettled}},
+		"an upper-case hash": {{Zap: z, PaymentHash: "C" + hashOf(z.ID)[1:], State: SentSettled}},
+		"no zap request":     {{PaymentHash: hashOf(z.ID), State: SentSettled}},
+		"an unknown state":   {{Zap: z, PaymentHash: hashOf(z.ID), State: 3}},
 	} {
 		if _, _, _, _, err := PlanSettles(dueAll(3), sent, l, nil, noCap); !errors.Is(err, ErrSent) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, _, _, err := PlanSettles(dueAll(3), []Sent{sentOf(z, SentPending, 1<<60)}, l, nil, noCap); err != nil {
-		t.Fatal("a pending payment's settle time is not read", err)
-	}
+	l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 	for name, due := range map[string][]Due{
-		"not held":       {{Receipt: rid(500), Period: 500}},
-		"not final":      {{Receipt: rid(60), Period: 4}},
-		"another period": {{Receipt: rid(3), Period: 4}},
-		"two offers":     {{Receipt: rid(3), Period: 3}, {Receipt: rid(90), Period: 5}},
-		"not ascending":  {{Receipt: rid(3), Period: 3}, {Receipt: rid(2), Period: 2}},
+		"not held":                    {{Receipt: rid(500), Period: 500}},
+		"not final":                   {{Receipt: rid(60), Period: 4}},
+		"another period":              {{Receipt: rid(3), Period: 4}},
+		"two offers":                  {{Receipt: rid(3), Period: 3}, {Receipt: rid(90), Period: 5}},
+		"not ascending":               {{Receipt: rid(3), Period: 3}, {Receipt: rid(2), Period: 2}},
+		"the pot first, then periods": {{Receipt: rid(50)}, {Receipt: rid(1), Period: 1}},
+		"a period, then the pot":      {{Receipt: rid(0), Period: 0}, {Receipt: rid(50), Period: 1}},
 	} {
 		if _, _, _, _, err := PlanSettles(due, nil, l, nil, noCap); !errors.Is(err, ErrSettles) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A pot is planned, and kept out once settled.
-	l.refs[rid(50)] = ReceiptRef{Offer: testOffer, Pot: true}
 	l.pot = 445000
 	pot := []Due{{Receipt: rid(50)}}
 	if ss, _, _, _, err := PlanSettles(pot, nil, l, nil, noCap); err != nil || len(ss) != 1 || ss[0].Msat.Int64() != 445000 {
 		t.Fatal(ss, err)
 	}
 	paidPot := zapN(1, Settles{First: rid(50), Msat: big.NewInt(445000)})
-	if ss, _, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentSettled, 1)}, l, nil, noCap); err != nil || len(ss) != 0 {
+	if ss, _, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentSettled)}, l, nil, noCap); err != nil || len(ss) != 0 {
 		t.Fatal("a settled pot planned again", ss, err)
 	}
-	if ss, _, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentPending, 0)}, l, nil, noCap); err != nil || len(ss) != 0 {
+	if ss, _, _, _, err := PlanSettles(pot, []Sent{sentOf(paidPot, SentPending)}, l, nil, noCap); err != nil || len(ss) != 0 {
 		t.Fatal("a pending pot planned again", ss, err)
 	}
 	// A pot in a unit not settled by zap owes no msat: refused, never planned at 0 (P3F9-4).
@@ -206,9 +203,9 @@ func TestPlanSettlesRefusesBadBooks(t *testing.T) {
 	}
 }
 
-// FuzzPlanSettlesBooks (P3F8-1): whatever the wallet shows, a plan never names a period the wallet-ordered books
-// settled, gifted or have pending, so the planned zap — judged after the settled payments in wallet order — never
-// has a tag refused already-paid; and every open period owed something is planned or left.
+// FuzzPlanSettlesBooks (P3F8-1, N2SF-29): whatever the wallet shows, a plan never names a period that a settled or
+// pending payment names — the issuer never judges its own payments —, and every due period no such payment names is
+// planned or left.
 func FuzzPlanSettlesBooks(f *testing.F) {
 	f.Add([]byte{5, 7, 1, 1, 5, 8, 1, 0, 3, 3, 2, 2})
 	f.Add([]byte{1, 5, 0, 9, 3, 3, 1, 1, 0, 2, 0, 3})
@@ -228,34 +225,33 @@ func FuzzPlanSettlesBooks(f *testing.F) {
 				s = Settles{First: rid(a), Msat: big.NewInt(100 - int64(b[i+2]>>6))}
 			}
 			st := SentState(b[i+2] % 3)
-			sent = append(sent, sentOf(zapN(i, s), st, uint64(b[i+2]>>2)))
+			sent = append(sent, sentOf(zapN(i, s), st))
 		}
 		ss, rest, _, _, err := PlanSettles(dueAll(12), sent, l, nil, noCap)
 		if err != nil {
-			if !errors.Is(err, ErrSettles) {
-				t.Fatal(err)
-			}
-			return
+			t.Fatal(err)
 		}
-		order, _ := walletOrder(sent)
-		zs := append(zapsAt(sent, order), zapWith(sumOf(ss), ss))
-		vs := judgeInOrder(zs, l, newSettled())
-		last := vs[len(vs)-1]
-		for _, r := range last.Refused {
-			if r.Reason == TagAlreadyPaid {
-				t.Fatalf("the plan names a period already paid: %v", last.Refused)
-			}
-		}
+		blocked := map[uint64]bool{}
 		for _, s := range sent {
-			if s.State != SentPending {
+			if s.State == SentFailed {
 				continue
 			}
 			for _, sp := range named(s.Zap, l) {
-				for _, d := range append(slices.Clone(rest), dueOfTags(ss, l)...) {
-					if d.Period >= sp.From && d.Period <= sp.To {
-						t.Fatalf("pending period %d planned", d.Period)
-					}
+				for p := sp.From; p <= sp.To && p < 12; p++ {
+					blocked[p] = true
 				}
+			}
+		}
+		got := map[uint64]bool{}
+		for _, d := range append(slices.Clone(rest), dueOfTags(ss, l)...) {
+			if blocked[d.Period] {
+				t.Fatalf("period %d, named by the issuer's own payment, planned again", d.Period)
+			}
+			got[d.Period] = true
+		}
+		for p := uint64(0); p < 12; p++ {
+			if !blocked[p] && !got[p] {
+				t.Fatalf("open period %d neither planned nor left", p)
 			}
 		}
 	})
@@ -299,11 +295,11 @@ func TestPlanLnPeriods(t *testing.T) {
 	short := due[2]
 	short.Msat = big.NewInt(99)
 	sent := []Sent{
-		sentOf(lnZap(1, due[0], due[1]), SentSettled, 1),
-		sentOf(lnZap(2, short), SentSettled, 2),  // settled: 2 out, whatever its amount (N2SF-24)
-		sentOf(lnZap(3, due[3]), SentFailed, 0),  // failed: 3 open
-		sentOf(lnZap(4, due[4]), SentPending, 0), // pending: 4 out
-		sentOf(lnZap(5, due[0]), SentSettled, 3), // already paid by 1
+		sentOf(lnZap(1, due[0], due[1]), SentSettled),
+		sentOf(lnZap(2, short), SentSettled),  // settled: 2 out, whatever its amount (N2SF-24)
+		sentOf(lnZap(3, due[3]), SentFailed),  // failed: 3 open
+		sentOf(lnZap(4, due[4]), SentPending), // pending: 4 out
+		sentOf(lnZap(5, due[0]), SentSettled), // already paid by 1
 	}
 	ds := lnDues(due)
 	ps, rest, _, _, err := PlanLnPeriods(ds, sent, "alice@ln.example", l, nil, noCap)

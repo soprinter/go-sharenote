@@ -76,7 +76,7 @@ func TestLnRangeNeverWalks(t *testing.T) {
 	// The issuer's books: that settled range keeps its periods out; a new one is planned past it.
 	g.pay[far*hour-hour] = 0
 	due := []LnDue{{g.offer, 0}, {g.offer, 5 * hour}, {g.offer, far*hour - hour}}
-	if ps, rest, held, carried, err := PlanLnPeriods(due, []Sent{sentOf(past, SentSettled, 1)}, "alice@ln.example", g, nil, noCap); err != nil ||
+	if ps, rest, held, carried, err := PlanLnPeriods(due, []Sent{sentOf(past, SentSettled)}, "alice@ln.example", g, nil, noCap); err != nil ||
 		len(ps)+len(rest)+len(held)+len(carried) != 0 {
 		t.Fatal(ps, rest, held, carried, err)
 	}
@@ -102,7 +102,7 @@ func TestLnRangeGift(t *testing.T) {
 		if v := judgeLn(ac, "alice@ln.example", l, b); !slices.Equal(v.Refused, []TagRefusal{{0, TagAlreadyPaid}}) {
 			t.Fatal(c.msat, v)
 		}
-		ps, rest, _, _, err := PlanLnPeriods(due, []Sent{sentOf(b, SentSettled, 10), sentOf(ac, SentSettled, 11)}, "alice@ln.example", l, nil, noCap)
+		ps, rest, _, _, err := PlanLnPeriods(due, []Sent{sentOf(b, SentSettled), sentOf(ac, SentSettled)}, "alice@ln.example", l, nil, noCap)
 		got := []uint64{}
 		for _, p := range append(ps, rest...) {
 			got = append(got, p.Start)

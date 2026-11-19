@@ -119,7 +119,7 @@ func TestPlanSettlesCapProgress(t *testing.T) {
 			t.Fatal(err)
 		}
 		z.Signer, z.ID = issuerKey, fmt.Sprintf("%064x", 0xc000+round)
-		sent = append(sent, sentOf(z, SentSettled, uint64(round+1)))
+		sent = append(sent, sentOf(z, SentSettled))
 	}
 	t.Fatal("no end")
 }

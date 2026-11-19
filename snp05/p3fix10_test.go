@@ -204,8 +204,8 @@ func TestPayoutPIsThePayee(t *testing.T) {
 }
 
 // P3F10-5 (P3R10-LAT-01): a payout zap carries exactly one e tag, the offer of what it settles; without it, two, of
-// another offer or not 64 lowercase hex, the zap settles nothing for any reader — and names nothing in the issuer's
-// books, pending or settled.
+// another offer or not 64 lowercase hex, the zap settles nothing for any reader. The issuer's books never judge its
+// own payments (N2SF-29, SNPS-0058): pending or settled, such a zap still keeps period 0 paid.
 func TestPayoutOfferTag(t *testing.T) {
 	l := hours(3)
 	for name, tags := range map[string][][]string{
@@ -222,10 +222,10 @@ func TestPayoutOfferTag(t *testing.T) {
 			t.Errorf("%s: settled %v", name, vs[0].Spans)
 		}
 		for _, st := range []snp05.SentState{snp05.SentPending, snp05.SentSettled} {
-			sent := []snp05.Sent{{Zap: z, PaymentHash: hex.EncodeToString(ph[:]), State: st, SettledAt: 1}}
+			sent := []snp05.Sent{{Zap: z, PaymentHash: hex.EncodeToString(ph[:]), State: st}}
 			tags, _, _, _, err := snp05.PlanSettles([]snp05.Due{{Receipt: rid(0), Period: 0}}, sent, l, nil, big.NewInt(snp05.MaxZapMsat))
-			if err != nil || len(tags) != 1 {
-				t.Errorf("%s (%d): period 0 not owed again: %v %v", name, st, tags, err)
+			if err != nil || len(tags) != 0 {
+				t.Errorf("%s (%d): period 0 planned again: %v %v", name, st, tags, err)
 			}
 		}
 	}

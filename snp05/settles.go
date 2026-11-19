@@ -96,7 +96,6 @@ type Due struct {
 // owedDue is a Due with the msat the ledger says the payee is owed for it.
 type owedDue struct {
 	Due
-	Pot  bool
 	Msat *big.Int
 }
 
@@ -453,9 +452,6 @@ type PayoutVerdict struct {
 	Spans    []Span
 	Refused  []TagRefusal
 	PaidMsat *big.Int
-	// gifts are the spans the tags refused already-paid name, each such tag's msat what the payee is owed for them: that
-	// msat reached the payee, and the issuer never pays them again (P3F8-1, P3R9-COR-03).
-	gifts []Span
 }
 
 // PaidZap is one payment of a payout zap as a reader holds it (SNP-05 §Settling, P3F7-4, P3F8-2): the zap request,
@@ -669,22 +665,6 @@ func (s *spanSet) all() []Span {
 	return out
 }
 
-// judgeInOrder judges zaps in the order given against what the good tags of the zaps before each settled, adding
-// every good span to done.
-func judgeInOrder(zaps []*ZapRequest, l Ledger, done *settled) []PayoutVerdict {
-	out := make([]PayoutVerdict, 0, len(zaps))
-	for _, z := range zaps {
-		v := judgePayout(z, l, done)
-		v.PaidMsat = new(big.Int)
-		for _, sp := range v.Spans {
-			done.add(sp)
-			v.PaidMsat.Add(v.PaidMsat, l.Owed(sp))
-		}
-		out = append(out, v)
-	}
-	return out
-}
-
 // JudgePayouts judges every payment of a payout zap a reader holds for the ledger's payee, as one pure function of
 // the payments and the receipts the ledger holds (SNP-05 §Settling, P3F6-4). A payment counts only through its zap
 // receipt (P3F8-2, P3F9-1), read by ReadZapReceipt (created_at at most 2^53 − 1, P3F12-1; a payment hash of 64
@@ -722,8 +702,12 @@ func JudgePayouts(paid []PaidZap, l Ledger) []PayoutVerdict {
 			out = append(out, PayoutVerdict{Paid: paid[i], Err: errs[i], PaidMsat: new(big.Int)})
 			continue
 		}
-		v := judgeInOrder([]*ZapRequest{paid[i].Zap}, l, done)[0]
-		v.Paid = paid[i]
+		v := judgePayout(paid[i].Zap, l, done)
+		v.Paid, v.PaidMsat = paid[i], new(big.Int)
+		for _, sp := range v.Spans {
+			done.add(sp)
+			v.PaidMsat.Add(v.PaidMsat, l.Owed(sp))
+		}
 		out = append(out, v)
 	}
 	return out
@@ -836,9 +820,6 @@ func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
 		case l.Owed(sp).Cmp(s.Msat) != 0:
 			reason = TagAmount
 		}
-		if reason == TagAlreadyPaid && l.Owed(sp).Cmp(s.Msat) == 0 {
-			v.gifts = append(v.gifts, sp)
-		}
 		if reason != "" {
 			v.Refused = append(v.Refused, TagRefusal{Index: i, Reason: reason})
 			continue
@@ -848,21 +829,16 @@ func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
 	if rng != nil {
 		spans, reason := checkRange(l, done, offer, refs[rng.First].ref, refs[rng.Last].ref,
 			refs[rng.First].ok && refs[rng.Last].ok, singles, rng.Msat)
-		switch reason {
-		case "":
+		if reason == "" {
 			v.Spans = append(v.Spans, spans...)
-		case TagAlreadyPaid:
-			v.gifts = append(v.gifts, spans...)
-			fallthrough
-		default:
+		} else {
 			v.Refused = append(v.Refused, TagRefusal{Index: rangeAt, Reason: reason})
 		}
 	}
 	return v
 }
 
-// checkRange gives a range tag's tag-level verdict: the spans it settles, or the reason it settles nothing (with the
-// spans it names when that reason is TagAlreadyPaid and its msat is what they owe: a gift, P3R9-COR-03). The reasons
+// checkRange gives a range tag's tag-level verdict: the spans it settles, or the reason it settles nothing. The reasons
 // in SNP-05's order: unknown, not-final (an end, then a period inside), range-end, already-paid, amount.
 func checkRange(l Ledger, done *settled, offer string, first, last ReceiptRef, held bool, singles map[uint64]bool, msat *big.Int) ([]Span, string) {
 	if !held {
@@ -900,8 +876,6 @@ func checkRange(l Ledger, done *settled, offer string, first, last ReceiptRef, h
 		owed.Add(owed, l.Owed(sp))
 	}
 	switch {
-	case paid && owed.Cmp(msat) == 0:
-		return cut, TagAlreadyPaid
 	case paid:
 		return nil, TagAlreadyPaid
 	case owed.Cmp(msat) != 0:
@@ -1019,8 +993,10 @@ type LnLedger interface {
 	// the last period that has ended (a period still running, or one in the future, has no pay yet). It answers in one
 	// step by grid arithmetic, summing only the periods that owe the guest something, never one step per period: a
 	// paid, issuer-signed range may span 2^40 periods, and every reader resolves it (N2SF-17). A share counts in the
-	// period holding the time the issuer accepted it, so an ended period's pay is fixed: the issuer's ledger never
-	// changes it and never un-ends a period (SNP-04 §Lightning-address guests, N2SF-24).
+	// period holding the time the issuer accepted it, its acceptance time the time the ledger records it; a period has
+	// ended once no share accepted inside it can still be recorded, and only then does Owed answer it, so an ended
+	// period's pay is fixed: the issuer's ledger never changes it and never un-ends a period (SNP-04
+	// §Lightning-address guests, N2SF-24, N2SF-29).
 	Owed(offer string, start, end uint64) (msat *big.Int, ok bool)
 	// PeriodEnd returns the end of the offer's ended period that starts at start, by grid arithmetic (SNP-04 §Per
 	// note); ok is false when start is not the start of one of the offer's ended periods (N2SF-25).

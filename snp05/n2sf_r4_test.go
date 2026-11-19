@@ -44,7 +44,7 @@ func lnStarts(ps []LnPeriod) []uint64 {
 func TestLnSettledNeverRejudged(t *testing.T) {
 	g := hourGrid(24, 30)
 	paid := lnZapN(t, 1, LnPeriod{g.offer, 0, 24 * hr, big.NewInt(720)})
-	sent := []Sent{sentOf(paid, SentSettled, 1)}
+	sent := []Sent{sentOf(paid, SentSettled)}
 	due := starts(g.offer, 0, 24)
 	plan := func(name string, due []LnDue) {
 		t.Helper()
@@ -73,14 +73,14 @@ func TestLnSettledNeverRejudged(t *testing.T) {
 		t.Fatal(ps, rest, err)
 	}
 	// A failed payment still names nothing: the same zap failed leaves all 24 periods owed (24 tags of 30).
-	ps, _, _, _, err = PlanLnPeriods(starts(g.offer, 0, 24), []Sent{sentOf(paid, SentFailed, 0)}, "alice@ln.example", g, nil, noCap)
+	ps, _, _, _, err = PlanLnPeriods(starts(g.offer, 0, 24), []Sent{sentOf(paid, SentFailed)}, "alice@ln.example", g, nil, noCap)
 	if err != nil || len(ps) != 24 {
 		t.Fatal("failed:", ps, err)
 	}
 	// A zap that is not the issuer's, or not this guest's, blocks nothing, settled or not.
 	stranger := lnZapN(t, 2, LnPeriod{g.offer, 0, 24 * hr, big.NewInt(720)})
 	stranger.Signer = serverKey
-	ps, _, _, _, err = PlanLnPeriods(starts(g.offer, 0, 24), []Sent{sentOf(stranger, SentSettled, 1)}, "alice@ln.example", g, nil, noCap)
+	ps, _, _, _, err = PlanLnPeriods(starts(g.offer, 0, 24), []Sent{sentOf(stranger, SentSettled)}, "alice@ln.example", g, nil, noCap)
 	if err != nil || len(ps) != 24 {
 		t.Fatal("stranger:", ps, err)
 	}
@@ -96,7 +96,7 @@ func TestLnSettledNeverRejudged(t *testing.T) {
 func TestLnDueIsOnePeriod(t *testing.T) {
 	g := hourGrid(3, 100)
 	b := lnZapN(t, 1, LnPeriod{g.offer, hr, 2 * hr, big.NewInt(100)})
-	ps, rest, held, carried, err := PlanLnPeriods(starts(g.offer, 0, 3), []Sent{sentOf(b, SentSettled, 1)}, "alice@ln.example", g, nil, noCap)
+	ps, rest, held, carried, err := PlanLnPeriods(starts(g.offer, 0, 3), []Sent{sentOf(b, SentSettled)}, "alice@ln.example", g, nil, noCap)
 	if err != nil || !slices.Equal(lnStarts(ps), []uint64{0, 2}) || len(rest)+len(held)+len(carried) != 0 {
 		t.Fatal(ps, rest, held, carried, err)
 	}
@@ -152,7 +152,7 @@ func TestPlannersFoldAcrossGaps(t *testing.T) {
 	// spans a paid period.
 	for _, st := range []SentState{SentSettled, SentPending} {
 		gap := lnZapN(t, 2, LnPeriod{g.offer, 30 * hr, 31 * hr, big.NewInt(1)})
-		ps, _, _, _, err := PlanLnPeriods(odd, []Sent{sentOf(gap, st, 1)}, "alice@ln.example", g, big.NewInt(1000), noCap)
+		ps, _, _, _, err := PlanLnPeriods(odd, []Sent{sentOf(gap, st)}, "alice@ln.example", g, big.NewInt(1000), noCap)
 		for _, p := range ps {
 			if p.Start < 30*hr && p.End > 30*hr {
 				t.Fatal(st, "a range over a paid period", ps)
@@ -197,7 +197,7 @@ func TestPlannersFoldAcrossGaps(t *testing.T) {
 	delete(l.notFinal, 30)
 	// A period owing nothing that a pending zap names (its outcome unknown) is no fold either.
 	l.refs[rid(30)] = ReceiptRef{Offer: testOffer, Period: 30, Final: true}
-	ss, _, _, _, err = PlanSettles(due, []Sent{sentOf(zapN(3, Settles{First: rid(30), Msat: big.NewInt(5)}), SentPending, 0)}, l, big.NewInt(1000), noCap)
+	ss, _, _, _, err = PlanSettles(due, []Sent{sentOf(zapN(3, Settles{First: rid(30), Msat: big.NewInt(5)}), SentPending)}, l, big.NewInt(1000), noCap)
 	for _, s := range ss {
 		if s.IsRange() && s.First <= rid(30) && s.Last >= rid(30) {
 			t.Fatal("a range over a pending period", ss)

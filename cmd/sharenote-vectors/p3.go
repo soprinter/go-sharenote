@@ -114,7 +114,6 @@ type p3Case struct {
 		Tags        [][]string `json:"tags"`
 		PaymentHash string     `json:"payment_hash"`
 		State       string     `json:"state"`
-		SettledAt   uint64     `json:"settled_at"`
 	} `json:"sent"`
 	LnDue [][]any `json:"ln_due"`
 	// P3R14-MON-01, N2SF-1/4: the payee's LNURL-pay server's minSendable and maxSendable (plan_settles,
@@ -976,7 +975,7 @@ func receiptReason(err error) any {
 }
 
 // p3Sent reads a plan case's sent payments (P3F8-1): the issuer's own wallet's, each its zap request, payment hash,
-// state ("settled", "pending", "failed") and settle time.
+// state ("settled", "pending", "failed").
 func p3Sent(c *p3Case) ([]snp05.Sent, error) {
 	states := map[string]snp05.SentState{"pending": snp05.SentPending, "settled": snp05.SentSettled, "failed": snp05.SentFailed}
 	var out []snp05.Sent
@@ -990,7 +989,7 @@ func p3Sent(c *p3Case) ([]snp05.Sent, error) {
 			st = snp05.SentFailed + 1
 		}
 		out = append(out, snp05.Sent{Zap: &snp05.ZapRequest{ID: s.ID, CreatedAt: s.CreatedAt, Signer: s.Signer, Payee: s.P, AmountMsat: amount, Tags: s.Tags},
-			PaymentHash: s.PaymentHash, State: st, SettledAt: s.SettledAt})
+			PaymentHash: s.PaymentHash, State: st})
 	}
 	return out, nil
 }

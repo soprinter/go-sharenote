@@ -344,9 +344,9 @@ func zapOf(t testing.TB, ev nip01.Event) *snp05.ZapRequest {
 	return z
 }
 
-func sentOf(z *snp05.ZapRequest, h byte, st snp05.SentState, at uint64) snp05.Sent {
+func sentOf(z *snp05.ZapRequest, h byte, st snp05.SentState) snp05.Sent {
 	x := hash(h)
-	return snp05.Sent{Zap: z, PaymentHash: fmt.Sprintf("%x", x[:]), State: st, SettledAt: at}
+	return snp05.Sent{Zap: z, PaymentHash: fmt.Sprintf("%x", x[:]), State: st}
 }
 
 func periodsOf(ss []snp05.Settles) []string {
@@ -369,34 +369,30 @@ func TestPlanSettlesPaysTheLedgersAmount(t *testing.T) {
 	}
 	paid := zapOf(t, request(t, issuerSK, pub(serverSK), 1, ss...))
 	for run := range 3 {
-		ss, rest, _, _, err := snp05.PlanSettles(due, []snp05.Sent{sentOf(paid, 1, snp05.SentSettled, 5)}, l, nil, big.NewInt(snp05.MaxZapMsat))
+		ss, rest, _, _, err := snp05.PlanSettles(due, []snp05.Sent{sentOf(paid, 1, snp05.SentSettled)}, l, nil, big.NewInt(snp05.MaxZapMsat))
 		if err != nil || len(ss) != 0 || len(rest) != 0 {
 			t.Fatalf("run %d: %v %v", run, periodsOf(ss), err)
 		}
 	}
 }
 
-// P3R9-COR-03: a tag refused already-paid whose msat is not what it names is no gift: its other periods are owed again
-// whatever the wallet order. A tag whose msat is right stays a gift (never repaid).
-func TestShortTagOverAPaidPeriodIsNoGift(t *testing.T) {
+// N2SF-29 (SNPS-0057): the issuer never judges its own payments, so a range of its own over a period it paid before
+// keeps every period it names paid — short or full, settled before or after the single: no gift rule, nothing
+// planned twice.
+func TestOwnRangeOverAPaidPeriodNeverRepaid(t *testing.T) {
 	l := hours(10)
 	paid6 := zapOf(t, request(t, issuerSK, pub(serverSK), 1, single(6, 100)))
 	short := zapOf(t, request(t, issuerSK, pub(serverSK), 2, snp05.Settles{First: rid(5), Msat: big.NewInt(1), Last: rid(7)}))
 	full := zapOf(t, request(t, issuerSK, pub(serverSK), 3, snp05.Settles{First: rid(5), Msat: big.NewInt(300), Last: rid(7)}))
 	due := []snp05.Due{{Receipt: rid(5), Period: 5}, {Receipt: rid(6), Period: 6}, {Receipt: rid(7), Period: 7}}
-	for name, c := range map[string]struct {
-		sent []snp05.Sent
-		want []string
-	}{
-		"short, settled after the single": {[]snp05.Sent{sentOf(paid6, 1, snp05.SentSettled, 1), sentOf(short, 2, snp05.SentSettled, 2)},
-			[]string{"0006=100", "0008=100"}},
-		"short, settled before the single": {[]snp05.Sent{sentOf(paid6, 1, snp05.SentSettled, 2), sentOf(short, 2, snp05.SentSettled, 1)},
-			[]string{"0006=100", "0008=100"}},
-		"full, settled after the single: a gift": {[]snp05.Sent{sentOf(paid6, 1, snp05.SentSettled, 1), sentOf(full, 3, snp05.SentSettled, 2)}, nil},
+	for name, sent := range map[string][]snp05.Sent{
+		"short":                  {sentOf(paid6, 1, snp05.SentSettled), sentOf(short, 2, snp05.SentSettled)},
+		"full":                   {sentOf(paid6, 1, snp05.SentSettled), sentOf(full, 3, snp05.SentSettled)},
+		"short, the single gone": {sentOf(short, 2, snp05.SentPending)},
 	} {
-		ss, _, _, _, err := snp05.PlanSettles(due, c.sent, l, nil, big.NewInt(snp05.MaxZapMsat))
-		if got := periodsOf(ss); err != nil || !slices.Equal(got, c.want) {
-			t.Errorf("%s: %v (%v), want %v", name, got, err, c.want)
+		ss, rest, _, _, err := snp05.PlanSettles(due, sent, l, nil, big.NewInt(snp05.MaxZapMsat))
+		if err != nil || len(ss) != 0 || len(rest) != 0 {
+			t.Errorf("%s: %v %v (%v), want nothing planned", name, periodsOf(ss), rest, err)
 		}
 	}
 }
@@ -415,11 +411,11 @@ func TestHoldPastTimeoutNeverPaysTwice(t *testing.T) {
 		t.Fatal(len(ss), err)
 	}
 	z1 := zapOf(t, request(t, issuerSK, pub(serverSK), 1, ss...))
-	timedOut := sentOf(z1, 1, snp05.SentPending, 0)
+	timedOut := sentOf(z1, 1, snp05.SentPending)
 	if again, _, _, _, err := snp05.PlanSettles(due, []snp05.Sent{timedOut}, l, nil, big.NewInt(snp05.MaxZapMsat)); err != nil || len(again) != 0 {
 		t.Fatal("a timed-out payment's periods planned again", periodsOf(again), err)
 	}
-	timedOut.State, timedOut.SettledAt = snp05.SentSettled, 100
+	timedOut.State = snp05.SentSettled
 	if again, _, _, _, err := snp05.PlanSettles(due, []snp05.Sent{timedOut}, l, nil, big.NewInt(snp05.MaxZapMsat)); err != nil || len(again) != 0 {
 		t.Fatal("periods of the late-settled payment planned again", periodsOf(again), err)
 	}
@@ -433,7 +429,7 @@ func TestPlanSettlesScale(t *testing.T) {
 	for k := range uint64(n) {
 		z := &snp05.ZapRequest{Signer: pub(issuerSK), Payee: pub(serverSK), ID: fmt.Sprintf("%064x", k+1), AmountMsat: big.NewInt(100),
 			Tags: [][]string{{"payee", pub(payeeSK)}, {"e", testOffer}, single(k, 100).Tag()}}
-		sent = append(sent, snp05.Sent{Zap: z, PaymentHash: fmt.Sprintf("%064x", 0x10000000+k), State: snp05.SentSettled, SettledAt: 1000 + k})
+		sent = append(sent, snp05.Sent{Zap: z, PaymentHash: fmt.Sprintf("%064x", 0x10000000+k), State: snp05.SentSettled})
 	}
 	l.servers = nil
 	rec := map[string]uint64{}

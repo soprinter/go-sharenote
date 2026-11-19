@@ -239,7 +239,7 @@ func TestPlanSettlesBoundsProgress(t *testing.T) {
 				t.Fatal(err)
 			}
 			z.Signer, z.ID = issuerKey, fmt.Sprintf("%064x", 0xd000+round)
-			sent = append(sent, sentOf(z, SentSettled, uint64(round+1)))
+			sent = append(sent, sentOf(z, SentSettled))
 		}
 	}
 }
@@ -355,11 +355,11 @@ func TestLnRangeJudge(t *testing.T) {
 		t.Fatal(ps, carried, err)
 	}
 	// The issuer's books: after that range is paid, nothing is owed; a pending range keeps all of its periods out.
-	paid := sentOf(zap(6, LnPeriod{offer, 0, 40 * 3600, big.NewInt(1200)}), SentSettled, 1)
+	paid := sentOf(zap(6, LnPeriod{offer, 0, 40 * 3600, big.NewInt(1200)}), SentSettled)
 	if ps, rest, _, _, err := PlanLnPeriods(due, []Sent{paid}, "alice@ln.example", l, big.NewInt(1000), noCap); err != nil || len(ps)+len(rest) != 0 {
 		t.Fatal(ps, rest, err)
 	}
-	pending := sentOf(zap(7, LnPeriod{offer, 0, 30 * 3600, big.NewInt(900)}), SentPending, 0)
+	pending := sentOf(zap(7, LnPeriod{offer, 0, 30 * 3600, big.NewInt(900)}), SentPending)
 	if ps, _, _, carried, err := PlanLnPeriods(due, []Sent{pending}, "alice@ln.example", l, big.NewInt(1000), noCap); err != nil || len(ps) != 0 || len(carried) != 10 || carried[0].Start != 30*3600 {
 		t.Fatal(ps, carried, err)
 	}
