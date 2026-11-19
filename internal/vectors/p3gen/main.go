@@ -2237,6 +2237,24 @@ func snp05File() *file {
 	upPayee := ledgerIn(nil)
 	upPayee["owed"], upPayee["sent"], upPayee["payee"] = due10, []any{}, strings.ToUpper(payee)
 	f.add("issuer books: a ledger payee in upper case (N2SF-39: ReadPayee does not read it): refused", "plan_settles", upPayee, obj{"error": "settles"})
+	// N2SF-44 (SNPS-0074): the payee form is checked before the books (sent → settles → books-behind → settles): a
+	// ledger payee ln:alice@… with a good ln: payout of its own, or in upper case beside an unreadable own payment, is
+	// settles, never books-behind; books that are not a wallet's still come first.
+	lnLedgerPayee := ledgerIn(nil)
+	lnLedgerPayee["owed"], lnLedgerPayee["payee"] = due10, "ln:alice@ln.example"
+	lnLedgerPayee["sent"] = []any{func() obj {
+		o := sentOf(single3, "settled")
+		o["tags"] = [][]string{{"payee", "ln:alice@ln.example"}, {"e", offerO}, {"period", offerO, "1731000000", "1731003600", "100"}}
+		return o
+	}()}
+	f.add("issuer books: a ledger payee ln:alice@ln.example with a good ln: payout of its own: settles, never books-behind (N2SF-44)", "plan_settles", lnLedgerPayee, obj{"error": "settles"})
+	upPayeeBehind := ledgerIn(nil)
+	upPayeeBehind["owed"], upPayeeBehind["payee"], upPayeeBehind["sent"] = due10, strings.ToUpper(payee), []any{payeeAs("settled")}
+	f.add("issuer books: a ledger payee in upper case beside an own payment with no payee tag: settles first (N2SF-44)", "plan_settles", upPayeeBehind, obj{"error": "settles"})
+	upPayeeSent := ledgerIn(nil)
+	upPayeeSent["owed"], upPayeeSent["payee"] = due10, strings.ToUpper(payee)
+	upPayeeSent["sent"] = []any{payeeAs("settled"), func() obj { o := sentOf(range15, "settled"); o["signer"] = strings.ToUpper(issuer); return o }()}
+	f.add("issuer books: a ledger payee in upper case beside a payment whose signer is in upper case: sent first (N2SF-44)", "plan_settles", upPayeeSent, obj{"error": "sent"})
 	// N2SF-37 (SNPS-0068): sent is the whole wallet, never filtered by payee: other payees' good payments and other
 	// keys' change nothing, and one own payment to any payee whose payee tag cannot be read refuses every payee's plan.
 	toOther := func(id int, v string, state string) obj {
@@ -2625,6 +2643,12 @@ func snp05File() *file {
 				"sent": []any{lnSent(1, [][]string{two[1]}, "1200", "settled")}},
 			obj{"error": "settles"})
 	}
+	// N2SF-44 (SNPS-0074): the guest form before the books: a guest ReadPayee does not read beside an own payment whose
+	// payee cannot be read is settles, never books-behind.
+	f.add("ln issuer books: the guest Alice@ln.example beside an own payment whose payee is ln:Alice@ln.example: settles first (N2SF-44)", "plan_ln_periods",
+		obj{"guest": "Alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "ln_due": lnDue(both), "server_keys": []any{server},
+			"sent": []any{lnPayee("settled", []string{"payee", "ln:Alice@ln.example"})}},
+		obj{"error": "settles"})
 	lnBooks("a settled range of 24, the ledger behind it (4 periods ended): nothing paid again", day[:4], day[:4], dayPaid, []any{}, []any{})
 	// N2SF-25 (SNPS-0054): a due entry is one period: A, B, C at 100, B paid alone — A and C are planned.
 	abc := []any{[]any{off, "1731000000", "1731003600", "100"}, []any{off, "1731003600", "1731007200", "100"}, []any{off, "1731007200", "1731010800", "100"}}

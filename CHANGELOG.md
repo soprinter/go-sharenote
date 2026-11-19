@@ -8,6 +8,19 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK fix 6 (n2/sdk-fix6, 2026-11-19, N2SF-41…44)
+
+- (SNPS-0074) `PlanSettles` / `PlanLnPeriods` check the ledger payee / guest form before the books: the error order is
+  `ErrSent`, `ErrSettles` (payee form), `*BooksBehindError`, `ErrSettles` (due list). A ledger payee `ln:alice@…` with
+  its own good `ln:` payout is no longer reported books-behind. Internally `splitSent` returns the unreadable own
+  payments instead of the error; `SplitSent` is unchanged in behaviour.
+- (SNPS-0071, SNPS-0073) `Sent` / `SplitSent` / planner docs: a payout payment is one the payout path recorded before
+  its pay call, never recognised from tags; `SplitSent` is called once per round and each planner gets its payee's
+  bucket (the planners' own `SplitSent` only guards).
+- (SNPS-0072) `SentFailed` doc: a payment hash the wallet does not know, once its invoice has expired, is failed.
+- Attack tests `TestPayeeFormBeforeBooks`, `TestOneSplitPerRound`; vectors regenerated (plan_settles,
+  plan_ln_periods: payee form before the books).
+
 ### Changed — N2 SDK fix 5 (n2/sdk-fix4, 2026-11-19, N2SF-36…39)
 
 - **Breaking** (SNPS-0067, SNPS-0070, deletion) `ParsePayee` is deleted; the one payee reader is the exported
