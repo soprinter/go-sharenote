@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v3/snp04"
 )
 
 // MaxSettles is the most settles tags one payout zap carries.
@@ -361,19 +363,26 @@ type Ledger interface {
 // errZeroSingle is a payout zap with a single settles tag of 0 msat (zap level, SNP-05 §Settling).
 var errZeroSingle = settlesErr("a single tag of 0 msat names nothing owed to the payee")
 
-// ErrPayee is a payout zap without exactly one payee tag naming the ledger's payee.
+// ErrPayee is a payout zap without exactly one payee tag in form naming the ledger's payee (ReadPayee), or an ln: guest
+// address ReadPayee does not read given to a builder (LnGuestZap).
 var ErrPayee = errors.New("snp05: payee tag")
 
 // ErrPayoutSigner is a payout zap whose zap request the receipts' issuer did not sign: a gift, which settles
 // nothing and blocks nothing (SNP-05 §Settling, P3R2-AUD-04).
 var ErrPayoutSigner = errors.New("snp05: a payout zap request is signed by the issuer")
 
-// ParsePayee reads a payout zap's one ["payee", <identity>] tag: a 64-hex key, or for an ln: guest "ln:<address>".
-func ParsePayee(tags [][]string) (string, error) {
+// ReadPayee reads a payout zap's one ["payee", <identity>] tag in form — the one payee reader of the planners, the
+// builders, the judges and the payer's check (SNP-05 §Settling, N2SF-34, N2SF-36, N2SF-39): exactly one payee tag
+// whose value is a 64 lowercase hex key, or "ln:" and a Lightning address as SNP-04 row 3 writes it — ASCII, no byte
+// A–Z, <name>@<domain> with a name of a-z 0-9 - _ . + and a lower-case DNS name, at most snp04.MaxIdentity bytes in
+// all (the value snp04.ParseUsername returns for that username, never a runtime's Unicode case tables). Elements after
+// the 2nd are ignored. Any other — none, two, empty, renamed (payee2), mis-cased, not an address — is ErrPayee: no
+// reader or the issuer's books can read it.
+func ReadPayee(tags [][]string) (string, error) {
 	var out []string
 	for _, t := range tags {
 		if len(t) > 0 && t[0] == "payee" {
-			if len(t) < 2 || t[1] == "" {
+			if len(t) < 2 {
 				return "", ErrPayee
 			}
 			out = append(out, t[1])
@@ -382,21 +391,23 @@ func ParsePayee(tags [][]string) (string, error) {
 	if len(out) != 1 {
 		return "", ErrPayee
 	}
-	return out[0], nil
+	p := out[0]
+	if a, ok := strings.CutPrefix(p, "ln:"); ok {
+		if len(p) > snp04.MaxIdentity || !snp03.IsLightningAddress(a) {
+			return "", ErrPayee
+		}
+		return p, nil
+	}
+	if !evt.IsHex64(p) {
+		return "", ErrPayee
+	}
+	return p, nil
 }
 
-// readPayee is a payout zap's one payee tag in form (SNP-05 §Settling, N2SF-34): a 64 lowercase hex key, or "ln:"
-// and a Lightning address in lower case (SNP-04 row 3 lowercases it). Any other — none, two, empty, renamed (payee2),
-// mis-cased — is no payee any reader or the issuer's books can read.
-func readPayee(tags [][]string) (string, bool) {
-	p, err := ParsePayee(tags)
-	if err != nil {
-		return "", false
-	}
-	if a, ok := strings.CutPrefix(p, "ln:"); ok {
-		return p, a != "" && a == strings.ToLower(a)
-	}
-	return p, evt.IsHex64(p)
+// lnPayee is the payee tag value of an ln: guest at address guest, ErrPayee when ReadPayee would not read it (N2SF-39:
+// a guest the readers cannot read is refused at the call, never paid or planned under a payee no reader counts).
+func lnPayee(guest string) (string, error) {
+	return ReadPayee([][]string{{"payee", "ln:" + guest}})
 }
 
 // ErrPayoutOffer is a payout zap without exactly one ["e", <offer id>] tag (64 lowercase hex) naming the offer of what
@@ -706,7 +717,7 @@ func (s *spanSet) all() []Span {
 // else, the zap receipts it holds as claims. The issuer does not judge its own books with it (PlanSettles, P3F8-1).
 //
 // Zap level — any failure is the verdict's Err and the whole zap settles nothing: its zap request signed by the
-// receipts' issuer (ErrPayoutSigner, P3R2-AUD-04); exactly one payee tag, the ledger's payee (ErrPayee); the settles
+// receipts' issuer (ErrPayoutSigner, P3R2-AUD-04); exactly one payee tag in form, the ledger's payee (ReadPayee, ErrPayee); the settles
 // tags in form for the zap's amount (ParseSettles); exactly one e tag (ErrPayoutOffer, P3F10-5), and every receipt
 // the ledger holds that a tag names of that offer; every single tag a positive msat; no pot or period named by two single tags; a range whose two ends the ledger both holds being from
 // an earlier period to a strictly later one, neither a pot; and no range end's period named by a single tag of the
@@ -748,7 +759,7 @@ func judgePayout(z *ZapRequest, l Ledger, done *settled) PayoutVerdict {
 		v.Err = ErrPayoutSigner
 		return v
 	}
-	if p, err := ParsePayee(z.Tags); err != nil || p != l.Payee() {
+	if p, err := ReadPayee(z.Tags); err != nil || p != l.Payee() || !evt.IsHex64(p) { // a key payee: ln: is JudgeLnPayouts'
 		v.Err = ErrPayee
 		return v
 	}
@@ -932,11 +943,16 @@ func (p LnPeriod) Tag() []string {
 // LnGuestZap returns the payout zap request to an ln: guest at Lightning address guest (SNP-04 §Lightning-address
 // guests): p the LNURL server's nostrPubkey, amount the periods' sum, one ["payee", "ln:<guest>"], one ["e", <offer
 // id>] (P3F10-5) and one period tag per period paid (1 to MaxSettles, each (offer, start) once, each a positive msat,
-// the sum at most MaxZapMsat, else ErrZapAmount, P3R14-AUD-01). The offers' issuer signs it
-// (ZapRequest.Sign with the issuer's key): a zap request any other key signs pays nothing (P3R2-AUD-04).
+// the sum at most MaxZapMsat, else ErrZapAmount, P3R14-AUD-01). A guest whose "ln:<guest>" ReadPayee does not read
+// (mis-cased, not SNP-04 row 3's address) is ErrPayee (N2SF-39): every reader would refuse the zap. The offers' issuer
+// signs it (ZapRequest.Sign with the issuer's key): a zap request any other key signs pays nothing (P3R2-AUD-04).
 func LnGuestZap(guest, serverKey string, periods []LnPeriod, relays []string, createdAt uint64) (*ZapRequest, error) {
+	payee, err := lnPayee(guest)
+	if err != nil {
+		return nil, err
+	}
 	z := &ZapRequest{Payee: serverKey, AmountMsat: new(big.Int), Relays: relays, CreatedAt: createdAt,
-		Tags: [][]string{{"payee", "ln:" + guest}}}
+		Tags: [][]string{{"payee", payee}}}
 	if len(periods) > 0 {
 		z.Tags = append(z.Tags, []string{"e", periods[0].Offer})
 	}
@@ -1072,7 +1088,7 @@ func judgeLnInOrder(zaps []*ZapRequest, guest string, l LnLedger, paid *settled)
 // JudgeLnPayouts judges every payment of a payout zap a reader holds for an ln: guest, as one pure function of the
 // payments and the ledger (SNP-05 §Settling, P3F6-4): a payment counts only through its zap receipt, as for
 // JudgePayouts (P3F8-2, P3F9-1: signed by the guest's Lightning-address server key, the ledger's); the others in the payment order (PaidBefore, P3F7-4), the verdicts in that order. Zap level —
-// any failure is the verdict's Err: its zap request signed by the offer's issuer; its payee tag "ln:<guest>"; its
+// any failure is the verdict's Err: its zap request signed by the offer's issuer; its one payee tag in form "ln:<guest>" (ReadPayee: a guest it does not read, mis-cased, refuses every zap ErrPayee); its
 // period tags in form for its amount, all of one offer, its one e tag (ParseLnPeriods, P3F5-5, P3F10-5). Tag level, each period tag on its
 // own, the first reason that applies: TagUnknown when its bounds are not those of one of the issuer's periods or of a
 // range of its consecutive periods, ended (a wrong end, or one past the last ended period, included: N2SF-11,
@@ -1102,7 +1118,7 @@ func judgeLnPayout(z *ZapRequest, guest string, l LnLedger, paid *settled) LnPay
 		v.Err = ErrPayoutSigner
 		return v
 	}
-	if p, err := ParsePayee(z.Tags); err != nil || p != "ln:"+guest {
+	if p, err := ReadPayee(z.Tags); err != nil || p != "ln:"+guest {
 		v.Err = ErrPayee
 		return v
 	}

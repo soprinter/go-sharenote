@@ -34,6 +34,9 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 		return sign(e, aliceSK)
 	}
 	other := strings.Repeat("0", 61) + "f01"
+	lnPay := func(v string) nip01.Event {
+		return zapReq([][]string{{"payee", v}, {"e", offerO}, {"period", offerO, "0", "3600", "21000"}}, "", "21000")
+	}
 	forged := payout()
 	forged.Sig = strings.Repeat("0", 128)
 	for _, c := range []struct {
@@ -68,6 +71,14 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 		{"a payout whose settles do not add up to its amount: payout-unreadable", zapReq([][]string{{"payee", pub(bobSK)}, {"e", offerO}, {"settles", settles[1], "20999"}}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
 		{"a payout with a single settles of 0 msat: payout-unreadable", payout([]string{"settles", strings.Repeat("0", 63) + "2", "0"}), true, false, snp05.ErrPayoutUnreadable.Reason},
 		{"an ln: guest payout of one period: pay", zapReq([][]string{{"payee", "ln:bob@b.example"}, {"e", offerO}, {"period", offerO, "0", "3600", "21000"}}, "", "21000"), true, true, nil},
+		// N2SF-36 (SNPS-0067): an ln: payee is SNP-04 row 3's ASCII address — never a runtime's Unicode lowering.
+		{"an ln: guest payout to ln:<U+A7CB>@b.example (a capital since Unicode 16): payout-unreadable", lnPay("ln:\uA7CB@b.example"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout to ln:<U+212A>im@b.example (the Kelvin sign): payout-unreadable", lnPay("ln:\u212Aim@b.example"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout to ln:<U+00C9>@b.example: payout-unreadable", lnPay("ln:\u00c9@b.example"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout to ln:Bob@b.example: payout-unreadable", lnPay("ln:Bob@b.example"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout to ln:bob (no @): payout-unreadable", lnPay("ln:bob"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout to ln:b ob@b.example: payout-unreadable", lnPay("ln:b ob@b.example"), true, false, snp05.ErrPayoutUnreadable.Reason},
+		{"an ln: guest payout to ln:bob+x_y.z-w@b-c.example: pay", lnPay("ln:bob+x_y.z-w@b-c.example"), true, true, nil},
 		{"an ln: guest payout with a settles tag: payout-unreadable", zapReq([][]string{{"payee", "ln:bob@b.example"}, {"e", offerO}, {"period", offerO, "0", "3600", "21000"}, settles}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
 		{"an ln: guest payout whose e is another offer than its periods': payout-unreadable", zapReq([][]string{{"payee", "ln:bob@b.example"}, {"e", other}, {"period", offerO, "0", "3600", "21000"}}, "", "21000"), true, false, snp05.ErrPayoutUnreadable.Reason},
 		{"a payout with a forged signature: the request's reason first", forged, true, false, snp05.ErrZapRequest.Reason},

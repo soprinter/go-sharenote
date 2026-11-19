@@ -2223,6 +2223,31 @@ func snp05File() *file {
 	books("a failed zap of its own with no payee tag names nothing", []any{payeeAs("failed")}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 	badBooks("a payment whose zap request has no signer: not a wallet's books",
 		[]any{func() obj { o := sentOf(single3, "settled"); o["signer"] = ""; return o }()}, "sent")
+	// N2SF-38 (SNPS-0069): a signer present but not 64 lowercase hex (upper case, an npub) is no wallet's; so is an
+	// issuer key in another form.
+	for _, c := range []struct{ name, signer string }{
+		{"in upper case", strings.ToUpper(issuer)}, {"written as an npub", "npub1" + strings.Repeat("q", 58)},
+	} {
+		badBooks("a payment whose zap request's signer is "+c.name+": not a wallet's books",
+			[]any{func() obj { o := sentOf(single3, "settled"); o["signer"] = c.signer; return o }()}, "sent")
+	}
+	upIssuer := ledgerIn(nil)
+	upIssuer["owed"], upIssuer["sent"], upIssuer["issuer"] = due10, []any{}, strings.ToUpper(issuer)
+	f.add("issuer books: an issuer key in upper case: not a wallet's books", "plan_settles", upIssuer, obj{"error": "sent"})
+	upPayee := ledgerIn(nil)
+	upPayee["owed"], upPayee["sent"], upPayee["payee"] = due10, []any{}, strings.ToUpper(payee)
+	f.add("issuer books: a ledger payee in upper case (N2SF-39: ReadPayee does not read it): refused", "plan_settles", upPayee, obj{"error": "settles"})
+	// N2SF-37 (SNPS-0068): sent is the whole wallet, never filtered by payee: other payees' good payments and other
+	// keys' change nothing, and one own payment to any payee whose payee tag cannot be read refuses every payee's plan.
+	toOther := func(id int, v string, state string) obj {
+		o := sentOf(vz{id: zapID(id), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(4), "100"}}}, state)
+		o["tags"] = append([][]string{{"payee", v}}, o["tags"].([][]string)[1:]...)
+		return o
+	}
+	books("the whole wallet: its own single beside other payees' and an ln: guest's good payments (sent never filtered)",
+		[]any{toOther(2, pub(carolSK), "settled"), sentOf(single3, "settled"), toOther(4, "ln:bob@ln.example", "pending")}, 0, 1, 2, 4, 5, 6, 7, 8, 9)
+	behindBooks("the whole wallet: an own payment to an ln: guest whose payee starts with the Kelvin sign U+212A: refused for this payee too",
+		[]any{sentOf(single3, "settled"), toOther(2, "ln:\u212Aim@ln.example", "settled")}, nil, []string{payOf(2)})
 	books("everything paid: nothing owed",
 		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "1000", tags: [][]string{{"settles", rid(0), "1000", rid(9)}}}, "settled")})
 	badBooks("one payment hash listed twice: not a wallet's books",
@@ -2315,6 +2340,12 @@ func snp05File() *file {
 	lnp("a settles tag beside the periods", "1201", [][]string{lnTag, two[1], {"settles", rid(0), "1"}}, false, false, nil)
 	lnp("a period ending at its start", "5", [][]string{lnTag, {"period", off, "1731000000", "1731000000", "5"}}, false, false, nil)
 	lnpS("signed by a stranger: pays nothing", pub(mallorySK), "2000", two, false, false, nil)
+	// N2SF-39 (SNPS-0070): the judges read the payee with ReadPayee: a guest written Alice@ln.example and a zap whose
+	// payee is ln:Alice@ln.example settle nothing (no reader reads that payee).
+	misCased := obj{"guest": "Alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "server_keys": []any{server}}
+	history("ln payout: the guest and the payee written Alice@ln.example: pays nothing", "judge_ln_payouts", misCased,
+		[]vz{{id: zapID(0), at: 1700001000, signer: issuer, amount: "2000", tags: append([][]string{{"payee", "ln:Alice@ln.example"}}, two[1:]...)}},
+		"period", 4, "periods")
 	// P3F9-1 (P3R9-PAR-01): a stranger's own zap request and receipt carrying the guest payout's payment hash, earlier.
 	history("ln payout: a stranger's own receipt of the payout's payment hash, earlier: not counted, the payout judged", "judge_ln_payouts", lnIn, []vz{
 		{id: zapID(9), at: 1, signer: pub(mallorySK), amount: "2000", tags: two, rcpt: fmt.Sprintf("%064x", 0xc0f1), paid: 1700000004,
@@ -2558,6 +2589,42 @@ func snp05File() *file {
 		obj{"guest": "alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "ln_due": lnDue(both), "server_keys": []any{server},
 			"sent": []any{func() obj { o := lnSent(1, [][]string{two[1]}, "1200", "settled"); o["signer"] = ""; return o }()}},
 		obj{"error": "sent"})
+	// N2SF-36 (SNPS-0067): an ln: payee is SNP-04 row 3's ASCII address, never a runtime's Unicode lowering: a capital
+	// of Unicode 16 (U+A7CB), the Kelvin sign, no @, a space — an own payment carrying one is unreadable: refused.
+	for _, c := range []struct{ name, v string }{
+		{"U+A7CB (a capital since Unicode 16)", "ln:\uA7CB@x.example"}, {"the Kelvin sign U+212A", "ln:\u212Aim@ln.example"},
+		{"no @ (ln:alice)", "ln:alice"}, {"a space (ln:al ice@x.example)", "ln:al ice@x.example"},
+	} {
+		lnBehind("a settled zap of its own whose payee has "+c.name+": refused, naming the payment",
+			[]any{lnPayee("settled", []string{"payee", c.v})}, payOf(1))
+	}
+	// N2SF-37 (SNPS-0068): the whole wallet, never filtered by payee: a key payee's and another guest's good payments
+	// change nothing; one own payment to a key payee whose payee is in upper case refuses this guest's plan too.
+	keyPay := func(id int, v, state string) obj {
+		o := lnSent(id, [][]string{{"settles", rid(1), "1200"}}, "1200", state)
+		o["tags"] = append([][]string{{"payee", v}}, o["tags"].([][]string)[1:]...)
+		return o
+	}
+	lnBooks("the whole wallet: its own first period beside a key payee's and another guest's good payments", lnOwed, both,
+		[]any{keyPay(2, payee, "settled"), lnSent(1, [][]string{two[1]}, "1200", "settled"), keyPay(3, "ln:bob@ln.example", "pending")}, []any{lp2}, []any{})
+	lnBehind("the whole wallet: an own payment to a key payee in upper case: refused for this guest too",
+		[]any{lnSent(1, [][]string{two[1]}, "1200", "settled"), keyPay(2, strings.ToUpper(payee), "settled")}, payOf(2))
+	// N2SF-38 (SNPS-0069): a signer not 64 lowercase hex is no wallet's.
+	f.add("ln issuer books: a payment whose zap request's signer is in upper case: not a wallet's books", "plan_ln_periods",
+		obj{"guest": "alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "ln_due": lnDue(both), "server_keys": []any{server},
+			"sent": []any{func() obj {
+				o := lnSent(1, [][]string{two[1]}, "1200", "settled")
+				o["signer"] = strings.ToUpper(issuer)
+				return o
+			}()}},
+		obj{"error": "sent"})
+	// N2SF-39 (SNPS-0070): a guest ReadPayee does not read is refused (its own payments would name nothing).
+	for _, g := range []string{"Alice@ln.example", "alice"} {
+		f.add("ln issuer books: the guest "+g+" (not SNP-04 row 3's address): refused", "plan_ln_periods",
+			obj{"guest": g, "ln_owed": lnOwed, "issuer": issuer, "ln_due": lnDue(both), "server_keys": []any{server},
+				"sent": []any{lnSent(1, [][]string{two[1]}, "1200", "settled")}},
+			obj{"error": "settles"})
+	}
 	lnBooks("a settled range of 24, the ledger behind it (4 periods ended): nothing paid again", day[:4], day[:4], dayPaid, []any{}, []any{})
 	// N2SF-25 (SNPS-0054): a due entry is one period: A, B, C at 100, B paid alone — A and C are planned.
 	abc := []any{[]any{off, "1731000000", "1731003600", "100"}, []any{off, "1731003600", "1731007200", "100"}, []any{off, "1731007200", "1731010800", "100"}}

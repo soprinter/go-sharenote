@@ -57,7 +57,7 @@ func FuzzPayoutReadIsTheZapLevel(f *testing.F) {
 		empty := &ledger{refs: map[string]ReceiptRef{}, owed: map[uint64]int64{}, notFinal: map[uint64]bool{}}
 		key := JudgePayouts(paidOf(z), empty)[0].Err
 		ln := JudgeLnPayouts(paidOf(z), "alice@ln.example", &lnLedger{offer: testOffer, periods: map[uint64][2]int64{}})[0].Err
-		p, _ := ParsePayee(z.Tags)
+		p, _ := ReadPayee(z.Tags)
 		switch {
 		case strings.HasPrefix(p, "ln:") && p != "ln:":
 			if (read == nil) != (ln == nil) {

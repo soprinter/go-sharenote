@@ -8,6 +8,25 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK fix 5 (n2/sdk-fix4, 2026-11-19, N2SF-36…39)
+
+- **Breaking** (SNPS-0067, SNPS-0070, deletion) `ParsePayee` is deleted; the one payee reader is the exported
+  `ReadPayee(tags) (string, error)` (`ErrPayee`): 64 lowercase hex, or `ln:` and a Lightning address as SNP-04 row 3
+  writes it (`snp03.IsLightningAddress`, at most `snp04.MaxIdentity` bytes) — a byte check, no `strings.ToLower`, so
+  `ln:Ɤ@…`, the Kelvin sign, `ln:alice` and `ln:al ice@…` are refused in every Go/Unicode version. `PayoutRead`, the
+  judges (`JudgePayouts` — key payees only — and `JudgeLnPayouts`), the planners and `LnGuestZap` use it: a guest it
+  does not read is `ErrPayee` in `LnGuestZap`, `ErrSettles` in `PlanLnPeriods`; a ledger payee not 64 lowercase hex
+  is `ErrSettles` in `PlanSettles`.
+- (SNPS-0068) New `SplitSent(sent, issuer) (map[string][]Sent, error)`: the whole wallet read once per round into
+  per-payee buckets of own, non-failed payments; an own payment whose payee it cannot read refuses the whole round
+  (`*BooksBehindError`, every payee). The planners read `sent` through it (whole wallet or a bucket, same plan) and
+  their docs say `sent` is every payout payment to any payee, never filtered.
+- (SNPS-0069) `ErrSent` also for a `Sent` whose signer is not 64 lowercase hex (upper case, npub, padded) and for an
+  issuer key (`Ledger.Issuer`, `LnLedger.Issuer`) not 64 lowercase hex.
+- Attack tests `TestReadPayeeASCII`, `TestSentSignerForm`, `TestSplitSent`, `TestOnePayeeReader`; `FuzzReadPayee`
+  checks `ReadPayee` against `snp04.ParseUsername`; `FuzzNamed` reads the payee through `SplitSent`. Vectors
+  regenerated (check_invoice payout payees, both planners, judge_ln_payouts).
+
 ### Changed — N2 SDK fix 4 (n2/sdk-fix4, 2026-11-19, N2SF-34, N2SF-35)
 
 - (SNPS-0065) `PlanSettles` / `PlanLnPeriods`: an issuer-signed, non-failed payment whose payee tag the books cannot

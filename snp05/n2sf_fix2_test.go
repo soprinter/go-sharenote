@@ -304,16 +304,16 @@ func FuzzNamed(f *testing.F) {
 			{{"payee", strings.ToUpper(payeeKey)}}, {{"payee2", payeeKey}}, {{"payee", ""}}, {{"payee"}}}
 		if pt := payees[int(form)%len(payees)]; pt != nil {
 			tags = append(slices.Clone(pt), tags[1:]...)
-			s := Sent{Zap: &ZapRequest{Signer: issuerKey, Tags: tags, AmountMsat: big.NewInt(int64(amount))}, PaymentHash: hashOf("p")}
-			bh := newBehind()
-			got := named(s, l, bh)
+			s := Sent{Zap: &ZapRequest{Signer: issuerKey, Tags: tags, AmountMsat: big.NewInt(int64(amount))}, PaymentHash: hashOf(rid(77))}
+			own, err := SplitSent([]Sent{s}, issuerKey) // N2SF-37: the payee is read once, by SplitSent
+			var be *BooksBehindError
 			other := int(form)%len(payees) == 1
-			if len(got) != 0 || len(bh.receipts) != 0 || bh.payments[s.PaymentHash] == other {
-				t.Fatalf("payee %v: named %v, behind %v %v", pt, got, bh.receipts, bh.payments)
+			if len(own[payeeKey]) != 0 || other != (err == nil) || !other && (!errors.As(err, &be) || !slices.Equal(be.Payments, []string{s.PaymentHash})) {
+				t.Fatalf("payee %v: own %v, err %v", pt, own, err)
 			}
 			return
 		}
-		s := Sent{Zap: &ZapRequest{Signer: issuerKey, Tags: tags, AmountMsat: big.NewInt(int64(amount))}, PaymentHash: hashOf("p")}
+		s := Sent{Zap: &ZapRequest{Signer: issuerKey, Tags: tags, AmountMsat: big.NewInt(int64(amount))}, PaymentHash: hashOf(rid(77))}
 		bh := newBehind()
 		for _, sp := range named(s, l, bh) {
 			if !sp.Pot && (sp.From > sp.To || sp.To >= 12) {
@@ -324,8 +324,7 @@ func FuzzNamed(f *testing.F) {
 			t.Fatalf("behind %v %v, want %v, sum %d amount %d", bh.receipts, bh.payments, lacks, sum, amount)
 		}
 		s.Zap.Signer = strangerKey
-		bh = newBehind()
-		if len(named(s, l, bh)) != 0 || bh.err() != nil {
+		if own, err := SplitSent([]Sent{s}, issuerKey); len(own) != 0 || err != nil {
 			t.Fatal("a stranger's zap named something")
 		}
 	})
