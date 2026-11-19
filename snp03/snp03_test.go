@@ -237,7 +237,12 @@ func TestPayRules(t *testing.T) {
 		"two mins":          {set(d, p, m, m), ErrMin},
 		"min not decimal":   {set(d, p, []string{"min", "1e3", "sat"}), ErrMin},
 		"min no unit":       {set(d, p, []string{"min", "100"}), ErrMin},
-		"relay ws":          {set(d, p, []string{"relay", "ws://alice.example"}), ErrRelay},
+		// P3R14-EXT-01: a min is in msat or sat; any other unit makes the announcement not valid.
+		"min usd":            {set(d, p, []string{"min", "5", "usd"}), ErrMin},
+		"min SAT":            {set(d, p, []string{"min", "1", "SAT"}), ErrMin},
+		"min lightning-msat": {set(d, p, []string{"min", "1000", "lightning-msat"}), ErrMin},
+		"min empty unit":     {set(d, p, []string{"min", "1", ""}), ErrMin},
+		"relay ws":           {set(d, p, []string{"relay", "ws://alice.example"}), ErrRelay},
 	}
 	for name, c := range cases {
 		e := mutate(t, v.Pay, aliceSK, c.f)

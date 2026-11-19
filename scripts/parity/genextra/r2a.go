@@ -71,26 +71,22 @@ func r2a(add func(string, string, obj), step func(string, obj) obj, owner string
 		signedAt(31724, provider, at+1, with(provTags, []string{"url", "https://p.example"}), ""))
 	versions("a d with colons", fmt.Sprintf("31724:%s:a:b", pub(provider)),
 		signedAt(31724, provider, at, with([][]string{{"d", "a:b"}}, provTags[1:]...), ""))
-	// SNP-03 min against a payment.
-	minDue := func(name string, minTag []string, amount, unit string) {
+	// SNP-03 min (msat or sat, P3R14-EXT-01) against a payment in msat.
+	minDue := func(name string, minTag []string, msat string) {
 		tags := ln
 		if minTag != nil {
 			tags = with(ln, append([]string{"min"}, minTag...))
 		}
-		add("min: "+name, "min_due", obj{"announcement": payAt(at, tags, ""), "payment": []string{amount, unit}})
+		add("min: "+name, "min_due", obj{"announcement": payAt(at, tags, ""), "payment_msat": msat})
 	}
-	minDue("none, 0 msat", nil, "0", "msat")
-	minDue("1 msat, 0 msat", []string{"1", "msat"}, "0", "msat")
-	minDue("1 sat, 999 msat", []string{"1", "sat"}, "999", "msat")
-	minDue("1 sat, 1000 msat", []string{"1", "sat"}, "1000", "msat")
-	minDue("1001 msat, 1 sat", []string{"1001", "msat"}, "1", "sat")
-	minDue("20 digits of sat, the same in msat", []string{digit, "sat"}, digit+"000", "msat")
-	minDue("20 digits of sat, one msat less", []string{digit, "sat"}, digit[:len(digit)-1]+"8999", "msat")
-	minDue("2^64 msat, 2^64 msat", []string{two64, "msat"}, two64, "msat")
-	minDue("1 sat, 1 MSAT", []string{"1", "sat"}, "1", "MSAT")
-	minDue("1 msat, 1 btc", []string{"1", "msat"}, "1", "btc")
-	minDue("1 eur, 1 usd", []string{"1", "eur"}, "1", "usd")
-	minDue("1 eur, 1 eur", []string{"1", "eur"}, "1", "eur")
+	minDue("none, 0 msat", nil, "0")
+	minDue("1 msat, 0 msat", []string{"1", "msat"}, "0")
+	minDue("1 sat, 999 msat", []string{"1", "sat"}, "999")
+	minDue("1 sat, 1000 msat", []string{"1", "sat"}, "1000")
+	minDue("1001 msat, 1000 msat", []string{"1001", "msat"}, "1000")
+	minDue("20 digits of sat, the same in msat", []string{digit, "sat"}, digit+"000")
+	minDue("20 digits of sat, one msat less", []string{digit, "sat"}, digit[:len(digit)-1]+"8999")
+	minDue("2^64 msat, 2^64 msat", []string{two64, "msat"}, two64)
 	// SNP-08: a version lowering want to or below the progress ends the ask done at once.
 	ask := func(dd string, created, exp int64, extra ...[]string) nip01.Event {
 		tags := [][]string{{"d", dd}, {"expiration", fmt.Sprint(exp)}, {"b", strings.Repeat("cd", 32)}}

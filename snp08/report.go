@@ -143,10 +143,11 @@ type Flag string
 // The balance flags (SNP-08 §Amounts).
 const (
 	// FlagNoPayAddress: every payout SNP-05 §Zaps, Paying holds at the guest's destination (P3F13-2): no lightning
-	// Pay announcement, or its first lightning destination fails a check of Paying — the server, the callback or the
-	// invoice it answers (amount, range, description hash, network, a payment hash answered again). Its pay waits
-	// until it publishes a usable one — an action of the guest's, unlike an SNP-07 held payment. Only a request the
-	// payer refuses as payout-unreadable carries no flag.
+	// Pay announcement, or its first lightning destination fails a check of Paying — the server (or a maxSendable
+	// below a period owed), the callback or the invoice it answers (amount, range, description hash, network, a
+	// payment hash answered again). Its pay waits until its destination answers a usable invoice — its announcement,
+	// its address or its server fixed: an action of the guest's, unlike an SNP-07 held payment. Only a request the
+	// payer itself refuses — not valid by SNP-05 §Zaps, or payout-unreadable — carries no flag (P3R14-COR-03).
 	FlagNoPayAddress Flag = "no-pay-address"
 	// FlagCapReached: the current period's cap is spent; notes until its end are not paid (SNP-04 §Per note).
 	FlagCapReached Flag = "cap-reached"
@@ -370,14 +371,17 @@ func u64(v uint64) string { return strconv.FormatUint(v, 10) }
 // workers. When one rumor's JSON would exceed maxBytes (0: no limit), the workers and found blocks are spread over
 // several reports with the same e, each carrying ["part", i, n] and the other tags repeated, every tag of a worker in
 // the part of its worker tag; one that fits in no part alone is ErrReportItemSize, and no part exceeds maxBytes. The
-// report is checked first (Check), and every rumor written reads back by ParseReport (P3R13-UX-L03).
+// report is checked first (Check's pre-checks), and every rumor written reads back by ParseReport (P3R13-UX-L03): a
+// report that fits is built and read back once (P3R14-LAT-02); a split one is read back whole, then each part. Packing is linear (P3R14-LAT-01): a rumor's JSON size is the size
+// of its envelope plus each tag's JSON and its comma, so each item is sized once and parts are filled by a running
+// sum, never by trial builds.
 func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Event, error) {
 	rp.Count = len(rp.Workers)
-	if err := rp.Check(); err != nil {
+	if err := rp.precheck(); err != nil {
 		return nil, err
 	}
 	type item [][]string
-	var items []item
+	items := make([]item, 0, len(rp.Workers)+len(rp.Found))
 	for i := range rp.Workers {
 		items = append(items, workerTags(&rp.Workers[i]))
 	}
@@ -386,7 +390,11 @@ func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Eve
 	}
 	global := rp.globalTags()
 	build := func(group []item, part, parts int) nip01.Event {
-		r := nip01.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindReport, Content: "", Tags: append([][]string{}, global...)}
+		n := len(global) + 1
+		for _, it := range group {
+			n += len(it)
+		}
+		r := nip01.Event{PubKey: rig, CreatedAt: createdAt, Kind: KindReport, Content: "", Tags: append(make([][]string, 0, n), global...)}
 		for _, it := range group {
 			r.Tags = append(r.Tags, it...)
 		}
@@ -396,44 +404,53 @@ func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Eve
 		r.ID = evt.ID(&r)
 		return r
 	}
+	readBack := func(rs []nip01.Event) ([]nip01.Event, error) {
+		for i := range rs {
+			if err := readsBack(&rs[i], rp.Scope); err != nil { // each rumor as a reader reads it, created_at included
+				return nil, err
+			}
+		}
+		return rs, nil
+	}
 	whole := build(items, 1, 1)
 	if maxBytes <= 0 || evt.RumorSize(&whole) <= maxBytes {
-		if err := readsBack(&whole, rp.Scope); err != nil { // its created_at too, which Check does not write
-			return nil, err
-		}
-		return []nip01.Event{whole}, nil
+		return readBack([]nip01.Event{whole})
 	}
-	// Greedy packing; part numbers are written once the count is known (the trial's 99999 is never shorter).
+	// Split: the whole report reads back first, so a value no reader reads is ErrReport before any size question,
+	// wherever it stands (one more parse, linear; the unsplit path above builds and parses once).
+	if err := readsBack(&whole, rp.Scope); err != nil {
+		return nil, err
+	}
+	// The envelope: the global tags and the widest part tag (part numbers are written once the count is known, and
+	// the 99999 sized here is never shorter); every item adds its tags' JSON and one comma each.
+	base := build(nil, 99999, 99999)
+	baseSize := evt.RumorSize(&base)
 	tooBig := fmt.Errorf("%w: one worker or block does not fit in %d bytes", ErrReportItemSize, maxBytes)
-	fits := func(group []item) bool { trial := build(group, 99999, 99999); return evt.RumorSize(&trial) <= maxBytes }
 	var groups [][]item
-	var cur []item
-	for _, it := range items {
-		if next := append(append([]item{}, cur...), it); fits(next) {
-			cur = next
-			continue
+	start, sum := 0, baseSize
+	for i, it := range items {
+		size := 0
+		for _, t := range it {
+			size += evt.TagSize(t) + 1
 		}
-		// it does not fit after cur: it starts a part of its own, which it must fit alone — in every position.
-		if !fits([]item{it}) {
+		if baseSize+size > maxBytes { // it fits in no part, wherever it stands
 			return nil, tooBig
 		}
-		if len(cur) > 0 {
-			groups = append(groups, cur)
+		if sum+size > maxBytes {
+			groups = append(groups, items[start:i])
+			start, sum = i, baseSize
 		}
-		cur = []item{it}
+		sum += size
 	}
-	groups = append(groups, cur)
+	groups = append(groups, items[start:])
 	out := make([]nip01.Event, len(groups))
 	for i, g := range groups {
 		out[i] = build(g, i+1, len(groups))
 		if evt.RumorSize(&out[i]) > maxBytes {
 			return nil, tooBig
 		}
-		if err := readsBack(&out[i], rp.Scope); err != nil { // each part as a reader reads it, created_at included
-			return nil, err
-		}
 	}
-	return out, nil
+	return readBack(out)
 }
 
 // ErrReportItemSize ("report-item-size") is returned by Rumors when one worker (with its tags) or one found block does
@@ -441,11 +458,29 @@ func (rp Report) Rumors(rig string, createdAt uint64, maxBytes int) ([]nip01.Eve
 var ErrReportItemSize = errors.New("snp08: report-item-size")
 
 // Check reports whether rp can be written as SNP-08 defines it for its Scope (P3R13-UX-L03, COR-02: one list of
-// bounds, the reader's): what the written rumor cannot show — a workers count below the workers listed; for a guest
-// no work, d or queue; for an owner no balance; no negative worker since; no found reason that is not a code — then the whole report, written as one
-// rumor, must read back by ParseReport for its Scope with nothing skipped (every value one a reader knows: a builder
-// writes only what every reader reads, so no report a rig writes is one a reader refuses or drops a tag of).
+// bounds, the reader's): its pre-checks (precheck), then the whole report, written as one rumor, must read back by
+// ParseReport for its Scope with nothing skipped (every value one a reader knows: a builder writes only what every
+// reader reads, so no report a rig writes is one a reader refuses or drops a tag of).
 func (rp *Report) Check() error {
+	if err := rp.precheck(); err != nil {
+		return err
+	}
+	tags := rp.globalTags()
+	for i := range rp.Workers {
+		tags = append(tags, workerTags(&rp.Workers[i])...)
+	}
+	for _, f := range rp.Found {
+		tags = append(tags, foundTag(f))
+	}
+	whole := nip01.Event{Kind: KindReport, Tags: tags}
+	return readsBack(&whole, rp.Scope)
+}
+
+// precheck is what a written rumor cannot show, and what no single part of a split report shows (P3R14-LAT-02: so
+// Rumors reads back only the rumors it writes): a workers count below the workers listed; for a guest no work, d or
+// queue; for an owner no balance; no negative worker since; no found reason that is not a code; no worker name and
+// no found block (chain, hash) twice across the whole report.
+func (rp *Report) precheck() error {
 	bad := func(why string) error { return fmt.Errorf("%w: %s", ErrReport, why) }
 	switch {
 	case rp.Count < len(rp.Workers):
@@ -455,21 +490,29 @@ func (rp *Report) Check() error {
 	case rp.Scope == ScopeOwner && len(rp.Balances) > 0:
 		return bad("an owner's report: no balance")
 	}
-	items := make([][]string, 0, len(rp.Workers)+len(rp.Found))
+	names := make(map[string]bool, len(rp.Workers))
 	for i := range rp.Workers {
-		if rp.Workers[i].Since < 0 {
-			return bad("worker " + strconv.Quote(rp.Workers[i].Name) + ": since")
+		w := &rp.Workers[i]
+		if w.Since < 0 {
+			return bad("worker " + strconv.Quote(w.Name) + ": since")
 		}
-		items = append(items, workerTags(&rp.Workers[i])...)
+		if names[w.Name] {
+			return bad("two workers of one name")
+		}
+		names[w.Name] = true
 	}
+	blocks := make(map[[2]string]bool, len(rp.Found))
 	for _, f := range rp.Found {
 		if f.Reason != "" && !isReason(f.Reason) { // a reader drops it silently, keeping the state alone
 			return bad("found: reason")
 		}
-		items = append(items, foundTag(f))
+		k := [2]string{string(f.Chain), f.Hash}
+		if blocks[k] {
+			return bad("a block found twice")
+		}
+		blocks[k] = true
 	}
-	whole := nip01.Event{Kind: KindReport, Tags: append(rp.globalTags(), items...)}
-	return readsBack(&whole, rp.Scope)
+	return nil
 }
 
 // readsBack is nil when r reads by ParseReport for scope with no tag skipped, else an ErrReport.

@@ -127,6 +127,10 @@ func payoutRequestCases(f *file, srv func(lo, hi string, allows bool) obj, inv f
 			[]string{"pay", "lightning", "b@y.example"})), nil},
 		// P3R13-MON-02: every rule of SNP-03 §Pay decides validity, not only the pay tags
 		{"a min of a leading zero (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "bob@b.example"}, []string{"min", "01", "msat"})), nil},
+		// P3R14-EXT-01: a min is in msat or sat; another unit is no valid Pay: the payout is held (no-pay-address).
+		{"a min in usd (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "bob@b.example"}, []string{"min", "5", "usd"})), nil},
+		{"a min in lightning-msat (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "bob@b.example"}, []string{"min", "1000", "lightning-msat"})), nil},
+		{"a min in sat: paid at its destination", ptr(payAnn(bobSK, []string{"pay", "lightning", "bob@b.example"}, []string{"min", "1", "sat"})), "bob@b.example"},
 		{"9 relay tags (not a valid Pay): held", ptr(payAnn(bobSK, append([][]string{{"pay", "lightning", "bob@b.example"}}, relayTags(9)...)...)), nil},
 		{"8 relay tags", ptr(payAnn(bobSK, append([][]string{{"pay", "lightning", "bob@b.example"}}, relayTags(8)...)...)), "bob@b.example"},
 		{"two expiration tags (not a valid Pay): held", ptr(payAnn(bobSK, []string{"pay", "lightning", "bob@b.example"}, []string{"expiration", "1800000000"}, []string{"expiration", "1800000001"})), nil},

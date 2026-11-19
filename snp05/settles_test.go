@@ -141,7 +141,7 @@ func TestPlanSettles72(t *testing.T) {
 	for k := uint64(0); k < 72; k++ {
 		owed = append(owed, Due{Receipt: rid(k), Period: k})
 	}
-	ss, rest, err := PlanSettles(owed, nil, hourly(200))
+	ss, rest, err := PlanSettles(owed, nil, hourly(200), noCap)
 	if err != nil || len(rest) != 0 || len(ss) != 1 || !ss[0].IsRange() || ss[0].First != rid(0) || ss[0].Last != rid(71) || ss[0].Msat.Int64() != 7200 {
 		t.Fatal(ss, rest, err)
 	}
@@ -149,20 +149,20 @@ func TestPlanSettles72(t *testing.T) {
 		t.Fatal(v)
 	}
 	// 24 or fewer: one tag each.
-	ss, _, _ = PlanSettles(owed[:24], nil, hourly(200))
+	ss, _, _ = PlanSettles(owed[:24], nil, hourly(200), noCap)
 	if len(ss) != 24 || ss[0].IsRange() {
 		t.Fatal(ss)
 	}
 	// P3F9-5: nothing owed is no error.
-	if ss, rest, err := PlanSettles(nil, nil, hourly(200)); err != nil || len(ss) != 0 || len(rest) != 0 {
+	if ss, rest, err := PlanSettles(nil, nil, hourly(200), noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
 		t.Fatal("nothing owed", ss, rest, err)
 	}
-	if _, _, err := PlanSettles([]Due{owed[1], owed[0]}, nil, hourly(200)); !errors.Is(err, ErrSettles) {
+	if _, _, err := PlanSettles([]Due{owed[1], owed[0]}, nil, hourly(200), noCap); !errors.Is(err, ErrSettles) {
 		t.Fatal("not ascending")
 	}
 	neg := hourly(2)
 	neg.owed[0] = -1
-	if _, _, err := PlanSettles([]Due{owed[0]}, nil, neg); !errors.Is(err, ErrSettles) {
+	if _, _, err := PlanSettles([]Due{owed[0]}, nil, neg, noCap); !errors.Is(err, ErrSettles) {
 		t.Fatal("below 0")
 	}
 	// P3R2-COR-01: owed {3, 31…102}: the isolated oldest period does not stall the plan; the run behind it folds.
@@ -172,7 +172,7 @@ func TestPlanSettles72(t *testing.T) {
 		gapOwed[k] = 1
 	}
 	l, gap := owing(gapOwed)
-	ss, rest, err = PlanSettles(gap, nil, l)
+	ss, rest, err = PlanSettles(gap, nil, l, noCap)
 	if err != nil || len(rest) != 0 || len(ss) != 2 || ss[0].First != rid(31) || ss[0].Last != rid(102) || ss[1].First != rid(3) {
 		t.Fatal(ss, rest, err)
 	}
@@ -188,19 +188,19 @@ func TestPlanSettles72(t *testing.T) {
 		isoOwed[k] = 5
 	}
 	isoL, iso := owing(isoOwed)
-	ss, rest, err = PlanSettles(iso, nil, isoL)
+	ss, rest, err = PlanSettles(iso, nil, isoL, noCap)
 	if err != nil || len(ss) != 24 || ss[0].First != rid(100) || ss[0].Last != rid(139) || ss[0].Msat.Int64() != 200 ||
 		ss[23].First != rid(44) || len(rest) != 7 || rest[0].Period != 46 {
 		t.Fatal(ss, rest, err)
 	}
 	// Two runs: the longer folds, the oldest on a tie.
 	two := append(append([]Due{}, owed[0:30]...), owed[40:72]...)
-	ss, rest, err = PlanSettles(two, nil, hourly(200))
+	ss, rest, err = PlanSettles(two, nil, hourly(200), noCap)
 	if err != nil || ss[0].First != rid(40) || ss[0].Last != rid(71) || len(ss) != 24 || len(rest) != 30-23 {
 		t.Fatal(ss[0], len(ss), len(rest), err)
 	}
 	tie := append(append([]Due{}, owed[0:30]...), owed[40:70]...)
-	if ss, _, _ = PlanSettles(tie, nil, hourly(200)); ss[0].First != rid(0) || ss[0].Last != rid(29) {
+	if ss, _, _ = PlanSettles(tie, nil, hourly(200), noCap); ss[0].First != rid(0) || ss[0].Last != rid(29) {
 		t.Fatal(ss[0])
 	}
 }
@@ -217,12 +217,12 @@ func TestPlanSettlesZeros(t *testing.T) {
 		zs[k] = m
 	}
 	l, owed := owing(zs)
-	ss, rest, err := PlanSettles(owed, nil, l)
+	ss, rest, err := PlanSettles(owed, nil, l, noCap)
 	if err != nil || len(rest) != 0 || len(ss) != 1 || ss[0].First != rid(1) || ss[0].Last != rid(38) || ss[0].Msat.Int64() != 310 {
 		t.Fatal(ss, rest, err)
 	}
 	// ≤ 24 owed something: singles only, the zeros dropped.
-	ss, _, _ = PlanSettles(owed[:10], nil, l)
+	ss, _, _ = PlanSettles(owed[:10], nil, l, noCap)
 	for _, s := range ss {
 		if s.Msat.Sign() == 0 || s.IsRange() {
 			t.Fatal(ss)
@@ -231,16 +231,19 @@ func TestPlanSettlesZeros(t *testing.T) {
 	if len(ss) != 8 {
 		t.Fatal(len(ss))
 	}
-	if ss, rest, err := PlanSettles(owed[:1], nil, l); err != nil || len(ss) != 0 || len(rest) != 0 {
+	if ss, rest, err := PlanSettles(owed[:1], nil, l, noCap); err != nil || len(ss) != 0 || len(rest) != 0 {
 		t.Fatal("only a period owing nothing: no tag, no error (P3F9-5)", ss, rest, err)
 	}
 }
 
-// FuzzPlanSettles: whatever is owed, the plan is at most MaxSettles tags with at most one range, every tag and range
-// end owes something, the tags and what is left cover exactly the periods owed something, and the zap checks.
+// FuzzPlanSettles: whatever is owed and whatever the payee server's maxSendable, the plan is at most MaxSettles tags
+// with at most one range and a sum within maxSendable (P3R14-MON-01), every tag and range end owes something, the
+// tags and what is left cover exactly the periods owed something, a period that fits on its own is never left
+// while the zap is empty, and the zap checks.
 func FuzzPlanSettles(f *testing.F) {
-	f.Add([]byte{1, 1, 0, 1, 2, 1, 1, 1, 0, 0, 3})
-	f.Fuzz(func(t *testing.T, gaps []byte) {
+	f.Add([]byte{1, 1, 0, 1, 2, 1, 1, 1, 0, 0, 3}, uint16(0))
+	f.Add([]byte{1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13, 1, 5, 9, 13}, uint16(7))
+	f.Fuzz(func(t *testing.T, gaps []byte, capMsat uint16) {
 		if len(gaps) > 200 {
 			return
 		}
@@ -255,7 +258,11 @@ func FuzzPlanSettles(f *testing.F) {
 			l.owed[p] = m
 			_ = i
 		}
-		ss, rest, err := PlanSettles(owed, nil, l)
+		maxSendable := noCap
+		if capMsat > 0 {
+			maxSendable = big.NewInt(int64(capMsat))
+		}
+		ss, rest, err := PlanSettles(owed, nil, l, maxSendable)
 		some := 0
 		for _, d := range owed {
 			if l.owed[d.Period] > 0 {
@@ -268,8 +275,16 @@ func FuzzPlanSettles(f *testing.F) {
 			}
 			return
 		}
-		if err != nil || len(ss) == 0 || len(ss) > MaxSettles {
-			t.Fatal(err, len(ss))
+		if err != nil || len(ss) > MaxSettles || big.NewInt(sumOf(ss)).Cmp(maxSendable) > 0 {
+			t.Fatal(err, len(ss), sumOf(ss))
+		}
+		if len(ss) == 0 {
+			for _, d := range rest {
+				if big.NewInt(l.owed[d.Period]).Cmp(maxSendable) <= 0 {
+					t.Fatal("an empty zap while a period fits on its own", d)
+				}
+			}
+			return
 		}
 		covered := 0
 		v := judge(l, zapWith(sumOf(ss), ss))

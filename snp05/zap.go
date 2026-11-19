@@ -394,8 +394,8 @@ func payoutRequest(zr *nip01.Event) (*ZapRequest, error) {
 // CheckPayoutInvoice is CheckInvoice for a payout (SNP-05 §Zaps, Paying, and §Settling): a request every reader
 // counts (CheckPayoutRequest: ParseZapRequest's error, then payout-unreadable), then every check of CheckInvoice. Any
 // failure: the payer MUST NOT pay, and the payout is held. A failure of CheckInvoice's checks is a hold at the payee's
-// destination, shown as SNP-08 no-pay-address; only payout-unreadable (and ParseZapRequest's errors), the payer's own
-// refusal, carries no flag (P3F13-2).
+// destination, shown as SNP-08 no-pay-address; only a request the payer itself refuses — not valid by SNP-05 §Zaps
+// (ParseZapRequest's errors) or payout-unreadable — carries no flag (P3F13-2, P3R14-COR-03).
 func CheckPayoutInvoice(zr *nip01.Event, server *LNURLPay, inv *Invoice, network string, tried func(paymentHash string) bool) error {
 	z, err := payoutRequest(zr)
 	if err != nil {
@@ -483,7 +483,8 @@ func Received(zr *nip01.Event, s *Settled) (*ZapRequest, *big.Int, error) {
 // learns its key, and counts no payout paid by it (P3R13-MON-03). ok is false when the payee has no such announcement
 // or it has no lightning destination. When that destination's server is not zappable, or its callback or the invoice
 // it answers fails any other check of Paying, the payout is held as well (SNP-08 no-pay-address, P3F13-2): still
-// owed, paid once the payee publishes a usable one. pay is the payee's current valid version, parsed by
+// owed, paid once its destination answers a usable invoice — its announcement, its address or its server fixed
+// (P3R14-UX-L03). pay is the payee's current valid version, parsed by
 // snp03.ParsePay (SNP-03: the newest version at the address, not expired, not withdrawn — snp03 resolves it), which
 // this function does not check (P3R12-COR-03); an older, expired or withdrawn one is never paid by, so pass nil and
 // the payout is held.

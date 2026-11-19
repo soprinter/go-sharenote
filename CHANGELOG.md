@@ -8,6 +8,39 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK follow-up (n2/sdk-followup, 2026-11-19)
+
+- **Breaking** (SNPS-0001, P3R14-MON-01) `PlanSettles(due, sent, l, maxSendable)` and `PlanLnPeriods(due, sent,
+  guest, l, maxSendable)` take the payee server's `maxSendable`: one zap carries at most it and `MaxZapMsat` — the
+  range is cut after its last period within the bound (no range below two periods owing something), the other
+  periods join oldest first only while the sum stays within it, the rest wait; a period past the bound on its own is
+  always left (a hold at the destination, `no-pay-address`) and never blocks the others. A nil or non-positive
+  `maxSendable` is `ErrSettles`.
+- **Breaking** (SNPS-0022, P3R10-MON-02) `PlanLnPeriods` takes `[]LnDue{Offer, Start}`: end and msat are the
+  ledger's (`LnLedger.Owed`), a period owing 0 is dropped as `PlanSettles` drops it.
+- **Breaking** (P3R14-AUD-01) `PayoutZap` and `LnGuestZap` refuse a sum above `MaxZapMsat` with `ErrZapAmount`.
+- **Breaking** (SNPS-0002, P3R14-COR-01) `snp06.ParseQuote` refuses an `amount` above `snp05.MaxZapMsat`: such a quote
+  is `invalid` in `CheckQuote`.
+- **Breaking** (SNPS-0003, P3R14-EXT-01, deletion) a Pay `min` is in `msat` or `sat`; `ParsePay` refuses any other
+  unit (`ErrMin`), so `Pay.Build` does too. `Pay.Due(msat)` takes the payment in msat only (the unit parameter and
+  the cross-unit branch are deleted; `DueNone` is a payment of 0).
+- (GO-SHARENOTE-0002, P3R14-LAT-01) `snp08.Report.Rumors` packs parts linearly: each item's JSON size once
+  (`evt.TagSize`), a running sum, no trial builds — 10 000 workers at 64 KiB ≈ 0.11 s / 65 MB (was 6.2 s / 5.2 GB).
+- (GO-SHARENOTE-0015, P3R14-LAT-02) a report that fits in one rumor is built and read back once (`precheck` — `Check`'s
+  pre-checks, now also a worker name or a found block twice across the report — then one build and one read-back); a
+  split report is read back whole first (so a bad value is `ErrReport` before any size error), then each part.
+- Docs (SNPS-0033, SNPS-0037): `CheckPayoutInvoice`, `PayoutDestination`, `FlagNoPayAddress` — only a request the
+  payer itself refuses (not valid by SNP-05 §Zaps, or payout-unreadable) carries no flag; a held payout is paid once
+  its destination answers a usable invoice.
+- CLI (SNPS-0035, GO-SHARENOTE-0016): `where_to_pay` reads a Pay that is not valid as none (`address: null`); the
+  harness reads the server's `min_sendable` / `max_sendable` (and the plans' `max_sendable`) as canonical decimals
+  of any length, as the JS and Python CLIs do; `min_due` takes `payment_msat`.
+- Parity README (GO-SHARENOTE-0014): no `pay_lightning`, no `d` in the Pay output; plan inputs, `min_due`,
+  `where_to_pay` documented as the CLIs read them.
+- Vectors: see the snps CHANGELOG (N2); tests `snp03/p3fix14_test.go`, `snp05/p3fix14_test.go`
+  (`FuzzPlanSettles` with a cap), `snp08/p3fix14_test.go` (`FuzzReportSplitLinear`, `TestReportSplitScale`,
+  `BenchmarkReportRumors10k`).
+
 ### Changed — P3 R13 fixes (p3/fix13-all, 2026-11-18)
 
 - **Breaking** (P3F13-1) `ParseZapRequest` refuses an `amount` above `MaxZapMsat` (922337203685477580): such a

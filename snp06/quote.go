@@ -7,6 +7,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v3/snp05"
 )
 
 // Quote is a kind:1725 rumor: the provider's one quote for an order — its price in millisatoshis and the quote's
@@ -16,7 +17,7 @@ type Quote struct {
 	Provider   string
 	CreatedAt  uint64
 	Order      string   // the order's id (e)
-	AmountMsat *big.Int // positive, at most 20 digits (SNP-01 §Decimals)
+	AmountMsat *big.Int // positive, at most snp05.MaxZapMsat (SNP-06 step 1: the most one zap carries)
 	Expiration int64
 }
 
@@ -33,7 +34,8 @@ func (q *Quote) Rumor() nip01.Event {
 var ErrQuote = errors.New("snp06: not a valid quote")
 
 // ParseQuote reads a kind:1725 rumor: exactly one e (64 lowercase hex), one amount (a positive decimal of msat
-// without leading zeros, at most 20 digits) and one valid expiration.
+// without leading zeros, at most snp05.MaxZapMsat: a quote no zap can pay is not valid, P3R14-COR-01) and one valid
+// expiration.
 func ParseQuote(r *nip01.Event) (Quote, error) {
 	if r.Kind != KindQuote {
 		return Quote{}, ErrKind
@@ -48,6 +50,9 @@ func ParseQuote(r *nip01.Event) (Quote, error) {
 		return Quote{}, ErrQuote
 	}
 	amount, _ := evt.ParseBig(a, evt.MaxDigits) // IsPositiveDecimal above: at most 20 digits
+	if amount.Cmp(big.NewInt(snp05.MaxZapMsat)) > 0 {
+		return Quote{}, ErrQuote
+	}
 	return Quote{ID: evt.ID(r), Provider: r.PubKey, CreatedAt: r.CreatedAt, Order: e, AmountMsat: amount, Expiration: exp}, nil
 }
 

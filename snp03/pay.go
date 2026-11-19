@@ -16,7 +16,8 @@ type Destination struct {
 	Destination string
 }
 
-// Min is the `min` tag: the smallest payment wanted.
+// Min is the `min` tag: the smallest payment wanted, Unit "msat" or "sat" (P3R14-EXT-01: a payment by a Pay
+// announcement is a zap, in msat).
 type Min struct {
 	Amount string
 	Unit   string
@@ -85,7 +86,7 @@ const (
 	DuePay Due = iota
 	// DueCarry: the payment is below min: carry it over to the next payment.
 	DueCarry
-	// DueNone: min is in a unit the payer cannot compare with the payment's: it MUST NOT pay by this announcement.
+	// DueNone: the payment is 0 (or none): nothing to pay — no zap of 0 msat is sent.
 	DueNone
 )
 
@@ -101,35 +102,25 @@ func (d Due) String() string {
 	}
 }
 
-// msatPer is the msat in one of each unit a payer compares across: sat and msat (1 sat = 1000 msat).
+// msatPer is the msat in one of each unit a min is written in (1 sat = 1000 msat).
 var msatPer = map[string]int64{"sat": 1000, "msat": 1}
 
-// Due compares a payment of amount in unit with the announcement's min (SNP-03 §Pay): only in the same unit, or
-// between sat and msat. A min in any other unit than the payment's is DueNone: the payer does not pay by this
-// announcement. Units are compared exactly (SAT is not sat). A zero, negative or nil amount is nothing to pay:
-// DueNone (a zap's amount is positive).
-func (p *Pay) Due(amount *big.Int, unit string) Due {
-	if amount == nil || amount.Sign() <= 0 {
+// Due compares a payment of msat with the announcement's min (SNP-03 §Pay): every payment by a Pay announcement is a
+// zap, in msat, and a min is in msat or sat (ParsePay refuses any other unit, P3R14-EXT-01). A zero, negative or nil
+// payment is nothing to pay: DueNone (a zap's amount is positive).
+func (p *Pay) Due(msat *big.Int) Due {
+	if msat == nil || msat.Sign() <= 0 {
 		return DueNone
 	}
 	if p.Min == nil {
 		return DuePay
 	}
-	m, ok := evt.ParseBig(p.Min.Amount, evt.MaxDigits)
-	if !ok {
+	m, ok1 := evt.ParseBig(p.Min.Amount, evt.MaxDigits)
+	per, ok2 := msatPer[p.Min.Unit]
+	if !ok1 || !ok2 {
 		return DueNone // ParsePay never yields one
 	}
-	a := amount
-	if p.Min.Unit != unit {
-		mu, ok1 := msatPer[p.Min.Unit]
-		au, ok2 := msatPer[unit]
-		if !ok1 || !ok2 {
-			return DueNone
-		}
-		m.Mul(m, big.NewInt(mu))
-		a = new(big.Int).Mul(amount, big.NewInt(au))
-	}
-	if a.Cmp(m) < 0 {
+	if msat.Cmp(m.Mul(m, big.NewInt(per))) < 0 {
 		return DueCarry
 	}
 	return DuePay
@@ -145,8 +136,8 @@ func Filter(identity string) nip01.SubscriptionFilter {
 // IsLightningDestination (P3F5-10, P3F6-2), never a destination carrying a secret such as a wallet connection; the
 // method compared byte for byte, so "LIGHTNING" is another method; a new destination form such as a BOLT12 offer
 // comes under a new method name, never under lightning —; a tag of another method is kept and skipped by payers, so an
-// announcement without a lightning destination is valid and pays nothing), at most one min (decimal amount and a
-// unit), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
+// announcement without a lightning destination is valid and pays nothing), at most one min (a decimal amount and the
+// unit msat or sat: any other unit is not valid, P3R14-EXT-01), at most MaxRelays relay tags, each wss (CheckRelays), and at most one expiration. Content is a description, or empty.
 func ParsePay(ev *nip01.Event) (Pay, error) {
 	d, err := checkHead(ev, KindPay)
 	if err != nil {
@@ -188,7 +179,7 @@ func ParsePay(ev *nip01.Event) (Pay, error) {
 	case 0:
 	case 1:
 		m := mins[0]
-		if len(m) < 3 || !evt.IsDecimal(m[1]) || m[2] == "" {
+		if len(m) < 3 || !evt.IsDecimal(m[1]) || msatPer[m[2]] == 0 {
 			return Pay{}, fail(ErrMin, "%v", m)
 		}
 		p.Min = &Min{Amount: m[1], Unit: m[2]}

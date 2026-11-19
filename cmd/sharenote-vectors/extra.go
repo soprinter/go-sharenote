@@ -67,7 +67,7 @@ type extraCase struct {
 	Body         *string         `json:"body"`
 	Address      string          `json:"address"`
 	Events       []nip01.Event   `json:"events"`
-	Payment      [2]string       `json:"payment"`
+	PaymentMsat  string          `json:"payment_msat"`
 }
 
 // callerProofOK reports whether the notes share one identity and auth is a valid Sharenote-Auth for that identity
@@ -301,11 +301,11 @@ func extraCaseOut(c extraCase) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		amount, ok := new(big.Int).SetString(c.Payment[0], 10)
+		amount, ok := new(big.Int).SetString(c.PaymentMsat, 10)
 		if !ok {
-			return nil, fmt.Errorf("payment amount %q", c.Payment[0])
+			return nil, fmt.Errorf("payment_msat %q", c.PaymentMsat)
 		}
-		return obj{"due": p.Due(amount, c.Payment[1]).String()}, nil
+		return obj{"due": p.Due(amount).String()}, nil
 	case "time_roll":
 		t := snp07.Template{Time: c.TemplateTime}
 		return obj{"in_range": t.CheckTime(c.Time) == nil}, nil

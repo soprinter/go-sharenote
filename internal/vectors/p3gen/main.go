@@ -51,6 +51,17 @@ const (
 
 func sk(n uint64) string { return fmt.Sprintf("%064x", n) }
 
+// lnDue is the ln_due of a plan_ln_periods case: each period's [offer, start] (P3R10-MON-02: end and msat are the
+// ledger's).
+func lnDue(ps []any) []any {
+	out := []any{}
+	for _, p := range ps {
+		q := p.([]any)
+		out = append(out, []any{q[0], q[1]})
+	}
+	return out
+}
+
 func pub(n uint64) string {
 	ev := nip01.Event{Kind: 1}
 	must(ev.Sign(sk(n)))
@@ -77,6 +88,11 @@ func (f *file) add(name, kind string, in obj, expect obj) {
 	c := obj{"case": name, "kind": kind, "expect": expect}
 	for k, v := range in {
 		c[k] = v
+	}
+	// P3R14-MON-01: every plan names the payee server's maxSendable (one zap carries at most it and MaxZapMsat); a
+	// case that does not bound it lower has a server taking MaxZapMsat.
+	if _, ok := c["max_sendable"]; !ok && (kind == "plan_settles" || kind == "plan_ln_periods") {
+		c["max_sendable"] = strconv.FormatInt(snp05.MaxZapMsat, 10)
 	}
 	f.cases = append(f.cases, c)
 }
@@ -1194,6 +1210,8 @@ func snp05File() *file {
 	}{
 		{"every check holds", srv("1000", "1000000000", true), inv("21000", hh, "lnbc"), true, nil},
 		{"at minSendable and maxSendable exactly", srv("21000", "21000", true), inv("21000", hh, "lnbc"), true, nil},
+		// P3R14-PAR-L03: a server's bounds are no SNP field: read at any length in every harness (a maxSendable past 2^64).
+		{"a maxSendable of 21 digits", srv("1000", "100000000000000000000", true), inv("21000", hh, "lnbc"), true, nil},
 		{"the server does not allow Nostr", srv("1000", "1000000000", false), inv("21000", hh, "lnbc"), false, snp05.ErrServerNostr.Reason},
 		{"an invoice of 21001 msat", srv("1000", "1000000000", true), inv("21001", hh, "lnbc"), false, snp05.ErrInvoiceAmount.Reason},
 		{"an invoice without an amount", srv("1000", "1000000000", true), inv(nil, hh, "lnbc"), false, snp05.ErrInvoiceAmount.Reason},
@@ -1503,6 +1521,53 @@ func snp05File() *file {
 	notAsc := planIn([]any{obj{"receipt": rid(3), "period": uint64(3), "msat": "100"}, obj{"receipt": rid(2), "period": uint64(2), "msat": "100"}})
 	notAsc["owed"] = []any{obj{"receipt": rid(3), "period": uint64(3)}, obj{"receipt": rid(2), "period": uint64(2)}}
 	f.add("due periods not ascending: refused", "plan_settles", notAsc, obj{"error": "settles"})
+	// P3R14-MON-01: one zap carries at most the payee server's maxSendable and MaxZapMsat: the range is cut at its
+	// last period within it, the other periods join only while the sum stays within it, the rest wait; a period past
+	// it on its own waits and never blocks the others.
+	capped := func(name string, owed []any, maxSendable string, x obj) {
+		c := planIn(owed)
+		c["max_sendable"] = maxSendable
+		f.add(name, "plan_settles", c, x)
+	}
+	periods := func(n uint64, msat string) []any {
+		var out []any
+		for k := uint64(0); k < n; k++ {
+			out = append(out, obj{"receipt": rid(k), "period": k, "msat": msat})
+		}
+		return out
+	}
+	ks := func(a, b uint64) []any {
+		out := []any{}
+		for k := a; k < b; k++ {
+			out = append(out, k)
+		}
+		return out
+	}
+	singles := func(a, b uint64, msat string) []any {
+		out := []any{}
+		for k := a; k < b; k++ {
+			out = append(out, []any{"settles", rid(k), msat})
+		}
+		return out
+	}
+	capped("two periods of 5·10^17 at MaxZapMsat: one planned, one waits", periods(2, "500000000000000000"), "922337203685477580",
+		obj{"tags": singles(0, 1, "500000000000000000"), "rest": ks(1, 2)})
+	capped("a maxSendable past MaxZapMsat is capped at it", periods(2, "500000000000000000"), "100000000000000000000",
+		obj{"tags": singles(0, 1, "500000000000000000"), "rest": ks(1, 2)})
+	capped("24 periods of 5000000 at a maxSendable of 100000000: 20 planned, 4 wait", periods(24, "5000000"), "100000000",
+		obj{"tags": singles(0, 20, "5000000"), "rest": ks(20, 24)})
+	capped("24 periods of 5000000 at a maxSendable of 99999999: 19 planned, 5 wait", periods(24, "5000000"), "99999999",
+		obj{"tags": singles(0, 19, "5000000"), "rest": ks(19, 24)})
+	capped("72 periods of 2·10^16: the range cut at 46 (within MaxZapMsat), 26 wait", periods(72, "20000000000000000"), "922337203685477580",
+		obj{"tags": []any{[]any{"settles", rid(0), "920000000000000000", rid(45)}}, "rest": ks(46, 72)})
+	capped("72 periods at a maxSendable below two of them: no range, one single, 71 wait", periods(72, "20000000000000000"), "30000000000000000",
+		obj{"tags": singles(0, 1, "20000000000000000"), "rest": ks(1, 72)})
+	bigFirst := append([]any{obj{"receipt": rid(0), "period": uint64(0), "msat": "1000"}}, periods(4, "10")[1:]...)
+	capped("the oldest period past maxSendable on its own waits; the others are planned", bigFirst, "500",
+		obj{"tags": singles(1, 4, "10"), "rest": ks(0, 1)})
+	badCap := planIn(periods(2, "100"))
+	badCap["max_sendable"] = "0"
+	f.add("a maxSendable of 0: refused", "plan_settles", badCap, obj{"error": "settles"})
 	receipts := obj{}
 	periodOwed := obj{}
 	for k := uint64(0); k < 10; k++ {
@@ -2096,11 +2161,11 @@ func snp05File() *file {
 			spans: []any{[]any{off, 1731000000, 1731003600, "1200"}}},
 	}, "period", 4, "periods")
 	// P3F8-1: an ln: guest's plan from the issuer's own wallet (plan_ln_periods): ln_due the periods owed
-	// [offer, start, end, msat] ascending, sent its wallet's payments; expect the periods of the next zap (the 24
-	// oldest open) and the rest, null when nothing is open or the books are not a wallet's.
+	// [offer, start] ascending (P3R10-MON-02: end and msat are the ledger's ln_owed), sent its wallet's payments;
+	// expect the periods of the next zap (the oldest open, at most 24 and max_sendable, P3R14-MON-01) and the rest.
 	lp1, lp2 := []any{off, "1731000000", "1731003600", "1200"}, []any{off, "1731003600", "1731007200", "800"}
 	lnBooks := func(name string, owedList, due, sent []any, periods, rest []any) {
-		c := obj{"guest": "alice@ln.example", "ln_owed": owedList, "issuer": issuer, "ln_due": due, "sent": sent, "server_keys": []any{server}}
+		c := obj{"guest": "alice@ln.example", "ln_owed": owedList, "issuer": issuer, "ln_due": lnDue(due), "sent": sent, "server_keys": []any{server}}
 		nums := func(ps []any) any { // the outcome writes start and end as numbers, as judge_ln_payouts does
 			if ps == nil {
 				return nil
@@ -2132,9 +2197,12 @@ func snp05File() *file {
 	lnBooks("the first period pending: stays out", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "pending", 0)}, []any{lp2}, []any{})
 	lnBooks("the first period's payment failed: names nothing", lnOwed, both, []any{lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}, both, []any{})
 	lnBooks("both paid: nothing owed, no error", lnOwed, both, []any{lnSent(1, two[1:], "2000", "settled", 10)}, []any{}, []any{})
-	lnBooks("a due period with another pay: refused", lnOwed, []any{[]any{off, "1731000000", "1731003600", "1199"}}, []any{}, nil, nil)
+	lnBooks("a due period the ledger does not hold: refused", lnOwed, []any{[]any{off, "1731000001", "1731003600", "1200"}}, []any{}, nil, nil)
+	// P3R10-MON-02: a period the ledger owes the guest nothing for is dropped, as plan_settles drops it.
+	lp0 := []any{off, "1731007200", "1731010800", "0"}
+	lnBooks("a period owing nothing: dropped, no error", append(append([]any{}, lnOwed...), lp0), []any{lp1, lp2, lp0}, []any{}, both, []any{})
 	f.add("ln issuer books: one payment hash listed twice: not a wallet's books", "plan_ln_periods",
-		obj{"guest": "alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "ln_due": both, "server_keys": []any{server},
+		obj{"guest": "alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "ln_due": lnDue(both), "server_keys": []any{server},
 			"sent": []any{lnSent(1, [][]string{two[1]}, "1200", "settled", 10), lnSent(1, [][]string{two[1]}, "1200", "failed", 0)}},
 		obj{"error": "sent"})
 	var owed26, open24, rest2 []any
@@ -2148,6 +2216,28 @@ func snp05File() *file {
 		}
 	}
 	lnBooks("26 open periods: the 24 oldest in one zap, 2 wait", owed26, owed26, []any{}, open24, rest2)
+	// P3R14-MON-01: one zap carries at most the guest server's maxSendable (and MaxZapMsat); the rest wait.
+	var owed24, fit20, wait4 []any
+	for k := uint64(0); k < 24; k++ {
+		p := []any{off, fmt.Sprint(1731000000 + 3600*k), fmt.Sprint(1731003600 + 3600*k), "5000000"}
+		owed24 = append(owed24, p)
+		if k < 20 {
+			fit20 = append(fit20, p)
+		} else {
+			wait4 = append(wait4, p)
+		}
+	}
+	lnCap := func(name string, owedList []any, maxSendable string, periods, rest []any) {
+		n := len(f.cases)
+		lnBooks(name, owedList, owedList, []any{}, periods, rest)
+		f.cases[n]["max_sendable"] = maxSendable
+	}
+	lnCap("24 periods of 5000000 at a maxSendable of 100000000: 20 in one zap, 4 wait", owed24, "100000000", fit20, wait4)
+	big2 := []any{[]any{off, "1731000000", "1731003600", "500000000000000000"}, []any{off, "1731003600", "1731007200", "500000000000000000"}}
+	lnCap("two periods of 5·10^17: past MaxZapMsat together, one in the zap, one waits", big2, "922337203685477580", big2[:1], big2[1:])
+	lnCap("a maxSendable past MaxZapMsat is capped at it", big2, "100000000000000000000", big2[:1], big2[1:])
+	lnCap("the oldest period past maxSendable on its own waits; the others go", append([]any{[]any{off, "1730996400", "1731000000", "200000000"}}, owed24[:3]...),
+		"100000000", owed24[:3], []any{[]any{off, "1730996400", "1731000000", "200000000"}})
 	legacySNP05(f)
 	return f
 }
@@ -2226,6 +2316,12 @@ func snp06File() *file {
 		{"priced, a limit of 0: no quote is paid automatically", "0", &ann, quote("1", created+600), orderRumor, false, "over-own-limit"},
 		{"unpriced, at the limit", "50000", &unpricedAnn, uQuote("50000"), uRumor, true, nil},
 		{"unpriced, 1 msat over the limit", "50000", &unpricedAnn, uQuote("50001"), uRumor, false, "over-own-limit"},
+		// P3R14-COR-01: a quote's amount is at most MaxZapMsat, the most one zap carries: past it no zap can pay it, so it
+		// is not a quote, whatever the customer's limit.
+		{"unpriced, 922337203685477580 (MaxZapMsat) at that limit: paid", "922337203685477580", &unpricedAnn, uQuote("922337203685477580"), uRumor, true, nil},
+		{"922337203685477581, one past MaxZapMsat: not a quote", "99999999999999999999", &unpricedAnn, uQuote("922337203685477581"), uRumor, false, "invalid"},
+		{"2^64 msat: not a quote", "99999999999999999999", &unpricedAnn, uQuote("18446744073709551616"), uRumor, false, "invalid"},
+		{"20 nines: not a quote", "99999999999999999999", &unpricedAnn, uQuote(nines(20)), uRumor, false, "invalid"},
 	} {
 		in := obj{"order": c.o, "quote": c.q, "announcement": *c.a, "now": created, "margin": 60, "paid_before": false}
 		if c.max != "" {
@@ -2244,6 +2340,15 @@ func snp06File() *file {
 	f.add("pay to: a Pay announcement of another key is ignored", "where_to_pay", obj{"announcement": bare, "pay": foreignPay},
 		obj{"address": nil, "relays": nil})
 	f.add("pay to: nowhere", "where_to_pay", obj{"announcement": bare, "pay": nil}, obj{"address": nil, "relays": nil})
+	// P3R14-PAR-L04: a Pay announcement that is not valid is none (never a CLI failure): nowhere to pay.
+	twoD := sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: [][]string{{"d", "lightning"}, {"d", "lightning"},
+		{"pay", "lightning", "prov@ln.example.com"}}}, provSK)
+	f.add("pay to: no entry, a Pay announcement that is not valid (two d): nowhere", "where_to_pay", obj{"announcement": bare, "pay": twoD},
+		obj{"address": nil, "relays": nil})
+	upper := sign(nip01.Event{Kind: snp03.KindPay, CreatedAt: created, Tags: [][]string{{"d", "lightning"},
+		{"pay", "lightning", "Prov@ln.example.com"}}}, provSK)
+	f.add("pay to: no entry, a Pay announcement that is not valid (an upper-case address): nowhere", "where_to_pay",
+		obj{"announcement": bare, "pay": upper}, obj{"address": nil, "relays": nil})
 
 	zapFor := func(amount int64, key uint64, tags [][]string) nip01.Event {
 		z := &snp05.ZapRequest{Payee: pa.PubKey, AmountMsat: big.NewInt(amount), Relays: []string{"wss://r.example"}, Tags: tags, CreatedAt: created + 10}

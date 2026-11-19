@@ -62,7 +62,7 @@ var (
 	ErrChain       = &Error{Rule: "c tags"}
 	ErrFee         = &Error{Rule: "at most one fee"}
 	ErrPayTag      = &Error{Rule: "pay tags"}
-	ErrMin         = &Error{Rule: "at most one min"}
+	ErrMin         = &Error{Rule: "at most one min, in msat or sat"}
 	ErrRelay       = &Error{Rule: "relay tags"}
 	ErrExpiration  = &Error{Rule: "at most one expiration, a decimal of at most 2^53 - 1"}
 )

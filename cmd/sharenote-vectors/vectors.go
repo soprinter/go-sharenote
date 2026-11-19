@@ -344,7 +344,7 @@ func snp03File(b []byte) (obj, error) {
 		MinPayments []struct {
 			Case         string      `json:"case"`
 			Announcement nip01.Event `json:"announcement"`
-			Payment      [2]string   `json:"payment"`
+			PaymentMsat  string      `json:"payment_msat"`
 		} `json:"min_payments"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
@@ -360,11 +360,11 @@ func snp03File(b []byte) (obj, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", c.Case, err)
 		}
-		amount, ok := new(big.Int).SetString(c.Payment[0], 10)
+		amount, ok := new(big.Int).SetString(c.PaymentMsat, 10)
 		if !ok {
-			return nil, fmt.Errorf("%s: payment amount %q", c.Case, c.Payment[0])
+			return nil, fmt.Errorf("%s: payment_msat %q", c.Case, c.PaymentMsat)
 		}
-		mins = append(mins, obj{"case": c.Case, "due": p.Due(amount, c.Payment[1]).String()})
+		mins = append(mins, obj{"case": c.Case, "due": p.Due(amount).String()})
 	}
 	withdrawal := []any{}
 	for _, c := range v.Withdrawal {

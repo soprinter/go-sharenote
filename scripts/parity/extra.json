@@ -13886,10 +13886,7 @@
    },
    "case": "min: none, 0 msat",
    "kind": "min_due",
-   "payment": [
-    "0",
-    "msat"
-   ]
+   "payment_msat": "0"
   },
   {
    "announcement": {
@@ -13918,10 +13915,7 @@
    },
    "case": "min: 1 msat, 0 msat",
    "kind": "min_due",
-   "payment": [
-    "0",
-    "msat"
-   ]
+   "payment_msat": "0"
   },
   {
    "announcement": {
@@ -13950,10 +13944,7 @@
    },
    "case": "min: 1 sat, 999 msat",
    "kind": "min_due",
-   "payment": [
-    "999",
-    "msat"
-   ]
+   "payment_msat": "999"
   },
   {
    "announcement": {
@@ -13982,10 +13973,7 @@
    },
    "case": "min: 1 sat, 1000 msat",
    "kind": "min_due",
-   "payment": [
-    "1000",
-    "msat"
-   ]
+   "payment_msat": "1000"
   },
   {
    "announcement": {
@@ -14012,12 +14000,9 @@
     "content": "",
     "sig": "491cec3fa1ef2a74be6d10be0d1d81bdfaec4d292f1d0a0c39051c06cac93cfd088b55246104b26a7bb68d97690ad9532c0f102b7de33b8cd183717caa7dc657"
    },
-   "case": "min: 1001 msat, 1 sat",
+   "case": "min: 1001 msat, 1000 msat",
    "kind": "min_due",
-   "payment": [
-    "1",
-    "sat"
-   ]
+   "payment_msat": "1000"
   },
   {
    "announcement": {
@@ -14046,10 +14031,7 @@
    },
    "case": "min: 20 digits of sat, the same in msat",
    "kind": "min_due",
-   "payment": [
-    "99999999999999999999000",
-    "msat"
-   ]
+   "payment_msat": "99999999999999999999000"
   },
   {
    "announcement": {
@@ -14078,10 +14060,7 @@
    },
    "case": "min: 20 digits of sat, one msat less",
    "kind": "min_due",
-   "payment": [
-    "99999999999999999998999",
-    "msat"
-   ]
+   "payment_msat": "99999999999999999998999"
   },
   {
    "announcement": {
@@ -14110,138 +14089,7 @@
    },
    "case": "min: 2^64 msat, 2^64 msat",
    "kind": "min_due",
-   "payment": [
-    "18446744073709551616",
-    "msat"
-   ]
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "7e563e5c99b52c7fc43b5f91e8da21fec480021421e5e9ce55d538e555f4df8a",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1",
-      "sat"
-     ]
-    ],
-    "content": "",
-    "sig": "15c2355bd5b14d604d2df7f9f80cee47d5415542fe933ffa1742d318cf27ece5b11b789b6e712e99a1b5cab08134ba37434df13258bbffd298aa00662678f0fb"
-   },
-   "case": "min: 1 sat, 1 MSAT",
-   "kind": "min_due",
-   "payment": [
-    "1",
-    "MSAT"
-   ]
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "cf0753bc92f212736125ee01c7a48a9ce0e5fe9b0f24647d4302d03b53a721c9",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1",
-      "msat"
-     ]
-    ],
-    "content": "",
-    "sig": "2fdf53752fc77482ab2317d46744225ca14723258d7d6cb185d62b671ecaf125fc9387a6dedd0621156b0c279032a6408bd509e0e07d2312aedfa83dc5b94ab5"
-   },
-   "case": "min: 1 msat, 1 btc",
-   "kind": "min_due",
-   "payment": [
-    "1",
-    "btc"
-   ]
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "e29ad29d2392b6c42da134cfb5a857c5006981d972befc87092bdb6d96c7c15e",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1",
-      "eur"
-     ]
-    ],
-    "content": "",
-    "sig": "b659e1c99fa9a810d82ab13310b727774783ec58a235abb7f793a3bee2650218699e91da54446b1e7788eadd04293d2535f0efb771b48bb92f47a91814db24ea"
-   },
-   "case": "min: 1 eur, 1 usd",
-   "kind": "min_due",
-   "payment": [
-    "1",
-    "usd"
-   ]
-  },
-  {
-   "announcement": {
-    "kind": 31726,
-    "id": "e29ad29d2392b6c42da134cfb5a857c5006981d972befc87092bdb6d96c7c15e",
-    "pubkey": "a64db41e2968c849c2a5615ba0d6e816734a6d3e6ea6ecd6f3acb7d59daa9102",
-    "created_at": 1731000000,
-    "tags": [
-     [
-      "d",
-      "lightning"
-     ],
-     [
-      "pay",
-      "lightning",
-      "alice@ln.example"
-     ],
-     [
-      "min",
-      "1",
-      "eur"
-     ]
-    ],
-    "content": "",
-    "sig": "b659e1c99fa9a810d82ab13310b727774783ec58a235abb7f793a3bee2650218699e91da54446b1e7788eadd04293d2535f0efb771b48bb92f47a91814db24ea"
-   },
-   "case": "min: 1 eur, 1 eur",
-   "kind": "min_due",
-   "payment": [
-    "1",
-    "eur"
-   ]
+   "payment_msat": "18446744073709551616"
   },
   {
    "case": "rig: want lowered to or below the progress",

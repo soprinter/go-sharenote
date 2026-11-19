@@ -1,0 +1,6 @@
+go test fuzz v1
+uint64(86)
+uint64(32)
+int64(9007199254741055)
+int(486)
+byte('Z')

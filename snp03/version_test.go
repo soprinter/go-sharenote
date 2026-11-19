@@ -20,7 +20,7 @@ type versionsFile struct {
 	MinPayments []struct {
 		Case         string
 		Announcement nip01.Event
-		Payment      [2]string
+		PaymentMsat  string `json:"payment_msat"`
 		Expect       string
 	} `json:"min_payments"`
 }
@@ -59,7 +59,7 @@ func TestVectorVersions(t *testing.T) {
 	}
 }
 
-// min is compared only in the payment's unit, or between sat and msat; any other unit is not paid by (R2-A-08).
+// min (msat or sat) is compared with a payment in msat (P3R14-EXT-01).
 func TestVectorMinPayments(t *testing.T) {
 	var v versionsFile
 	vectors.Load(t, "snp03.json", &v)
@@ -71,11 +71,11 @@ func TestVectorMinPayments(t *testing.T) {
 		if err != nil {
 			t.Fatal(c.Case, err)
 		}
-		amount, ok := new(big.Int).SetString(c.Payment[0], 10)
+		amount, ok := new(big.Int).SetString(c.PaymentMsat, 10)
 		if !ok {
-			t.Fatal(c.Case, c.Payment)
+			t.Fatal(c.Case, c.PaymentMsat)
 		}
-		if got := p.Due(amount, c.Payment[1]); got.String() != c.Expect {
+		if got := p.Due(amount); got.String() != c.Expect {
 			t.Errorf("%s: %s, want %s", c.Case, got, c.Expect)
 		}
 	}
@@ -83,14 +83,14 @@ func TestVectorMinPayments(t *testing.T) {
 
 func TestDueNoPayment(t *testing.T) {
 	p := Pay{Min: &Min{Amount: "1", Unit: "sat"}}
-	if p.Due(nil, "sat") != DueNone || p.Due(big.NewInt(-1), "sat") != DueNone {
+	if p.Due(nil) != DueNone || p.Due(big.NewInt(-1)) != DueNone {
 		t.Fatal("a nil or negative amount is no payment")
 	}
-	if (&Pay{}).Due(big.NewInt(1), "usd") != DuePay {
-		t.Fatal("no min: any unit pays")
+	if (&Pay{}).Due(big.NewInt(1)) != DuePay {
+		t.Fatal("no min: any payment pays")
 	}
 	// MON-08: 0 is nothing to pay, with or without a min (a zap's amount is positive).
-	if (&Pay{}).Due(big.NewInt(0), "msat") != DueNone || (&Pay{Min: &Min{Amount: "0", Unit: "sat"}}).Due(big.NewInt(0), "msat") != DueNone {
+	if (&Pay{}).Due(big.NewInt(0)) != DueNone || (&Pay{Min: &Min{Amount: "0", Unit: "sat"}}).Due(big.NewInt(0)) != DueNone {
 		t.Fatal("a payment of 0 is DueNone")
 	}
 }

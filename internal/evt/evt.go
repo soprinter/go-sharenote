@@ -119,6 +119,13 @@ func RumorSize(ev *nip01.Event) int {
 	return len(b)
 }
 
+// TagSize returns the length in bytes of one tag's JSON as RumorSize writes it inside a rumor's tags: a rumor's size
+// is its size without those tags plus each tag's TagSize and one comma between tags (P3R14-LAT-01: sizes add).
+func TagSize(tag []string) int {
+	b, _ := json.Marshal(tag) // strings always marshal; a nil tag is null, as inside the rumor
+	return len(b)
+}
+
 // All returns the tags of ev named name, in order.
 func All(ev *nip01.Event, name string) [][]string {
 	var out [][]string

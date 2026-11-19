@@ -116,8 +116,10 @@ type p3Case struct {
 		State       string     `json:"state"`
 		SettledAt   uint64     `json:"settled_at"`
 	} `json:"sent"`
-	LnDue    [][]any `json:"ln_due"`
-	Receipts map[string]struct {
+	LnDue [][]any `json:"ln_due"`
+	// P3R14-MON-01: the payee's LNURL-pay server's maxSendable (plan_settles, plan_ln_periods).
+	MaxSendable string `json:"max_sendable"`
+	Receipts    map[string]struct {
 		Offer  string `json:"offer"`
 		Pot    bool   `json:"pot"`
 		Period uint64 `json:"period"`
@@ -219,9 +221,10 @@ func p3File(b []byte) (obj, error) {
 	return obj{"cases": out}, nil
 }
 
-// harnessDecimal reads a harness input number: a canonical decimal (digits, no sign, no leading zero).
+// harnessDecimal reads a harness input number: a canonical decimal (digits, no sign, no leading zero) of any length, as
+// the JS and Python CLIs read it (an LNURL server's bound is no SNP field: SNP-01's 20 digits do not apply to it).
 func harnessDecimal(name, s string) (*big.Int, error) {
-	if !evt.IsDecimal(s) {
+	if !evt.IsDecimalN(s, len(s)) {
 		return nil, fmt.Errorf("%s: not a canonical decimal: %q", name, s)
 	}
 	v, _ := new(big.Int).SetString(s, 10)
@@ -677,7 +680,11 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		ss, rest, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c})
+		mx, err := harnessDecimal("max_sendable", c.MaxSendable)
+		if err != nil {
+			return nil, err
+		}
+		ss, rest, err := snp05.PlanSettles(owed, sent, &p3Ledger{c: c}, mx)
 		if err != nil {
 			return planError(err), nil
 		}
@@ -733,15 +740,19 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
-		var due []snp05.LnPeriod
+		var due []snp05.LnDue
 		for _, d := range c.LnDue {
-			p, err := lnPeriodOf(d)
+			p, err := lnDueOf(d)
 			if err != nil {
 				return nil, err
 			}
 			due = append(due, p)
 		}
-		ps, rest, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c})
+		mx, err := harnessDecimal("max_sendable", c.MaxSendable)
+		if err != nil {
+			return nil, err
+		}
+		ps, rest, err := snp05.PlanLnPeriods(due, sent, c.Guest, &p3LnLedger{c: c}, mx)
 		if err != nil {
 			return planError(err), nil
 		}
@@ -774,13 +785,12 @@ func p3Outcome(c *p3Case) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
+		// P3R14-PAR-L04: a Pay announcement that is not valid is none, as payout_destination reads it.
 		var pay *snp03.Pay
 		if c.Pay != nil {
-			pp, err := snp03.ParsePay(c.Pay)
-			if err != nil {
-				return nil, err
+			if pp, err := snp03.ParsePay(c.Pay); err == nil {
+				pay = &pp
 			}
-			pay = &pp
 		}
 		to, err := snp06.WhereToPay(&p, pay)
 		if err != nil {
@@ -959,18 +969,16 @@ func p3Sent(c *p3Case) ([]snp05.Sent, error) {
 	return out, nil
 }
 
-// lnPeriodOf reads an ln_due entry [offer, start, end, msat].
-func lnPeriodOf(d []any) (snp05.LnPeriod, error) {
-	if len(d) != 4 {
-		return snp05.LnPeriod{}, fmt.Errorf("ln_due entry %v", d)
+// lnDueOf reads an ln_due entry [offer, start] (P3R10-MON-02: end and msat are the ledger's).
+func lnDueOf(d []any) (snp05.LnDue, error) {
+	if len(d) != 2 {
+		return snp05.LnDue{}, fmt.Errorf("ln_due entry %v", d)
 	}
-	start, err1 := strconv.ParseUint(fmt.Sprint(d[1]), 10, 64)
-	end, err2 := strconv.ParseUint(fmt.Sprint(d[2]), 10, 64)
-	m, ok := new(big.Int).SetString(fmt.Sprint(d[3]), 10)
-	if err1 != nil || err2 != nil || !ok {
-		return snp05.LnPeriod{}, fmt.Errorf("ln_due entry %v", d)
+	start, err := strconv.ParseUint(fmt.Sprint(d[1]), 10, 64)
+	if err != nil {
+		return snp05.LnDue{}, fmt.Errorf("ln_due entry %v", d)
 	}
-	return snp05.LnPeriod{Offer: fmt.Sprint(d[0]), Start: start, End: end, Msat: m}, nil
+	return snp05.LnDue{Offer: fmt.Sprint(d[0]), Start: start}, nil
 }
 
 // tagRefusals writes a payout's refused tags as [[index, reason], …] (P3F5-4): the index counts the zap's settles
