@@ -37,8 +37,9 @@ type Sent struct {
 	State       SentState
 }
 
-// ErrSent is a list of the issuer's payments that is not a wallet's: a payment without a zap request, a payment hash
-// that is not 64 lowercase hex or listed twice, or an unknown state.
+// ErrSent is a list of the issuer's payments that is not a wallet's: a payment without a zap request or without its
+// signer (N2SF-34: the books tell the issuer's own payments by it, so a Sent built from wallet rows carries it), a
+// payment hash that is not 64 lowercase hex or listed twice, or an unknown state.
 var ErrSent = errors.New("snp05: sent payments")
 
 // checkSent checks that sent is a wallet's list of payments.
@@ -48,6 +49,8 @@ func checkSent(sent []Sent) error {
 		switch {
 		case s.Zap == nil:
 			return fmt.Errorf("%w: payment %d has no zap request", ErrSent, i)
+		case s.Zap.Signer == "":
+			return fmt.Errorf("%w: payment %d: zap request without its signer", ErrSent, i)
 		case !evt.IsHex64(s.PaymentHash):
 			return fmt.Errorf("%w: payment %d: payment hash not 64 lowercase hex", ErrSent, i)
 		case seen[s.PaymentHash]:
@@ -60,39 +63,48 @@ func checkSent(sent []Sent) error {
 	return nil
 }
 
-// issuersOwn reports whether z is a zap request the issuer signed for payee (its one payee tag).
-func issuersOwn(z *ZapRequest, issuer, payee string) bool {
-	if z.Signer == "" || z.Signer != issuer {
+// issuersOwn reports whether s is a payment of a zap request the issuer signed for payee (its one payee tag). An
+// issuer-signed payment whose payee tag the books cannot read (readPayee: none, two, renamed, mis-cased) may have paid
+// this payee, so it goes to b (N2SF-34) and the plan is refused; one naming another payee names nothing.
+func issuersOwn(s Sent, issuer, payee string, b *behind) bool {
+	if s.Zap.Signer != issuer {
 		return false
 	}
-	p, err := ParsePayee(z.Tags)
-	return err == nil && p == payee
+	p, ok := readPayee(s.Zap.Tags)
+	if !ok {
+		b.payments[s.PaymentHash] = true
+	}
+	return ok && p == payee
 }
 
 // ErrBooksBehind is a plan refused because the issuer's books cannot read one of its own payments (SNP-05 §Settling,
-// N2SF-32): a settled or pending payout zap it signed for the payee names a receipt its ledger does not hold (a
-// replica or a restore behind its own receipts), or the msat of the tags its books read does not add up to the zap's
-// amount (a tag of a later version, such as settles2, or one not in form). Planning then could pay a period that
-// payment paid, so nothing is planned for the payee until the ledger holds the receipt (or the issuer re-fetches it)
-// or the SDK reads that zap; the caller alerts its operator. Always a *BooksBehindError.
+// N2SF-32, N2SF-34): a settled or pending payout zap it signed names a receipt its ledger does not hold (a replica or
+// a restore behind its own receipts), its payee tag cannot be read (none, two, renamed, mis-cased: it may have paid
+// this payee), or the msat of the tags its books read does not add up to the zap's amount (a tag of a later version,
+// such as settles2, or one not in form). Planning then could pay a period that payment paid, so nothing is planned for
+// the payee — any offer — until it clears; the caller alerts its operator. Receipts clear when the ledger holds them
+// (re-fetch the receipt from the relays it was published to); payments clear only when an SDK reads that zap, so a
+// payment whose tags no version reads (the issuer's own bug) stays books-behind for good (N2SF-35). The operator MUST
+// NOT mark a payment failed, or leave it out of sent, unless its wallet shows it failed: either names nothing, so the
+// next plan pays its periods again. Always a *BooksBehindError.
 var ErrBooksBehind = errors.New("snp05: books behind")
 
 // BooksBehindError names what the issuer's books cannot read (ErrBooksBehind): the receipt ids its own payments name
 // that the ledger does not hold, and the payment hashes of its own payments whose tags the books read do not add up
-// to their zap's amount; each ascending, each once.
+// to their zap's amount or whose payee tag they cannot read; each ascending, each once.
 type BooksBehindError struct {
 	Receipts []string
 	Payments []string
 }
 
 func (e *BooksBehindError) Error() string {
-	return fmt.Sprintf("%v: receipts the ledger lacks %v, payments read short %v", ErrBooksBehind, e.Receipts, e.Payments)
+	return fmt.Sprintf("%v: receipts the ledger lacks %v, payments it cannot read %v", ErrBooksBehind, e.Receipts, e.Payments)
 }
 
 // Is makes errors.Is(err, ErrBooksBehind) hold.
 func (e *BooksBehindError) Is(target error) bool { return target == ErrBooksBehind }
 
-// behind collects a BooksBehindError: the receipt ids the ledger lacks and the payments read short.
+// behind collects a BooksBehindError: the receipt ids the ledger lacks and the payments it cannot read.
 type behind struct{ receipts, payments map[string]bool }
 
 func newBehind() *behind { return &behind{receipts: map[string]bool{}, payments: map[string]bool{}} }
@@ -109,10 +121,10 @@ func (b *behind) err() error {
 // N2SF-29): each settles tag in form (readSettles) on its own, whatever the rest of the zap (its count, its e tag) —
 // a single tag its receipt's pot or period, a range its periods from one end's to the other's (ends of another shape:
 // each end alone). What the books cannot read goes to b (N2SF-32): a receipt id the ledger does not hold, and the
-// payment when its tags in form do not add up to its zap's amount.
+// payment when its payee tag cannot be read (issuersOwn) or its tags in form do not add up to its zap's amount.
 func named(s Sent, l Ledger, b *behind) []Span {
 	z := s.Zap
-	if !issuersOwn(z, l.Issuer(), l.Payee()) {
+	if !issuersOwn(s, l.Issuer(), l.Payee(), b) {
 		return nil
 	}
 	var out []Span
@@ -203,8 +215,9 @@ func disjoint(spans []Span) *settled {
 // zap request it signed for the payee whose payment the wallet does not show failed — settled or pending — is left
 // out of due, each settles tag in form on its own whatever the rest of its zap (named), so a ledger that answers
 // otherwise later never makes it pay one period twice, and a retry never folds a period that may be paid into a range.
-// A failed payment names nothing. Books it cannot read refuse the plan (ErrBooksBehind, N2SF-32): such a payment names
-// a receipt the ledger does not hold, or its tags in form do not add up to its zap's amount.
+// A failed payment names nothing. Books it cannot read refuse the plan (ErrBooksBehind, N2SF-32, N2SF-34): such a
+// payment names a receipt the ledger does not hold, its payee tag cannot be read, or its tags in form do not add up to
+// its zap's amount.
 //
 // Then, of the open periods: with at most MaxSettles owed something, one tag each; past that one range folds the
 // contiguous run with the most periods owed something, the oldest on a tie, trimmed to ends owed something, and the
@@ -332,8 +345,9 @@ type LnDue struct {
 // also be listed. sent is every payout payment to the guest its own wallet made. The issuer never re-judges its own
 // payments against its ledger (N2SF-24): every period named by a zap request it signed for the guest whose payment
 // the wallet does not show failed — settled or pending —, each period tag on its own whatever the rest of its zap
-// (lnNamed, N2SF-29), is left out of due, whatever a judge would answer for that tag now; a payment whose tags in
-// form do not add up to its zap's amount refuses the plan (ErrBooksBehind, N2SF-32). An ended period's pay is
+// (lnNamed, N2SF-29), is left out of due, whatever a judge would answer for that tag now; a payment whose payee tag
+// cannot be read or whose tags in form do not add up to its zap's amount refuses the plan (ErrBooksBehind, N2SF-32,
+// N2SF-34). An ended period's pay is
 // fixed (SNP-04 §Lightning-address guests), so the issuer's own good tag stays good; a ledger that later changes an
 // ended period's pay or un-ends a period (a replica or a restore behind the clock) can never make the issuer pay one
 // period twice. A failed payment names nothing. The open periods are planned as PlanSettles plans them (planBounded, N2SF-10, N2SF-14, N2SF-21): one
@@ -349,7 +363,7 @@ func PlanLnPeriods(due []LnDue, sent []Sent, guest string, l LnLedger, minSendab
 	var named []Span
 	b := newBehind()
 	for _, s := range sent {
-		if s.State != SentFailed && issuersOwn(s.Zap, l.Issuer(), "ln:"+guest) {
+		if s.State != SentFailed && issuersOwn(s, l.Issuer(), "ln:"+guest, b) {
 			named = append(named, lnNamed(s, b)...)
 		}
 	}

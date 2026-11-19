@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/soprinter/go-sharenote/v3/internal/evt"
 )
@@ -382,6 +383,20 @@ func ParsePayee(tags [][]string) (string, error) {
 		return "", ErrPayee
 	}
 	return out[0], nil
+}
+
+// readPayee is a payout zap's one payee tag in form (SNP-05 §Settling, N2SF-34): a 64 lowercase hex key, or "ln:"
+// and a Lightning address in lower case (SNP-04 row 3 lowercases it). Any other — none, two, empty, renamed (payee2),
+// mis-cased — is no payee any reader or the issuer's books can read.
+func readPayee(tags [][]string) (string, bool) {
+	p, err := ParsePayee(tags)
+	if err != nil {
+		return "", false
+	}
+	if a, ok := strings.CutPrefix(p, "ln:"); ok {
+		return p, a != "" && a == strings.ToLower(a)
+	}
+	return p, evt.IsHex64(p)
 }
 
 // ErrPayoutOffer is a payout zap without exactly one ["e", <offer id>] tag (64 lowercase hex) naming the offer of what

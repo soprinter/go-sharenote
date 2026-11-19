@@ -2198,6 +2198,31 @@ func snp05File() *file {
 		}()}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 	books("a zap another key signed names nothing",
 		[]any{func() obj { z := single3; z.signer = pub(mallorySK); return sentOf(z, "settled") }()}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	// N2SF-34 (SNPS-0065): an own payment whose payee tag the books cannot read (none, two, renamed, mis-cased) may
+	// have paid this payee: refused, naming the payment — never "another payee's", never paid again. A payment without
+	// its signer is no wallet's.
+	payeeAs := func(state string, payees ...[]string) obj {
+		o := sentOf(single3, state)
+		o["tags"] = append(slices.Clone(payees), o["tags"].([][]string)[1:]...)
+		return o
+	}
+	for _, c := range []struct {
+		name   string
+		payees [][]string
+	}{
+		{"no payee tag", nil},
+		{"two payee tags", [][]string{payeeTag, payeeTag}},
+		{"the payee tag renamed payee2 (a later version)", [][]string{{"payee2", payee}}},
+		{"an upper-case payee", [][]string{{"payee", strings.ToUpper(payee)}}},
+	} {
+		behindBooks("a settled zap of its own with "+c.name+": refused, naming the payment", []any{payeeAs("settled", c.payees...)}, nil, []string{payOf(1)})
+	}
+	behindBooks("a pending zap of its own with two payee tags beside a good payment: refused, naming it",
+		[]any{sentOf(vz{id: zapID(2), at: 1700000000, amount: "100", tags: [][]string{{"settles", rid(5), "100"}}}, "settled"), payeeAs("pending", payeeTag, payeeTag)},
+		nil, []string{payOf(1)})
+	books("a failed zap of its own with no payee tag names nothing", []any{payeeAs("failed")}, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	badBooks("a payment whose zap request has no signer: not a wallet's books",
+		[]any{func() obj { o := sentOf(single3, "settled"); o["signer"] = ""; return o }()}, "sent")
 	books("everything paid: nothing owed",
 		[]any{sentOf(vz{id: zapID(1), at: 1700000000, amount: "1000", tags: [][]string{{"settles", rid(0), "1000", rid(9)}}}, "settled")})
 	badBooks("one payment hash listed twice: not a wallet's books",
@@ -2510,6 +2535,29 @@ func snp05File() *file {
 			o["tags"] = [][]string{lnTag, two[1]}
 			return o
 		}()}, []any{lp2}, []any{})
+	// N2SF-34 (SNPS-0065): an own ln: payment whose payee tag the books cannot read (two, LN: upper-case, a mis-cased
+	// address, none): refused, naming the payment; one naming another guest names nothing; no signer is no wallet's.
+	lnPayee := func(state string, payees ...[]string) obj {
+		o := lnSent(1, [][]string{two[1]}, "1200", state)
+		o["tags"] = append(slices.Clone(payees), o["tags"].([][]string)[1:]...)
+		return o
+	}
+	for _, c := range []struct {
+		name   string
+		payees [][]string
+	}{
+		{"two payee tags", [][]string{lnTag, lnTag}},
+		{"payee LN:ALICE@LN.EXAMPLE", [][]string{{"payee", "LN:ALICE@LN.EXAMPLE"}}},
+		{"payee ln:Alice@ln.example", [][]string{{"payee", "ln:Alice@ln.example"}}},
+		{"no payee tag", nil},
+	} {
+		lnBehind("a settled zap of its own with "+c.name+": refused, naming the payment", []any{lnPayee("settled", c.payees...)}, payOf(1))
+	}
+	lnBooks("a settled zap to another guest names nothing", lnOwed, both, []any{lnPayee("settled", []string{"payee", "ln:bob@ln.example"})}, both, []any{})
+	f.add("ln issuer books: a payment whose zap request has no signer: not a wallet's books", "plan_ln_periods",
+		obj{"guest": "alice@ln.example", "ln_owed": lnOwed, "issuer": issuer, "ln_due": lnDue(both), "server_keys": []any{server},
+			"sent": []any{func() obj { o := lnSent(1, [][]string{two[1]}, "1200", "settled"); o["signer"] = ""; return o }()}},
+		obj{"error": "sent"})
 	lnBooks("a settled range of 24, the ledger behind it (4 periods ended): nothing paid again", day[:4], day[:4], dayPaid, []any{}, []any{})
 	// N2SF-25 (SNPS-0054): a due entry is one period: A, B, C at 100, B paid alone — A and C are planned.
 	abc := []any{[]any{off, "1731000000", "1731003600", "100"}, []any{off, "1731003600", "1731007200", "100"}, []any{off, "1731007200", "1731010800", "100"}}

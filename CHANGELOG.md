@@ -8,6 +8,17 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — N2 SDK fix 4 (n2/sdk-fix4, 2026-11-19, N2SF-34, N2SF-35)
+
+- (SNPS-0065) `PlanSettles` / `PlanLnPeriods`: an issuer-signed, non-failed payment whose payee tag the books cannot
+  read (none, two, renamed `payee2`, empty, mis-cased) goes to `BooksBehindError.Payments`, never "another payee's";
+  a `Sent` whose zap request has no `Signer` is `ErrSent`. One payee reader `readPayee` (64 lowercase hex, or `ln:`
+  and a lower-case address) for `PayoutRead` and the books: `CheckPayoutRequest` now holds `ln:Alice@…`.
+- (SNPS-0066) `ErrBooksBehind` doc: how each list clears, the stop covers every offer of the payee, and the operator
+  MUST NOT mark a payment failed or drop it unless the wallet shows it failed.
+- Attack tests `TestOwnPaymentWithAnUnreadablePayee`, `TestSentWithoutItsSigner`; `FuzzNamed` fuzzes the payee tag;
+  `FuzzPayoutReadIsTheZapLevel` pool gains a mis-cased `ln:` payee. Vectors regenerated.
+
 ### Changed — N2 SDK fix 3 (n2/sdk-fix3, 2026-11-19, N2SF-32)
 
 - **Breaking** (SNPS-0062, SNPS-0063, deletion) `PlanSettles` and `PlanLnPeriods` refuse books they cannot read with

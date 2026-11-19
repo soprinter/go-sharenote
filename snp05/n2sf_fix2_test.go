@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -262,11 +263,13 @@ func TestDisjointAtTheBounds(t *testing.T) {
 
 // FuzzNamed: the issuer's books name, for any tags of its own zap, spans whose ends are periods the ledger holds,
 // never panic, list every receipt id a tag in form names that the ledger does not hold, list the payment when its tags
-// in form do not add up to its amount, and name and list nothing for another signer or payee.
+// in form do not add up to its amount, and name and list nothing for another signer or payee. An own zap whose payee
+// tag the books cannot read (none, two, empty, renamed, mis-cased) names nothing and lists the payment alone (N2SF-34).
 func FuzzNamed(f *testing.F) {
-	f.Add([]byte{1, 3, 0, 5, 200, 9}, uint16(3))
-	f.Add([]byte{40, 2, 1, 1, 0, 0}, uint16(0))
-	f.Fuzz(func(t *testing.T, b []byte, amount uint16) {
+	f.Add([]byte{1, 3, 0, 5, 200, 9}, uint16(3), uint8(0))
+	f.Add([]byte{40, 2, 1, 1, 0, 0}, uint16(0), uint8(0))
+	f.Add([]byte{0, 3}, uint16(1), uint8(3))
+	f.Fuzz(func(t *testing.T, b []byte, amount uint16, form uint8) {
 		if len(b) > 60 {
 			return
 		}
@@ -296,6 +299,19 @@ func FuzzNamed(f *testing.F) {
 				tags = append(tags, []string{"settles", rid(50), fmt.Sprint(b[i+1])})
 				sum += int(b[i+1])
 			}
+		}
+		payees := [][][]string{nil, {{"payee", strangerKey}}, {}, {{"payee", payeeKey}, {"payee", payeeKey}},
+			{{"payee", strings.ToUpper(payeeKey)}}, {{"payee2", payeeKey}}, {{"payee", ""}}, {{"payee"}}}
+		if pt := payees[int(form)%len(payees)]; pt != nil {
+			tags = append(slices.Clone(pt), tags[1:]...)
+			s := Sent{Zap: &ZapRequest{Signer: issuerKey, Tags: tags, AmountMsat: big.NewInt(int64(amount))}, PaymentHash: hashOf("p")}
+			bh := newBehind()
+			got := named(s, l, bh)
+			other := int(form)%len(payees) == 1
+			if len(got) != 0 || len(bh.receipts) != 0 || bh.payments[s.PaymentHash] == other {
+				t.Fatalf("payee %v: named %v, behind %v %v", pt, got, bh.receipts, bh.payments)
+			}
+			return
 		}
 		s := Sent{Zap: &ZapRequest{Signer: issuerKey, Tags: tags, AmountMsat: big.NewInt(int64(amount))}, PaymentHash: hashOf("p")}
 		bh := newBehind()

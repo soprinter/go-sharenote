@@ -340,24 +340,18 @@ func CheckPayoutRequest(zr *nip01.Event) error {
 }
 
 // PayoutRead is the zap level of a payout judgement that needs no ledger (SNP-05 §Settling, P3F12-3), the same
-// functions JudgePayouts and JudgeLnPayouts run: exactly one payee tag (ParsePayee), 64 lowercase hex (ErrPayee) or an
-// ln: guest's ln:<address>; for a key payee its settles tags (ParseSettles), each single tag of a positive msat, and
+// functions JudgePayouts and JudgeLnPayouts run: exactly one payee tag in form (readPayee: 64 lowercase hex, or an ln:
+// guest's ln:<address> in lower case; else ErrPayee); for a key payee its settles tags (ParseSettles), each single tag of a positive msat, and
 // exactly one e tag (ErrPayoutOffer); for an ln: guest its period tags and their one e (ParseLnPeriods). A zap that
 // fails it settles nothing for any reader.
 func PayoutRead(z *ZapRequest) error {
-	p, err := ParsePayee(z.Tags)
-	if err != nil {
-		return err
+	p, ok := readPayee(z.Tags)
+	if !ok {
+		return ErrPayee
 	}
 	if strings.HasPrefix(p, "ln:") {
-		if p == "ln:" {
-			return ErrPayee
-		}
 		_, err := ParseLnPeriods(z.Tags, z.AmountMsat)
 		return err
-	}
-	if !evt.IsHex64(p) {
-		return ErrPayee
 	}
 	ss, err := ParseSettles(z.Tags, z.AmountMsat)
 	if err != nil {
