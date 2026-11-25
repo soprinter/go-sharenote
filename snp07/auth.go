@@ -82,7 +82,7 @@ const (
 // AuthCheck is the NSP's view of the auth of calls to one endpoint.
 type AuthCheck struct {
 	EndpointURL string           // the endpoint's url, exactly as announced
-	Started     time.Time        // the NSP's last start: an event created before it is auth-replayed
+	Started     time.Time        // the NSP's last start: an event created before it — any created_at not wholly after it, the start's own second included when the start has a fraction — is auth-replayed (HASHUB-2004)
 	Replay      *ReplayGuard     // accepted event ids, quota per key; nil checks no replay (tests only)
 	Now         func() time.Time // nil: time.Now
 }
@@ -124,7 +124,7 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 	if !evt.IsHex64(ev.ID) || !evt.IsHex64(ev.PubKey) || !evt.IsHex128(ev.Sig) {
 		return "", a.refusal(CodeAuthInvalid, WhyBadSig, now)
 	}
-	if !a.Started.IsZero() && int64(ev.CreatedAt) < a.Started.Unix() && ev.CreatedAt <= uint64(1)<<62 {
+	if !a.Started.IsZero() && ev.CreatedAt <= uint64(1)<<62 && int64(ev.CreatedAt) < startSecond(a.Started) {
 		return "", a.refusal(CodeAuthReplayed, "", now)
 	}
 	// nmilat checks the kind, signature, window, url and method; the payload is payloadExact's alone, after them
@@ -160,6 +160,18 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 		return "", a.refusal(CodeAuthInvalid, WhyMethod, now)
 	}
 	return "", a.refusal(CodeAuthInvalid, WhyBadSig, now)
+}
+
+// startSecond is Started rounded up to a whole second: the earliest created_at the NSP accepts (HASHUB-2004).
+// created_at counts whole seconds, so an event of the second the NSP started in, when the start is past that second's
+// first instant, may have been signed — and accepted — before the start, whose replay memory is gone: it is
+// auth-replayed, and the client re-signs at a later created_at (SNP-07 §Auth, §Identical calls).
+func startSecond(t time.Time) int64 {
+	s := t.Unix()
+	if t.Nanosecond() != 0 {
+		s++
+	}
+	return s
 }
 
 // authShape reports whether a readable event has the shape of a call's NIP-98 event (SNP-07 §Auth, P3F6-6, the

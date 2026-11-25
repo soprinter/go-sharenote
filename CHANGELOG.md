@@ -8,6 +8,15 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Changed — sdk/0026-2004 (2026-11-25, GO-SHARENOTE-0026, HASHUB-2004)
+
+- (GO-SHARENOTE-0026) `snp07.Backs`, `snp07.LaterOf` and the new `snp07.StillHeld` are exported: the backing,
+  later_receipt and still-held rules of SNP-07's block report, so a client judging its own kept receipts calls them
+  instead of mirroring them (`TestPairRulesAreTheVectors` walks them through the block-report vectors).
+- (HASHUB-2004) `AuthCheck` compares `created_at` with `Started` rounded **up** to a whole second: an event of the
+  second the NSP started in, the start past that second's first instant, is `auth-replayed` (it may have been accepted
+  before a restart). Before, the floored start accepted it a second time.
+
 ### Changed — N2 SDK fix 6 (n2/sdk-fix6, 2026-11-19, N2SF-41…44)
 
 - (SNPS-0074) `PlanSettles` / `PlanLnPeriods` check the ledger payee / guest form before the books: the error order is
