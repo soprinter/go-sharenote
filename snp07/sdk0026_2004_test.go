@@ -140,3 +140,83 @@ func containsAnyOf(s string, subs []string) bool {
 	}
 	return false
 }
+
+// HASHUB-2004 M1 (sdk/0026-2004 R1): an event dated ahead of the NSP's clock — inside the ±60 s window — accepted just
+// before a restart is past the new start, and the replay memory is gone. The NSP keeps the highest accepted
+// created_at (Accepted) and starts at StartAfter(start, highest): the event is auth-replayed after the restart.
+// Before the fix it was accepted a second time.
+func TestR1FutureDatedReplayAcrossRestart(t *testing.T) {
+	body := []byte{0x0a, 0x01, 'g'}
+	m := snp07v1.Templates_ChainInfo_FullMethodName
+	T := nowT()
+	ev := snp07.AuthEvent(endpoint, m, body, T.Add(30*time.Second)) // client clock 30 s ahead: honest, in the window
+	if err := ev.Sign(snp07test.Hex(snp07test.Client)); err != nil {
+		t.Fatal(err)
+	}
+	var hw int64
+	run1 := snp07.AuthCheck{EndpointURL: endpoint, Started: T.Add(-time.Hour), Now: func() time.Time { return T },
+		Replay: snp07.NewReplayGuard(0, nil), Accepted: func(c int64) error { hw = max(hw, c); return nil }}
+	if _, r := run1.Verify(ev, m, body); r != nil {
+		t.Fatalf("run 1: %v", r)
+	}
+	if hw != int64(ev.CreatedAt) {
+		t.Fatalf("Accepted saw %d, want %d", hw, ev.CreatedAt)
+	}
+	restart := T.Add(2400 * time.Millisecond)
+	now2 := restart.Add(time.Second)
+	run2 := snp07.AuthCheck{EndpointURL: endpoint, Started: snp07.StartAfter(restart, hw), Now: func() time.Time { return now2 },
+		Replay: snp07.NewReplayGuard(0, nil)}
+	if _, r := run2.Verify(ev, m, body); r == nil || r.Code != snp07.CodeAuthReplayed {
+		t.Fatalf("replayed across the restart: %v, want auth-replayed", r)
+	}
+	// the client re-signs past the kept created_at and is served
+	ev2 := snp07.AuthEvent(endpoint, m, body, time.Unix(hw+1, 0))
+	if err := ev2.Sign(snp07test.Hex(snp07test.Client)); err != nil {
+		t.Fatal(err)
+	}
+	if _, r := run2.Verify(ev2, m, body); r != nil {
+		t.Fatalf("re-signed at highest+1: %v", r)
+	}
+}
+
+func TestStartAfter(t *testing.T) {
+	T := nowT().Add(400 * time.Millisecond)
+	for _, c := range []struct {
+		highest int64
+		want    time.Time
+	}{
+		{0, T}, {-5, T}, {T.Unix() - 10, T}, {T.Unix() - 1, T}, // highest+1 = T's second, before T.4: start wins
+		{T.Unix(), time.Unix(T.Unix()+1, 0)}, {T.Unix() + 30, time.Unix(T.Unix()+31, 0)}, {1 << 62, T},
+	} {
+		if got := snp07.StartAfter(T, c.highest); !got.Equal(c.want) {
+			t.Errorf("StartAfter(T.4, %d) = %v, want %v", c.highest, got, c.want)
+		}
+	}
+}
+
+// An accept the NSP could not keep (Accepted errs) is refused rate-limited, retry_after 1, never answered as served.
+func TestAcceptedErrorRefuses(t *testing.T) {
+	body := []byte{0x0a, 0x01, 'g'}
+	m := snp07v1.Templates_ChainInfo_FullMethodName
+	T := nowT()
+	calls := 0
+	a := snp07.AuthCheck{EndpointURL: endpoint, Started: T.Add(-time.Hour), Now: func() time.Time { return T },
+		Replay: snp07.NewReplayGuard(0, nil), Accepted: func(int64) error { calls++; return os.ErrPermission }}
+	ev := snp07.AuthEvent(endpoint, m, body, T)
+	if err := ev.Sign(snp07test.Hex(snp07test.Client)); err != nil {
+		t.Fatal(err)
+	}
+	if _, r := a.Verify(ev, m, body); r == nil || r.Code != snp07.CodeRateLimited || r.Metadata["retry_after"] != "1" {
+		t.Fatalf("%v, want rate-limited retry_after 1", r)
+	}
+	bad := snp07.AuthEvent(endpoint, m, []byte("other"), T) // refused before the hook: never reported
+	if err := bad.Sign(snp07test.Hex(snp07test.Client)); err != nil {
+		t.Fatal(err)
+	}
+	if _, r := a.Verify(bad, m, body); r == nil || r.Code != snp07.CodeAuthInvalid {
+		t.Fatalf("a mismatched payload: %v", r)
+	}
+	if calls != 1 {
+		t.Fatalf("Accepted called %d times, want 1", calls)
+	}
+}

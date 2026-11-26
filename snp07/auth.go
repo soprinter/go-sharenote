@@ -85,6 +85,25 @@ type AuthCheck struct {
 	Started     time.Time        // the NSP's last start: an event created before it — any created_at not wholly after it, the start's own second included when the start has a fraction — is auth-replayed (HASHUB-2004)
 	Replay      *ReplayGuard     // accepted event ids, quota per key; nil checks no replay (tests only)
 	Now         func() time.Time // nil: time.Now
+	// Accepted, when set, is called with the created_at of each event accepted, after its id is recorded and before
+	// the call is answered: the NSP keeps the highest one across a restart, so its next start is StartAfter(start,
+	// highest) (SNP-07 §Auth, HASHUB-2004 M1). An error refuses the call rate-limited, retry_after 1: an accept the
+	// NSP could not keep is never answered.
+	Accepted func(createdAt int64) error
+}
+
+// StartAfter is the Started of an NSP that starts at start after accepting events up to created_at highest before
+// it: the later of start and highest + 1 s (SNP-07 §Auth). An event dated ahead of the NSP's clock — inside
+// AuthWindow — and accepted before a restart is then auth-replayed after it, though its created_at is past the new
+// start and the replay memory is gone. highest <= 0 is none kept.
+func StartAfter(start time.Time, highest int64) time.Time {
+	if highest <= 0 || highest >= int64(1)<<62 {
+		return start
+	}
+	if h := time.Unix(highest+1, 0); h.After(start) {
+		return h
+	}
+	return start
 }
 
 func (a *AuthCheck) now() time.Time {
@@ -138,6 +157,9 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 	if err == nil && a.Replay != nil {
 		// Recorded only once every other check passed: a forged event never takes a place (ReplayGuard).
 		err = a.Replay.Use(pk, ev.ID, now.Add(ReplayMemory), now)
+	}
+	if err == nil && a.Accepted != nil && a.Accepted(int64(ev.CreatedAt)) != nil {
+		return "", NewRefusal(CodeRateLimited, "auth accept not kept", "retry_after", "1")
 	}
 	switch {
 	case err == nil:

@@ -16,6 +16,10 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 - (HASHUB-2004) `AuthCheck` compares `created_at` with `Started` rounded **up** to a whole second: an event of the
   second the NSP started in, the start past that second's first instant, is `auth-replayed` (it may have been accepted
   before a restart). Before, the floored start accepted it a second time.
+- (HASHUB-2004 M1) `AuthCheck.Accepted` is called with each accepted event's `created_at` before the call is
+  answered (an error refuses it `rate-limited`, retry_after 1), and `snp07.StartAfter(start, highest)` is the later of
+  the start and highest + 1 s: an NSP keeping the highest accepted `created_at` across a restart refuses
+  `auth-replayed` an event dated ahead of its clock and accepted before the restart (`TestR1FutureDatedReplayAcrossRestart`).
 
 ### Changed — N2 SDK fix 6 (n2/sdk-fix6, 2026-11-19, N2SF-41…44)
 
