@@ -16,7 +16,7 @@ import (
 )
 
 // r5nowork returns a header on prev carrying bits whose work does NOT meet them (a free header), and its hash.
-func r5nowork(t testing.TB, prev [32]byte, bits uint32, salt byte) ([]byte, [32]byte) {
+func r5nowork(_ testing.TB, prev [32]byte, bits uint32, salt byte) ([]byte, [32]byte) {
 	var h snp02.Header
 	h.SetVersion(0x20000000)
 	copy(h[4:36], prev[:])
