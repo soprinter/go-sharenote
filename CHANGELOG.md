@@ -8,6 +8,24 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Added — sdk/spec1 (2026-11-29, SPEC-1: snps spec/snp07-hb-ev-ord)
+
+- `snp07` Heartbeat: `Stream.Read` (a template or a heartbeat; a heartbeat never changes work), `AppendHeartbeat`
+  (canonical, zero-alloc), `Freshness` (stream-silent / stream-owed / tip-age), `TipAgeBound`; delivery errors
+  `repeat` and `heartbeat`.
+- Status receipts (`snp07-status-v1`): `AppendStatusBytes`, `ReceiptSigner.SignStatus`, `VerifyStatus`,
+  `StatusNames`, `StateSigned`. Payment receipts (`snp07-payment-v1`): `PaymentBytes`, `SignPayment`,
+  `VerifyPayment`, `PaymentNames`, `PaymentCounts`, `PaymentBodyOf`.
+- Orders: `Payment.Order`, `Account.Orders`, `CreditOutcome.Surplus`, `NewOrderID`, `OrderIDHex`, `ParseOrderID`.
+- Vectors: sections heartbeat, freshness, status_receipts, payment_receipts; orders, the order tag, the auth start
+  bound (GO-SHARENOTE-0028).
+
+### Changed — sdk/spec1 (breaking)
+
+- `AccessZapTags` takes the order id; `AccessZapTarget` returns `ZapTarget{Version, Group, Order}` and refuses a
+  request without exactly one order. `Stream.Apply` answers `ErrNotTemplate` on a heartbeat and `ErrRepeat` on a
+  template repeating the last id.
+
 ### Changed — sdk/0026-2004 (2026-11-25, GO-SHARENOTE-0026, HASHUB-2004)
 
 - (GO-SHARENOTE-0026) `snp07.Backs`, `snp07.LaterOf` and the new `snp07.StillHeld` are exported: the backing,
