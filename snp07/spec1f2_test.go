@@ -76,14 +76,19 @@ func TestSPEC1R2COR01PinnedAboveShorterTip(t *testing.T) {
 // COR-02 (MEDIUM): a stuck source whose node stopped, another chain tip 2 blocks ahead reported by two NSPs (no link
 // needed), and a tip reported before the source's first Full: both owed.
 func TestSPEC1R2COR02UnlinkedAfterRestart(t *testing.T) {
-	view := snp07.NewTips(r2chain())
+	view := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2at(0))
 	f.Watch(view, r2at(0))
 	f.Template(101, r2P, r2bits, r2at(0))
-	hdr, _ := r2mine(t, [32]byte{0x77}, r2bits, 1) // the network's tip at 102 on T(101), which the client never saw
+	// the network's tip at 102 on T(101): at their streams' open the NSPs backfill their last blocks (SPEC1-18), so
+	// T on P reaches the client too and the height of 102 is derived through it
+	hdrT, tHash := r2mine(t, r2P, r2bits, 3)
+	hdr, _ := r2mine(t, tHash, r2bits, 1)
 	for _, nsp := range []string{"b", "c"} {
-		if err := view.Report(nsp, 102, hdr); err != nil {
-			t.Fatal(err)
+		for _, h := range [][]byte{hdrT, hdr} {
+			if err := view.Report(nsp, h); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	f.Refresh(r2at(1))
@@ -93,12 +98,12 @@ func TestSPEC1R2COR02UnlinkedAfterRestart(t *testing.T) {
 	if f.Stale(r2at(120)) == nil {
 		t.Errorf("stuck source, two NSPs 2 blocks ahead with real work: fresh at 120 s (want stale)")
 	}
-	view2 := snp07.NewTips(r2chain())
+	view2 := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	g := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2at(0))
 	g.Watch(view2, r2at(0))
 	h101, _ := r2mine(t, r2P, r2bits, 2) // the tip at 101 on P, before the source's first Full
-	_ = view2.Report("b", 101, h101)
-	_ = view2.Report("c", 101, h101)
+	_ = view2.Report("b", h101)
+	_ = view2.Report("c", h101)
 	g.Refresh(r2at(0.1))
 	g.Template(101, r2P, r2bits, r2at(0.2))
 	for s := 10.0; s <= 60; s += 10 {
@@ -130,7 +135,7 @@ func TestSPEC1R2COR03UnprovenBlocksFailover(t *testing.T) {
 
 // PERF (COR-05): one NSP flooding tips costs no proof of work; a block is hashed once, after its quorum.
 func TestSPEC1R2TipFloodNoWork(t *testing.T) {
-	view := snp07.NewTips(r2chain())
+	view := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2t0)
 	f.Watch(view, r2t0)
 	f.Template(101, r2P, 0x1d00ffff, r2t0)
@@ -140,7 +145,7 @@ func TestSPEC1R2TipFloodNoWork(t *testing.T) {
 	binary.LittleEndian.PutUint32(h[72:], 0x1d00ffff)
 	for i := 0; i < 5000; i++ {
 		h.SetNonce(uint32(i))
-		if err := view.Report("liar", 101, h[:]); err != nil {
+		if err := view.Report("liar", h[:]); err != nil {
 			t.Fatal(err)
 		}
 		f.Refresh(r2t0)
@@ -148,7 +153,7 @@ func TestSPEC1R2TipFloodNoWork(t *testing.T) {
 	if n := view.PowChecks(); n != 0 {
 		t.Fatalf("one NSP's flood of 5000 tips cost %d proofs of work", n)
 	}
-	_ = view.Report("other", 101, h[:])
+	_ = view.Report("other", h[:])
 	f.Refresh(r2t0)
 	f.Refresh(r2t0)
 	if n := view.PowChecks(); n != 1 {
@@ -161,7 +166,7 @@ func TestSPEC1R2TipFloodNoWork(t *testing.T) {
 
 // BenchmarkSPEC1R2TipFlood: Report + Refresh of one NSP's flood — no hash per tip.
 func BenchmarkSPEC1R2TipFlood(b *testing.B) {
-	view := snp07.NewTips(r2chain())
+	view := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2t0)
 	f.Watch(view, r2t0)
 	f.Template(101, r2P, 0x1d00ffff, r2t0)
@@ -172,7 +177,7 @@ func BenchmarkSPEC1R2TipFlood(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		h.SetNonce(uint32(i))
-		_ = view.Report("liar", 101, h[:])
+		_ = view.Report("liar", h[:])
 		f.Refresh(r2t0)
 	}
 }
@@ -180,13 +185,20 @@ func BenchmarkSPEC1R2TipFlood(b *testing.B) {
 // ATT-01: a source two blocks behind at the client's start; the network's tip (prev unknown to the client) reported by
 // two NSPs counts without a link: the lagging source is owed well inside 10 minutes.
 func TestSPEC1R2_ATT01_SourceBehindAtJoinNeverOwed(t *testing.T) {
-	view := snp07.NewTips(f1chain())
+	view := snp07.NewTips(f1chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
 	f.Watch(view, f1at(0))
 	f.Template(101, f1prev, r2abits, f1at(0)) // hostile/lagging A: template on 100, network is at 102
-	tip := f1fabricated(t, [32]byte{0x65})    // the network's real tip 102 (served bits met), prev = 101
-	_ = view.Report("b", 102, tip)
-	_ = view.Report("c", 102, tip)
+	// the network's real tip 102 (served bits met), prev = 101; the NSPs' open backfill (SPEC1-18) also brings 101
+	// on the served parent, through which 102's height is derived
+	h101 := f1fabricated(t, f1prev)
+	c, _ := types.Default().Lookup(snp07test.Parent)
+	b101, _ := c.BlockHash(h101)
+	tip := f1fabricated(t, b101)
+	for _, nsp := range []string{"b", "c"} {
+		_ = view.Report(nsp, h101)
+		_ = view.Report(nsp, tip)
+	}
 	f.Refresh(f1at(1))
 	for s := 10; s <= 600; s += 10 {
 		f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: 3}, f1at(float64(s)))

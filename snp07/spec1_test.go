@@ -115,7 +115,10 @@ func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time)
 		for i := range ev[:k+1] {
 			switch ev[i].kind {
 			case 0:
-				served, prev, hb = ev[i].height, ev[i].hash, nil
+				if ev[i].height != served || ev[i].hash != prev { // a fee refresh on the same tip keeps the heartbeat
+					hb = nil
+				}
+				served, prev = ev[i].height, ev[i].hash
 			case 1:
 				hb = &ev[i]
 			}

@@ -130,8 +130,18 @@ func genFreshness(b *builder) {
 	beat := func(at int64, h uint64, tip [32]byte, age uint32) FreshEvent {
 		return FreshEvent{At: at, Heartbeat: &FreshHeartbeat{Height: h, Tip: hx(tip[:]), TipAge: age}}
 	}
-	tip := func(at int64, nsp string, h uint64, hdr string) FreshEvent {
-		return FreshEvent{At: at, Tip: &FreshTip{NSP: nsp, Height: h, Header: hdr}}
+	tip := func(at int64, nsp string, hdr string) FreshEvent {
+		return FreshEvent{At: at, Tip: &FreshTip{NSP: nsp, Header: hdr}}
+	}
+	junk := func(at int64, nsp string, n int) []FreshEvent { // n headers of no work, one sha256d each
+		var ev []FreshEvent
+		for i := range n {
+			var h snp02.Header
+			binary.LittleEndian.PutUint32(h[0:], uint32(i))
+			binary.LittleEndian.PutUint32(h[72:], easy)
+			ev = append(ev, tip(at, nsp, hx(h[:])))
+		}
+		return ev
 	}
 	disc := func(at int64, nsp string, blk [32]byte) FreshEvent {
 		return FreshEvent{At: at, Disconnect: &FreshDisconnect{NSP: nsp, Block: hx(blk[:])}}
@@ -160,10 +170,10 @@ func genFreshness(b *builder) {
 	st := func(v ...any) map[string]any { return map[string]any{"stale": v} }
 	nb, nc, nd := hx([]byte("nsp-b")), hx([]byte("nsp-c")), hx([]byte("nsp-d"))
 	child, childHash := mineTip(A, easy, 1, true)    // a real block on A at the served bits: height 101
-	far, _ := mineTip([32]byte{0x65}, easy, 2, true) // a real block two ahead (102) on a block the client never saw
+	far, _ := mineTip([32]byte{0x65}, easy, 2, true) // a real block on a block the client never saw
+	grand, _ := mineTip(childHash, easy, 7, true)    // a real block on the child: height 102 by the link
 	easyLie, _ := mineTip(A, easy, 4, true)          // meets its own easy bits, not the served (hard) ones
 	unmet, _ := mineTip(A, easy, 5, false)           // the served bits, the work not met
-	low, _ := mineTip(Q, easy, 6, true)              // a real block at height 100 on Q: not ahead of a template at 101
 
 	// own-stream rules
 	add("a Full, then heartbeats on its parent every 10 s: fresh, proven, clean", 60,
@@ -212,48 +222,61 @@ func genFreshness(b *builder) {
 		one(full(s(0), 101, A, easy), beat(s(10), 101, B, 800), beat(s(20), 101, B, 810), beat(s(30), 101, B, 820), beat(s(40), 101, B, 830), ask(s(40))),
 		st("stream-owed"))
 
-	// cross-source rule: a quorum of two distinct NSPs, the served bits and their work, no link
-	add("one other NSP's real tip ahead: not counted, no work hashed", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child)), beats(10, 60, 100, A), one(ask(s(60)))),
+	// cross-source rule (SPEC1-18): each NSP's latest tip, heights derived by linking to the served prev_block, a
+	// quorum of two distinct NSPs through one child of it with the served bits and their work
+	add("one other NSP's real block on the served parent: not counted, no work hashed", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child)), beats(10, 60, 100, A), one(ask(s(60)))),
 		map[string]any{"stale": []any{nil}, "tips": []any{nil}, "pow_checks": 0})
-	add("the same NSP reporting a tip twice is one source: not counted", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child), tip(s(6), nb, 101, child)), beats(10, 60, 100, A), one(ask(s(60)))),
+	add("the same NSP reporting it twice is one NSP: not counted", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child), tip(s(6), nb, child)), beats(10, 60, 100, A), one(ask(s(60)))),
 		map[string]any{"stale": []any{nil}, "pow_checks": 0})
-	add("two distinct NSPs report a real tip at the template's height: counted, stream-owed 30 s after the second, one hash", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child), tip(s(6), nc, 101, child)), beats(10, 40, 100, A), one(ask(s(35.999)), ask(s(36)))),
+	add("two distinct NSPs' latest tips are a real child of the served parent: counted, stream-owed 30 s after the second, one hash", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child), tip(s(6), nc, child)), beats(10, 40, 100, A), one(ask(s(35.999)), ask(s(36)))),
 		map[string]any{"stale": []any{nil, "stream-owed"}, "pow_checks": 1})
-	add("three NSPs report it: the work is hashed once (cached)", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child), tip(s(6), nc, 101, child), tip(s(7), nd, 101, child)), beats(10, 40, 100, A), one(ask(s(36)))),
+	add("three NSPs: the work is hashed once (cached)", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child), tip(s(6), nc, child), tip(s(7), nd, child)), beats(10, 40, 100, A), one(ask(s(36)))),
 		map[string]any{"stale": []any{"stream-owed"}, "pow_checks": 1})
-	add("two NSPs report a tip meeting only its own easy bits (the served bits are harder): never counted, no hash (bits before work)", 60,
-		cat(one(full(s(0), 101, A, hard), tip(s(5), nb, 101, easyLie), tip(s(6), nc, 101, easyLie)), beats(10, 60, 100, A), one(ask(s(60)))),
+	add("one NSP at the child, another at its child: both descend from it, counted", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child), tip(s(6), nc, child), tip(s(7), nc, grand)), beats(10, 40, 100, A), one(ask(s(36)))),
+		map[string]any{"stale": []any{"stream-owed"}})
+	add("the served parent itself reported by two NSPs (whatever they claim): no child, nothing owed", 60,
+		cat(one(full(s(0), 102, childHash, easy), tip(s(5), nb, child), tip(s(6), nc, child)), beats(10, 600, 101, childHash), one(ask(s(600)))),
 		map[string]any{"stale": []any{nil}, "pow_checks": 0})
-	add("two NSPs report a tip with the served bits whose work is not met: never counted, one hash", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, unmet), tip(s(6), nc, 101, unmet)), beats(10, 60, 100, A), one(ask(s(60)))),
+	add("two NSPs' tips meeting only their own easy bits (the served bits are harder): never counted, no hash", 60,
+		cat(one(full(s(0), 101, A, hard), tip(s(5), nb, easyLie), tip(s(6), nc, easyLie)), beats(10, 60, 100, A), one(ask(s(60)))),
+		map[string]any{"stale": []any{nil}, "pow_checks": 0})
+	add("two NSPs' tips with the served bits whose work is not met: never counted, one hash", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, unmet), tip(s(6), nc, unmet)), beats(10, 60, 100, A), one(ask(s(60)))),
 		map[string]any{"stale": []any{nil}, "pow_checks": 1})
-	add("two NSPs report a tip below the template's height: not ahead, not counted", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 100, low), tip(s(6), nc, 100, low)), beats(10, 60, 100, A), one(ask(s(60)))),
-		map[string]any{"stale": []any{nil}})
-	add("a source two blocks behind at the client's start: two NSPs' tip at 102 counts without a link", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(1), nb, 102, far), tip(s(1), nc, 102, far)), beats(10, 40, 100, A), one(ask(s(30.999)), ask(s(31)))),
+	add("two NSPs' tips linking to nothing the source serves: ignored, no hash", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(1), nb, far), tip(s(1), nc, far)), beats(10, 60, 100, A), one(ask(s(60)))),
+		map[string]any{"stale": []any{nil}, "pow_checks": 0})
+	add("a source two blocks behind when the NSPs' streams open: their backfill links the tip at 102 to the served parent", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(1), nb, child), tip(s(1), nb, grand), tip(s(1), nc, child), tip(s(1), nc, grand)), beats(10, 40, 100, A), one(ask(s(30.999)), ask(s(31)))),
 		map[string]any{"stale": []any{nil, "stream-owed"}})
+	add("one NSP's flood of junk headers overwrites only its own entry: the quorum of two others stands", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child)), junk(s(5.5), nd, 70), one(tip(s(6), nc, child)), beats(10, 40, 100, A), one(ask(s(36)))),
+		map[string]any{"stale": []any{"stream-owed"}, "pow_checks": 1})
 	add("tips reported before the source's first Full count from that Full", 60,
-		cat(one(tip(s(0.1), nb, 101, child), tip(s(0.1), nc, 101, child), full(s(0.2), 101, A, easy)), beats(10, 30, 100, A), one(ask(s(30.199)), ask(s(30.2)))),
+		cat(one(tip(s(0.1), nb, child), tip(s(0.1), nc, child), full(s(0.2), 101, A, easy)), beats(10, 30, 100, A), one(ask(s(30.199)), ask(s(30.2)))),
 		map[string]any{"stale": []any{nil, "stream-owed"}})
-	add("one of the two NSPs disconnects the tip before 30 s: the quorum is gone, nothing owed", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child), tip(s(6), nc, 101, child), disc(s(20), nc, childHash)), beats(10, 60, 100, A), one(ask(s(60)))),
+	add("one of the two NSPs disconnects the child before 30 s: its latest tip falls back, the quorum is gone", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child), tip(s(6), nc, child), disc(s(20), nc, childHash)), beats(10, 60, 100, A), one(ask(s(60)))),
 		map[string]any{"stale": []any{nil}, "clean": []any{true}})
 	add("a disconnect of a block no NSP reported changes nothing", 60,
 		cat(one(full(s(0), 101, A, easy), disc(s(5), nb, B)), beats(10, 40, 100, A), one(ask(s(40)))),
 		map[string]any{"stale": []any{nil}, "clean": []any{true}})
 	add("a reported header not of 80 bytes: tip-work", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child[:158])), beats(10, 20, 100, A), one(ask(s(21)))),
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child[:158])), beats(10, 20, 100, A), one(ask(s(21)))),
 		map[string]any{"tips": []any{"tip-work"}})
-	add("a template on an older tip (a fee refresh) settles nothing", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child), tip(s(5), nc, 101, child), full(s(10), 101, A, easy)), beats(15, 35, 100, A), one(ask(s(34.999)), ask(s(35)))),
+	add("a template on the same tip (a fee refresh) settles nothing", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child), tip(s(5), nc, child), full(s(10), 101, A, easy)), beats(15, 35, 100, A), one(ask(s(34.999)), ask(s(35)))),
+		st(nil, "stream-owed"))
+	add("a fee refresh every 30 s keeps the own heartbeat's debt: a builder pinned on the old tip is stale", 60,
+		one(full(s(0), 101, A, easy), beat(s(10), 101, B, 1), beat(s(20), 101, B, 11), full(s(30), 101, A, easy), ask(s(39.999)), ask(s(40))),
 		st(nil, "stream-owed"))
 	add("a reopen keeps the debt: owed counts from the quorum, not from the reopen", 60,
-		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, 101, child), tip(s(5), nc, 101, child), reopen(s(20)), full(s(20.1), 101, A, easy)), beats(30, 40, 100, A), one(ask(s(34.999)), ask(s(35)))),
+		cat(one(full(s(0), 101, A, easy), tip(s(5), nb, child), tip(s(5), nc, child), reopen(s(20)), full(s(20.1), 101, A, easy)), beats(30, 40, 100, A), one(ask(s(34.999)), ask(s(35)))),
 		st(nil, "stream-owed"))
 }
 

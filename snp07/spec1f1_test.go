@@ -53,14 +53,14 @@ func f1chain() types.Chain { return parentChain(time.Minute) }
 // served parent — never makes an honest stream owed.
 func TestSPEC1F1COR01FabricatedTipNeverOwes(t *testing.T) {
 	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
-	view := snp07.NewTips(f1chain())
+	view := snp07.NewTips(f1chain(), snp07test.Algorithm)
 	f.Watch(view, f1at(0))
 	f.Template(101, f1prev, f1bits, f1at(0))
 	for _, nsp := range []string{"b", "c"} { // even two NSPs agreeing: easy self-declared bits never count
-		if err := view.Report(nsp, 1_000_000_000, f1fabricated(t, [32]byte{0xde, 0xad})); err != nil {
+		if err := view.Report(nsp, f1fabricated(t, [32]byte{0xde, 0xad})); err != nil {
 			t.Fatal(err)
 		}
-		if err := view.Report(nsp, 101, f1fabricated(t, f1prev)); err != nil {
+		if err := view.Report(nsp, f1fabricated(t, f1prev)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,10 +82,10 @@ func TestSPEC1F1COR01FabricatedTipNeverOwes(t *testing.T) {
 // ATT-01: a tip only "a single other source" shows, with no link to the served chain, never owes.
 func TestSPEC1F1ATT01OneSourceTipDropsNothing(t *testing.T) {
 	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1t0)
-	view := snp07.NewTips(f1chain())
+	view := snp07.NewTips(f1chain(), snp07test.Algorithm)
 	f.Watch(view, f1t0)
 	f.Template(101, f1prev, 0x207fffff, f1t0)
-	_ = view.Report("b", 101, f1fabricated(t, [32]byte{0x99})) // one NSP alone, real work at the served bits
+	_ = view.Report("b", f1fabricated(t, [32]byte{0x99})) // one NSP alone, real work at the served bits
 	f.Refresh(f1t0.Add(time.Second))
 	for s := 10; s <= 60; s += 10 {
 		f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: uint32(s)}, f1t0.Add(time.Duration(s)*time.Second))

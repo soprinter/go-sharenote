@@ -73,10 +73,10 @@ type FreshHeartbeat struct {
 	TipAge uint32 `json:"tip_age"`
 }
 
-// FreshTip is a tip another NSP reports (its ChainEvents): its identity, the event's height and the 80-byte header.
+// FreshTip is a KIND_CONNECTED header another NSP reports (its ChainEvents: a backfilled block or a new tip): its
+// identity and the 80-byte header. No height: heights are derived by linking.
 type FreshTip struct {
 	NSP    string `json:"nsp"`
-	Height uint64 `json:"height"`
 	Header string `json:"header"`
 }
 
@@ -122,7 +122,7 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 	}
 	c.TargetInterval = time.Duration(in.Interval) * time.Second
 	f := snp07.NewFreshness(c, in.Algorithm, time.UnixMilli(in.Opened))
-	view := snp07.NewTips(c)
+	view := snp07.NewTips(c, in.Algorithm)
 	f.Watch(view, time.UnixMilli(in.Opened))
 	stale, unproven, clean, tips := []any{}, []any{}, []any{}, []any{}
 	for _, e := range in.Events {
@@ -137,7 +137,7 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 			copy(h.Tip[:], MustHex(e.Heartbeat.Tip))
 			f.Heartbeat(h, at)
 		case e.Tip != nil:
-			tips = append(tips, nullable(ErrName(view.Report(e.Tip.NSP, e.Tip.Height, MustHex(e.Tip.Header)))))
+			tips = append(tips, nullable(ErrName(view.Report(e.Tip.NSP, MustHex(e.Tip.Header)))))
 			f.Refresh(at)
 		case e.Disconnect != nil:
 			var b [32]byte
