@@ -108,19 +108,19 @@ func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time)
 	if now.Sub(live) >= snp07.StaleAfter {
 		return snp07.ErrStreamSilent
 	}
-	owedAfter := func(k int) bool {
+	owedAfter := func(k int) bool { // the own latest heartbeat, sent after the served template, names another tip
 		var served uint64
 		var prev byte
 		var hb *freshEvent
 		for i := range ev[:k+1] {
 			switch ev[i].kind {
 			case 0:
-				served, prev = ev[i].height, ev[i].hash
+				served, prev, hb = ev[i].height, ev[i].hash, nil
 			case 1:
 				hb = &ev[i]
 			}
 		}
-		return served > 0 && hb != nil && (hb.height >= served || (hb.height+1 == served && hb.hash != prev))
+		return served > 0 && hb != nil && (hb.height+1 != served || hb.hash != prev)
 	}
 	var since time.Time
 	for k := len(ev) - 1; k >= 0 && owedAfter(k); k-- {
@@ -148,12 +148,24 @@ func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time)
 			return snp07.ErrTipAge
 		}
 	}
-	for _, e := range ev[open+1:] {
-		if e.kind == 1 && time.Duration(e.age)*time.Second <= bound {
-			return nil
+	_ = open
+	return nil
+}
+
+// modelUnproven: no heartbeat within the bound since the last (re)open.
+func modelUnproven(c types.Chain, ev []freshEvent) bool {
+	open := -1
+	for k, e := range ev {
+		if e.kind == 2 {
+			open = k
 		}
 	}
-	return snp07.ErrStreamUnproven
+	for _, e := range ev[open+1:] {
+		if e.kind == 1 && time.Duration(e.age)*time.Second <= snp07.TipAgeBound(c.TargetInterval) {
+			return false
+		}
+	}
+	return true
 }
 
 func parentChain(interval time.Duration) types.Chain {
@@ -193,6 +205,9 @@ func TestFreshnessModel(t *testing.T) {
 				now := at.Add(d)
 				if got, want := f.Stale(now), modelStale(c, opened, ev, now); got != want {
 					t.Fatalf("round %d, after %d events, now +%v: Stale = %v, model %v", round, len(ev), d, got, want)
+				}
+				if got, want := f.Unproven() != nil, modelUnproven(c, ev); got != want {
+					t.Fatalf("round %d, after %d events: Unproven = %v, model %v", round, len(ev), got, want)
 				}
 			}
 		}

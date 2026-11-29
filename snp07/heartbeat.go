@@ -43,20 +43,13 @@ var (
 	ErrStreamSilent = errors.New("snp07: no Full or Heartbeat on the stream for 30 s")
 	ErrStreamOwed   = errors.New("snp07: the stream has owed a template on another parent tip for 30 s")
 	ErrTipAge       = errors.New("snp07: the NSP's parent tip is older than the chain's normal bound")
-	// ErrStreamUnproven: no heartbeat with a tip age within the bound since the stream opened — the source has not
-	// shown yet that its node follows the chain.
+	// ErrStreamUnproven (Freshness.Unproven, not a stale verdict): no heartbeat with a tip age within the bound since
+	// the stream opened — the source has not shown yet that its node follows the chain.
 	ErrStreamUnproven = errors.New("snp07: no heartbeat within the tip-age bound since the stream opened")
 )
 
-// Tip verdicts (Freshness.Tip): a tip of another source counts only with the chain's work on a block the client
-// knows.
-var (
-	// ErrTipWork: the header is not 80 bytes, its bits are not the served template's, or its proof of work does not
-	// meet them.
-	ErrTipWork = errors.New("snp07: a tip's header does not carry the served template's bits and their work")
-	// ErrTipUnlinked: the header's prev_block is no block the client knows on the served chain.
-	ErrTipUnlinked = errors.New("snp07: a tip's prev_block is no block the client knows on the served chain")
-)
+// ErrTipWork is a reported tip whose header is not an 80-byte header (Tips.Report).
+var ErrTipWork = errors.New("snp07: a reported tip's header is not an 80-byte header")
 
 // Heartbeat is a decoded SNP-07 Heartbeat: the template the stream serves and the NSP's parent tip, with its age on
 // the NSP's node in seconds.
@@ -151,79 +144,160 @@ func TipAgeBound(interval time.Duration) time.Duration {
 	return max(TipAgeIntervals*interval, TipAgeFloor)
 }
 
-// MaxKnownBlocks bounds the blocks Freshness keeps to link another source's tip to (served parents and counted
-// tips), oldest forgotten first.
-const MaxKnownBlocks = 16
+// MaxTips bounds the blocks a Tips view keeps, oldest forgotten first.
+const MaxTips = 64
 
-type knownBlock struct {
-	hash   [32]byte
-	height uint64
+// TipQuorum is how many distinct NSPs must report a block before it counts against another source.
+const TipQuorum = 2
+
+type tipBlock struct {
+	height    uint64
+	header    []byte
+	reporters []string // distinct NSP identities
+	checked   bool     // the work was checked (once, cached)
+	met       bool     // and met the header's bits
 }
 
-// Freshness applies SNP-07 §Heartbeat's stale rules to one source (an endpoint): one per source, kept across the
-// source's reopens (Reopen). Feed it every Full (Template), Heartbeat, tip of another source (Tip, checked here) and
-// disconnected block (Disconnect), in arrival order, and ask Stale (leave the source) and Clean (return to it). It is
-// pure: every time is the caller's. An AuxDelta needs no call — it neither proves liveness nor moves the parent.
-type Freshness struct {
+// Tips is the client's view of the parent tips other NSPs report (their ChainEvents), shared by every source's
+// Freshness on one parent chain (SNP-07 §Heartbeat, rule 2): a block counts against a source only once TipQuorum
+// distinct NSPs (by identity) report it, at a height at or above the source's served template's, with the served
+// template's bits and their work. No block is linked to another: the quorum stands in for the link. The work is
+// hashed once per block, cached, and only for a block that already has its quorum and the served bits — a flood of
+// one NSP's tips costs no hash.
+type Tips struct {
 	chain     types.Chain
-	algorithm string    // the group's -aux algorithm: a tip's work is the parent work of the block check
-	live      time.Time // the stream's open, or its last Full or Heartbeat
-	served    uint64    // the served template's height; 0 before the first Full
-	prev      [32]byte  // the served template's prev_block
-	bits      uint32    // the served template's bits: the work another source's tip must carry
-	own       *Heartbeat
-	proven    bool         // a heartbeat within the tip-age bound since the (re)open
-	aged      bool         // the last heartbeat's tip_age passed the bound
-	agedAt    uint64       // that heartbeat's tip height
-	known     []knownBlock // served parents and counted tips, to link a tip to
-	tips      []knownBlock // counted tips of other sources, current (a disconnect removes one)
-	owedSince time.Time    // zero: nothing owed
+	blocks    map[[32]byte]*tipBlock
+	order     [][32]byte
+	powChecks int
 }
 
-// NewFreshness starts the rules for a source whose stream opened at opened, on the parent chain c (its target
-// interval and block hash) of a group mined under the -aux algorithm algorithm (a tip's work). The stream is
-// unproven until its first heartbeat within the tip-age bound.
-func NewFreshness(c types.Chain, algorithm string, opened time.Time) *Freshness {
-	return &Freshness{chain: c, algorithm: algorithm, live: opened}
+// NewTips starts an empty view for the parent chain c (its block hash).
+func NewTips(c types.Chain) *Tips {
+	return &Tips{chain: c, blocks: map[[32]byte]*tipBlock{}}
 }
 
-// Reopen records a new stream to the same source at at: it is unproven again and silent from at; every debt, tip and
-// tip age is kept — a reopen cures none of them (SNP-07 §Heartbeat: a client reopens only a silent stream).
-func (f *Freshness) Reopen(at time.Time) {
-	f.live, f.proven = at, false
-}
-
-func (f *Freshness) know(b knownBlock) {
-	for _, k := range f.known {
-		if k.hash == b.hash {
-			return
+// Report records that the NSP nsp (its identity: the announcer) reports a tip at height by its 80-byte header
+// (ErrTipWork for another size). Call Refresh on every source's Freshness after it.
+func (t *Tips) Report(nsp string, height uint64, header []byte) error {
+	if len(header) != snp02.HeaderSize {
+		return ErrTipWork
+	}
+	b, err := t.chain.BlockHash(header)
+	if err != nil {
+		return ErrTipWork
+	}
+	k, ok := t.blocks[b]
+	if !ok {
+		if len(t.order) == MaxTips {
+			delete(t.blocks, t.order[0])
+			t.order = t.order[1:]
+		}
+		k = &tipBlock{height: height, header: bytes.Clone(header)}
+		t.blocks[b] = k
+		t.order = append(t.order, b)
+	}
+	for _, r := range k.reporters {
+		if r == nsp {
+			return nil
 		}
 	}
-	if len(f.known) == MaxKnownBlocks {
-		f.known = f.known[1:]
-	}
-	f.known = append(f.known, b)
+	k.reporters = append(k.reporters, nsp)
+	return nil
 }
 
-// owes reports whether the served template is behind what is known: the stream's own heartbeat names a tip at or
-// above the template's height, or at its parent's height but another block than its prev_block, or a counted tip
-// of another source is at or above the template's height.
-func (f *Freshness) owes() bool {
-	if f.served == 0 {
-		return false
+// Disconnect records that nsp disconnected block (its ChainEvent KIND_DISCONNECTED): its report no longer counts.
+func (t *Tips) Disconnect(nsp string, block [32]byte) {
+	k, ok := t.blocks[block]
+	if !ok {
+		return
 	}
-	if h := f.own; h != nil && (h.Height >= f.served || (h.Height+1 == f.served && h.Tip != f.prev)) {
-		return true
+	for i, r := range k.reporters {
+		if r == nsp {
+			k.reporters = append(k.reporters[:i:i], k.reporters[i+1:]...)
+			break
+		}
 	}
-	for _, t := range f.tips {
-		if t.height >= f.served {
+}
+
+// PowChecks is how many proofs of work the view has hashed (each block at most once).
+func (t *Tips) PowChecks() int { return t.powChecks }
+
+// ahead reports whether a block with its quorum, at or above served, with bits and their work, is known.
+func (t *Tips) ahead(algorithm string, served uint64, bits uint32) bool {
+	for _, b := range t.order {
+		k := t.blocks[b]
+		if len(k.reporters) < TipQuorum || k.height < served {
+			continue
+		}
+		var h snp02.Header
+		copy(h[:], k.header)
+		if h.Bits() != bits {
+			continue
+		}
+		if !k.checked {
+			k.checked = true
+			t.powChecks++
+			pw, err := snp02.ParentHash(algorithm, &h)
+			k.met = err == nil && snp02.IsBlock(pw, bits)
+		}
+		if k.met {
 			return true
 		}
 	}
 	return false
 }
 
-// update starts or settles the owed timer after an event at at.
+// Freshness applies SNP-07 §Heartbeat's stale rules to one source (an endpoint): one per source, kept across the
+// source's reopens (Reopen). Feed it every Full (Template) and Heartbeat of the source's stream in arrival order, and
+// Refresh after the shared Tips view changed; ask Stale (leave the source), Proven (the failover rank) and Clean
+// (return to it). It is pure: every time is the caller's. An AuxDelta needs no call.
+type Freshness struct {
+	chain     types.Chain
+	algorithm string    // the group's -aux algorithm: the work of a counted tip
+	tips      *Tips     // other NSPs' tips (Watch); nil: none
+	live      time.Time // the stream's open, or its last Full or Heartbeat
+	served    uint64    // the served template's height; 0 before the first Full
+	prev      [32]byte  // the served template's prev_block
+	bits      uint32    // the served template's bits
+	own       *Heartbeat
+	ownFresh  bool   // the own heartbeat came after the served template
+	proven    bool   // a heartbeat within the tip-age bound since the (re)open
+	aged      bool   // the last heartbeat's tip_age passed the bound
+	agedAt    uint64 // that heartbeat's tip height
+	owedSince time.Time
+}
+
+// NewFreshness starts the rules for a source whose stream opened at opened, on the parent chain c (its target
+// interval) of a group mined under the -aux algorithm algorithm. The stream is unproven until its first heartbeat
+// within the tip-age bound.
+func NewFreshness(c types.Chain, algorithm string, opened time.Time) *Freshness {
+	return &Freshness{chain: c, algorithm: algorithm, live: opened}
+}
+
+// Watch shares the view t of other NSPs' tips with this source's rules (rule 2's cross-source part), at at.
+func (f *Freshness) Watch(t *Tips, at time.Time) {
+	f.tips = t
+	f.update(at)
+}
+
+// Reopen records a new stream to the same source at at: it is unproven again and silent from at; every debt and tip
+// age is kept — a reopen cures neither (SNP-07 §Heartbeat: a client reopens only a silent stream).
+func (f *Freshness) Reopen(at time.Time) {
+	f.live, f.proven = at, false
+}
+
+// owes reports whether the served template is behind what is known: the stream's own heartbeat, sent after the
+// template, names another tip than its parent (any height, any block), or other NSPs' tips counted ahead of it.
+func (f *Freshness) owes() bool {
+	if f.served == 0 {
+		return false
+	}
+	if h := f.own; h != nil && f.ownFresh && (h.Height+1 != f.served || h.Tip != f.prev) {
+		return true
+	}
+	return f.tips != nil && f.tips.ahead(f.algorithm, f.served, f.bits)
+}
+
 func (f *Freshness) update(at time.Time) {
 	switch {
 	case !f.owes():
@@ -233,25 +307,20 @@ func (f *Freshness) update(at time.Time) {
 	}
 }
 
-// Template records a Full of height height (Full.height: its parent's + 1) on prev_block prev with bits bits, at
-// at. A template on the tip every source names, or a newer one, settles the debt; one on a tip newer than an aged
-// heartbeat's clears the tip age; one on an older tip settles nothing.
+// Template records a Full of height height (Full.height: its parent's + 1) on prev_block prev with bits bits, at at.
 func (f *Freshness) Template(height uint64, prev [32]byte, bits uint32, at time.Time) {
-	f.live, f.served, f.prev, f.bits = at, height, prev, bits
-	if height > 0 {
-		f.know(knownBlock{prev, height - 1})
-	}
+	f.live, f.served, f.prev, f.bits, f.ownFresh = at, height, prev, bits, false
 	if f.aged && height > f.agedAt+1 {
 		f.aged = false
 	}
 	f.update(at)
 }
 
-// Heartbeat records the stream's heartbeat at at: its tip replaces the last one (a reorg to a shorter branch lowers
-// it), and a tip age within the bound proves the stream.
+// Heartbeat records the stream's heartbeat at at: its tip is compared with the served template's parent, and a tip
+// age within the bound proves the stream.
 func (f *Freshness) Heartbeat(h *Heartbeat, at time.Time) {
 	c := *h
-	f.live, f.own = at, &c
+	f.live, f.own, f.ownFresh = at, &c, true
 	f.aged = time.Duration(h.TipAge)*time.Second > TipAgeBound(f.chain.TargetInterval)
 	f.agedAt = h.Height
 	if !f.aged {
@@ -260,72 +329,11 @@ func (f *Freshness) Heartbeat(h *Heartbeat, at time.Time) {
 	f.update(at)
 }
 
-// Tip records a parent tip of another source (another endpoint or NSP, or the client's own node) at at, by its
-// 80-byte header. It counts — and may make the stream owe — only when the header carries the served template's bits
-// and meets them (ErrTipWork) and its prev_block is a block the client knows on the served chain (ErrTipUnlinked):
-// its height is that block's + 1, never a claimed one, so a lie costs a block of the chain's own work.
-func (f *Freshness) Tip(header []byte, at time.Time) error {
-	if len(header) != snp02.HeaderSize || f.served == 0 {
-		return ErrTipWork
-	}
-	var h snp02.Header
-	copy(h[:], header)
-	if h.Bits() != f.bits {
-		return ErrTipWork
-	}
-	pw, err := snp02.ParentHash(f.algorithm, &h)
-	if err != nil || !snp02.IsBlock(pw, f.bits) {
-		return ErrTipWork
-	}
-	prev := h.PrevBlock()
-	var parent *knownBlock
-	for i := range f.known {
-		if f.known[i].hash == prev {
-			parent = &f.known[i]
-		}
-	}
-	if parent == nil {
-		return ErrTipUnlinked
-	}
-	b, err := f.chain.BlockHash(header)
-	if err != nil {
-		return ErrTipWork
-	}
-	t := knownBlock{b, parent.height + 1}
-	f.know(t)
-	for _, x := range f.tips {
-		if x.hash == b {
-			return nil
-		}
-	}
-	if len(f.tips) == MaxKnownBlocks {
-		f.tips = f.tips[1:]
-	}
-	f.tips = append(f.tips, t)
-	f.update(at)
-	return nil
-}
+// Refresh re-reads the shared Tips view at at (after a Report or Disconnect).
+func (f *Freshness) Refresh(at time.Time) { f.update(at) }
 
-// Disconnect records that block was disconnected (a ChainEvent KIND_DISCONNECTED of the source that sent it, or the
-// client's own node) at at: a tip of it no longer counts.
-func (f *Freshness) Disconnect(block [32]byte, at time.Time) {
-	for i, t := range f.tips {
-		if t.hash == block {
-			f.tips = append(f.tips[:i:i], f.tips[i+1:]...)
-			break
-		}
-	}
-	for i, k := range f.known {
-		if k.hash == block {
-			f.known = append(f.known[:i:i], f.known[i+1:]...)
-			break
-		}
-	}
-	f.update(at)
-}
-
-// Stale returns why the client leaves the source at now — ErrStreamSilent, ErrStreamOwed, ErrTipAge,
-// ErrStreamUnproven, the first that holds — or nil.
+// Stale returns why the client leaves the source at now — ErrStreamSilent, ErrStreamOwed, ErrTipAge, the first that
+// holds — or nil.
 func (f *Freshness) Stale(now time.Time) error {
 	switch {
 	case now.Sub(f.live) >= StaleAfter:
@@ -334,15 +342,23 @@ func (f *Freshness) Stale(now time.Time) error {
 		return ErrStreamOwed
 	case f.aged:
 		return ErrTipAge
-	case !f.proven:
-		return ErrStreamUnproven
 	}
 	return nil
 }
 
-// Clean reports whether the client may return to the source at now (the failback rule): not stale and owing
-// nothing at all. The proof needs a heartbeat, which comes 10 s after the stream's first Full at the earliest, so a
+// Unproven returns ErrStreamUnproven while no heartbeat within the tip-age bound came since the stream opened, else
+// nil. An unproven source is not stale: for failover it ranks below a fresh one and above a stale one; it blocks only
+// the return to it (Clean).
+func (f *Freshness) Unproven() error {
+	if f.proven {
+		return nil
+	}
+	return ErrStreamUnproven
+}
+
+// Clean reports whether the client may return to the source at now (the failback rule): not stale, proven, and
+// owing nothing at all. The proof needs a heartbeat, 10 s after the stream's first Full at the earliest, so a
 // recovered source is out for at least one heartbeat interval.
 func (f *Freshness) Clean(now time.Time) bool {
-	return f.Stale(now) == nil && f.owedSince.IsZero()
+	return f.Stale(now) == nil && f.proven && f.owedSince.IsZero()
 }

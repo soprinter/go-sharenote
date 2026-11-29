@@ -551,6 +551,7 @@ func genZap(b *builder) {
 	read("no order", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}}, "access-zap")
 	read("two order tags", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, o, {"order", "fedcba9876543210fedcba9876543210"}}, "access-zap")
 	read("an order of 31 hex characters", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, {"order", order[:31]}}, "access-zap")
+	read("an all-zero order (no order)", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, {"order", "00000000000000000000000000000000"}}, "access-zap")
 	read("an order in uppercase hex", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, {"order", "0123456789ABCDEF0123456789ABCDEF"}}, "access-zap")
 	read("an order of 32 hex characters, the tags in another order: read", [][]string{o, {"group", Group}, {"e", Version1}, {"p", ann}}, "")
 }

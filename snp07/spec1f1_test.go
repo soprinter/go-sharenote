@@ -53,12 +53,20 @@ func f1chain() types.Chain { return parentChain(time.Minute) }
 // served parent — never makes an honest stream owed.
 func TestSPEC1F1COR01FabricatedTipNeverOwes(t *testing.T) {
 	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
+	view := snp07.NewTips(f1chain())
+	f.Watch(view, f1at(0))
 	f.Template(101, f1prev, f1bits, f1at(0))
-	if err := f.Tip(f1fabricated(t, [32]byte{0xde, 0xad}), f1at(1)); err == nil {
-		t.Fatal("a tip with self-declared easy bits on an unknown prev counted")
+	for _, nsp := range []string{"b", "c"} { // even two NSPs agreeing: easy self-declared bits never count
+		if err := view.Report(nsp, 1_000_000_000, f1fabricated(t, [32]byte{0xde, 0xad})); err != nil {
+			t.Fatal(err)
+		}
+		if err := view.Report(nsp, 101, f1fabricated(t, f1prev)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := f.Tip(f1fabricated(t, f1prev), f1at(1)); !errors.Is(err, snp07.ErrTipWork) {
-		t.Fatalf("easy bits on the served parent: %v (want tip-work)", err)
+	f.Refresh(f1at(1))
+	if view.PowChecks() != 0 {
+		t.Fatalf("bits not the served ones, yet %d proofs of work hashed", view.PowChecks())
 	}
 	for i, h := 1, uint64(101); i <= 60; i++ { // the honest stream follows the real chain: a new tip every 10 s
 		h++
@@ -74,8 +82,11 @@ func TestSPEC1F1COR01FabricatedTipNeverOwes(t *testing.T) {
 // ATT-01: a tip only "a single other source" shows, with no link to the served chain, never owes.
 func TestSPEC1F1ATT01OneSourceTipDropsNothing(t *testing.T) {
 	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1t0)
-	f.Template(101, f1prev, f1bits, f1t0)
-	_ = f.Tip(f1fabricated(t, [32]byte{0x99}), f1t0.Add(time.Second))
+	view := snp07.NewTips(f1chain())
+	f.Watch(view, f1t0)
+	f.Template(101, f1prev, 0x207fffff, f1t0)
+	_ = view.Report("b", 101, f1fabricated(t, [32]byte{0x99})) // one NSP alone, real work at the served bits
+	f.Refresh(f1t0.Add(time.Second))
 	for s := 10; s <= 60; s += 10 {
 		f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: uint32(s)}, f1t0.Add(time.Duration(s)*time.Second))
 	}
@@ -138,8 +149,8 @@ func TestSPEC1F1COR04ReopenKeepsStale(t *testing.T) {
 	g.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: 5}, f1at(10))
 	g.Reopen(f1at(41))
 	g.Template(101, f1prev, f1bits, f1at(41.1))
-	if g.Stale(f1at(50)) == nil || g.Clean(f1at(50)) {
-		t.Fatal("reopened source reads fresh (or clean) before its first heartbeat")
+	if g.Unproven() == nil || g.Clean(f1at(50)) {
+		t.Fatal("reopened source proven (or clean) before its first heartbeat")
 	}
 	g.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: 1}, f1at(51.1))
 	if !g.Clean(f1at(51.2)) {

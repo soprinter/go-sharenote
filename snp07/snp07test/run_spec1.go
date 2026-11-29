@@ -73,24 +73,36 @@ type FreshHeartbeat struct {
 	TipAge uint32 `json:"tip_age"`
 }
 
+// FreshTip is a tip another NSP reports (its ChainEvents): its identity, the event's height and the 80-byte header.
+type FreshTip struct {
+	NSP    string `json:"nsp"`
+	Height uint64 `json:"height"`
+	Header string `json:"header"`
+}
+
+// FreshDisconnect is another NSP's KIND_DISCONNECTED of a block.
+type FreshDisconnect struct {
+	NSP   string `json:"nsp"`
+	Block string `json:"block"`
+}
+
 // FreshEvent is one timed event of a "freshness" input (at: unix ms), exactly one of: a Full, an AuxDelta, the
-// stream's heartbeat, another source's tip (its 80-byte header), a disconnected block, a reopen of the source, or a
-// question (ask).
+// stream's heartbeat, another NSP's tip, another NSP's disconnect, a reopen of the source, or a question (ask).
 type FreshEvent struct {
-	At         int64           `json:"at"`
-	Full       *FreshFull      `json:"full,omitempty"`
-	Delta      bool            `json:"delta,omitempty"`
-	Heartbeat  *FreshHeartbeat `json:"heartbeat,omitempty"`
-	Tip        string          `json:"tip,omitempty"`
-	Disconnect string          `json:"disconnect,omitempty"`
-	Reopen     bool            `json:"reopen,omitempty"`
-	Ask        bool            `json:"ask,omitempty"`
+	At         int64            `json:"at"`
+	Full       *FreshFull       `json:"full,omitempty"`
+	Delta      bool             `json:"delta,omitempty"`
+	Heartbeat  *FreshHeartbeat  `json:"heartbeat,omitempty"`
+	Tip        *FreshTip        `json:"tip,omitempty"`
+	Disconnect *FreshDisconnect `json:"disconnect,omitempty"`
+	Reopen     bool             `json:"reopen,omitempty"`
+	Ask        bool             `json:"ask,omitempty"`
 }
 
 // FreshnessInput is a "freshness" input: the parent chain (its registry record, with the target interval in
-// seconds given), the source's first open (unix ms) and its events in arrival order. The outcome lists the verdict
-// at each ask (stale: a code or null; clean: whether the client may return), and each tip's verdict (a code or null:
-// counted).
+// seconds given), the source's first open (unix ms) and its events in arrival order. The outcome lists at each ask
+// the stale verdict (a code or null), the unproven one and whether the client may return (clean); each tip report's
+// verdict (a code or null); and the proofs of work the shared view hashed in all (pow_checks).
 type FreshnessInput struct {
 	Chain     string       `json:"chain"`
 	Algorithm string       `json:"algorithm"` // the group's -aux algorithm
@@ -110,7 +122,9 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 	}
 	c.TargetInterval = time.Duration(in.Interval) * time.Second
 	f := snp07.NewFreshness(c, in.Algorithm, time.UnixMilli(in.Opened))
-	stale, clean, tips := []any{}, []any{}, []any{}
+	view := snp07.NewTips(c)
+	f.Watch(view, time.UnixMilli(in.Opened))
+	stale, unproven, clean, tips := []any{}, []any{}, []any{}, []any{}
 	for _, e := range in.Events {
 		at := time.UnixMilli(e.At)
 		switch {
@@ -122,20 +136,23 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 			h := &snp07.Heartbeat{Height: e.Heartbeat.Height, TipAge: e.Heartbeat.TipAge}
 			copy(h.Tip[:], MustHex(e.Heartbeat.Tip))
 			f.Heartbeat(h, at)
-		case e.Tip != "":
-			tips = append(tips, nullable(ErrName(f.Tip(MustHex(e.Tip), at))))
-		case e.Disconnect != "":
+		case e.Tip != nil:
+			tips = append(tips, nullable(ErrName(view.Report(e.Tip.NSP, e.Tip.Height, MustHex(e.Tip.Header)))))
+			f.Refresh(at)
+		case e.Disconnect != nil:
 			var b [32]byte
-			copy(b[:], MustHex(e.Disconnect))
-			f.Disconnect(b, at)
+			copy(b[:], MustHex(e.Disconnect.Block))
+			view.Disconnect(e.Disconnect.NSP, b)
+			f.Refresh(at)
 		case e.Reopen:
 			f.Reopen(at)
 		case e.Ask:
 			stale = append(stale, nullable(ErrName(f.Stale(at))))
+			unproven = append(unproven, f.Unproven() != nil)
 			clean = append(clean, f.Clean(at))
 		}
 	}
-	return obj{"stale": stale, "clean": clean, "tips": tips}, nil
+	return obj{"stale": stale, "unproven": unproven, "clean": clean, "tips": tips, "pow_checks": view.PowChecks()}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- status receipts
