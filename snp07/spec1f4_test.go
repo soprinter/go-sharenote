@@ -1,7 +1,8 @@
 package snp07_test
 
 // SPEC1F4: the SPEC-1 R4 reviewer tests (.ai/loop-tools/reports/spec1-r4/spec1r4_test.go), verbatim but for the
-// names (helpers r2mine/r2chain/r2at/r2P/r2bits from spec1f2_test.go); R4-01a/01b/02 fail on 4528bea.
+// names (helpers r2mine/r2chain/r2at/r2P/r2bits from spec1f2_test.go); R4-01a/01b/02 fail on 4528bea. SPEC1F5:
+// 01a and 01b name the source's own NSP entry (a source without one is unproven and never owed, SPEC1-20).
 
 import (
 	"encoding/binary"
@@ -21,6 +22,7 @@ import (
 func TestSPEC1F4_R4_01a_LiarOnUnlinkedParent(t *testing.T) {
 	view := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	liar := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2at(0))
+	f5own(t, view, liar, "liar") // SPEC1F5: its own NSP's entry (without one it is unproven, never owed)
 	liar.Watch(view, r2at(0))
 	x := [32]byte{0xfa, 0xce}
 	liar.Template(101, x, r2bits, r2at(0))
@@ -54,6 +56,7 @@ func TestSPEC1F4_R4_01b_StuckOnForkSibling(t *testing.T) {
 	hB, _ := r2mine(t, p, r2bits, 6)
 	_ = view.Report("src", h99)
 	_ = view.Report("src", hS) // the stuck source's own NSP
+	f.Self("src")              // SPEC1F5: named as its own entry
 	f.Template(101, s, r2bits, r2at(0))
 	for _, nsp := range []string{"b", "c"} {
 		for _, h := range [][]byte{h99, hP, hB} {

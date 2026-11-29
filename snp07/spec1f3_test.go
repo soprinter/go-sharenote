@@ -49,6 +49,7 @@ func TestSPEC1F3_R3_01_OneLiarHeightRace(t *testing.T) {
 func TestSPEC1F3_R3_02_FloodEvictsQuorum(t *testing.T) {
 	view := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2at(0))
+	f5own(t, view, f, "src") // SPEC1F5: its own NSP's entry
 	f.Watch(view, r2at(0))
 	f.Template(101, r2P, r2bits, r2at(0)) // lagging/lying source on P(100)
 	hdrY, _ := r2mine(t, r2P, r2bits, 9)  // the network's real block Y at 101

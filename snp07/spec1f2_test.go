@@ -78,6 +78,7 @@ func TestSPEC1R2COR01PinnedAboveShorterTip(t *testing.T) {
 func TestSPEC1R2COR02UnlinkedAfterRestart(t *testing.T) {
 	view := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2at(0))
+	f5own(t, view, f, "src")
 	f.Watch(view, r2at(0))
 	f.Template(101, r2P, r2bits, r2at(0))
 	// the network's tip at 102 on T(101): at their streams' open the NSPs backfill their last blocks (SPEC1-18), so
@@ -100,6 +101,7 @@ func TestSPEC1R2COR02UnlinkedAfterRestart(t *testing.T) {
 	}
 	view2 := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	g := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2at(0))
+	f5own(t, view2, g, "src")
 	g.Watch(view2, r2at(0))
 	h101, _ := r2mine(t, r2P, r2bits, 2) // the tip at 101 on P, before the source's first Full
 	_ = view2.Report("b", h101)
@@ -137,6 +139,7 @@ func TestSPEC1R2COR03UnprovenBlocksFailover(t *testing.T) {
 func TestSPEC1R2TipFloodNoWork(t *testing.T) {
 	view := snp07.NewTips(r2chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(r2chain(), snp07test.Algorithm, r2t0)
+	f5own(t, view, f, "src")
 	f.Watch(view, r2t0)
 	f.Template(101, r2P, 0x1d00ffff, r2t0)
 	var h snp02.Header
@@ -187,6 +190,7 @@ func BenchmarkSPEC1R2TipFlood(b *testing.B) {
 func TestSPEC1R2_ATT01_SourceBehindAtJoinNeverOwed(t *testing.T) {
 	view := snp07.NewTips(f1chain(), snp07test.Algorithm)
 	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
+	f5own(t, view, f, "src")
 	f.Watch(view, f1at(0))
 	f.Template(101, f1prev, r2abits, f1at(0)) // hostile/lagging A: template on 100, network is at 102
 	// the network's real tip 102 (served bits met), prev = 101; the NSPs' open backfill (SPEC1-18) also brings 101
@@ -226,4 +230,15 @@ func TestSPEC1R2_UX01_UnprovenDelaysFailover(t *testing.T) {
 	if err := b.Stale(f1at(45)); err != nil {
 		t.Fatalf("honest standby B opened at A's fault, 5 s later: %v — no fresh source, the group keeps A's dead work", err)
 	}
+}
+
+// f5own gives a source its own NSP's ChainEvents entry (SPEC1-20: a source with no own entry is unproven and never
+// owed by the cross-source rule): f.Self(name) and one header of that NSP, linking nothing.
+func f5own(t testing.TB, view *snp07.Tips, f *snp07.Freshness, name string) {
+	var h snp02.Header
+	h[0] = 0xee
+	if err := view.Report(name, h[:]); err != nil {
+		t.Fatal(err)
+	}
+	f.Self(name)
 }

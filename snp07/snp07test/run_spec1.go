@@ -108,6 +108,7 @@ type FreshnessInput struct {
 	Chain     string       `json:"chain"`
 	Algorithm string       `json:"algorithm"`      // the group's -aux algorithm
 	Self      string       `json:"self,omitempty"` // the source's own NSP in the view ("" none)
+	Step      uint32       `json:"step,omitempty"` // the chain's per-block retarget factor (0: DefaultRetargetStep)
 	Interval  uint64       `json:"interval"`
 	Opened    int64        `json:"opened"`
 	Events    []FreshEvent `json:"events"`
@@ -124,7 +125,12 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 	}
 	c.TargetInterval = time.Duration(in.Interval) * time.Second
 	f := snp07.NewFreshness(c, in.Algorithm, time.UnixMilli(in.Opened))
+	step := in.Step
+	if step == 0 {
+		step = snp07.DefaultRetargetStep
+	}
 	view := snp07.NewTips(c, in.Algorithm)
+	view.SetRetargetStep(step)
 	f.Self(in.Self)
 	f.Watch(view, time.UnixMilli(in.Opened))
 	stale, unproven, clean, tips := []any{}, []any{}, []any{}, []any{}

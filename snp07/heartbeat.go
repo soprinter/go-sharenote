@@ -3,6 +3,7 @@ package snp07
 import (
 	"bytes"
 	"errors"
+	"math/big"
 	"slices"
 	"time"
 
@@ -172,6 +173,7 @@ type nspTips struct {
 type Tips struct {
 	chain     types.Chain
 	algorithm string
+	step      uint32 // the chain's per-block retarget factor: a tip's target is at most the served one × step
 	nsps      map[string]*nspTips
 	order     []string // NSPs in first-report order
 	pool      map[[32]byte]*pooled
@@ -210,9 +212,18 @@ func (t *Tips) drop(b [32]byte) {
 
 // NewTips starts an empty view for the parent chain c (its block hash) of a group mined under the -aux algorithm
 // algorithm (the work of a counted block).
+// The view takes the chain's per-block retarget factor DefaultRetargetStep; SetRetargetStep sets the chain's own.
 func NewTips(c types.Chain, algorithm string) *Tips {
-	return &Tips{chain: c, algorithm: algorithm, nsps: map[string]*nspTips{}, pool: map[[32]byte]*pooled{}, liars: map[string]bool{}}
+	return &Tips{chain: c, algorithm: algorithm, step: DefaultRetargetStep, nsps: map[string]*nspTips{}, pool: map[[32]byte]*pooled{}, liars: map[string]bool{}}
 }
+
+// SetRetargetStep sets the chain's per-block retarget factor (at least 1): a tip's target may be at most the served
+// target × step.
+func (t *Tips) SetRetargetStep(step uint32) { t.step = max(step, 1) }
+
+// DefaultRetargetStep is the per-block retarget factor a chain's tip may differ from the served target by when its
+// registry gives none (SNP-07 §Heartbeat).
+const DefaultRetargetStep = 4
 
 // Report records a KIND_CONNECTED header of the NSP nsp (its announcer): a backfilled one or a new tip; its latest
 // report is its latest tip, and a block reported again moves to the top. ErrTipWork for a header not of 80 bytes.
@@ -289,7 +300,45 @@ func (t *Tips) Pooled() int { return len(t.pool) }
 
 func headerPrev(h []byte) (p [32]byte) { copy(p[:], h[4:36]); return }
 
-// ancestry reports whether b is the served prev or an ancestor of it that self's own entry links.
+// worked reports whether the pooled header b meets its own bits and is no AuxPoW header (its work, if any, is not
+// in the header): hashed once while held, the verdict kept with the header.
+func (t *Tips) worked(b [32]byte) bool {
+	p, ok := t.pool[b]
+	if !ok {
+		return false
+	}
+	var h snp02.Header
+	copy(h[:], p.header)
+	if t.chain.AuxPoWFlag != 0 && h.Version()&int32(t.chain.AuxPoWFlag) != 0 {
+		return false
+	}
+	if !p.checked {
+		p.checked = true
+		t.powChecks++
+		pw, err := snp02.ParentHash(t.algorithm, &h)
+		p.met = err == nil && snp02.IsBlock(pw, h.Bits())
+	}
+	return p.met
+}
+
+// auxPoW reports whether the pooled header b carries the chain's AuxPoW version flag.
+func (t *Tips) auxPoW(b [32]byte) bool {
+	var h snp02.Header
+	copy(h[:], t.pool[b].header)
+	return t.chain.AuxPoWFlag != 0 && h.Version()&int32(t.chain.AuxPoWFlag) != 0
+}
+
+// plausible reports whether bits' target is no easier than the served bits' target × the chain's step.
+func (t *Tips) plausible(bits, served uint32) bool {
+	bt, st := snp02.CompactTarget(bits), snp02.CompactTarget(served)
+	if bt.Sign() <= 0 || st.Sign() <= 0 {
+		return false
+	}
+	return bt.Cmp(new(big.Int).Mul(st, big.NewInt(int64(t.step)))) <= 0
+}
+
+// inAncestry reports whether b is the served prev or an ancestor of it that self's own entry links through headers
+// that meet their own bits: a header without its work ends the ancestry there.
 func (t *Tips) inAncestry(self string, prev, b [32]byte) bool {
 	if b == prev {
 		return true
@@ -301,7 +350,7 @@ func (t *Tips) inAncestry(self string, prev, b [32]byte) bool {
 	cur := prev
 	for steps := 0; steps < len(n.hashes); steps++ {
 		i := slices.Index(n.hashes, cur)
-		if i < 0 {
+		if i < 0 || !t.worked(cur) {
 			return false
 		}
 		cur = headerPrev(n.headers[i])
@@ -312,9 +361,12 @@ func (t *Tips) inAncestry(self string, prev, b [32]byte) bool {
 	return false
 }
 
-// ahead reports whether TipQuorum other NSPs' latest tips are one block outside the source's ancestry with the
-// served bits and their work (see Tips).
+// ahead reports whether TipQuorum other NSPs' latest tips are one block outside the source's ancestry that meets
+// its own plausible bits (see Tips). A source with no own entry is never owed by it.
 func (t *Tips) ahead(self string, prev [32]byte, bits uint32) bool {
+	if _, ok := t.nsps[self]; !ok {
+		return false
+	}
 	cands := t.cands[:0]
 	for _, name := range t.order {
 		n := t.nsps[name]
@@ -336,26 +388,19 @@ func (t *Tips) ahead(self string, prev [32]byte, bits uint32) bool {
 	t.cands = cands
 	owed := false
 	for _, c := range cands {
-		if c.n < TipQuorum || t.inAncestry(self, prev, c.hash) {
+		if c.n < TipQuorum || t.inAncestry(self, prev, c.hash) || t.auxPoW(c.hash) {
 			continue
 		}
-		p := t.pool[c.hash]
 		var h snp02.Header
-		copy(h[:], p.header)
-		if h.Bits() != bits {
+		copy(h[:], t.pool[c.hash].header)
+		if !t.plausible(h.Bits(), bits) {
 			continue
 		}
-		if !p.checked {
-			p.checked = true
-			t.powChecks++
-			pw, err := snp02.ParentHash(t.algorithm, &h)
-			p.met = err == nil && snp02.IsBlock(pw, bits)
-		}
-		if p.met {
+		if t.worked(c.hash) {
 			owed = true
 			continue
 		}
-		for _, name := range t.order { // a tip with the served bits and no work: its NSPs lie
+		for _, name := range t.order { // a tip without the work of its own bits: its NSPs lie
 			if n := t.nsps[name]; name != self && len(n.hashes) > 0 && n.hashes[len(n.hashes)-1] == c.hash {
 				t.liars[name] = true
 			}
@@ -363,6 +408,15 @@ func (t *Tips) ahead(self string, prev [32]byte, bits uint32) bool {
 	}
 	return owed
 }
+
+// has reports whether nsp has an entry.
+func (t *Tips) has(nsp string) bool {
+	_, ok := t.nsps[nsp]
+	return ok
+}
+
+// empty reports whether no NSP reported anything.
+func (t *Tips) empty() bool { return len(t.nsps) == 0 }
 
 // Freshness applies SNP-07 §Heartbeat's stale rules to one source (an endpoint): one per source, kept across the
 // source's reopens (Reopen). Feed it every Full (Template) and Heartbeat of the source's stream in arrival order, and
@@ -475,15 +529,15 @@ func (f *Freshness) Stale(now time.Time) error {
 // nil. An unproven source is not stale: for failover it ranks below a fresh one and above a stale one; it blocks only
 // the return to it (Clean).
 func (f *Freshness) Unproven() error {
-	if f.proven {
+	if f.proven && (f.tips == nil || f.tips.empty() || f.tips.has(f.self)) {
 		return nil
 	}
-	return ErrStreamUnproven
+	return ErrStreamUnproven // no heartbeat proof yet, or no own ChainEvents entry while others report
 }
 
 // Clean reports whether the client may return to the source at now (the failback rule): not stale, proven, and
 // owing nothing at all. The proof needs a heartbeat, 10 s after the stream's first Full at the earliest, so a
 // recovered source is out for at least one heartbeat interval.
 func (f *Freshness) Clean(now time.Time) bool {
-	return f.Stale(now) == nil && f.proven && f.owedSince.IsZero()
+	return f.Stale(now) == nil && f.Unproven() == nil && f.owedSince.IsZero()
 }
