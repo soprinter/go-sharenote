@@ -50,6 +50,8 @@ var errorCodes = []struct {
 	{"false-refusal", ErrFalseRefusal}, {"checked-template", ErrCheckedTemplate},
 	// Status and payment receipts: counting (StatusNames, PaymentNames).
 	{"status-other", ErrStatusOther}, {"status-time", ErrStatusTime}, {"payment-other", ErrPaymentOther},
+	// A block row's claim (VerifyBlockRow).
+	{"row-claim", ErrRowClaim},
 	// Block reports.
 	{"claim-version", ErrClaimVersion}, {"report-claim", ErrReportClaim}, {"report", ErrReport},
 	// Auth replay memory.

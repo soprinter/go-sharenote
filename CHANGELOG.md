@@ -8,6 +8,13 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Added — sdk/h5s5 (2026-11-29, H5-EV-1: snps sdk/h5s5 §Block states)
+
+- `snp07.CanMove` (the SNP-07 move table), `snp07.Proven` (a block's signed verdicts → the state a client shows as
+  the NSP's word, with refusals set aside, late arrivals ignored and conflicts listed), `snp07.VerifyBlockRow` (one
+  exported block row checked offline: every submit/status receipt valid and naming the row, the time bounds, the
+  claim; `RowError`, `ErrRowClaim` = `row-claim`); vectors `can_move`, `proven`, `block_rows`.
+
 ### Added — sdk/spec1 (2026-11-29, SPEC-1: snps spec/snp07-hb-ev-ord)
 
 - `snp07` Heartbeat: `Stream.Read` (a template or a heartbeat; a heartbeat never changes work), `AppendHeartbeat`

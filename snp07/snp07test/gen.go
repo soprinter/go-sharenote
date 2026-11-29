@@ -160,6 +160,7 @@ func Build() (File, error) {
 	genReceipts(b)
 	genAccess(b)
 	genSpec1(b)
+	genH5S5(b)
 	if len(b.errs) > 0 {
 		return File{}, fmt.Errorf("snp07test: %d intents not met:\n%s", len(b.errs), joinLines(b.errs))
 	}
