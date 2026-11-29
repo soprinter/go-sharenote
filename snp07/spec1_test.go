@@ -348,3 +348,16 @@ func BenchmarkAppendHeartbeat(b *testing.B) {
 		buf = snp07.AppendHeartbeat(buf[:0], h)
 	}
 }
+
+// BenchmarkFreshness measures the per-source rules: one heartbeat and one stale check (every 10 s per stream).
+func BenchmarkFreshness(b *testing.B) {
+	at := time.UnixMilli(1_800_000_000_000)
+	f := snp07.NewFreshness(parentChain(time.Minute), at)
+	f.Template(101, [32]byte{1}, at)
+	hb := &snp07.Heartbeat{Height: 100, Tip: [32]byte{1}, TipAge: 3}
+	b.ReportAllocs()
+	for b.Loop() {
+		f.Heartbeat(hb, at)
+		_ = f.Stale(at)
+	}
+}
