@@ -568,7 +568,7 @@ func TestCreditZeroLimitWhole(t *testing.T) {
 	capS := uint64(31 * 86400)
 	for _, msat := range []uint64{1, 13, 14, 49_999, 50_000, 1 << 40} {
 		acc := snp07.Account{Ent: &snp07.Entitlement{Announcement: v1, PaidUntil: now + capS}, Carry: 777, CreditSeq: 4}
-		out, err := snp07.Credit(acc, snp07.Payment{Hash: [32]byte{byte(msat)}, Msat: msat, SettledAt: now, Version: v1}, book(50_000, 50_000, 0, false), now, capS)
+		out, err := snp07.Credit(acc, snp07.Payment{Order: anOrder, Hash: [32]byte{byte(msat)}, Msat: msat, SettledAt: now, Version: v1}, book(50_000, 50_000, 0, false), now, capS)
 		if err != nil || out.Credited || out.Held == nil || !out.Held.WholePayment || out.Held.Msat != msat ||
 			out.Account.Carry != 777 || out.Account.CreditSeq != 4 {
 			t.Fatalf("%d msat at a 0-s limit: %+v %v", msat, out, err)

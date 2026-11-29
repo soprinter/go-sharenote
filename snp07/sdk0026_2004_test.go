@@ -141,10 +141,10 @@ func containsAnyOf(s string, subs []string) bool {
 	return false
 }
 
-// HASHUB-2004 M1 (sdk/0026-2004 R1): an event dated ahead of the NSP's clock — inside the ±60 s window — accepted just
-// before a restart is past the new start, and the replay memory is gone. The NSP keeps the highest accepted
-// created_at (Accepted) and starts at StartAfter(start, highest): the event is auth-replayed after the restart.
-// Before the fix it was accepted a second time.
+// HASHUB-2004 M1 (sdk/0026-2004 R1), per key since SPEC1-16: an event dated ahead of the NSP's clock (inside the
+// ±60 s window) accepted just before a restart is past the new start, and the replay memory is gone. The NSP keeps each
+// key's highest accepted created_at (Accepted) and serves it back (HighestBefore): the event is auth-replayed after
+// the restart, and only its key is held back.
 func TestR1FutureDatedReplayAcrossRestart(t *testing.T) {
 	body := []byte{0x0a, 0x01, 'g'}
 	m := snp07v1.Templates_ChainInfo_FullMethodName
@@ -155,17 +155,23 @@ func TestR1FutureDatedReplayAcrossRestart(t *testing.T) {
 	}
 	var hw int64
 	run1 := snp07.AuthCheck{EndpointURL: endpoint, Started: T.Add(-time.Hour), Now: func() time.Time { return T },
-		Replay: snp07.NewReplayGuard(0, nil), Accepted: func(c int64) error { hw = max(hw, c); return nil }}
+		Replay: snp07.NewReplayGuard(0, nil), Accepted: func(_ string, c int64) error { hw = max(hw, c); return nil }}
 	if _, r := run1.Verify(ev, m, body); r != nil {
 		t.Fatalf("run 1: %v", r)
 	}
 	if hw != int64(ev.CreatedAt) {
 		t.Fatalf("Accepted saw %d, want %d", hw, ev.CreatedAt)
 	}
-	restart := T.Add(2400 * time.Millisecond)
+	restart := T.Add(400 * time.Millisecond)
 	now2 := restart.Add(time.Second)
-	run2 := snp07.AuthCheck{EndpointURL: endpoint, Started: snp07.StartAfter(restart, hw), Now: func() time.Time { return now2 },
-		Replay: snp07.NewReplayGuard(0, nil)}
+	client := ev.PubKey
+	run2 := snp07.AuthCheck{EndpointURL: endpoint, Started: restart, Now: func() time.Time { return now2 },
+		Replay: snp07.NewReplayGuard(0, nil), HighestBefore: func(k string) int64 {
+			if k == client {
+				return hw
+			}
+			return 0
+		}}
 	if _, r := run2.Verify(ev, m, body); r == nil || r.Code != snp07.CodeAuthReplayed {
 		t.Fatalf("replayed across the restart: %v, want auth-replayed", r)
 	}
@@ -201,7 +207,7 @@ func TestAcceptedErrorRefuses(t *testing.T) {
 	T := nowT()
 	calls := 0
 	a := snp07.AuthCheck{EndpointURL: endpoint, Started: T.Add(-time.Hour), Now: func() time.Time { return T },
-		Replay: snp07.NewReplayGuard(0, nil), Accepted: func(int64) error { calls++; return os.ErrPermission }}
+		Replay: snp07.NewReplayGuard(0, nil), Accepted: func(string, int64) error { calls++; return os.ErrPermission }}
 	ev := snp07.AuthEvent(endpoint, m, body, T)
 	if err := ev.Sign(snp07test.Hex(snp07test.Client)); err != nil {
 		t.Fatal(err)

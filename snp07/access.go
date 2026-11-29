@@ -263,7 +263,7 @@ func (e *Entitlement) Fold(now uint64) bool {
 // HELD_REASON_OVERPAID), the wallet's settlement time and the version its zap request's e names.
 type Payment struct {
 	Hash         [32]byte
-	Order        [OrderIDSize]byte // the zap request's order; all zero: none (never a surplus)
+	Order        [OrderIDSize]byte // the zap request's order; all zero is no order: Credit refuses it (ErrAccessZap)
 	Msat         uint64
 	ReceivedMsat uint64
 	SettledAt    uint64
@@ -317,7 +317,7 @@ var (
 // Credit applies the crediting rule of SNP-07 §Crediting to one payment for (key, group) at the time of crediting
 // now, under the cap capSeconds. It is a pure function of its inputs; acc is not modified.
 //
-// The refusals come in one order, SNP-07 §Crediting's (P3F5-7): cap-range (a cap outside MinCapSeconds…MaxCapSeconds),
+// The refusals come in one order, SNP-07 §Crediting's (P3F5-7): access-zap (no order, SPEC1-15), cap-range (a cap outside MinCapSeconds…MaxCapSeconds),
 // overflow (an input outside 0…2^64−1, which a Go caller cannot pass), duplicate, payment-horizon, unmappable, then
 // received. A payment is taken once, by payment hash (P3F2-5): a hash the account holds is ErrDuplicate, whatever its
 // age (P3F4-4), then a payment settled a cap or more before now is ErrPaymentHorizon, each with the account
@@ -352,6 +352,11 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 	if p.ReceivedMsat == 0 {
 		p.ReceivedMsat = p.Msat
 	}
+	// No access payment without an order (SNP-07 §Paying: the callback refuses such a zap request, so none settles);
+	// one that reaches crediting anyway is refused first, the account unchanged, left for the operator.
+	if p.Order == ([OrderIDSize]byte{}) {
+		return refuse(ErrAccessZap)
+	}
 	if capSeconds < MinCapSeconds || capSeconds > MaxCapSeconds {
 		return refuse(ErrCapRange)
 	}
@@ -377,9 +382,11 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 		return ok && h <= now
 	})
 	acc.Payments = append(acc.Payments, PaymentRecord{Hash: p.Hash, SettledAt: p.SettledAt})
-	// An order is fulfilled once: a later payment of a booked order is a surplus, booked by the same steps.
+	// An order is fulfilled once: a later payment of a booked order is a surplus, booked by the same steps. Only a
+	// mappable payment books its order (an unmappable one has no version and no receipt: the client's retry on a
+	// valid version is its first real payment, SPEC1R1-DOD-02).
 	surplus := false
-	if p.Order != ([OrderIDSize]byte{}) {
+	if mappable {
 		acc.Orders = slices.DeleteFunc(acc.Orders, func(r OrderRecord) bool {
 			h, ok := add64(r.SettledAt, keep)
 			return ok && h <= now
@@ -600,17 +607,22 @@ func AccessZapTags(announcer, version, group, order string, msat uint64, zapRela
 	}
 }
 
-// NewOrderID draws an order id: 16 random bytes (SNP-07 §Paying), once per purchase.
+// NewOrderID draws an order id: 16 random bytes, not all zero (SNP-07 §Paying), once per purchase.
 func NewOrderID() ([OrderIDSize]byte, error) {
 	var o [OrderIDSize]byte
-	_, err := rand.Read(o[:])
-	return o, err
+	for o == ([OrderIDSize]byte{}) {
+		if _, err := rand.Read(o[:]); err != nil {
+			return o, err
+		}
+	}
+	return o, nil
 }
 
 // OrderIDHex is an order id as its zap request tag carries it: 32 lowercase hex characters.
 func OrderIDHex(o [OrderIDSize]byte) string { return hex.EncodeToString(o[:]) }
 
-// ParseOrderID reads an order tag's value: exactly 32 lowercase hex characters.
+// ParseOrderID reads an order tag's value: exactly 32 lowercase hex characters, not all zero (an all-zero id is no
+// order).
 func ParseOrderID(s string) ([OrderIDSize]byte, bool) {
 	var o [OrderIDSize]byte
 	if len(s) != 2*OrderIDSize {
@@ -622,7 +634,7 @@ func ParseOrderID(s string) ([OrderIDSize]byte, bool) {
 		}
 	}
 	_, err := hex.Decode(o[:], []byte(s))
-	return o, err == nil
+	return o, err == nil && o != ([OrderIDSize]byte{})
 }
 
 // ZapTarget is what an access zap request pays for: the version (e), the group and the order.

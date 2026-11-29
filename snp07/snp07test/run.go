@@ -499,9 +499,11 @@ type AuthInput struct {
 	Started  int64           `json:"started"`
 	// StartedMs, when set, is the start in unix ms (a start with a fraction of a second); Highest, when set, the
 	// highest created_at accepted before it: the start bound is StartAfter(start, highest) (SNP-07 §Auth).
-	StartedMs int64    `json:"started_ms,omitempty"`
-	Highest   int64    `json:"highest,omitempty"`
-	Seen      []string `json:"seen"`
+	StartedMs int64 `json:"started_ms,omitempty"`
+	Highest   int64 `json:"highest,omitempty"`
+	// HighestOther: Highest is another key's (it holds back only that key).
+	HighestOther bool     `json:"highest_other,omitempty"`
+	Seen         []string `json:"seen"`
 }
 
 func evalAuth(raw json.RawMessage) (any, error) {
@@ -532,10 +534,15 @@ func evalAuth(raw json.RawMessage) (any, error) {
 	if in.StartedMs != 0 {
 		started = time.UnixMilli(in.StartedMs)
 	}
-	if in.Highest != 0 {
-		started = snp07.StartAfter(started, in.Highest)
-	}
 	a := snp07.AuthCheck{EndpointURL: in.Endpoint, Started: started, Replay: guard, Now: func() time.Time { return now }}
+	if in.Highest != 0 { // the highest created_at accepted before the start: this event's key's, or another key's
+		a.HighestBefore = func(k string) int64 {
+			if in.HighestOther || k != pub {
+				return 0
+			}
+			return in.Highest
+		}
+	}
 	key, r := a.Verify(evp, in.Method, MustHex(in.Request))
 	o := obj{"key": nullable(key), "code": nil, "why": nil, "payload": snp07.PayloadHash(MustHex(in.Request))}
 	if r != nil {

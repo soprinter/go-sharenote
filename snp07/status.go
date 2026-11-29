@@ -154,25 +154,25 @@ func VerifyStatus(r *snp07v1.StatusReceipt, versions []AnnouncedVersion) error {
 	return verifySigned(versions, b.GetAnnouncer(), b.GetReceiptPubkey(), b.GetGroup(), b.GetRecordedAt(), d, r.GetSig())
 }
 
-// StatusAsked is what a client knows of a block it follows: the called endpoint's announced receipt key, its own
-// key, the announcer and group of the block's submission, and its times — of the block's first submission (SentAt)
-// and of the answer (AnsweredAt) — in unix ms on the NSP's clock.
+// StatusAsked is what a client knows of a block it follows: its own key, the announcer and group of the block's
+// submission, and its times — of the block's first submission (SentAt) and of the answer (AnsweredAt) — in unix ms
+// on the NSP's clock. Any receipt key the version valid at recorded_at lists for an endpoint of the group counts
+// (VerifyStatus): a verdict signed once at endpoint A counts when followed at endpoint B, and after a key rotation.
 type StatusAsked struct {
-	ReceiptPubkey [32]byte
-	Submitter     [32]byte
-	Announcer     [32]byte
-	Group         string
-	SentAt        uint64
-	AnsweredAt    uint64
+	Submitter  [32]byte
+	Announcer  [32]byte
+	Group      string
+	SentAt     uint64
+	AnsweredAt uint64
 }
 
 // StatusNames checks that a status receipt counts for the BlockState it came with (SNP-07 §Status receipts): the
-// body names the endpoint's key, the caller, the submission's announcer and group, and the state's chain, block,
-// height, state and reason (else ErrStatusOther); recorded_at lies within [SentAt − 2 s, AnsweredAt + 2 s] (else
-// ErrStatusTime).
+// body names the caller, the submission's announcer and group, and the state's chain, block, height, state and
+// reason (else ErrStatusOther); recorded_at lies within [SentAt − 2 s, AnsweredAt + 2 s] (else ErrStatusTime). Its
+// key is VerifyStatus's: any the version valid at recorded_at lists for an endpoint of the group.
 func StatusNames(r *snp07v1.StatusReceipt, st *snp07v1.BlockState, a *StatusAsked) error {
 	b := r.GetBody()
-	if !bytes.Equal(b.GetReceiptPubkey(), a.ReceiptPubkey[:]) || !bytes.Equal(b.GetSubmitter(), a.Submitter[:]) ||
+	if !bytes.Equal(b.GetSubmitter(), a.Submitter[:]) ||
 		!bytes.Equal(b.GetAnnouncer(), a.Announcer[:]) || b.GetGroup() != a.Group || b.GetChain() != st.GetChain() ||
 		!bytes.Equal(b.GetBlock(), st.GetBlock()) || b.GetHeight() != st.GetHeight() || b.GetState() != st.GetState() ||
 		b.GetReason() != st.GetReason() {

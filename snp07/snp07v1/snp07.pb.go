@@ -3005,7 +3005,7 @@ type AccountInfo struct {
 	//	*AccountInfo_Prepaid
 	//	*AccountInfo_FeeOnly
 	Entitlement isAccountInfo_Entitlement `protobuf_oneof:"entitlement"`
-	Receipts    []*PaymentReceipt         `protobuf:"bytes,6,rep,name=receipts,proto3" json:"receipts,omitempty"` // the key's last 8 payments booked in the group, newest first
+	Receipts    []*PaymentReceipt         `protobuf:"bytes,6,rep,name=receipts,proto3" json:"receipts,omitempty"` // the key's last 8 orders: each one's first receipt and its latest surplus
 }
 
 func (x *AccountInfo) Reset() {

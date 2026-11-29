@@ -2,11 +2,14 @@ package snp07test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"time"
 
+	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/types"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
@@ -87,56 +90,145 @@ func genHeartbeat(b *builder) {
 	seq("an unknown field in a heartbeat (99): ignored", []string{wire(m1), withField(hb(t1.ID, nil), 99, nil)}, okT, okH)
 }
 
+// mineTip is a parent header on prev with bits, meeting them under the fixture's algorithm (met) or not, and its
+// block hash.
+func mineTip(prev [32]byte, bits uint32, salt uint32, met bool) (string, [32]byte) {
+	c, _ := types.Default().Lookup(Parent)
+	var h snp02.Header
+	h.SetVersion(0x20000000)
+	copy(h[4:36], prev[:])
+	binary.LittleEndian.PutUint32(h[36:], salt)
+	binary.LittleEndian.PutUint32(h[68:], 1_800_000_000)
+	binary.LittleEndian.PutUint32(h[72:], bits)
+	for n := uint32(0); ; n++ {
+		h.SetNonce(n)
+		pw, err := snp02.ParentHash(Algorithm, &h)
+		if err != nil {
+			panic(err)
+		}
+		if snp02.IsBlock(pw, bits) == met {
+			break
+		}
+	}
+	b, err := c.BlockHash(h[:])
+	if err != nil {
+		panic(err)
+	}
+	return hx(h[:]), b
+}
+
 func genFreshness(b *builder) {
 	const T = int64(1_800_000_000_000)
+	const easy, hard = uint32(0x207fffff), uint32(0x1f00ffff)
 	s := func(sec float64) int64 { return T + int64(sec*1000) }
-	full := func(at int64, h uint64) FreshEvent { return FreshEvent{At: at, Full: &h} }
-	beat := func(at int64, h uint64, age uint32) FreshEvent {
-		return FreshEvent{At: at, Heartbeat: &FreshHeartbeat{Height: h, TipAge: age}}
+	A := [32]byte{0xaa} // the served template's prev_block (height 100)
+	B := [32]byte{0xbb} // a sibling of A at height 100
+	full := func(at int64, h uint64, prev [32]byte, bits uint32) FreshEvent {
+		return FreshEvent{At: at, Full: &FreshFull{Height: h, Prev: hx(prev[:]), Bits: bits}}
 	}
-	tip := func(at int64, h uint64) FreshEvent { return FreshEvent{At: at, Tip: &h} }
+	beat := func(at int64, h uint64, tip [32]byte, age uint32) FreshEvent {
+		return FreshEvent{At: at, Heartbeat: &FreshHeartbeat{Height: h, Tip: hx(tip[:]), TipAge: age}}
+	}
+	tip := func(at int64, hdr string) FreshEvent { return FreshEvent{At: at, Tip: hdr} }
+	disc := func(at int64, blk [32]byte) FreshEvent { return FreshEvent{At: at, Disconnect: hx(blk[:])} }
+	reopen := func(at int64) FreshEvent { return FreshEvent{At: at, Reopen: true} }
 	ask := func(at int64) FreshEvent { return FreshEvent{At: at, Ask: true} }
 	delta := func(at int64) FreshEvent { return FreshEvent{At: at, Delta: true} }
-	add := func(name string, interval uint64, ev []FreshEvent, stale ...any) {
-		b.add("freshness", name, FreshnessInput{Interval: interval, Opened: T, Events: ev}, map[string]any{"stale": stale})
+	// beats are heartbeats every 10 s from `from` to `to` on (height, tip), the tip 5 s old
+	beats := func(from, to int, h uint64, t [32]byte) []FreshEvent {
+		var ev []FreshEvent
+		for x := from; x <= to; x += 10 {
+			ev = append(ev, beat(s(float64(x)), h, t, 5))
+		}
+		return ev
 	}
-	add("a Full, then heartbeats every 10 s: fresh", 60,
-		[]FreshEvent{full(s(0), 101), beat(s(10), 100, 10), beat(s(20), 100, 20), beat(s(30), 100, 30), ask(s(39.999))}, nil)
-	add("no Full from the open: fresh at 30 s − 1 ms, stream-silent at 30 s", 60,
-		[]FreshEvent{ask(s(29.999)), ask(s(30))}, nil, "stream-silent")
-	add("a Full, then nothing: stream-silent 30 s after it", 60,
-		[]FreshEvent{full(s(5), 101), ask(s(34.999)), ask(s(35))}, nil, "stream-silent")
-	add("AuxDeltas do not count: stream-silent 30 s after the last Full", 60,
-		[]FreshEvent{full(s(0), 101), delta(s(10)), delta(s(20)), delta(s(29)), ask(s(30))}, "stream-silent")
-	add("a heartbeat tip ahead of the served template: stream-owed 30 s after it", 60,
-		[]FreshEvent{full(s(0), 101), beat(s(10), 101, 1), beat(s(20), 101, 11), beat(s(30), 101, 21), ask(s(39.999)), ask(s(40))},
-		nil, "stream-owed")
-	add("owed, then a template on that tip: settled", 60,
-		[]FreshEvent{full(s(0), 101), beat(s(10), 101, 1), full(s(15), 102), beat(s(25), 101, 16), beat(s(35), 101, 26), ask(s(45))}, nil)
-	add("owed, then a template on an older tip (a fee refresh): settles nothing", 60,
-		[]FreshEvent{full(s(0), 101), tip(s(5), 102), full(s(10), 101), beat(s(20), 100, 20), beat(s(30), 100, 30),
-			ask(s(34.999)), ask(s(35))}, nil, "stream-owed")
-	add("a confirmed tip from another source above the served template's parent: stream-owed 30 s after it, heartbeats on the served tip settle nothing", 60,
-		[]FreshEvent{full(s(0), 101), tip(s(5), 101), beat(s(10), 100, 10), beat(s(20), 100, 20), beat(s(30), 100, 30),
-			ask(s(34.999)), ask(s(35))}, nil, "stream-owed")
-	add("a tip from another source at the served template's parent: nothing owed", 60,
-		[]FreshEvent{full(s(0), 101), tip(s(1), 100), beat(s(10), 100, 10), beat(s(20), 100, 20), beat(s(30), 100, 30), ask(s(39))}, nil)
-	add("a tip known before the first Full, the Full on an older tip: owed from the Full", 60,
-		[]FreshEvent{tip(s(1), 105), full(s(2), 101), beat(s(12), 100, 12), beat(s(22), 100, 22), ask(s(31.999)), ask(s(32))},
-		nil, "stream-owed")
+	cat := func(parts ...[]FreshEvent) []FreshEvent {
+		var ev []FreshEvent
+		for _, p := range parts {
+			ev = append(ev, p...)
+		}
+		return ev
+	}
+	one := func(e ...FreshEvent) []FreshEvent { return e }
+	add := func(name string, interval uint64, ev []FreshEvent, w map[string]any) {
+		b.add("freshness", name, FreshnessInput{Chain: string(Parent), Algorithm: Algorithm, Interval: interval, Opened: T, Events: ev}, w)
+	}
+	st := func(v ...any) map[string]any { return map[string]any{"stale": v} }
+	child, childHash := mineTip(A, easy, 1, true)   // a real block on A at the served bits: height 101
+	grand, _ := mineTip(childHash, easy, 2, true)   // and its child: height 102
+	sibling, _ := mineTip(B, easy, 3, true)         // a block on the sibling B: links to no known block
+	easyLie, _ := mineTip(A, easy, 4, true)         // meets its own easy bits, not the served (hard) ones
+	unmet, _ := mineTip(A, easy, 5, false)          // the served bits, the work not met
+	otherBits, _ := mineTip(A, 0x207ffffe, 6, true) // other bits than the served, its work meeting both
+
+	add("a Full, then heartbeats on its parent every 10 s: fresh and clean", 60,
+		cat(one(full(s(0), 101, A, easy)), beats(10, 30, 100, A), one(ask(s(39.999)))), map[string]any{"stale": []any{nil}, "clean": []any{true}})
+	add("a new stream is unproven until its first heartbeat within the bound: stream-unproven, then fresh", 60,
+		one(full(s(0), 101, A, easy), ask(s(5)), beat(s(10), 100, A, 5), ask(s(11))), map[string]any{"stale": []any{"stream-unproven", nil}, "clean": []any{false, true}})
+	add("no Full from the open: stream-silent at 30 s", 60, one(ask(s(29.999)), ask(s(30))), st("stream-unproven", "stream-silent"))
+	add("AuxDeltas do not count: stream-silent 30 s after the last Full or heartbeat", 60,
+		cat(one(full(s(0), 101, A, easy), beat(s(5), 100, A, 1)), one(delta(s(15)), delta(s(25)), ask(s(34.999)), ask(s(35)))), st(nil, "stream-silent"))
+	add("the stream's own heartbeat names a tip at the template's height: stream-owed 30 s after it, not clean meanwhile", 60,
+		cat(one(full(s(0), 101, A, easy)), beats(10, 40, 101, B), one(ask(s(20)), ask(s(39.999)), ask(s(40)))),
+		map[string]any{"stale": []any{nil, nil, "stream-owed"}, "clean": []any{false, false, false}})
+	add("the own heartbeat names a sibling of the served prev_block at the same height: stream-owed (a pinned builder)", 60,
+		cat(one(full(s(0), 101, A, easy)), beats(10, 40, 100, B), one(ask(s(39.999)), ask(s(40)))), st(nil, "stream-owed"))
+	add("owed, then a template on the named tip: settled", 60,
+		cat(one(full(s(0), 101, A, easy), beat(s(10), 101, B, 1), full(s(15), 102, B, easy)), beats(25, 45, 101, B), one(ask(s(46)))),
+		map[string]any{"stale": []any{nil}, "clean": []any{true}})
+	add("a reorg to a shorter branch: the heartbeat's lower tip replaces the higher one, nothing owed", 60,
+		cat(one(full(s(0), 101, A, easy), beat(s(10), 100, A, 10), full(s(12), 100, B, easy)), beats(22, 42, 99, B), one(ask(s(43)))),
+		map[string]any{"stale": []any{nil}, "clean": []any{true}})
+	add("another source's tip on the served parent with the served bits and work: counted (height 101), stream-owed 30 s after it", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), child)), beats(10, 40, 100, A), one(ask(s(34.999)), ask(s(35)))),
+		map[string]any{"stale": []any{nil, "stream-owed"}, "tips": []any{nil}})
+	add("a chain of two tips: the second links to the first (height 102 by the link); a template on the first leaves the debt from the first tip", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), child), tip(s(6), grand), full(s(8), 102, childHash, easy)), beats(10, 40, 101, childHash), one(ask(s(34.999)), ask(s(35)))),
+		map[string]any{"stale": []any{nil, "stream-owed"}, "tips": []any{nil, nil}})
+	add("a tip that meets only its own easy bits (the served bits are harder): tip-work, never counted", 60,
+		cat(one(full(s(0), 101, A, hard), tip(s(5), easyLie)), beats(10, 60, 100, A), one(ask(s(60)))),
+		map[string]any{"stale": []any{nil}, "tips": []any{"tip-work"}})
+	add("a tip with the served bits whose work is not met: tip-work", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), unmet)), beats(10, 60, 100, A), one(ask(s(60)))),
+		map[string]any{"stale": []any{nil}, "tips": []any{"tip-work"}})
+	add("a tip with other bits than the served (its work meeting both): tip-work", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), otherBits)), beats(10, 60, 100, A), one(ask(s(60)))),
+		map[string]any{"stale": []any{nil}, "tips": []any{"tip-work"}})
+	add("a tip linking to no block the client knows: tip-unlinked, never counted", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), sibling)), beats(10, 60, 100, A), one(ask(s(60)))),
+		map[string]any{"stale": []any{nil}, "tips": []any{"tip-unlinked"}})
+	add("a tip not of 80 bytes: tip-work", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), child[:158])), beats(10, 20, 100, A), one(ask(s(21)))),
+		map[string]any{"stale": []any{nil}, "tips": []any{"tip-work"}})
+	add("a counted tip disconnected before 30 s: nothing owed", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), child), disc(s(20), childHash)), beats(10, 60, 100, A), one(ask(s(60)))),
+		map[string]any{"stale": []any{nil}, "clean": []any{true}})
+	add("a template on an older tip (a fee refresh) settles nothing", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), child), full(s(10), 101, A, easy)), beats(15, 35, 100, A), one(ask(s(34.999)), ask(s(35)))),
+		st(nil, "stream-owed"))
 	add("tip age on a 1-minute chain: 720 s fresh, 721 s tip-age, a template on a newer tip clears it", 60,
-		[]FreshEvent{full(s(0), 101), beat(s(10), 100, 720), ask(s(11)), beat(s(20), 100, 721), ask(s(21)), full(s(25), 102), ask(s(26))},
-		nil, "tip-age", nil)
+		one(full(s(0), 101, A, easy), beat(s(10), 100, A, 720), ask(s(11)), beat(s(20), 100, A, 721), ask(s(21)), full(s(25), 102, B, easy), ask(s(26))),
+		st(nil, "tip-age", nil))
 	add("tip age: a template on the same tip does not clear it, a younger heartbeat does", 60,
-		[]FreshEvent{full(s(0), 101), beat(s(10), 100, 900), full(s(12), 101), ask(s(13)), beat(s(22), 100, 5), ask(s(23))},
-		"tip-age", nil)
+		one(full(s(0), 101, A, easy), beat(s(10), 100, A, 900), full(s(12), 101, A, easy), ask(s(13)), beat(s(22), 100, A, 5), ask(s(23))),
+		st("tip-age", nil))
 	add("tip age on a 1-second chain: the 600 s floor", 1,
-		[]FreshEvent{full(s(0), 101), beat(s(10), 100, 600), ask(s(11)), beat(s(20), 100, 601), ask(s(21))}, nil, "tip-age")
+		one(full(s(0), 101, A, easy), beat(s(10), 100, A, 600), ask(s(11)), beat(s(20), 100, A, 601), ask(s(21))), st(nil, "tip-age"))
+	add("a reopen after tip-age: still tip-age (a reopen cures nothing), fresh and clean once a heartbeat is within the bound", 60,
+		one(full(s(0), 101, A, easy), beat(s(10), 100, A, 2000), reopen(s(11)), full(s(11.1), 101, A, easy), ask(s(12)), ask(s(20)), beat(s(21.1), 100, A, 5), ask(s(22))),
+		map[string]any{"stale": []any{"tip-age", "tip-age", nil}, "clean": []any{false, false, true}})
+	add("a reopen keeps the debt: owed counts from the first known tip, not from the reopen", 60,
+		cat(one(full(s(0), 101, A, easy), tip(s(5), child), reopen(s(20)), full(s(20.1), 101, A, easy)), beats(30, 40, 100, A), one(ask(s(34.999)), ask(s(35)))),
+		st(nil, "stream-owed"))
+	add("A→B→A: a reopened source is unproven until its heartbeat, and clean only then — the failback waits one heartbeat interval", 60,
+		one(full(s(0), 101, A, easy), beat(s(10), 100, A, 5), ask(s(40.5)), reopen(s(41)), full(s(41.2), 101, A, easy), ask(s(42)), ask(s(51)),
+			beat(s(51.2), 100, A, 1), ask(s(51.3))),
+		map[string]any{"stale": []any{"stream-silent", "stream-unproven", "stream-unproven", nil}, "clean": []any{false, false, false, true}})
 	add("silent and owed both hold: stream-silent first", 60,
-		[]FreshEvent{full(s(0), 101), tip(s(0), 101), ask(s(30))}, "stream-silent")
+		one(full(s(0), 101, A, easy), tip(s(0), child), ask(s(30))), st("stream-silent"))
 	add("owed and tip-age both hold: stream-owed first", 60,
-		[]FreshEvent{full(s(0), 101), beat(s(10), 101, 800), beat(s(20), 101, 810), beat(s(30), 101, 820), beat(s(40), 101, 830), ask(s(40))},
-		"stream-owed")
+		cat(one(full(s(0), 101, A, easy)), []FreshEvent{beat(s(10), 101, B, 800), beat(s(20), 101, B, 810), beat(s(30), 101, B, 820), beat(s(40), 101, B, 830)}, one(ask(s(40)))),
+		st("stream-owed"))
 }
 
 // statusBody is the fixture's honest verdict on its parent block: accepted, recorded a minute after the block arrived.
@@ -148,7 +240,8 @@ func statusBody() (*snp07v1.StatusBody, StatusAskedJSON, BlockStateJSON) {
 	rk, an, cl := XOnly(ReceiptKey), XOnly(Announcer), XOnly(Client)
 	body := &snp07v1.StatusBody{ReceiptPubkey: rk[:], Announcer: an[:], Group: Group, Submitter: cl[:], Chain: string(c.Chain),
 		Block: bytes.Clone(c.Block[:]), Height: c.Height, State: snp07v1.State_STATE_ACCEPTED, RecordedAt: ReceivedAt + 60_000}
-	asked := StatusAskedJSON{ReceiptPubkey: hx(rk[:]), Submitter: hx(cl[:]), Announcer: hx(an[:]), Group: Group, SentAt: SentAt,
+	_ = rk
+	asked := StatusAskedJSON{Submitter: hx(cl[:]), Announcer: hx(an[:]), Group: Group, SentAt: SentAt,
 		AnsweredAt: ReceivedAt + 600_000}
 	st := BlockStateJSON{Chain: body.Chain, Block: hx(body.Block), Height: body.Height, State: int32(body.State)}
 	return body, asked, st
@@ -232,7 +325,7 @@ func genStatusReceipts(b *builder) {
 	}
 	ok := XOnly(OtherKey)
 	add("signed by a key no version lists: receipt-key", sign(func(x *snp07v1.StatusBody) { x.ReceiptPubkey = ok[:] }, OtherKey),
-		keys, st, asked, "receipt-key", "status-other")
+		keys, st, asked, "receipt-key", "")
 	late := keys[0]
 	late.CreatedAt = body.RecordedAt/1000 + 1
 	add("the only version listing the key created after recorded_at: receipt-key", honest, []AnnouncedJSON{late}, st, asked, "receipt-key", "")
@@ -245,9 +338,15 @@ func genStatusReceipts(b *builder) {
 	other := st
 	other.State = int32(snp07v1.State_STATE_STALE)
 	add("the state answered differs from the signed one: status-other (shown unsigned)", honest, keys, other, asked, "", "status-other")
-	a2 := asked
-	a2.ReceiptPubkey = hx(ok[:])
-	add("not the called endpoint's key: status-other", honest, keys, st, a2, "", "status-other")
+	// Any key the version valid at recorded_at lists for an endpoint of the group counts (SPEC1-14): endpoint B's
+	// key after a failover, and a rotated key.
+	two := []AnnouncedJSON{version(func() *[32]byte { a := XOnly(Announcer); return &a }(), Service, Version1, 1_799_999_000, XOnly(ReceiptKey), ok)}
+	add("signed by endpoint B's key of the same version, followed after a failover: valid, counts", sign(func(x *snp07v1.StatusBody) { x.ReceiptPubkey = ok[:] }, OtherKey),
+		two, st, asked, "", "")
+	rot := []AnnouncedJSON{keys[0], version(func() *[32]byte { a := XOnly(Announcer); return &a }(), Service, Version2, body.RecordedAt/1000-10, ok)}
+	add("signed by the rotated key the newest version at recorded_at lists: valid, counts", sign(func(x *snp07v1.StatusBody) { x.ReceiptPubkey = ok[:] }, OtherKey),
+		rot, st, asked, "", "")
+	add("the old key after the rotation: receipt-key", honest, rot, st, asked, "receipt-key", "")
 	a3 := asked
 	a3.Group = "other"
 	add("another group than the block's submission: status-other", honest, keys, st, a3, "", "status-other")
@@ -396,9 +495,24 @@ func genOrders(b *builder) {
 	add("the same payment re-delivered: duplicate, not a surplus", CreditsInput{Versions: v, Steps: []CreditStep{
 		payO(24*p1, t0, Version1, t0, 1, oa), payO(24*p1, t0, Version1, t0+60, 1, oa)}},
 		map[string]any{"surplus": false}, map[string]any{"error": "duplicate", "surplus": false, "credited": false})
-	add("a payment without an order: never a surplus", CreditsInput{Versions: v, Steps: []CreditStep{
-		payO(24*p1, t0, Version1, t0, 1, ""), payO(24*p1, t0+60, Version1, t0+60, 2, "")}},
-		map[string]any{"surplus": false}, map[string]any{"surplus": false})
+	add("a payment without an order (all zero): refused access-zap, the account unchanged", CreditsInput{Versions: v, Steps: []CreditStep{
+		payO(24*p1, t0, Version1, t0, 1, "00000000000000000000000000000000")}},
+		map[string]any{"error": "access-zap", "credited": false, "surplus": false, "account": map[string]any{"payments": []any{}}})
+	add("an order booked exactly 400 days before: forgotten, no surplus", CreditsInput{Versions: v,
+		Account: AccountJSON{Orders: []OrderRecordJSON{{Order: oa, SettledAt: t0 - 400*day}}},
+		Steps:   []CreditStep{payO(24*p1, t0, Version1, t0, 1, oa)}},
+		map[string]any{"surplus": false})
+	add("an order booked 400 days − 1 s before: still kept, a surplus", CreditsInput{Versions: v,
+		Account: AccountJSON{Orders: []OrderRecordJSON{{Order: oa, SettledAt: t0 - 400*day + 1}}},
+		Steps:   []CreditStep{payO(24*p1, t0, Version1, t0, 1, oa)}},
+		map[string]any{"surplus": true})
+	add("an unmappable payment of a booked order: held whole for the operator, no surplus, the order unchanged", CreditsInput{Versions: v, Steps: []CreditStep{
+		payO(24*p1, t0, Version1, t0, 1, oa), payO(24*p1, t0+60, "no-such-version", t0+60, 2, oa)}},
+		map[string]any{"surplus": false}, map[string]any{"error": "unmappable", "surplus": false,
+			"account": map[string]any{"orders": []any{map[string]any{"order": oa, "settled_at": U64(t0)}}}})
+	add("an unmappable first payment books no order: the retry on a valid version is no surplus", CreditsInput{Versions: v, Steps: []CreditStep{
+		payO(24*p1, t0, "no-such-version", t0, 1, oa), payO(24*p1, t0+60, Version1, t0+60, 2, oa)}},
+		map[string]any{"error": "unmappable", "surplus": false}, map[string]any{"error": nil, "surplus": false, "credited": true})
 	add("an order booked past the 400-day horizon is forgotten: no surplus", CreditsInput{Versions: v,
 		Account: AccountJSON{Orders: []OrderRecordJSON{{Order: oa, SettledAt: t0 - 401*day}}},
 		Steps:   []CreditStep{payO(24*p1, t0, Version1, t0, 1, oa)}},
@@ -421,8 +535,14 @@ func genStartBound(b *builder) {
 	at("a start at T.4: an event of second T is auth-replayed", time.Unix(t, 0), 0, t*1000+400, 0, replayed)
 	at("a start at T.4: an event of second T + 1 is accepted", time.Unix(t+1, 0), 0, t*1000+400, 0, accepted)
 	at("a start at T.0 exactly: an event of second T is accepted", time.Unix(t, 0), 0, t*1000, 0, accepted)
-	at("the highest accepted created_at before the start, T + 40 (dated ahead): the bound is T + 41, created_at T + 40 auth-replayed",
-		time.Unix(t+40, 0), t, 0, t+40, replayed)
-	at("the bound T + 41: created_at T + 41 accepted", time.Unix(t+41, 0), t, 0, t+40, accepted)
+	r := now.Unix() - 1 // a restart one second ago
+	at("this key's highest accepted created_at before the start, R + 2 (dated 2 s ahead): its bound is R + 3, created_at R + 2 auth-replayed",
+		time.Unix(r+2, 0), r, 0, r+2, replayed)
+	at("its bound R + 3: created_at R + 3 accepted", time.Unix(r+3, 0), r, 0, r+2, accepted)
 	at("the highest accepted below the start: the start is the bound", time.Unix(t+1, 0), t, 0, t-100, accepted)
+	other := func(name string, created time.Time, w map[string]any) {
+		b.add("auth", name, AuthInput{Endpoint: endpoint, Method: m, Request: hx(body), Event: signedAuth(m, body, created, nil),
+			Now: now.Unix(), Started: t, Highest: t + 2, HighestOther: true}, w)
+	}
+	other("another key's highest accepted (dated ahead) holds back only that key: this key at the start + 1 is accepted", time.Unix(t+1, 0), accepted)
 }

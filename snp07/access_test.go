@@ -45,7 +45,7 @@ func TestCreditConservation(t *testing.T) {
 		pu := t0 + r.Uint64N(capS+86400)
 		acc := snp07.Account{Ent: &snp07.Entitlement{Announcement: v1, PaidUntil: pu}, Carry: carry}
 		b := book(price, price, 1<<62, false)
-		out, err := snp07.Credit(acc, snp07.Payment{Msat: msat, SettledAt: t0, Version: v1}, b, t0, capS)
+		out, err := snp07.Credit(acc, snp07.Payment{Order: anOrder, Msat: msat, SettledAt: t0, Version: v1}, b, t0, capS)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +73,7 @@ func TestCreditConservation(t *testing.T) {
 
 // TestCredit2e64: integers of any size.
 func TestCredit2e64(t *testing.T) {
-	out, err := snp07.Credit(snp07.Account{}, snp07.Payment{Msat: ^uint64(0), SettledAt: t0, Version: v1}, book(50_000, 50_000, 1<<62, false), t0, 400*86400)
+	out, err := snp07.Credit(snp07.Account{}, snp07.Payment{Order: anOrder, Msat: ^uint64(0), SettledAt: t0, Version: v1}, book(50_000, 50_000, 1<<62, false), t0, 400*86400)
 	if err != nil || out.Seconds != 400*86400 || out.Held == nil || out.Held.Msat != ^uint64(0)-400*86400*50_000/3600 {
 		t.Fatalf("%+v %v", out.Held, err)
 	}
@@ -84,13 +84,13 @@ func TestCreditGraceEdge(t *testing.T) {
 	b := book(50_000, 60_000, t0, false)
 	acc := snp07.Account{Ent: &snp07.Entitlement{Announcement: v1, PaidUntil: t0 + 3600}}
 	for d, credited := range map[uint64]bool{1199: true, 1200: true, 1201: false} {
-		out, _ := snp07.Credit(acc, snp07.Payment{Msat: 50_000, SettledAt: t0 + d, Version: v1}, b, t0+d, 31*86400)
+		out, _ := snp07.Credit(acc, snp07.Payment{Order: anOrder, Msat: 50_000, SettledAt: t0 + d, Version: v1}, b, t0+d, 31*86400)
 		if out.Credited != credited {
 			t.Errorf("effective + %d s: credited %v", d, out.Credited)
 		}
 	}
 	// A client cannot dodge the raise by backdating: the payee wallet's settled_at decides, not the zap request.
-	out, _ := snp07.Credit(acc, snp07.Payment{Msat: 50_000, SettledAt: t0 + 5000, Version: v1}, b, t0+5000, 31*86400)
+	out, _ := snp07.Credit(acc, snp07.Payment{Order: anOrder, Msat: 50_000, SettledAt: t0 + 5000, Version: v1}, b, t0+5000, 31*86400)
 	if out.Credited || out.Held.SupersededBy.ID != v2 {
 		t.Fatal("paid at the old price after the grace")
 	}
@@ -245,7 +245,7 @@ func TestCreditNearMax(t *testing.T) {
 		b := book(price, price, near(), r.IntN(2) == 0)
 		now, capS := near(), uint64(31*86400)+r.Uint64N(369*86400)
 		msat := near()
-		out, err := snp07.Credit(acc, snp07.Payment{Msat: msat, SettledAt: near(), Version: v1}, b, now, capS)
+		out, err := snp07.Credit(acc, snp07.Payment{Order: anOrder, Msat: msat, SettledAt: near(), Version: v1}, b, now, capS)
 		if errors.Is(err, snp07.ErrPaymentHorizon) {
 			if out.Credited || out.Held != nil || len(out.Account.Payments) != 0 {
 				t.Fatal("a payment past the hash horizon was taken")
@@ -364,3 +364,6 @@ func BenchmarkEntryHash(b *testing.B) {
 		}
 	}
 }
+
+// anOrder is the order id of the tests' access payments: every access payment has one (SPEC1-15).
+var anOrder = [snp07.OrderIDSize]byte{0x0f}

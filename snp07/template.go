@@ -288,7 +288,8 @@ type Stream struct {
 	// client. The first Full may name only these (Template.features), and only on it; the client applies Features.
 	Requested []string
 	last      *Template
-	lastID    []byte // the id of the template message last written, decoded or not; nil before the first
+	lastID    []byte // the id of the template message last written, decoded or not
+	wrote     bool   // a template message was written on the stream
 	aux       map[types.ChainID]AuxCommit
 	features  []string
 }
@@ -339,10 +340,11 @@ func (s *Stream) apply(m *snp07v1.Template) (*Template, error) {
 	if err := checkIDToken(m); err != nil {
 		return nil, err
 	}
-	if s.lastID != nil && bytes.Equal(m.GetId(), s.lastID) {
+	if s.wrote && bytes.Equal(m.GetId(), s.lastID) {
 		return nil, ErrRepeat
 	}
-	s.lastID = append(make([]byte, 0, len(m.GetId())), m.GetId()...)
+	s.wrote = true
+	s.lastID = append(s.lastID[:0], m.GetId()...) // reused: no allocation per template (SPEC1R1-PERF-01)
 	switch b := m.GetBody().(type) {
 	case *snp07v1.Template_Full:
 		f := b.Full

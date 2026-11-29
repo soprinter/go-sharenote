@@ -3,10 +3,12 @@ package snp07test
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/types"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -57,29 +59,44 @@ func evalHeartbeat(raw json.RawMessage) (any, error) {
 
 // ---------------------------------------------------------------------------------------------------- freshness
 
+// FreshFull is a Full as the stale rules read it.
+type FreshFull struct {
+	Height uint64 `json:"height"`
+	Prev   string `json:"prev"`
+	Bits   uint32 `json:"bits"`
+}
+
 // FreshHeartbeat is a heartbeat as the stale rules read it.
 type FreshHeartbeat struct {
 	Height uint64 `json:"height"`
+	Tip    string `json:"tip"`
 	TipAge uint32 `json:"tip_age"`
 }
 
-// FreshEvent is one timed event of a "freshness" input (at: unix ms): a Full of a template height, an AuxDelta, a
-// heartbeat, a confirmed parent tip learned elsewhere, or a question (ask) — exactly one of them.
+// FreshEvent is one timed event of a "freshness" input (at: unix ms), exactly one of: a Full, an AuxDelta, the
+// stream's heartbeat, another source's tip (its 80-byte header), a disconnected block, a reopen of the source, or a
+// question (ask).
 type FreshEvent struct {
-	At        int64           `json:"at"`
-	Full      *uint64         `json:"full,omitempty"`
-	Delta     bool            `json:"delta,omitempty"`
-	Heartbeat *FreshHeartbeat `json:"heartbeat,omitempty"`
-	Tip       *uint64         `json:"tip,omitempty"`
-	Ask       bool            `json:"ask,omitempty"`
+	At         int64           `json:"at"`
+	Full       *FreshFull      `json:"full,omitempty"`
+	Delta      bool            `json:"delta,omitempty"`
+	Heartbeat  *FreshHeartbeat `json:"heartbeat,omitempty"`
+	Tip        string          `json:"tip,omitempty"`
+	Disconnect string          `json:"disconnect,omitempty"`
+	Reopen     bool            `json:"reopen,omitempty"`
+	Ask        bool            `json:"ask,omitempty"`
 }
 
-// FreshnessInput is a "freshness" input: the parent's target interval (seconds), the stream's open (unix ms) and its
-// events in arrival order. The outcome lists the verdict at each ask: a stale code, or null while fresh.
+// FreshnessInput is a "freshness" input: the parent chain (its registry record, with the target interval in
+// seconds given), the source's first open (unix ms) and its events in arrival order. The outcome lists the verdict
+// at each ask (stale: a code or null; clean: whether the client may return), and each tip's verdict (a code or null:
+// counted).
 type FreshnessInput struct {
-	Interval uint64       `json:"interval"`
-	Opened   int64        `json:"opened"`
-	Events   []FreshEvent `json:"events"`
+	Chain     string       `json:"chain"`
+	Algorithm string       `json:"algorithm"` // the group's -aux algorithm
+	Interval  uint64       `json:"interval"`
+	Opened    int64        `json:"opened"`
+	Events    []FreshEvent `json:"events"`
 }
 
 func evalFreshness(raw json.RawMessage) (any, error) {
@@ -87,22 +104,38 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := snp07.NewFreshness(time.Duration(in.Interval)*time.Second, time.UnixMilli(in.Opened))
-	stale := []any{}
+	c, ok := types.Default().Lookup(types.ChainID(in.Chain))
+	if !ok {
+		return nil, fmt.Errorf("snp07test: no chain %q", in.Chain)
+	}
+	c.TargetInterval = time.Duration(in.Interval) * time.Second
+	f := snp07.NewFreshness(c, in.Algorithm, time.UnixMilli(in.Opened))
+	stale, clean, tips := []any{}, []any{}, []any{}
 	for _, e := range in.Events {
 		at := time.UnixMilli(e.At)
 		switch {
 		case e.Full != nil:
-			f.Template(*e.Full, at)
+			var p [32]byte
+			copy(p[:], MustHex(e.Full.Prev))
+			f.Template(e.Full.Height, p, e.Full.Bits, at)
 		case e.Heartbeat != nil:
-			f.Heartbeat(&snp07.Heartbeat{Height: e.Heartbeat.Height, TipAge: e.Heartbeat.TipAge}, at)
-		case e.Tip != nil:
-			f.Tip(*e.Tip, at)
+			h := &snp07.Heartbeat{Height: e.Heartbeat.Height, TipAge: e.Heartbeat.TipAge}
+			copy(h.Tip[:], MustHex(e.Heartbeat.Tip))
+			f.Heartbeat(h, at)
+		case e.Tip != "":
+			tips = append(tips, nullable(ErrName(f.Tip(MustHex(e.Tip), at))))
+		case e.Disconnect != "":
+			var b [32]byte
+			copy(b[:], MustHex(e.Disconnect))
+			f.Disconnect(b, at)
+		case e.Reopen:
+			f.Reopen(at)
 		case e.Ask:
 			stale = append(stale, nullable(ErrName(f.Stale(at))))
+			clean = append(clean, f.Clean(at))
 		}
 	}
-	return obj{"stale": stale}, nil
+	return obj{"stale": stale, "clean": clean, "tips": tips}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- status receipts
@@ -155,12 +188,11 @@ type BlockStateJSON struct {
 
 // StatusAskedJSON is a StatusAsked (times in unix ms on the NSP's clock).
 type StatusAskedJSON struct {
-	ReceiptPubkey string `json:"receipt_pubkey"`
-	Submitter     string `json:"submitter"`
-	Announcer     string `json:"announcer"`
-	Group         string `json:"group"`
-	SentAt        uint64 `json:"sent_at"`
-	AnsweredAt    uint64 `json:"answered_at"`
+	Submitter  string `json:"submitter"`
+	Announcer  string `json:"announcer"`
+	Group      string `json:"group"`
+	SentAt     uint64 `json:"sent_at"`
+	AnsweredAt uint64 `json:"answered_at"`
 }
 
 // StatusInput is a "status_receipts" input.
@@ -180,7 +212,6 @@ func evalStatusReceipt(raw json.RawMessage) (any, error) {
 	st := &snp07v1.BlockState{Chain: in.State.Chain, Block: MustHex(in.State.Block), Height: in.State.Height,
 		State: snp07v1.State(in.State.State), Reason: in.State.Reason}
 	a := snp07.StatusAsked{Group: in.Asked.Group, SentAt: in.Asked.SentAt, AnsweredAt: in.Asked.AnsweredAt}
-	copy(a.ReceiptPubkey[:], MustHex(in.Asked.ReceiptPubkey))
 	copy(a.Submitter[:], MustHex(in.Asked.Submitter))
 	copy(a.Announcer[:], MustHex(in.Asked.Announcer))
 	o := obj{"canonical": nil, "digest": nil, "valid": nullable(ErrName(snp07.VerifyStatus(r, AnnouncedFromJSON(in.Versions)))),

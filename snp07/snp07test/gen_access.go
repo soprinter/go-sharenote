@@ -111,7 +111,8 @@ func ver(id string, created, eff, price U64) VersionJSON {
 
 func pay(msat, settled U64, v string, now U64) CreditStep {
 	h := fmt.Sprintf("%064x", msat^settled)
-	return CreditStep{Payment: PaymentJSON{Hash: h, Msat: msat, ReceivedMsat: msat, SettledAt: settled, Version: v}, Now: now, Cap: cap1}
+	// every access payment has an order (SPEC1-15): one per payment here, never all zero
+	return CreditStep{Payment: PaymentJSON{Hash: h, Msat: msat, ReceivedMsat: msat, SettledAt: settled, Version: v, Order: "0f" + h[34:]}, Now: now, Cap: cap1}
 }
 
 func ent(v string, pu U64, next *CreditNextJSON) *EntJSON {

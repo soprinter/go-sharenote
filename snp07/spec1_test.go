@@ -10,6 +10,7 @@ import (
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v3/types"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -83,63 +84,82 @@ func TestHeartbeatNeverChangesWork(t *testing.T) {
 	}
 }
 
-// freshEvent is one event of the stale-rule model: a Full (height), a heartbeat (height, tip age), a tip from
-// elsewhere (height), or nothing (an AuxDelta).
+// freshEvent is one event of the stale-rule model: a Full (height, prev), a heartbeat (height, tip, tip age), a
+// reopen, or an AuxDelta.
 type freshEvent struct {
 	at     time.Time
-	kind   int // 0 full, 1 heartbeat, 2 tip, 3 delta
+	kind   int // 0 full, 1 heartbeat, 2 reopen, 3 delta
 	height uint64
+	hash   byte
 	age    uint32
 }
 
 // modelStale is SNP-07 §Heartbeat's stale rules re-derived from the whole history at now, independently of
-// Freshness's incremental state: the last proof of life; the owed run as the latest stretch of events over which a
-// tip at or above the served height was known; the last heartbeat's age unless a Full on a newer tip came after it.
-func modelStale(interval time.Duration, opened time.Time, ev []freshEvent, now time.Time) error {
+// Freshness's incremental state: the last proof of life since the last (re)open; the owed run as the latest stretch
+// of events after which the own heartbeat named a tip at or above the served height, or the served parent's height
+// with another hash; the last heartbeat's age unless a Full on a newer tip came after it; a proof since the (re)open.
+func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time) error {
 	live := opened
 	for _, e := range ev {
-		if e.kind == 0 || e.kind == 1 {
+		if e.kind <= 2 {
 			live = e.at
 		}
 	}
 	if now.Sub(live) >= snp07.StaleAfter {
 		return snp07.ErrStreamSilent
 	}
-	owedAt := func(k int) bool { // owed after applying events[0..k]
-		var served, known uint64
-		for _, e := range ev[:k+1] {
-			switch e.kind {
+	owedAfter := func(k int) bool {
+		var served uint64
+		var prev byte
+		var hb *freshEvent
+		for i := range ev[:k+1] {
+			switch ev[i].kind {
 			case 0:
-				served = e.height
-			case 1, 2:
-				known = max(known, e.height)
+				served, prev = ev[i].height, ev[i].hash
+			case 1:
+				hb = &ev[i]
 			}
 		}
-		return served > 0 && known >= served
+		return served > 0 && hb != nil && (hb.height >= served || (hb.height+1 == served && hb.hash != prev))
 	}
 	var since time.Time
-	for k := len(ev) - 1; k >= 0 && owedAt(k); k-- {
+	for k := len(ev) - 1; k >= 0 && owedAfter(k); k-- {
 		since = ev[k].at
 	}
-	// A Full while owed that leaves it owed does not restart the run; the earliest event of the run is its start.
 	if !since.IsZero() && now.Sub(since) >= snp07.StaleAfter {
 		return snp07.ErrStreamOwed
 	}
-	last := -1
+	bound := snp07.TipAgeBound(c.TargetInterval)
+	last, open := -1, -1
 	for k, e := range ev {
-		if e.kind == 1 {
+		switch e.kind {
+		case 1:
 			last = k
+		case 2:
+			open = k
 		}
 	}
-	if last >= 0 && time.Duration(ev[last].age)*time.Second > snp07.TipAgeBound(interval) {
+	if last >= 0 && time.Duration(ev[last].age)*time.Second > bound {
+		cleared := false
 		for _, e := range ev[last+1:] {
-			if e.kind == 0 && e.height > ev[last].height+1 {
-				return nil
-			}
+			cleared = cleared || (e.kind == 0 && e.height > ev[last].height+1)
 		}
-		return snp07.ErrTipAge
+		if !cleared {
+			return snp07.ErrTipAge
+		}
 	}
-	return nil
+	for _, e := range ev[open+1:] {
+		if e.kind == 1 && time.Duration(e.age)*time.Second <= bound {
+			return nil
+		}
+	}
+	return snp07.ErrStreamUnproven
+}
+
+func parentChain(interval time.Duration) types.Chain {
+	c, _ := types.Default().Lookup(snp07test.Parent)
+	c.TargetInterval = interval
+	return c
 }
 
 // TestFreshnessModel: Freshness agrees with modelStale on random event sequences around every boundary.
@@ -147,14 +167,14 @@ func TestFreshnessModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 9))
 	opened := time.UnixMilli(1_800_000_000_000)
 	for round := 0; round < 3000; round++ {
-		interval := []time.Duration{time.Second, time.Minute, 150 * time.Second}[r.IntN(3)]
-		f := snp07.NewFreshness(interval, opened)
+		c := parentChain([]time.Duration{time.Second, time.Minute, 150 * time.Second}[r.IntN(3)])
+		f := snp07.NewFreshness(c, snp07test.Algorithm, opened)
 		var ev []freshEvent
 		at := opened
 		base := uint64(100 + r.IntN(5))
 		for i := 0; i < 1+r.IntN(30); i++ {
 			at = at.Add(time.Duration(r.IntN(16_000)) * time.Millisecond)
-			e := freshEvent{at: at, kind: r.IntN(4), height: base + uint64(r.IntN(4))}
+			e := freshEvent{at: at, kind: r.IntN(4), height: base + uint64(r.IntN(4)), hash: byte(r.IntN(2))}
 			if r.IntN(3) == 0 {
 				e.age = uint32(590 + r.IntN(1900))
 			} else {
@@ -163,15 +183,15 @@ func TestFreshnessModel(t *testing.T) {
 			ev = append(ev, e)
 			switch e.kind {
 			case 0:
-				f.Template(e.height, at)
+				f.Template(e.height, [32]byte{e.hash}, 0x207fffff, at)
 			case 1:
-				f.Heartbeat(&snp07.Heartbeat{Height: e.height, TipAge: e.age}, at)
+				f.Heartbeat(&snp07.Heartbeat{Height: e.height, Tip: [32]byte{e.hash}, TipAge: e.age}, at)
 			case 2:
-				f.Tip(e.height, at)
+				f.Reopen(at)
 			}
 			for _, d := range []time.Duration{0, 29_999 * time.Millisecond, 30 * time.Second, time.Duration(r.IntN(40_000)) * time.Millisecond} {
 				now := at.Add(d)
-				if got, want := f.Stale(now), modelStale(interval, opened, ev, now); !errors.Is(got, want) && got != want {
+				if got, want := f.Stale(now), modelStale(c, opened, ev, now); got != want {
 					t.Fatalf("round %d, after %d events, now +%v: Stale = %v, model %v", round, len(ev), d, got, want)
 				}
 			}
@@ -180,15 +200,15 @@ func TestFreshnessModel(t *testing.T) {
 }
 
 // TestHeartbeatHonestQuietNeverStale: an honest quiet stream — a Full, then a heartbeat on the served tip every 10 s
-// with a young tip — is never stale, over an hour.
+// with a young tip — is clean from its first heartbeat on, over an hour.
 func TestHeartbeatHonestQuietNeverStale(t *testing.T) {
 	at := time.UnixMilli(1_800_000_000_000)
-	f := snp07.NewFreshness(time.Minute, at)
-	f.Template(101, at)
+	f := snp07.NewFreshness(parentChain(time.Minute), snp07test.Algorithm, at)
+	f.Template(101, [32]byte{1}, 0x207fffff, at)
 	for i := 1; i <= 360; i++ {
 		at = at.Add(snp07.HeartbeatEvery)
-		f.Heartbeat(&snp07.Heartbeat{Height: 100, TipAge: uint32(i % 60)}, at)
-		if err := f.Stale(at.Add(snp07.HeartbeatEvery - time.Millisecond)); err != nil {
+		f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: [32]byte{1}, TipAge: uint32(i % 60)}, at)
+		if err := f.Stale(at.Add(snp07.HeartbeatEvery - time.Millisecond)); err != nil || !f.Clean(at) {
 			t.Fatalf("beat %d: %v", i, err)
 		}
 	}

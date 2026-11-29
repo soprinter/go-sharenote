@@ -25,7 +25,7 @@ func TestCreditOnceAcrossCapChanges(t *testing.T) {
 	taken := map[[32]byte]int{}
 	for i := range 3000 {
 		capS := uint64(snp07.MinCapSeconds) + r.Uint64N(snp07.MaxCapSeconds-snp07.MinCapSeconds+1)
-		var p snp07.Payment
+		p := snp07.Payment{Order: anOrder}
 		if len(seen) > 0 && r.IntN(2) == 0 {
 			old := seen[r.IntN(len(seen))]
 			p.Hash, p.SettledAt = old.hash, old.settled
@@ -71,7 +71,7 @@ func TestCreditUnmappableExcess(t *testing.T) {
 	now := uint64(1_800_000_000)
 	b := book(50_000, 50_000, 0, false)
 	for _, version := range []string{"nope", ""} {
-		p := snp07.Payment{Hash: [32]byte{7}, Msat: 100_000, ReceivedMsat: 300_000, SettledAt: now, Version: version}
+		p := snp07.Payment{Order: anOrder, Hash: [32]byte{7}, Msat: 100_000, ReceivedMsat: 300_000, SettledAt: now, Version: version}
 		out, err := snp07.Credit(snp07.Account{}, p, b, now, 31*86400)
 		if !errors.Is(err, snp07.ErrUnmappable) || out.Held == nil || out.Held.Reason != snp07v1.HeldReason_HELD_REASON_UNMAPPABLE ||
 			out.Held.Msat != 100_000 || !out.Held.WholePayment {
@@ -88,7 +88,7 @@ func TestCreditUnmappableExcess(t *testing.T) {
 		}
 	}
 	// Exactly the amount: no excess.
-	out, _ := snp07.Credit(snp07.Account{}, snp07.Payment{Hash: [32]byte{8}, Msat: 100_000, SettledAt: now, Version: "nope"}, b, now, 31*86400)
+	out, _ := snp07.Credit(snp07.Account{}, snp07.Payment{Order: anOrder, Hash: [32]byte{8}, Msat: 100_000, SettledAt: now, Version: "nope"}, b, now, 31*86400)
 	if out.Excess != nil {
 		t.Fatal("no excess expected")
 	}
@@ -113,7 +113,7 @@ func FuzzCreditMoney(f *testing.F) {
 			received = msat
 		}
 		acc := snp07.Account{Carry: carry, CreditSeq: seq}
-		p := snp07.Payment{Hash: [32]byte{1}, Msat: msat, ReceivedMsat: received, SettledAt: now, Version: version}
+		p := snp07.Payment{Order: anOrder, Hash: [32]byte{1}, Msat: msat, ReceivedMsat: received, SettledAt: now, Version: version}
 		out, err := snp07.Credit(acc, p, book(50_000, 60_000, 1<<40, false), now, capS)
 		if err != nil && !errors.Is(err, snp07.ErrUnmappable) {
 			if out.Credited || out.Held != nil || out.Excess != nil || out.Account.CreditSeq != seq || out.Account.Carry != carry {

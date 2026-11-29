@@ -304,7 +304,7 @@ func TestCreditOrder(t *testing.T) {
 	const day = 86400
 	v := snp07.Version{ID: strings.Repeat("1", 64), CreatedAt: 1, EffectiveAt: 1, Hourly: true, PriceMsat: 3600, MinHours: 1}
 	book := snp07.Book{Versions: []snp07.Version{v}}
-	unm := snp07.Payment{Hash: [32]byte{6}, Msat: 3600, ReceivedMsat: 3000, SettledAt: 1_000_000, Version: strings.Repeat("9", 64)}
+	unm := snp07.Payment{Order: anOrder, Hash: [32]byte{6}, Msat: 3600, ReceivedMsat: 3000, SettledAt: 1_000_000, Version: strings.Repeat("9", 64)}
 	out, err := snp07.Credit(snp07.Account{}, unm, book, 1_000_000, 31*day)
 	if !errors.Is(err, snp07.ErrUnmappable) || out.Held == nil || out.Held.Msat != 3000 || out.Excess != nil {
 		t.Fatalf("unmappable short: %v %+v %+v", err, out.Held, out.Excess)
@@ -312,7 +312,7 @@ func TestCreditOrder(t *testing.T) {
 	if again, err := snp07.Credit(out.Account, unm, book, 1_000_060, 31*day); !errors.Is(err, snp07.ErrDuplicate) || again.Held != nil {
 		t.Fatal("unmappable re-delivered:", err)
 	}
-	short := snp07.Payment{Hash: [32]byte{7}, Msat: 3600, ReceivedMsat: 1, SettledAt: 1_000_000, Version: v.ID}
+	short := snp07.Payment{Order: anOrder, Hash: [32]byte{7}, Msat: 3600, ReceivedMsat: 1, SettledAt: 1_000_000, Version: v.ID}
 	for name, c := range map[string]struct {
 		acc  snp07.Account
 		p    snp07.Payment
