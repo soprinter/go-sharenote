@@ -99,18 +99,22 @@ type freshEvent struct {
 // of events after which the own heartbeat named a tip at or above the served height, or the served parent's height
 // with another hash; the last heartbeat's age unless a Full on a newer tip came after it; a proof since the (re)open.
 func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time) error {
-	live := opened // a heartbeat, a reopen, or a Full on another tip than the one served (a fee refresh is no sign of life)
+	live := opened // a heartbeat, a reopen, a stream's first Full, or a Full on another tip (a fee refresh is no sign of life)
 	var lsServed uint64
 	var lsPrev byte
+	first := true
 	for _, e := range ev {
 		switch {
-		case e.kind == 0 && (lsServed == 0 || e.height != lsServed || e.hash != lsPrev):
+		case e.kind == 0 && (first || e.height != lsServed || e.hash != lsPrev):
 			live = e.at
 		case e.kind == 1 || e.kind == 2:
 			live = e.at
 		}
 		if e.kind == 0 {
-			lsServed, lsPrev = e.height, e.hash
+			lsServed, lsPrev, first = e.height, e.hash, false
+		}
+		if e.kind == 2 {
+			first = true
 		}
 	}
 	if now.Sub(live) >= snp07.StaleAfter {
@@ -261,6 +265,37 @@ func modelClean(c types.Chain, opened time.Time, ev []freshEvent, now time.Time)
 	return held.IsZero() || now.Sub(held) >= max(c.TargetInterval, time.Minute) // SNP-07: max(one target interval, 60 s)
 }
 
+// modelBackoff: reopens since the last proof (a heartbeat within the bound, or a Full on another tip than a served
+// one); none for the first 3, then 30 s doubling per reopen, at most 10 min.
+func modelBackoff(c types.Chain, ev []freshEvent) time.Duration {
+	n := 0
+	var served uint64
+	var prev byte
+	for _, e := range ev {
+		switch {
+		case e.kind == 2:
+			n++
+		case e.kind == 1 && time.Duration(e.age)*time.Second <= snp07.TipAgeBound(c.TargetInterval):
+			n = 0
+		case e.kind == 0 && served != 0 && (e.height != served || e.hash != prev):
+			n = 0
+		}
+		if e.kind == 0 {
+			served, prev = e.height, e.hash
+		}
+	}
+	if n < 3 {
+		return 0
+	}
+	d := 30 * time.Second
+	for range n - 3 {
+		if d *= 2; d > 10*time.Minute {
+			return 10 * time.Minute
+		}
+	}
+	return d
+}
+
 func parentChain(interval time.Duration) types.Chain {
 	c, _ := types.Default().Lookup(snp07test.Parent)
 	c.TargetInterval = interval
@@ -305,6 +340,9 @@ func TestFreshnessModel(t *testing.T) {
 				}
 				if got, want := f.Unproven() != nil, modelUnproven(c, ev); got != want {
 					t.Fatalf("round %d, after %d events: Unproven = %v, model %v", round, len(ev), got, want)
+				}
+				if got, want := f.ReopenBackoff(), modelBackoff(c, ev); got != want {
+					t.Fatalf("round %d, after %d events: ReopenBackoff = %v, model %v", round, len(ev), got, want)
 				}
 				if got, want := f.Clean(now), modelClean(c, opened, ev, now); got != want {
 					t.Fatalf("round %d, after %d events, now +%v: Clean = %v, model %v", round, len(ev), d, got, want)

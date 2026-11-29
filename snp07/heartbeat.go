@@ -12,10 +12,11 @@ import (
 
 // Heartbeat timing (SNP-07 §Heartbeat).
 const (
-	// HeartbeatEvery is when an NSP sends a Heartbeat: this long after the stream's last Heartbeat or Full on a new
-	// tip, never sooner (a fee refresh on the same tip and an AuxDelta do not count, SPEC1-22).
+	// HeartbeatEvery is when an NSP sends a Heartbeat: this long after the stream's last Heartbeat, its first Full or
+	// a Full on a new tip, never sooner (a fee refresh on the same tip and an AuxDelta do not count, SPEC1-22).
 	HeartbeatEvery = 10 * time.Second
-	// StaleAfter is how long a stream may go without a Heartbeat or a Full on a new tip, or owe a template, before it is stale.
+	// StaleAfter is how long a stream may go without a Heartbeat, its first Full or a Full on a new tip, or owe a
+	// template, before it is stale.
 	StaleAfter = 30 * time.Second
 	// TipAgeIntervals and TipAgeFloor make a chain's normal tip-age bound: max(TipAgeIntervals × its target interval,
 	// TipAgeFloor).
@@ -24,6 +25,12 @@ const (
 	// FailbackFloor is the least failback hold: a source that was stream-owed is returned to only after
 	// max(its target interval, FailbackFloor) owing nothing (FailbackHold).
 	FailbackFloor = 60 * time.Second
+	// BlindReopens, ReopenBackoffFloor and ReopenBackoffCap: after BlindReopens reopens of a source with no proof
+	// since, the client waits ReopenBackoffFloor before the next, doubling per reopen up to ReopenBackoffCap; a
+	// proof resets it (Freshness.ReopenBackoff).
+	BlindReopens       = 3
+	ReopenBackoffFloor = 30 * time.Second
+	ReopenBackoffCap   = 10 * time.Minute
 )
 
 // Delivery errors of the heartbeat and of a repeated template (SNP-07 §Templates, §Heartbeat): the client discards
@@ -42,7 +49,7 @@ var ErrNotTemplate = errors.New("snp07: a heartbeat is not a template (Stream.Re
 
 // Stale verdicts (SNP-07 §Heartbeat, Stale): the first that holds, in this order.
 var (
-	ErrStreamSilent = errors.New("snp07: no Heartbeat nor Full on a new tip on the stream for 30 s")
+	ErrStreamSilent = errors.New("snp07: no Heartbeat, first Full nor Full on a new tip on the stream for 30 s")
 	ErrStreamOwed   = errors.New("snp07: the stream has owed a template on another parent tip for 30 s")
 	ErrTipAge       = errors.New("snp07: the NSP's parent tip is older than the chain's normal bound")
 	// ErrStreamUnproven: no heartbeat within the tip-age bound nor a template on a new tip within StaleAfter of the
@@ -159,7 +166,8 @@ func FailbackHold(interval time.Duration) time.Duration {
 type Freshness struct {
 	chain     types.Chain
 	since     time.Time // the unproven clock: the first Full while unproven, kept across an unproven reopen; zero: not started
-	live      time.Time // the stream's open, or its last Heartbeat or Full on a new tip (a fee refresh does not count)
+	live      time.Time // the stream's open, or its last Heartbeat, first Full or Full on a new tip (a fee refresh does not count)
+	opening   bool      // a new stream: its first Full is life even on the served tip
 	served    uint64    // the served template's height; 0 before the first Full
 	prev      [32]byte  // the served template's prev_block
 	own       *Heartbeat
@@ -169,23 +177,41 @@ type Freshness struct {
 	agedAt    uint64 // that heartbeat's tip height
 	owedSince time.Time
 	held      time.Time // the end of a debt that reached StaleAfter: failback waits FailbackHold from it
+	blind     int       // reopens since the last proof (ReopenBackoff)
 }
 
 // NewFreshness starts the rules for a source whose stream opened at opened, on the parent chain c (its target
 // interval). The stream is unproven until a heartbeat within the tip-age bound, or a template on a new tip; the
 // unproven clock starts at its first Full (an honest NSP's heartbeat is due HeartbeatEvery after it).
 func NewFreshness(c types.Chain, opened time.Time) *Freshness {
-	return &Freshness{chain: c, live: opened}
+	return &Freshness{chain: c, live: opened, opening: true}
 }
 
-// Reopen records a new stream to the same source at at: it is unproven again and silent from at; every debt, tip age
-// and failback hold is kept — a reopen cures none. The unproven clock restarts (at the next Full) only when the stream
-// was proven: a source still unproven keeps its clock, so reopening it never postpones stream-unproven.
+// Reopen records every new stream to the same source at at — after stream-silent, or after the stream ended: it is
+// unproven again and silent from at, and its first Full is life even on the served tip (the NSP's heartbeat timer
+// starts there); every debt, tip age and failback hold is kept — a reopen cures none. The unproven clock restarts (at
+// the next Full) only when the stream was proven: a source still unproven keeps its clock, so reopening it never
+// postpones stream-unproven.
 func (f *Freshness) Reopen(at time.Time) {
 	if f.proven {
 		f.since = time.Time{}
 	}
-	f.live, f.proven = at, false
+	f.live, f.proven, f.opening = at, false, true
+	f.blind++
+}
+
+// ReopenBackoff is how long the client waits, once the source is stream-silent, before it reopens the stream: none
+// for the first BlindReopens reopens with no proof since, then ReopenBackoffFloor doubling per reopen up to
+// ReopenBackoffCap. A proof resets it, so an honest source that reconnects is reopened at once.
+func (f *Freshness) ReopenBackoff() time.Duration {
+	if f.blind < BlindReopens {
+		return 0
+	}
+	d := ReopenBackoffFloor
+	for i := BlindReopens; i < f.blind && d < ReopenBackoffCap; i++ {
+		d *= 2
+	}
+	return min(d, ReopenBackoffCap)
 }
 
 // owes reports whether the stream's own heartbeat, speaking for the served template, names another tip than its
@@ -210,14 +236,18 @@ func (f *Freshness) update(at time.Time) {
 // Template records a Full of height height (Full.height: its parent's + 1) on prev_block prev at at. A template on
 // another tip than the one served proves the stream (its node follows the chain) and leaves the old heartbeat behind;
 // a fee refresh on the same tip keeps the heartbeat and its debt, and is no sign of life: the NSP's heartbeat timer
-// runs through it (SPEC1-22), so a refresh-only stream without heartbeats is stream-silent.
+// runs through it (SPEC1-22), so a refresh-only stream without heartbeats is stream-silent. A stream's first Full is
+// life even on the served tip (the NSP's timer starts there, SPEC1-22b).
 func (f *Freshness) Template(height uint64, prev [32]byte, at time.Time) {
 	if height != f.served || prev != f.prev {
 		if f.served != 0 {
-			f.proven = true
+			f.proven, f.blind = true, 0
 		}
 		f.ownFresh = false
 		f.live = at
+	}
+	if f.opening {
+		f.live, f.opening = at, false
 	}
 	if !f.proven && f.since.IsZero() {
 		f.since = at
@@ -237,7 +267,7 @@ func (f *Freshness) Heartbeat(h *Heartbeat, at time.Time) {
 	f.aged = time.Duration(h.TipAge)*time.Second > TipAgeBound(f.chain.TargetInterval)
 	f.agedAt = h.Height
 	if !f.aged {
-		f.proven = true
+		f.proven, f.blind = true, 0
 	}
 	f.update(at)
 }

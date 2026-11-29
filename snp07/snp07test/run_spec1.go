@@ -85,7 +85,8 @@ type FreshEvent struct {
 
 // FreshnessInput is a "freshness" input: the parent chain (its registry record, with the target interval in
 // seconds given), the source's first open (unix ms) and its events in arrival order. The outcome lists at each ask
-// the stale verdict (a code or null), whether the source is unproven, and whether the client may return (clean).
+// the stale verdict (a code or null), whether the source is unproven, whether the client may return (clean), and the
+// reopen backoff in ms.
 type FreshnessInput struct {
 	Chain    string       `json:"chain"`
 	Interval uint64       `json:"interval"`
@@ -104,7 +105,7 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 	}
 	c.TargetInterval = time.Duration(in.Interval) * time.Second
 	f := snp07.NewFreshness(c, time.UnixMilli(in.Opened))
-	stale, unproven, clean := []any{}, []any{}, []any{}
+	stale, unproven, clean, backoff := []any{}, []any{}, []any{}, []any{}
 	for _, e := range in.Events {
 		at := time.UnixMilli(e.At)
 		switch {
@@ -122,9 +123,10 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 			stale = append(stale, nullable(ErrName(f.Stale(at))))
 			unproven = append(unproven, f.Unproven() != nil)
 			clean = append(clean, f.Clean(at))
+			backoff = append(backoff, f.ReopenBackoff().Milliseconds())
 		}
 	}
-	return obj{"stale": stale, "unproven": unproven, "clean": clean}, nil
+	return obj{"stale": stale, "unproven": unproven, "clean": clean, "backoff": backoff}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- status receipts

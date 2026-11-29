@@ -184,6 +184,22 @@ func genFreshness(b *builder) {
 	add("a template on a new tip proves the stream (a fast chain: Fulls come before any heartbeat)", 60,
 		one(full(s(0), 101, A), full(s(5), 102, B), ask(s(6)), full(s(9), 103, Q), ask(s(35))),
 		map[string]any{"stale": []any{nil, nil}, "unproven": []any{false, false}, "clean": []any{true, true}})
+	add("a new stream's first Full is life even on the served tip: proven, reopened, the first Full 22 s later and its heartbeat 10 s after — never stale", 60,
+		one(full(s(0), 101, A), beat(s(10), 100, A, 5), reopen(s(15)), ask(s(36)), full(s(37), 101, A), ask(s(45)), beat(s(47), 100, A, 5),
+			ask(s(47.5)), ask(s(66.999))),
+		map[string]any{"stale": []any{nil, nil, nil, nil}, "unproven": []any{true, true, false, false}, "clean": []any{false, false, true, true}})
+	add("a plain reconnect (the stream ended, reopened at once): the first Full 25 s later on the same tip, its heartbeat 10 s after — never stale", 60,
+		one(full(s(0), 101, A), beat(s(10), 100, A, 5), beat(s(20), 100, A, 5), reopen(s(25)), ask(s(49.999)), full(s(50), 101, A), ask(s(54.999)),
+			beat(s(60), 100, A, 5), ask(s(60.5)), ask(s(89.999))),
+		map[string]any{"stale": []any{nil, nil, nil, nil}, "unproven": []any{true, true, false, false}, "clean": []any{false, false, true, true}})
+	add("a switch to a sibling (same height, another prev_block) is a new tip, so life: silent 30 s after it, not after the last heartbeat", 60,
+		one(full(s(0), 101, A), beat(s(10), 100, A, 5), full(s(20), 101, B), ask(s(45)), ask(s(49.999)), ask(s(50))),
+		map[string]any{"stale": []any{nil, nil, "stream-silent"}, "clean": []any{true, true, false}})
+	add("reopen backoff: none for 3 reopens with no proof, then 30 s doubling per reopen up to 10 min; a proof resets it", 60,
+		one(reopen(s(30)), ask(s(30)), reopen(s(60)), ask(s(60)), reopen(s(90)), ask(s(90)), reopen(s(150)), ask(s(150)), reopen(s(240)), ask(s(240)),
+			reopen(s(400)), ask(s(400)), reopen(s(700)), ask(s(700)), reopen(s(1200)), ask(s(1200)), reopen(s(1900)), ask(s(1900)),
+			full(s(1901), 101, A), beat(s(1911), 100, A, 5), ask(s(1912))),
+		map[string]any{"backoff": []any{0, 0, 30_000, 60_000, 120_000, 240_000, 480_000, 600_000, 600_000, 0}})
 	add("a proven source reopened, then only Fulls on the same tip and more reopens: stream-unproven 30 s after the first Full after the first reopen", 60,
 		one(full(s(0), 101, A), beat(s(10), 100, A, 5), reopen(s(15)), full(s(15.1), 101, A), reopen(s(30)), full(s(30.1), 101, A), reopen(s(40)),
 			full(s(40.1), 101, A), ask(s(45.099)), ask(s(45.1))),
