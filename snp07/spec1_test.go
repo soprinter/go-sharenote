@@ -151,11 +151,25 @@ func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time)
 			return snp07.ErrTipAge
 		}
 	}
+	if modelUnproven(c, ev) && now.Sub(openedAt(opened, ev)) >= snp07.StaleAfter {
+		return snp07.ErrStreamUnproven
+	}
 	_ = open
 	return nil
 }
 
-// modelUnproven: no heartbeat within the bound since the last (re)open.
+// openedAt is the time of the last (re)open.
+func openedAt(opened time.Time, ev []freshEvent) time.Time {
+	for _, e := range ev {
+		if e.kind == 2 {
+			opened = e.at
+		}
+	}
+	return opened
+}
+
+// modelUnproven: since the last (re)open, no heartbeat within the bound and no template on another tip than the one
+// served before it.
 func modelUnproven(c types.Chain, ev []freshEvent) bool {
 	open := -1
 	for k, e := range ev {
@@ -163,8 +177,16 @@ func modelUnproven(c types.Chain, ev []freshEvent) bool {
 			open = k
 		}
 	}
-	for _, e := range ev[open+1:] {
-		if e.kind == 1 && time.Duration(e.age)*time.Second <= snp07.TipAgeBound(c.TargetInterval) {
+	var served uint64
+	var prev byte
+	for k, e := range ev {
+		if e.kind == 0 {
+			if k > open && served != 0 && (e.height != served || e.hash != prev) {
+				return false
+			}
+			served, prev = e.height, e.hash
+		}
+		if k > open && e.kind == 1 && time.Duration(e.age)*time.Second <= snp07.TipAgeBound(c.TargetInterval) {
 			return false
 		}
 	}
@@ -183,7 +205,7 @@ func TestFreshnessModel(t *testing.T) {
 	opened := time.UnixMilli(1_800_000_000_000)
 	for round := 0; round < 3000; round++ {
 		c := parentChain([]time.Duration{time.Second, time.Minute, 150 * time.Second}[r.IntN(3)])
-		f := snp07.NewFreshness(c, snp07test.Algorithm, opened)
+		f := snp07.NewFreshness(c, opened)
 		var ev []freshEvent
 		at := opened
 		base := uint64(100 + r.IntN(5))
@@ -198,7 +220,7 @@ func TestFreshnessModel(t *testing.T) {
 			ev = append(ev, e)
 			switch e.kind {
 			case 0:
-				f.Template(e.height, [32]byte{e.hash}, 0x207fffff, at)
+				f.Template(e.height, [32]byte{e.hash}, at)
 			case 1:
 				f.Heartbeat(&snp07.Heartbeat{Height: e.height, Tip: [32]byte{e.hash}, TipAge: e.age}, at)
 			case 2:
@@ -221,8 +243,8 @@ func TestFreshnessModel(t *testing.T) {
 // with a young tip — is clean from its first heartbeat on, over an hour.
 func TestHeartbeatHonestQuietNeverStale(t *testing.T) {
 	at := time.UnixMilli(1_800_000_000_000)
-	f := snp07.NewFreshness(parentChain(time.Minute), snp07test.Algorithm, at)
-	f.Template(101, [32]byte{1}, 0x207fffff, at)
+	f := snp07.NewFreshness(parentChain(time.Minute), at)
+	f.Template(101, [32]byte{1}, at)
 	for i := 1; i <= 360; i++ {
 		at = at.Add(snp07.HeartbeatEvery)
 		f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: [32]byte{1}, TipAge: uint32(i % 60)}, at)

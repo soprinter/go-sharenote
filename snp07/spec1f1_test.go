@@ -6,13 +6,11 @@ package snp07_test
 // the start bound per key). Each failed on sdk/spec1 9941278.
 
 import (
-	"encoding/binary"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/flokiorg/go-flokicoin/crypto"
-	"github.com/soprinter/go-sharenote/v3/snp02"
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
@@ -26,82 +24,15 @@ func f1at(s float64) time.Time { return f1t0.Add(time.Duration(s * float64(time.
 // f1prev is the served template's prev_block in these tests (height 100 for a template at 101).
 var f1prev = [32]byte{0xa0}
 
-const f1bits = uint32(0x1e0fffff) // the chain's real (served) bits: harder than any self-declared easy bits
-
-// f1fabricated is COR-01's header: self-declared easy bits it meets with a few scrypt hashes, on a prev of its own.
-func f1fabricated(t *testing.T, prev [32]byte) []byte {
-	var h snp02.Header
-	h.SetVersion(0x20000000)
-	copy(h[4:36], prev[:])
-	binary.LittleEndian.PutUint32(h[68:], 1_800_000_000)
-	binary.LittleEndian.PutUint32(h[72:], 0x207fffff)
-	for n := uint32(0); ; n++ {
-		h.SetNonce(n)
-		pw, err := snp02.ParentHash(snp07test.Algorithm, &h)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if snp02.IsBlock(pw, h.Bits()) {
-			return h[:]
-		}
-	}
-}
-
 func f1chain() types.Chain { return parentChain(time.Minute) }
-
-// COR-01 / ATT-01 (HIGH): one fabricated tip of another source — easy bits on an unknown prev, or easy bits on the
-// served parent — never makes an honest stream owed.
-func TestSPEC1F1COR01FabricatedTipNeverOwes(t *testing.T) {
-	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
-	view := snp07.NewTips(f1chain(), snp07test.Algorithm)
-	f.Watch(view, f1at(0))
-	f.Template(101, f1prev, f1bits, f1at(0))
-	for _, nsp := range []string{"b", "c"} { // even two NSPs agreeing: easy self-declared bits never count
-		if err := view.Report(nsp, f1fabricated(t, [32]byte{0xde, 0xad})); err != nil {
-			t.Fatal(err)
-		}
-		if err := view.Report(nsp, f1fabricated(t, f1prev)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.Refresh(f1at(1))
-	if view.PowChecks() != 0 {
-		t.Fatalf("bits not the served ones, yet %d proofs of work hashed", view.PowChecks())
-	}
-	for i, h := 1, uint64(101); i <= 60; i++ { // the honest stream follows the real chain: a new tip every 10 s
-		h++
-		next := [32]byte{byte(i), 0x11}
-		f.Template(h, next, f1bits, f1at(float64(i*10)))
-		f.Heartbeat(&snp07.Heartbeat{Height: h - 1, Tip: next, TipAge: 1}, f1at(float64(i*10)+5))
-	}
-	if err := f.Stale(f1at(605)); err != nil {
-		t.Errorf("an honest stream on the real tip after 10 min, fabricated tips of another source: %v (want fresh)", err)
-	}
-}
-
-// ATT-01: a tip only "a single other source" shows, with no link to the served chain, never owes.
-func TestSPEC1F1ATT01OneSourceTipDropsNothing(t *testing.T) {
-	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1t0)
-	view := snp07.NewTips(f1chain(), snp07test.Algorithm)
-	f.Watch(view, f1t0)
-	f.Template(101, f1prev, 0x207fffff, f1t0)
-	_ = view.Report("b", f1fabricated(t, [32]byte{0x99})) // one NSP alone, real work at the served bits
-	f.Refresh(f1t0.Add(time.Second))
-	for s := 10; s <= 60; s += 10 {
-		f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: uint32(s)}, f1t0.Add(time.Duration(s)*time.Second))
-	}
-	if err := f.Stale(f1t0.Add(40 * time.Second)); err != nil {
-		t.Fatalf("honest live stream stale on one other source's tip: %v", err)
-	}
-}
 
 // COR-02 (MEDIUM): a reorg to a shorter, heavier branch — the heartbeat's lower tip replaces the higher one.
 func TestSPEC1F1COR02ReorgDownNotOwed(t *testing.T) {
-	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
-	f.Template(101, f1prev, f1bits, f1at(0))
+	f := snp07.NewFreshness(f1chain(), f1at(0))
+	f.Template(101, f1prev, f1at(0))
 	f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: 10}, f1at(10))
 	b := [32]byte{0xb9}
-	f.Template(100, b, f1bits, f1at(12))
+	f.Template(100, b, f1at(12))
 	for _, s := range []float64{22, 32, 42} {
 		f.Heartbeat(&snp07.Heartbeat{Height: 99, Tip: b, TipAge: 1}, f1at(s))
 	}
@@ -112,16 +43,16 @@ func TestSPEC1F1COR02ReorgDownNotOwed(t *testing.T) {
 
 // COR-03 / ATT-03: the heartbeat's tip names a sibling of the served prev_block at the same height: owed.
 func TestSPEC1F1COR03PinnedOnSiblingOwed(t *testing.T) {
-	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
-	f.Template(101, f1prev, f1bits, f1at(0))
+	f := snp07.NewFreshness(f1chain(), f1at(0))
+	f.Template(101, f1prev, f1at(0))
 	for i := 1; i <= 9; i++ {
 		f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: [32]byte{0xb}, TipAge: uint32(i * 10)}, f1at(float64(i*10)))
 	}
 	if err := f.Stale(f1at(90)); !errors.Is(err, snp07.ErrStreamOwed) {
 		t.Errorf("template on A, the NSP's own heartbeat names sibling B for 90 s: %v (want stream-owed)", err)
 	}
-	g := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1t0)
-	g.Template(101, f1prev, f1bits, f1t0)
+	g := snp07.NewFreshness(f1chain(), f1t0)
+	g.Template(101, f1prev, f1t0)
 	for s := 10; s <= 60; s += 10 {
 		g.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: [32]byte{0xee}, TipAge: uint32(s)}, f1t0.Add(time.Duration(s)*time.Second))
 	}
@@ -133,22 +64,22 @@ func TestSPEC1F1COR03PinnedOnSiblingOwed(t *testing.T) {
 // COR-04 / UX-01: a reopen cures nothing — tip-age survives it, and a reopened source is not fresh before it proves
 // itself with a heartbeat; it is clean (failback) only then.
 func TestSPEC1F1COR04ReopenKeepsStale(t *testing.T) {
-	f := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
-	f.Template(101, f1prev, f1bits, f1at(0))
+	f := snp07.NewFreshness(f1chain(), f1at(0))
+	f.Template(101, f1prev, f1at(0))
 	f.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: 2000}, f1at(10))
 	if !errors.Is(f.Stale(f1at(10)), snp07.ErrTipAge) {
 		t.Fatal("setup")
 	}
 	f.Reopen(f1at(11))
-	f.Template(101, f1prev, f1bits, f1at(11))
+	f.Template(101, f1prev, f1at(11))
 	if err := f.Stale(f1at(12)); !errors.Is(err, snp07.ErrTipAge) {
 		t.Errorf("a stream reopened on the same aged tip: %v (want still tip-age)", err)
 	}
-	g := snp07.NewFreshness(f1chain(), snp07test.Algorithm, f1at(0))
-	g.Template(101, f1prev, f1bits, f1at(0))
+	g := snp07.NewFreshness(f1chain(), f1at(0))
+	g.Template(101, f1prev, f1at(0))
 	g.Heartbeat(&snp07.Heartbeat{Height: 100, Tip: f1prev, TipAge: 5}, f1at(10))
 	g.Reopen(f1at(41))
-	g.Template(101, f1prev, f1bits, f1at(41.1))
+	g.Template(101, f1prev, f1at(41.1))
 	if g.Unproven() == nil || g.Clean(f1at(50)) {
 		t.Fatal("reopened source proven (or clean) before its first heartbeat")
 	}

@@ -355,26 +355,6 @@ func genTips(b *builder) {
 	b.add("tips", "two tips connected: the viewed tip mined, the older known block not, an unknown block mined",
 		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, h1, a, p0, 100), ev(1, h2, bb, a, 160)}, Ask: asks, At: 165},
 		map[string]any{"mineable": []any{true, false, true}, "reopen": false})
-	// SPEC1-18: a stream opens (or resyncs) with each chain's last 6 blocks, oldest first: the last is the viewed tip
-	{
-		var backfill []EventJSON
-		prev := p0
-		var hashes [][32]byte
-		for i := range 6 {
-			h := mineHeader(0x20000000, prev, [32]byte{byte(0x40 + i)}, uint32(1_800_000_000+60*i), Bits, true)
-			var blk [32]byte
-			pow.Sha256d(&blk, h[:])
-			backfill = append(backfill, ev(1, h, blk, prev, 100))
-			hashes = append(hashes, blk)
-			prev = blk
-		}
-		b.add("tips", "an open backfill of the last 6 blocks, oldest first: the last is the viewed tip, the others known and older",
-			TipsInput{Parent: string(Parent), Events: backfill, At: 101, Ask: []struct {
-				Chain string `json:"chain"`
-				Prev  string `json:"prev_block"`
-			}{{string(Parent), hx(hashes[5][:])}, {string(Parent), hx(hashes[4][:])}, {string(Parent), hx(hashes[0][:])}}},
-			map[string]any{"mineable": []any{true, false, false}, "reopen": false})
-	}
 	b.add("tips", "the tip disconnected: its parent is the viewed tip again, the disconnected block is not mined",
 		TipsInput{Parent: string(Parent), Events: []EventJSON{ev(1, h1, a, p0, 100), ev(1, h2, bb, a, 160), ev(2, h2, bb, a, 170)}, Ask: asks, At: 171},
 		map[string]any{"mineable": []any{false, true, true}, "reopen": false})
