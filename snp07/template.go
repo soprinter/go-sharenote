@@ -143,7 +143,7 @@ var (
 func Reopens(err error) bool {
 	return errors.Is(err, ErrUnknownCase) || errors.Is(err, ErrUnknownBase) || errors.Is(err, ErrUnknownRef) ||
 		errors.Is(err, ErrFirstNotFull) || errors.Is(err, ErrDeltaChain) || errors.Is(err, ErrStreamChains) ||
-		errors.Is(err, ErrFeatures)
+		errors.Is(err, ErrFeatures) || errors.Is(err, ErrRepeat) || errors.Is(err, ErrHeartbeat)
 }
 
 func branch(hs [][]byte) (snp02.Branch, error) {
@@ -288,6 +288,7 @@ type Stream struct {
 	// client. The first Full may name only these (Template.features), and only on it; the client applies Features.
 	Requested []string
 	last      *Template
+	lastID    []byte // the id of the template message last written, decoded or not; nil before the first
 	aux       map[types.ChainID]AuxCommit
 	features  []string
 }
@@ -318,7 +319,13 @@ func (s *Stream) checkFeatures(first bool, list []string) error {
 
 // Apply decodes the next message of the stream into the template it carries, resolving references and deltas. The
 // result still has to pass Check before it is mined.
+//
+// A heartbeat is no template: Apply answers ErrNotTemplate and leaves the stream as it was (Read reads it). A
+// template with the id of the template last written is ErrRepeat (SNP-07 §Templates: every template is new work).
 func (s *Stream) Apply(m *snp07v1.Template) (*Template, error) {
+	if IsHeartbeat(m) {
+		return nil, ErrNotTemplate
+	}
 	t, err := s.apply(m)
 	if err != nil {
 		s.last = nil
@@ -332,6 +339,10 @@ func (s *Stream) apply(m *snp07v1.Template) (*Template, error) {
 	if err := checkIDToken(m); err != nil {
 		return nil, err
 	}
+	if s.lastID != nil && bytes.Equal(m.GetId(), s.lastID) {
+		return nil, ErrRepeat
+	}
+	s.lastID = append(make([]byte, 0, len(m.GetId())), m.GetId()...)
 	switch b := m.GetBody().(type) {
 	case *snp07v1.Template_Full:
 		f := b.Full

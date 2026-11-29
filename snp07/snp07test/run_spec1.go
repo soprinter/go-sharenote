@@ -1,0 +1,290 @@
+package snp07test
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"time"
+
+	"github.com/soprinter/go-sharenote/v3/snp07"
+	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"google.golang.org/protobuf/proto"
+)
+
+// ---------------------------------------------------------------------------------------------------- heartbeat
+
+// HeartbeatInput is a "heartbeat" input: a stream's messages in wire bytes, read in order (Stream.Read).
+type HeartbeatInput struct {
+	Messages []string `json:"messages"`
+}
+
+// HeartbeatJSON is a decoded heartbeat.
+type HeartbeatJSON struct {
+	TemplateID string `json:"template_id"`
+	Height     uint64 `json:"height"`
+	Tip        string `json:"tip"`
+	TipAge     uint32 `json:"tip_age"`
+}
+
+// evalHeartbeat reads each message: kind "template" (its id) or "heartbeat" (its fields and canonical bytes,
+// AppendHeartbeat), or the error and whether it reopens the stream.
+func evalHeartbeat(raw json.RawMessage) (any, error) {
+	in, err := decode[HeartbeatInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	var s snp07.Stream
+	out := []any{}
+	for _, m := range in.Messages {
+		var msg snp07v1.Template
+		if err := proto.Unmarshal(MustHex(m), &msg); err != nil {
+			out = append(out, obj{"kind": nil, "error": "wire", "reopen": false, "template_id": nil, "heartbeat": nil, "canonical": nil})
+			continue
+		}
+		t, h, err := s.Read(&msg)
+		o := obj{"kind": nil, "error": nullable(ErrName(err)), "reopen": snp07.Reopens(err), "template_id": nil, "heartbeat": nil, "canonical": nil}
+		switch {
+		case t != nil:
+			o["kind"], o["template_id"] = "template", hx(t.ID)
+		case h != nil:
+			o["kind"] = "heartbeat"
+			o["heartbeat"] = HeartbeatJSON{TemplateID: hx(h.TemplateID), Height: h.Height, Tip: hx(h.Tip[:]), TipAge: h.TipAge}
+			o["canonical"] = hx(snp07.AppendHeartbeat(nil, h))
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
+// ---------------------------------------------------------------------------------------------------- freshness
+
+// FreshHeartbeat is a heartbeat as the stale rules read it.
+type FreshHeartbeat struct {
+	Height uint64 `json:"height"`
+	TipAge uint32 `json:"tip_age"`
+}
+
+// FreshEvent is one timed event of a "freshness" input (at: unix ms): a Full of a template height, an AuxDelta, a
+// heartbeat, a confirmed parent tip learned elsewhere, or a question (ask) — exactly one of them.
+type FreshEvent struct {
+	At        int64           `json:"at"`
+	Full      *uint64         `json:"full,omitempty"`
+	Delta     bool            `json:"delta,omitempty"`
+	Heartbeat *FreshHeartbeat `json:"heartbeat,omitempty"`
+	Tip       *uint64         `json:"tip,omitempty"`
+	Ask       bool            `json:"ask,omitempty"`
+}
+
+// FreshnessInput is a "freshness" input: the parent's target interval (seconds), the stream's open (unix ms) and its
+// events in arrival order. The outcome lists the verdict at each ask: a stale code, or null while fresh.
+type FreshnessInput struct {
+	Interval uint64       `json:"interval"`
+	Opened   int64        `json:"opened"`
+	Events   []FreshEvent `json:"events"`
+}
+
+func evalFreshness(raw json.RawMessage) (any, error) {
+	in, err := decode[FreshnessInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	f := snp07.NewFreshness(time.Duration(in.Interval)*time.Second, time.UnixMilli(in.Opened))
+	stale := []any{}
+	for _, e := range in.Events {
+		at := time.UnixMilli(e.At)
+		switch {
+		case e.Full != nil:
+			f.Template(*e.Full, at)
+		case e.Heartbeat != nil:
+			f.Heartbeat(&snp07.Heartbeat{Height: e.Heartbeat.Height, TipAge: e.Heartbeat.TipAge}, at)
+		case e.Tip != nil:
+			f.Tip(*e.Tip, at)
+		case e.Ask:
+			stale = append(stale, nullable(ErrName(f.Stale(at))))
+		}
+	}
+	return obj{"stale": stale}, nil
+}
+
+// ---------------------------------------------------------------------------------------------------- status receipts
+
+// StatusReceiptJSON is a StatusReceipt (state as its enum number).
+type StatusReceiptJSON struct {
+	ReceiptPubkey string `json:"receipt_pubkey"`
+	Announcer     string `json:"announcer"`
+	Group         string `json:"group"`
+	Submitter     string `json:"submitter"`
+	Chain         string `json:"chain"`
+	Block         string `json:"block"`
+	Height        uint64 `json:"height"`
+	State         int32  `json:"state"`
+	Reason        string `json:"reason"`
+	RecordedAt    uint64 `json:"recorded_at"`
+	Sig           string `json:"sig"`
+	Tag           string `json:"tag,omitempty"`
+	Unknown       string `json:"unknown,omitempty"` // unknown fields' wire bytes, appended to the body
+}
+
+// StatusReceiptToJSON converts a status receipt.
+func StatusReceiptToJSON(r *snp07v1.StatusReceipt) StatusReceiptJSON {
+	b := r.GetBody()
+	return StatusReceiptJSON{ReceiptPubkey: hx(b.GetReceiptPubkey()), Announcer: hx(b.GetAnnouncer()), Group: b.GetGroup(),
+		Submitter: hx(b.GetSubmitter()), Chain: b.GetChain(), Block: hx(b.GetBlock()), Height: b.GetHeight(),
+		State: int32(b.GetState()), Reason: b.GetReason(), RecordedAt: b.GetRecordedAt(), Sig: hx(r.GetSig()), Tag: r.GetTag(),
+		Unknown: hx(b.ProtoReflect().GetUnknown())}
+}
+
+// StatusReceiptFromJSON converts back.
+func StatusReceiptFromJSON(j StatusReceiptJSON) *snp07v1.StatusReceipt {
+	b := &snp07v1.StatusBody{ReceiptPubkey: MustHex(j.ReceiptPubkey), Announcer: MustHex(j.Announcer), Group: j.Group,
+		Submitter: MustHex(j.Submitter), Chain: j.Chain, Block: MustHex(j.Block), Height: j.Height,
+		State: snp07v1.State(j.State), Reason: j.Reason, RecordedAt: j.RecordedAt}
+	if j.Unknown != "" {
+		b.ProtoReflect().SetUnknown(MustHex(j.Unknown))
+	}
+	return &snp07v1.StatusReceipt{Body: b, Sig: MustHex(j.Sig), Tag: j.Tag}
+}
+
+// BlockStateJSON is the part of a BlockState a status receipt names.
+type BlockStateJSON struct {
+	Chain  string `json:"chain"`
+	Block  string `json:"block"`
+	Height uint64 `json:"height"`
+	State  int32  `json:"state"`
+	Reason string `json:"reason"`
+}
+
+// StatusAskedJSON is a StatusAsked (times in unix ms on the NSP's clock).
+type StatusAskedJSON struct {
+	ReceiptPubkey string `json:"receipt_pubkey"`
+	Submitter     string `json:"submitter"`
+	Announcer     string `json:"announcer"`
+	Group         string `json:"group"`
+	SentAt        uint64 `json:"sent_at"`
+	AnsweredAt    uint64 `json:"answered_at"`
+}
+
+// StatusInput is a "status_receipts" input.
+type StatusInput struct {
+	Receipt  StatusReceiptJSON `json:"receipt"`
+	Versions []AnnouncedJSON   `json:"versions"`
+	State    BlockStateJSON    `json:"state"`
+	Asked    StatusAskedJSON   `json:"asked"`
+}
+
+func evalStatusReceipt(raw json.RawMessage) (any, error) {
+	in, err := decode[StatusInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	r := StatusReceiptFromJSON(in.Receipt)
+	st := &snp07v1.BlockState{Chain: in.State.Chain, Block: MustHex(in.State.Block), Height: in.State.Height,
+		State: snp07v1.State(in.State.State), Reason: in.State.Reason}
+	a := snp07.StatusAsked{Group: in.Asked.Group, SentAt: in.Asked.SentAt, AnsweredAt: in.Asked.AnsweredAt}
+	copy(a.ReceiptPubkey[:], MustHex(in.Asked.ReceiptPubkey))
+	copy(a.Submitter[:], MustHex(in.Asked.Submitter))
+	copy(a.Announcer[:], MustHex(in.Asked.Announcer))
+	o := obj{"canonical": nil, "digest": nil, "valid": nullable(ErrName(snp07.VerifyStatus(r, AnnouncedFromJSON(in.Versions)))),
+		"names": nullable(ErrName(snp07.StatusNames(r, st, &a)))}
+	if enc, err := snp07.StatusBytes(r.GetBody()); err == nil {
+		d := sha256.Sum256(enc)
+		o["canonical"], o["digest"] = hx(enc), hx(d[:])
+	}
+	return o, nil
+}
+
+// ---------------------------------------------------------------------------------------------------- payment receipts
+
+// PaymentReceiptJSON is a PaymentReceipt (held_reason as its enum number; amounts and times as decimal strings).
+type PaymentReceiptJSON struct {
+	ReceiptPubkey string `json:"receipt_pubkey"`
+	Announcer     string `json:"announcer"`
+	Group         string `json:"group"`
+	Key           string `json:"key"`
+	OrderID       string `json:"order_id"`
+	PaymentHash   string `json:"payment_hash"`
+	Announcement  string `json:"announcement"`
+	Msat          U64    `json:"msat"`
+	ReceivedMsat  U64    `json:"received_msat"`
+	SettledAt     U64    `json:"settled_at"`
+	Seconds       U64    `json:"seconds"`
+	HeldMsat      U64    `json:"held_msat"`
+	HeldReason    int32  `json:"held_reason"`
+	OverpaidMsat  U64    `json:"overpaid_msat"`
+	Surplus       bool   `json:"surplus"`
+	PaidUntil     U64    `json:"paid_until"`
+	BookedAt      U64    `json:"booked_at"`
+	Sig           string `json:"sig"`
+	Tag           string `json:"tag,omitempty"`
+	Unknown       string `json:"unknown,omitempty"`
+}
+
+// PaymentReceiptToJSON converts a payment receipt.
+func PaymentReceiptToJSON(r *snp07v1.PaymentReceipt) PaymentReceiptJSON {
+	b := r.GetBody()
+	return PaymentReceiptJSON{ReceiptPubkey: hx(b.GetReceiptPubkey()), Announcer: hx(b.GetAnnouncer()), Group: b.GetGroup(),
+		Key: hx(b.GetKey()), OrderID: hx(b.GetOrderId()), PaymentHash: hx(b.GetPaymentHash()), Announcement: b.GetAnnouncement(),
+		Msat: U64(b.GetMsat()), ReceivedMsat: U64(b.GetReceivedMsat()), SettledAt: U64(b.GetSettledAt()), Seconds: U64(b.GetSeconds()),
+		HeldMsat: U64(b.GetHeldMsat()), HeldReason: int32(b.GetHeldReason()), OverpaidMsat: U64(b.GetOverpaidMsat()),
+		Surplus: b.GetSurplus(), PaidUntil: U64(b.GetPaidUntil()), BookedAt: U64(b.GetBookedAt()), Sig: hx(r.GetSig()), Tag: r.GetTag(),
+		Unknown: hx(b.ProtoReflect().GetUnknown())}
+}
+
+// PaymentReceiptFromJSON converts back.
+func PaymentReceiptFromJSON(j PaymentReceiptJSON) *snp07v1.PaymentReceipt {
+	b := &snp07v1.PaymentBody{ReceiptPubkey: MustHex(j.ReceiptPubkey), Announcer: MustHex(j.Announcer), Group: j.Group,
+		Key: MustHex(j.Key), OrderId: MustHex(j.OrderID), PaymentHash: MustHex(j.PaymentHash), Announcement: j.Announcement,
+		Msat: uint64(j.Msat), ReceivedMsat: uint64(j.ReceivedMsat), SettledAt: uint64(j.SettledAt), Seconds: uint64(j.Seconds),
+		HeldMsat: uint64(j.HeldMsat), HeldReason: snp07v1.HeldReason(j.HeldReason), OverpaidMsat: uint64(j.OverpaidMsat),
+		Surplus: j.Surplus, PaidUntil: uint64(j.PaidUntil), BookedAt: uint64(j.BookedAt)}
+	if j.Unknown != "" {
+		b.ProtoReflect().SetUnknown(MustHex(j.Unknown))
+	}
+	return &snp07v1.PaymentReceipt{Body: b, Sig: MustHex(j.Sig), Tag: j.Tag}
+}
+
+// InvoiceJSON is an OrderInvoice.
+type InvoiceJSON struct {
+	PaymentHash  string `json:"payment_hash"`
+	Announcement string `json:"announcement"`
+	Msat         U64    `json:"msat"`
+}
+
+// PaidOrderJSON is a PaidOrder.
+type PaidOrderJSON struct {
+	Key       string        `json:"key"`
+	Announcer string        `json:"announcer"`
+	Group     string        `json:"group"`
+	OrderID   string        `json:"order_id"`
+	Invoices  []InvoiceJSON `json:"invoices"`
+}
+
+// PaymentReceiptInput is a "payment_receipts" input.
+type PaymentReceiptInput struct {
+	Receipt  PaymentReceiptJSON `json:"receipt"`
+	Versions []AnnouncedJSON    `json:"versions"`
+	Order    PaidOrderJSON      `json:"order"`
+}
+
+func evalPaymentReceipt(raw json.RawMessage) (any, error) {
+	in, err := decode[PaymentReceiptInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	r := PaymentReceiptFromJSON(in.Receipt)
+	o := snp07.PaidOrder{Group: in.Order.Group}
+	copy(o.Key[:], MustHex(in.Order.Key))
+	copy(o.Announcer[:], MustHex(in.Order.Announcer))
+	copy(o.OrderID[:], MustHex(in.Order.OrderID))
+	for _, v := range in.Order.Invoices {
+		iv := snp07.OrderInvoice{Announcement: v.Announcement, Msat: uint64(v.Msat)}
+		copy(iv.PaymentHash[:], MustHex(v.PaymentHash))
+		o.Invoices = append(o.Invoices, iv)
+	}
+	out := obj{"canonical": nil, "digest": nil, "valid": nullable(ErrName(snp07.VerifyPayment(r, AnnouncedFromJSON(in.Versions)))),
+		"names": nullable(ErrName(snp07.PaymentNames(r, &o)))}
+	if enc, err := snp07.PaymentBytes(r.GetBody()); err == nil {
+		d := sha256.Sum256(enc)
+		out["canonical"], out["digest"] = hx(enc), hx(d[:])
+	}
+	return out, nil
+}

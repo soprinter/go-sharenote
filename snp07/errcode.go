@@ -24,7 +24,9 @@ var errorCodes = []struct {
 	// Delivery errors: the client reopens the stream (Reopens).
 	{"unknown-case", ErrUnknownCase}, {"unknown-base", ErrUnknownBase}, {"unknown-ref", ErrUnknownRef},
 	{"first-not-full", ErrFirstNotFull}, {"delta-chain", ErrDeltaChain}, {"stream-chains", ErrStreamChains},
-	{"features", ErrFeatures},
+	{"features", ErrFeatures}, {"repeat", ErrRepeat}, {"heartbeat", ErrHeartbeat},
+	// Stale streams (Freshness).
+	{"stream-silent", ErrStreamSilent}, {"stream-owed", ErrStreamOwed}, {"tip-age", ErrTipAge},
 	// Client check 2 (one tree).
 	{"marker", ErrMarker}, {"marker-edge", ErrMarkerEdge}, {"tree-size", ErrTreeSize}, {"slot", ErrSlot},
 	{"aux-slot", ErrAuxSlot}, {"aux-branch", ErrAuxBranch},
@@ -45,6 +47,8 @@ var errorCodes = []struct {
 	{"receipt-shape", ErrReceiptShape}, {"receipt-sig", ErrReceiptSig}, {"receipt-key", ErrReceiptKey},
 	{"receipt-version", ErrReceiptVersion}, {"receipt-other", ErrReceiptOther}, {"receipt-time", ErrReceiptTime},
 	{"false-refusal", ErrFalseRefusal}, {"checked-template", ErrCheckedTemplate},
+	// Status and payment receipts: counting (StatusNames, PaymentNames).
+	{"status-other", ErrStatusOther}, {"status-time", ErrStatusTime}, {"payment-other", ErrPaymentOther},
 	// Block reports.
 	{"claim-version", ErrClaimVersion}, {"report-claim", ErrReportClaim}, {"report", ErrReport},
 	// Auth replay memory.

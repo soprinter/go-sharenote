@@ -49,31 +49,36 @@ type Case struct {
 
 // evals maps a section to the function that computes its outcome from its input.
 var evals = map[string]func(json.RawMessage) (any, error){
-	"checks":       evalCheck,
-	"decode":       evalDecode,
-	"outputs":      evalOutputs,
-	"fee_of":       evalFeeOf,
-	"job":          evalJob,
-	"block_checks": evalBlockCheck,
-	"receipts":     evalReceipt,
-	"reports":      evalReport,
-	"auth":         evalAuth,
-	"order_fit":    evalOrderFit,
-	"credits":      evalCredits,
-	"adjust":       evalAdjust,
-	"adjust_check": evalAdjustCheck,
-	"fold":         evalFold,
-	"digest":       evalDigest,
-	"zap":          evalZap,
-	"refusals":     evalRefusal,
-	"negotiation":  evalNegotiation,
-	"tips":         evalTips,
+	"checks":           evalCheck,
+	"decode":           evalDecode,
+	"outputs":          evalOutputs,
+	"fee_of":           evalFeeOf,
+	"job":              evalJob,
+	"block_checks":     evalBlockCheck,
+	"receipts":         evalReceipt,
+	"reports":          evalReport,
+	"auth":             evalAuth,
+	"order_fit":        evalOrderFit,
+	"credits":          evalCredits,
+	"adjust":           evalAdjust,
+	"adjust_check":     evalAdjustCheck,
+	"fold":             evalFold,
+	"digest":           evalDigest,
+	"zap":              evalZap,
+	"refusals":         evalRefusal,
+	"negotiation":      evalNegotiation,
+	"tips":             evalTips,
+	"heartbeat":        evalHeartbeat,
+	"freshness":        evalFreshness,
+	"status_receipts":  evalStatusReceipt,
+	"payment_receipts": evalPaymentReceipt,
 }
 
 // Sections returns the section names in file order.
 func Sections() []string {
 	return []string{"job", "checks", "decode", "outputs", "fee_of", "tips", "negotiation", "auth", "block_checks",
-		"receipts", "reports", "order_fit", "credits", "adjust", "adjust_check", "fold", "digest", "zap", "refusals"}
+		"receipts", "reports", "order_fit", "credits", "adjust", "adjust_check", "fold", "digest", "zap", "refusals",
+		"heartbeat", "freshness", "status_receipts", "payment_receipts"}
 }
 
 // Eval computes the outcome of one case of section.
@@ -492,7 +497,11 @@ type AuthInput struct {
 	Header   string          `json:"header,omitempty"` // the authorization value as sent: read with ReadAuthHeader, event unset
 	Now      int64           `json:"now"`
 	Started  int64           `json:"started"`
-	Seen     []string        `json:"seen"`
+	// StartedMs, when set, is the start in unix ms (a start with a fraction of a second); Highest, when set, the
+	// highest created_at accepted before it: the start bound is StartAfter(start, highest) (SNP-07 §Auth).
+	StartedMs int64    `json:"started_ms,omitempty"`
+	Highest   int64    `json:"highest,omitempty"`
+	Seen      []string `json:"seen"`
 }
 
 func evalAuth(raw json.RawMessage) (any, error) {
@@ -519,7 +528,14 @@ func evalAuth(raw json.RawMessage) (any, error) {
 	for _, id := range in.Seen {
 		_ = guard.Use(pub, id, now.Add(snp07.ReplayMemory), now)
 	}
-	a := snp07.AuthCheck{EndpointURL: in.Endpoint, Started: time.Unix(in.Started, 0), Replay: guard, Now: func() time.Time { return now }}
+	started := time.Unix(in.Started, 0)
+	if in.StartedMs != 0 {
+		started = time.UnixMilli(in.StartedMs)
+	}
+	if in.Highest != 0 {
+		started = snp07.StartAfter(started, in.Highest)
+	}
+	a := snp07.AuthCheck{EndpointURL: in.Endpoint, Started: started, Replay: guard, Now: func() time.Time { return now }}
 	key, r := a.Verify(evp, in.Method, MustHex(in.Request))
 	o := obj{"key": nullable(key), "code": nil, "why": nil, "payload": snp07.PayloadHash(MustHex(in.Request))}
 	if r != nil {
