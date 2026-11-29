@@ -96,6 +96,7 @@ type FreshEvent struct {
 	Tip        *FreshTip        `json:"tip,omitempty"`
 	Disconnect *FreshDisconnect `json:"disconnect,omitempty"`
 	Reopen     bool             `json:"reopen,omitempty"`
+	Forget     string           `json:"forget,omitempty"` // an NSP no longer followed (its stream closed)
 	Ask        bool             `json:"ask,omitempty"`
 }
 
@@ -105,7 +106,8 @@ type FreshEvent struct {
 // verdict (a code or null); and the proofs of work the shared view hashed in all (pow_checks).
 type FreshnessInput struct {
 	Chain     string       `json:"chain"`
-	Algorithm string       `json:"algorithm"` // the group's -aux algorithm
+	Algorithm string       `json:"algorithm"`      // the group's -aux algorithm
+	Self      string       `json:"self,omitempty"` // the source's own NSP in the view ("" none)
 	Interval  uint64       `json:"interval"`
 	Opened    int64        `json:"opened"`
 	Events    []FreshEvent `json:"events"`
@@ -123,6 +125,7 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 	c.TargetInterval = time.Duration(in.Interval) * time.Second
 	f := snp07.NewFreshness(c, in.Algorithm, time.UnixMilli(in.Opened))
 	view := snp07.NewTips(c, in.Algorithm)
+	f.Self(in.Self)
 	f.Watch(view, time.UnixMilli(in.Opened))
 	stale, unproven, clean, tips := []any{}, []any{}, []any{}, []any{}
 	for _, e := range in.Events {
@@ -146,13 +149,16 @@ func evalFreshness(raw json.RawMessage) (any, error) {
 			f.Refresh(at)
 		case e.Reopen:
 			f.Reopen(at)
+		case e.Forget != "":
+			view.Forget(e.Forget)
+			f.Refresh(at)
 		case e.Ask:
 			stale = append(stale, nullable(ErrName(f.Stale(at))))
 			unproven = append(unproven, f.Unproven() != nil)
 			clean = append(clean, f.Clean(at))
 		}
 	}
-	return obj{"stale": stale, "unproven": unproven, "clean": clean, "tips": tips, "pow_checks": view.PowChecks()}, nil
+	return obj{"stale": stale, "unproven": unproven, "clean": clean, "tips": tips, "pow_checks": view.PowChecks(), "pooled": view.Pooled()}, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- status receipts

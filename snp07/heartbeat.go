@@ -3,6 +3,7 @@ package snp07
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/soprinter/go-sharenote/v3/snp02"
@@ -152,7 +153,7 @@ const TipWindow = 16
 // opens and after a resync (SNP-07 §Chain events).
 const ChainEventsBackfill = 6
 
-// TipQuorum is how many distinct NSPs' latest tips must pass through one block before it counts against a source.
+// TipQuorum is how many distinct other NSPs' latest tips must be one block before it counts against a source.
 const TipQuorum = 2
 
 type nspTips struct {
@@ -160,30 +161,33 @@ type nspTips struct {
 	hashes  [][32]byte // their block hashes
 }
 
-// Tips is the client's view of the parent headers other NSPs report (their ChainEvents), shared by every source's
-// Freshness on one parent chain (SNP-07 §Heartbeat, rule 2). It keeps one entry per NSP (by its announcer): its last
-// TipWindow headers, the last one its latest tip — a flood only overwrites the flooder's own entry. A height is never
-// read from a report: it is derived by linking. A block B counts against a source serving a template on prev_block P
-// when B's prev_block is P and the latest tips of TipQuorum distinct NSPs are B or descend from it (by prev_block
-// links through the reported headers), and B carries the served bits (checked first) and meets them (hashed once per
-// block, cached). A header that links to nothing the source serves is ignored, at no cost.
+// Tips is the client's view of the parent headers the NSPs it follows report (their ChainEvents), shared by every
+// source's Freshness on one parent chain (SNP-07 §Heartbeat, rule 2). It keeps one entry per NSP (by its announcer):
+// its last TipWindow headers, the last one its latest tip — a flood only overwrites the flooder's own entry, and the
+// view holds at most TipWindow headers per NSP. No height is read. A source serving a template on prev_block P owes
+// when the latest tips of TipQuorum distinct other NSPs are one block B ≠ P that is not in the source's own known
+// ancestry (P and the ancestors of P its own NSP's entry links, Freshness.Self), with the served bits (compared first)
+// and their work (hashed once per header, the verdict kept with the header and gone with it). An NSP whose tip at
+// quorum carries the served bits without their work lies: it never counts again (until Forget).
 type Tips struct {
 	chain     types.Chain
 	algorithm string
 	nsps      map[string]*nspTips
 	order     []string // NSPs in first-report order
 	pool      map[[32]byte]*pooled
-	work      map[[32]byte]bool
+	liars     map[string]bool
 	powChecks int
-	children  []childCount // scratch of ahead
+	cands     []candidate // scratch of ahead
 }
 
 type pooled struct {
-	header []byte
-	refs   int // NSP windows holding it
+	header  []byte
+	refs    int  // NSP windows holding it
+	checked bool // its work was hashed (once)
+	met     bool // and met its bits
 }
 
-type childCount struct {
+type candidate struct {
 	hash [32]byte
 	n    int
 }
@@ -207,11 +211,12 @@ func (t *Tips) drop(b [32]byte) {
 // NewTips starts an empty view for the parent chain c (its block hash) of a group mined under the -aux algorithm
 // algorithm (the work of a counted block).
 func NewTips(c types.Chain, algorithm string) *Tips {
-	return &Tips{chain: c, algorithm: algorithm, nsps: map[string]*nspTips{}, pool: map[[32]byte]*pooled{}, work: map[[32]byte]bool{}}
+	return &Tips{chain: c, algorithm: algorithm, nsps: map[string]*nspTips{}, pool: map[[32]byte]*pooled{}, liars: map[string]bool{}}
 }
 
 // Report records a KIND_CONNECTED header of the NSP nsp (its announcer): a backfilled one or a new tip; its latest
-// report is its latest tip. ErrTipWork for a header not of 80 bytes. Call Refresh on every source's Freshness after.
+// report is its latest tip, and a block reported again moves to the top. ErrTipWork for a header not of 80 bytes.
+// Call Refresh on every source's Freshness after.
 func (t *Tips) Report(nsp string, header []byte) error {
 	if len(header) != snp02.HeaderSize {
 		return ErrTipWork
@@ -226,14 +231,7 @@ func (t *Tips) Report(nsp string, header []byte) error {
 		t.nsps[nsp] = n
 		t.order = append(t.order, nsp)
 	}
-	for i, h := range n.hashes { // a block reported again moves to the top
-		if h == b {
-			n.headers = append(n.headers[:i:i], n.headers[i+1:]...)
-			n.hashes = append(n.hashes[:i:i], n.hashes[i+1:]...)
-			t.drop(b)
-			break
-		}
-	}
+	t.remove(n, b)
 	if len(n.headers) == TipWindow {
 		t.drop(n.hashes[0])
 		n.headers, n.hashes = n.headers[1:], n.hashes[1:]
@@ -245,82 +243,125 @@ func (t *Tips) Report(nsp string, header []byte) error {
 	return nil
 }
 
-// Disconnect records nsp's KIND_DISCONNECTED of block: the header leaves its entry (its latest tip is then the one
-// reported before).
-func (t *Tips) Disconnect(nsp string, block [32]byte) {
-	n, ok := t.nsps[nsp]
-	if !ok {
-		return
-	}
+func (t *Tips) remove(n *nspTips, b [32]byte) {
 	for i, h := range n.hashes {
-		if h == block {
+		if h == b {
 			n.headers = append(n.headers[:i:i], n.headers[i+1:]...)
 			n.hashes = append(n.hashes[:i:i], n.hashes[i+1:]...)
-			t.drop(block)
+			t.drop(b)
 			return
 		}
 	}
 }
 
-// PowChecks is how many proofs of work the view has hashed (each block at most once).
+// Disconnect records nsp's KIND_DISCONNECTED of block: the header leaves its entry (its latest tip is then the one
+// reported before).
+func (t *Tips) Disconnect(nsp string, block [32]byte) {
+	if n, ok := t.nsps[nsp]; ok {
+		t.remove(n, block)
+	}
+}
+
+// Forget drops nsp's entry: its ChainEvents stream closed or the NSP is no longer followed.
+func (t *Tips) Forget(nsp string) {
+	n, ok := t.nsps[nsp]
+	if !ok {
+		return
+	}
+	for _, h := range n.hashes {
+		t.drop(h)
+	}
+	delete(t.nsps, nsp)
+	delete(t.liars, nsp)
+	for i, o := range t.order {
+		if o == nsp {
+			t.order = append(t.order[:i:i], t.order[i+1:]...)
+			break
+		}
+	}
+}
+
+// PowChecks is how many proofs of work the view has hashed (each header at most once while it is held).
 func (t *Tips) PowChecks() int { return t.powChecks }
+
+// Pooled is how many distinct headers the view holds (at most TipWindow per NSP).
+func (t *Tips) Pooled() int { return len(t.pool) }
 
 func headerPrev(h []byte) (p [32]byte) { copy(p[:], h[4:36]); return }
 
-// ahead reports whether a block on prev with the served bits and their work has its quorum (see Tips).
-func (t *Tips) ahead(prev [32]byte, bits uint32) bool {
-	children := t.children[:0] // in order of the first NSP naming each
-	for _, name := range t.order {
-		n := t.nsps[name]
-		if len(n.hashes) == 0 {
-			continue
-		}
-		cur, hdr := n.hashes[len(n.hashes)-1], n.headers[len(n.headers)-1]
-		for steps := 0; steps <= len(t.pool); steps++ {
-			p := headerPrev(hdr)
-			if p == prev {
-				found := false
-				for i := range children {
-					if children[i].hash == cur {
-						children[i].n++
-						found = true
-					}
-				}
-				if !found {
-					children = append(children, childCount{cur, 1})
-				}
-				break
-			}
-			next, ok := t.pool[p]
-			if !ok {
-				break
-			}
-			cur, hdr = p, next.header
-		}
+// ancestry reports whether b is the served prev or an ancestor of it that self's own entry links.
+func (t *Tips) inAncestry(self string, prev, b [32]byte) bool {
+	if b == prev {
+		return true
 	}
-	t.children = children
-	for _, cc := range children {
-		c := cc.hash
-		if cc.n < TipQuorum {
-			continue
+	n, ok := t.nsps[self]
+	if !ok {
+		return false
+	}
+	cur := prev
+	for steps := 0; steps < len(n.hashes); steps++ {
+		i := slices.Index(n.hashes, cur)
+		if i < 0 {
+			return false
 		}
-		var h snp02.Header
-		copy(h[:], t.pool[c].header)
-		if h.Bits() != bits {
-			continue
-		}
-		met, ok := t.work[c]
-		if !ok {
-			t.powChecks++
-			pw, err := snp02.ParentHash(t.algorithm, &h)
-			met = err == nil && snp02.IsBlock(pw, bits)
-			t.work[c] = met
-		}
-		if met {
+		cur = headerPrev(n.headers[i])
+		if cur == b {
 			return true
 		}
 	}
 	return false
+}
+
+// ahead reports whether TipQuorum other NSPs' latest tips are one block outside the source's ancestry with the
+// served bits and their work (see Tips).
+func (t *Tips) ahead(self string, prev [32]byte, bits uint32) bool {
+	cands := t.cands[:0]
+	for _, name := range t.order {
+		n := t.nsps[name]
+		if name == self || t.liars[name] || len(n.hashes) == 0 {
+			continue
+		}
+		tip := n.hashes[len(n.hashes)-1]
+		found := false
+		for i := range cands {
+			if cands[i].hash == tip {
+				cands[i].n++
+				found = true
+			}
+		}
+		if !found {
+			cands = append(cands, candidate{tip, 1})
+		}
+	}
+	t.cands = cands
+	owed := false
+	for _, c := range cands {
+		if c.n < TipQuorum || t.inAncestry(self, prev, c.hash) {
+			continue
+		}
+		p := t.pool[c.hash]
+		var h snp02.Header
+		copy(h[:], p.header)
+		if h.Bits() != bits {
+			continue
+		}
+		if !p.checked {
+			p.checked = true
+			t.powChecks++
+			pw, err := snp02.ParentHash(t.algorithm, &h)
+			p.met = err == nil && snp02.IsBlock(pw, bits)
+		}
+		if p.met {
+			owed = true
+			continue
+		}
+		for _, name := range t.order { // a tip with the served bits and no work: its NSPs lie
+			if n := t.nsps[name]; name != self && len(n.hashes) > 0 && n.hashes[len(n.hashes)-1] == c.hash {
+				t.liars[name] = true
+			}
+		}
+	}
+	return owed
 }
 
 // Freshness applies SNP-07 §Heartbeat's stale rules to one source (an endpoint): one per source, kept across the
@@ -330,7 +371,8 @@ func (t *Tips) ahead(prev [32]byte, bits uint32) bool {
 type Freshness struct {
 	chain     types.Chain
 	algorithm string    // the group's -aux algorithm (the Tips view it watches hashes with its own, the same)
-	tips      *Tips     // other NSPs' tips (Watch); nil: none
+	tips      *Tips     // the NSPs' tips (Watch); nil: none
+	self      string    // the source's own NSP in tips ("" none: its ancestry is its prev_block alone)
 	live      time.Time // the stream's open, or its last Full or Heartbeat
 	served    uint64    // the served template's height; 0 before the first Full
 	prev      [32]byte  // the served template's prev_block
@@ -350,7 +392,11 @@ func NewFreshness(c types.Chain, algorithm string, opened time.Time) *Freshness 
 	return &Freshness{chain: c, algorithm: algorithm, live: opened}
 }
 
-// Watch shares the view t of other NSPs' tips with this source's rules (rule 2's cross-source part), at at.
+// Self names the source's own NSP (its announcer) in the watched Tips: its entry gives the known ancestry of the
+// served prev_block, and its tip never counts against it.
+func (f *Freshness) Self(nsp string) { f.self = nsp }
+
+// Watch shares the view t of the NSPs' tips with this source's rules (rule 2's cross-source part), at at.
 func (f *Freshness) Watch(t *Tips, at time.Time) {
 	f.tips = t
 	f.update(at)
@@ -371,7 +417,7 @@ func (f *Freshness) owes() bool {
 	if h := f.own; h != nil && f.ownFresh && (h.Height+1 != f.served || h.Tip != f.prev) {
 		return true
 	}
-	return f.tips != nil && f.tips.ahead(f.prev, f.bits)
+	return f.tips != nil && f.tips.ahead(f.self, f.prev, f.bits)
 }
 
 func (f *Freshness) update(at time.Time) {
