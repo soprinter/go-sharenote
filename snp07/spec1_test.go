@@ -99,10 +99,18 @@ type freshEvent struct {
 // of events after which the own heartbeat named a tip at or above the served height, or the served parent's height
 // with another hash; the last heartbeat's age unless a Full on a newer tip came after it; a proof since the (re)open.
 func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time) error {
-	live := opened
+	live := opened // a heartbeat, a reopen, or a Full on another tip than the one served (a fee refresh is no sign of life)
+	var lsServed uint64
+	var lsPrev byte
 	for _, e := range ev {
-		if e.kind <= 2 {
+		switch {
+		case e.kind == 0 && (lsServed == 0 || e.height != lsServed || e.hash != lsPrev):
 			live = e.at
+		case e.kind == 1 || e.kind == 2:
+			live = e.at
+		}
+		if e.kind == 0 {
+			lsServed, lsPrev = e.height, e.hash
 		}
 	}
 	if now.Sub(live) >= snp07.StaleAfter {

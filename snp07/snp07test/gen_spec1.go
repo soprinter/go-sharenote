@@ -170,15 +170,23 @@ func genFreshness(b *builder) {
 		one(full(s(0), 101, A), beat(s(10), 101, B, 800), beat(s(20), 101, B, 810), beat(s(30), 101, B, 820), beat(s(40), 101, B, 830), ask(s(40))),
 		st("stream-owed"))
 
-	add("a source sending only Fulls on one tip, never a heartbeat (a liar hiding its tip): stream-unproven 30 s after its first Full, never a steady state", 60,
+	add("a source sending only Fulls on one tip, never a heartbeat (a liar hiding its tip): fee refreshes are no sign of life, stream-silent 30 s after its first Full", 60,
 		one(full(s(0), 101, A), full(s(10), 101, A), full(s(20), 101, A), ask(s(29.999)), ask(s(30))),
-		map[string]any{"stale": []any{nil, "stream-unproven"}, "unproven": []any{true, true}})
+		map[string]any{"stale": []any{nil, "stream-silent"}, "unproven": []any{true, true}})
+	add("fee refreshes every 5 s on one tip do not reset the heartbeat timer: the honest heartbeat still comes every 10 s, clean throughout", 60,
+		one(full(s(0), 101, A), full(s(5), 101, A), beat(s(10), 100, A, 5), full(s(15), 101, A), beat(s(20), 100, A, 5), full(s(25), 101, A),
+			beat(s(30), 100, A, 5), full(s(35), 101, A), ask(s(39.999))),
+		map[string]any{"stale": []any{nil}, "unproven": []any{false}, "clean": []any{true}})
+	add("a proven source that suppresses its heartbeats behind fee refreshes every 5 s: stream-silent 30 s after its last heartbeat", 60,
+		one(full(s(0), 101, A), beat(s(10), 100, A, 5), full(s(15), 101, A), full(s(20), 101, A), full(s(25), 101, A), full(s(30), 101, A),
+			full(s(35), 101, A), ask(s(39.999)), ask(s(40))),
+		map[string]any{"stale": []any{nil, "stream-silent"}, "clean": []any{true, false}})
 	add("a template on a new tip proves the stream (a fast chain: Fulls come before any heartbeat)", 60,
 		one(full(s(0), 101, A), full(s(5), 102, B), ask(s(6)), full(s(9), 103, Q), ask(s(35))),
 		map[string]any{"stale": []any{nil, nil}, "unproven": []any{false, false}, "clean": []any{true, true}})
-	add("a proven source reopened, then only Fulls on the same tip: stream-unproven 30 s after the first Full after the reopen", 60,
-		one(full(s(0), 101, A), beat(s(10), 100, A, 5), reopen(s(15)), full(s(15.1), 101, A), full(s(25), 101, A), full(s(35), 101, A),
-			ask(s(45.099)), ask(s(45.1))),
+	add("a proven source reopened, then only Fulls on the same tip and more reopens: stream-unproven 30 s after the first Full after the first reopen", 60,
+		one(full(s(0), 101, A), beat(s(10), 100, A, 5), reopen(s(15)), full(s(15.1), 101, A), reopen(s(30)), full(s(30.1), 101, A), reopen(s(40)),
+			full(s(40.1), 101, A), ask(s(45.099)), ask(s(45.1))),
 		map[string]any{"stale": []any{nil, "stream-unproven"}, "unproven": []any{true, true}})
 	add("an unproven source reopened every < 30 s keeps its clock: stream-unproven 30 s after its first Full (a reopen never postpones it)", 60,
 		one(full(s(0), 101, A), reopen(s(12)), full(s(12.1), 101, A), reopen(s(24)), full(s(24.1), 101, A), ask(s(29.999)), ask(s(30))),

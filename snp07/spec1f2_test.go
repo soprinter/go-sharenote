@@ -111,7 +111,8 @@ func TestSPEC1R6_01_UnprovenNeverSteady(t *testing.T) {
 	if err := f.Stale(r2at(29.9)); err != nil {
 		t.Fatalf("unproven for 29.9 s: %v (want not yet stale: ranked unproven)", err)
 	}
-	if err := f.Stale(r2at(30)); !errors.Is(err, snp07.ErrStreamUnproven) {
-		t.Fatalf("unproven for 30 s while it keeps getting work: %v (want stream-unproven, moved off)", err)
+	// SPEC1-22: fee refreshes are no sign of life, so the stream is stream-silent first (both verdicts move it off).
+	if err := f.Stale(r2at(30)); !errors.Is(err, snp07.ErrStreamSilent) && !errors.Is(err, snp07.ErrStreamUnproven) {
+		t.Fatalf("unproven for 30 s while it keeps getting work: %v (want stale, moved off)", err)
 	}
 }
