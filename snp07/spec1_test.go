@@ -151,21 +151,52 @@ func modelStale(c types.Chain, opened time.Time, ev []freshEvent, now time.Time)
 			return snp07.ErrTipAge
 		}
 	}
-	if modelUnproven(c, ev) && now.Sub(openedAt(opened, ev)) >= snp07.StaleAfter {
-		return snp07.ErrStreamUnproven
-	}
 	_ = open
+	if modelUnproven(c, ev) {
+		if at, ok := unprovenClock(c, ev); ok && now.Sub(at) >= snp07.StaleAfter {
+			return snp07.ErrStreamUnproven
+		}
+	}
 	return nil
 }
 
-// openedAt is the time of the last (re)open.
-func openedAt(opened time.Time, ev []freshEvent) time.Time {
-	for _, e := range ev {
+// unprovenClock is the start of the unproven clock: the first Full after the last reopen of a proven stream (or after
+// the open), so a reopen of a stream still unproven keeps the clock; false before that Full.
+func unprovenClock(c types.Chain, ev []freshEvent) (time.Time, bool) {
+	base, from := -1, -1
+	for k, e := range ev {
 		if e.kind == 2 {
-			opened = e.at
+			if provenIn(c, ev, from, k) {
+				base = k
+			}
+			from = k
 		}
 	}
-	return opened
+	for _, e := range ev[base+1:] {
+		if e.kind == 0 {
+			return e.at, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// provenIn: between events lo and hi (exclusive), a heartbeat within the bound or a template on another tip than the
+// one served before it.
+func provenIn(c types.Chain, ev []freshEvent, lo, hi int) bool {
+	var served uint64
+	var prev byte
+	for k, e := range ev[:hi] {
+		if e.kind == 0 {
+			if k > lo && served != 0 && (e.height != served || e.hash != prev) {
+				return true
+			}
+			served, prev = e.height, e.hash
+		}
+		if k > lo && e.kind == 1 && time.Duration(e.age)*time.Second <= snp07.TipAgeBound(c.TargetInterval) {
+			return true
+		}
+	}
+	return false
 }
 
 // modelUnproven: since the last (re)open, no heartbeat within the bound and no template on another tip than the one
@@ -177,20 +208,49 @@ func modelUnproven(c types.Chain, ev []freshEvent) bool {
 			open = k
 		}
 	}
+	return !provenIn(c, ev, open, len(ev))
+}
+
+// modelOwed reports whether the own latest heartbeat after event k (inclusive) names another tip than the served
+// template's parent.
+func modelOwed(ev []freshEvent, k int) bool {
 	var served uint64
 	var prev byte
-	for k, e := range ev {
-		if e.kind == 0 {
-			if k > open && served != 0 && (e.height != served || e.hash != prev) {
-				return false
+	var hb *freshEvent
+	for i := range ev[:k+1] {
+		switch ev[i].kind {
+		case 0:
+			if ev[i].height != served || ev[i].hash != prev {
+				hb = nil
 			}
-			served, prev = e.height, e.hash
-		}
-		if k > open && e.kind == 1 && time.Duration(e.age)*time.Second <= snp07.TipAgeBound(c.TargetInterval) {
-			return false
+			served, prev = ev[i].height, ev[i].hash
+		case 1:
+			hb = &ev[i]
 		}
 	}
-	return true
+	return served > 0 && hb != nil && (hb.height+1 != served || hb.hash != prev)
+}
+
+// modelClean is the failback rule from the whole history: not stale, proven, owing nothing, and FailbackHold past the
+// end of the last debt that lasted StaleAfter.
+func modelClean(c types.Chain, opened time.Time, ev []freshEvent, now time.Time) bool {
+	if modelStale(c, opened, ev, now) != nil || modelUnproven(c, ev) || (len(ev) > 0 && modelOwed(ev, len(ev)-1)) {
+		return false
+	}
+	var held time.Time
+	for k := 1; k < len(ev); k++ {
+		if !modelOwed(ev, k-1) || modelOwed(ev, k) {
+			continue
+		}
+		start := k - 1
+		for start > 0 && modelOwed(ev, start-1) {
+			start--
+		}
+		if ev[k].at.Sub(ev[start].at) >= snp07.StaleAfter {
+			held = ev[k].at
+		}
+	}
+	return held.IsZero() || now.Sub(held) >= max(c.TargetInterval, time.Minute) // SNP-07: max(one target interval, 60 s)
 }
 
 func parentChain(interval time.Duration) types.Chain {
@@ -203,16 +263,20 @@ func parentChain(interval time.Duration) types.Chain {
 func TestFreshnessModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 9))
 	opened := time.UnixMilli(1_800_000_000_000)
-	for round := 0; round < 3000; round++ {
+	for round := 0; round < 6000; round++ {
 		c := parentChain([]time.Duration{time.Second, time.Minute, 150 * time.Second}[r.IntN(3)])
 		f := snp07.NewFreshness(c, opened)
 		var ev []freshEvent
 		at := opened
 		base := uint64(100 + r.IntN(5))
+		narrow := round%2 == 1
 		for i := 0; i < 1+r.IntN(30); i++ {
 			at = at.Add(time.Duration(r.IntN(16_000)) * time.Millisecond)
 			e := freshEvent{at: at, kind: r.IntN(4), height: base + uint64(r.IntN(4)), hash: byte(r.IntN(2))}
-			if r.IntN(3) == 0 {
+			if narrow { // long debts that end: two heights, one hash, mostly Fulls and heartbeats, young tips
+				e.kind, e.height, e.hash = []int{0, 1, 1, 1, 2}[r.IntN(5)], base+uint64(r.IntN(2)), 0
+			}
+			if !narrow && r.IntN(3) == 0 {
 				e.age = uint32(590 + r.IntN(1900))
 			} else {
 				e.age = uint32(r.IntN(60))
@@ -226,13 +290,16 @@ func TestFreshnessModel(t *testing.T) {
 			case 2:
 				f.Reopen(at)
 			}
-			for _, d := range []time.Duration{0, 29_999 * time.Millisecond, 30 * time.Second, time.Duration(r.IntN(40_000)) * time.Millisecond} {
+			for _, d := range []time.Duration{0, 29_999 * time.Millisecond, 30 * time.Second, time.Duration(r.IntN(40_000)) * time.Millisecond, time.Duration(r.IntN(200_000)) * time.Millisecond} {
 				now := at.Add(d)
 				if got, want := f.Stale(now), modelStale(c, opened, ev, now); got != want {
 					t.Fatalf("round %d, after %d events, now +%v: Stale = %v, model %v", round, len(ev), d, got, want)
 				}
 				if got, want := f.Unproven() != nil, modelUnproven(c, ev); got != want {
 					t.Fatalf("round %d, after %d events: Unproven = %v, model %v", round, len(ev), got, want)
+				}
+				if got, want := f.Clean(now), modelClean(c, opened, ev, now); got != want {
+					t.Fatalf("round %d, after %d events, now +%v: Clean = %v, model %v", round, len(ev), d, got, want)
 				}
 			}
 		}

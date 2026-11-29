@@ -93,6 +93,7 @@ func genFreshness(b *builder) {
 	A := [32]byte{0xaa} // the served template's prev_block (height 100)
 	B := [32]byte{0xbb} // a sibling of A at height 100
 	Q := [32]byte{0x99} // a block at height 99 (a shorter branch)
+	C := [32]byte{0xcc} // a block at height 102 (on B)
 	full := func(at int64, h uint64, prev [32]byte) FreshEvent {
 		return FreshEvent{At: at, Full: &FreshFull{Height: h, Prev: hx(prev[:])}}
 	}
@@ -169,15 +170,35 @@ func genFreshness(b *builder) {
 		one(full(s(0), 101, A), beat(s(10), 101, B, 800), beat(s(20), 101, B, 810), beat(s(30), 101, B, 820), beat(s(40), 101, B, 830), ask(s(40))),
 		st("stream-owed"))
 
-	add("unproven for 30 s since the open (no heartbeat, no template on a new tip): stale, never a steady state", 60,
+	add("a source sending only Fulls on one tip, never a heartbeat (a liar hiding its tip): stream-unproven 30 s after its first Full, never a steady state", 60,
 		one(full(s(0), 101, A), full(s(10), 101, A), full(s(20), 101, A), ask(s(29.999)), ask(s(30))),
 		map[string]any{"stale": []any{nil, "stream-unproven"}, "unproven": []any{true, true}})
 	add("a template on a new tip proves the stream (a fast chain: Fulls come before any heartbeat)", 60,
 		one(full(s(0), 101, A), full(s(5), 102, B), ask(s(6)), full(s(9), 103, Q), ask(s(35))),
 		map[string]any{"stale": []any{nil, nil}, "unproven": []any{false, false}, "clean": []any{true, true}})
-	add("a reopened source unproven for 30 s after the reopen: stale", 60,
-		one(full(s(0), 101, A), beat(s(10), 100, A, 5), reopen(s(15)), full(s(15.1), 101, A), beat(s(25), 100, A, 900), ask(s(44.999)), ask(s(45))),
-		map[string]any{"stale": []any{"tip-age", "tip-age"}, "unproven": []any{true, true}})
+	add("a proven source reopened, then only Fulls on the same tip: stream-unproven 30 s after the first Full after the reopen", 60,
+		one(full(s(0), 101, A), beat(s(10), 100, A, 5), reopen(s(15)), full(s(15.1), 101, A), full(s(25), 101, A), full(s(35), 101, A),
+			ask(s(45.099)), ask(s(45.1))),
+		map[string]any{"stale": []any{nil, "stream-unproven"}, "unproven": []any{true, true}})
+	add("an unproven source reopened every < 30 s keeps its clock: stream-unproven 30 s after its first Full (a reopen never postpones it)", 60,
+		one(full(s(0), 101, A), reopen(s(12)), full(s(12.1), 101, A), reopen(s(24)), full(s(24.1), 101, A), ask(s(29.999)), ask(s(30))),
+		map[string]any{"stale": []any{nil, "stream-unproven"}, "unproven": []any{true, true}})
+	add("a first Full 25 s after the open: the clock starts at it, so the honest heartbeat 10 s later proves the stream in time", 60,
+		one(ask(s(20)), full(s(25), 101, A), ask(s(30)), beat(s(35), 100, A, 5), ask(s(36)), ask(s(54.999))),
+		map[string]any{"stale": []any{nil, nil, nil, nil}, "unproven": []any{true, true, false, false}, "clean": []any{false, false, true, true}})
+	add("a builder > 30 s late on every block: stream-owed, then clean only after max(interval, 60 s) owing nothing — the group moves once and stays, it never flaps per block", 60,
+		cat(one(full(s(0), 101, A), beat(s(5), 100, A, 5)), beats(10, 30, 101, B), one(ask(s(39.999)), ask(s(40)), full(s(45), 102, B), ask(s(46))),
+			beats(50, 60, 101, B), one(ask(s(69))), beats(70, 100, 102, C), one(ask(s(100)), full(s(105), 103, C), ask(s(106))),
+			beats(110, 160, 102, C), one(ask(s(164.999)), ask(s(165)))),
+		map[string]any{"stale": []any{nil, "stream-owed", nil, nil, "stream-owed", nil, nil, nil},
+			"clean": []any{false, false, false, false, false, false, false, true}})
+	add("a debt shorter than 30 s sets no hold: clean as soon as it is settled", 60,
+		cat(one(full(s(0), 101, A), beat(s(5), 100, A, 5), beat(s(15), 101, B, 1), full(s(40), 102, B), ask(s(41)))),
+		map[string]any{"stale": []any{nil}, "clean": []any{true}})
+	add("the hold on a 10-minute chain is one target interval", 600,
+		cat(one(full(s(0), 101, A), beat(s(5), 100, A, 5)), beats(10, 40, 101, B), one(full(s(45), 102, B)), beats(55, 635, 101, B),
+			one(ask(s(644.999)), ask(s(645)))),
+		map[string]any{"stale": []any{nil, nil}, "clean": []any{false, true}})
 }
 
 // statusBody is the fixture's honest verdict on its parent block: accepted, recorded a minute after the block arrived.

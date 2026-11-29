@@ -21,6 +21,9 @@ const (
 	// TipAgeFloor).
 	TipAgeIntervals = 12
 	TipAgeFloor     = 600 * time.Second
+	// FailbackFloor is the least failback hold: a source that was stream-owed is returned to only after
+	// max(its target interval, FailbackFloor) owing nothing (FailbackHold).
+	FailbackFloor = 60 * time.Second
 )
 
 // Delivery errors of the heartbeat and of a repeated template (SNP-07 §Templates, §Heartbeat): the client discards
@@ -42,9 +45,9 @@ var (
 	ErrStreamSilent = errors.New("snp07: no Full or Heartbeat on the stream for 30 s")
 	ErrStreamOwed   = errors.New("snp07: the stream has owed a template on another parent tip for 30 s")
 	ErrTipAge       = errors.New("snp07: the NSP's parent tip is older than the chain's normal bound")
-	// ErrStreamUnproven: no heartbeat within the tip-age bound nor a template on a new tip since the stream opened — a
-	// rank (Freshness.Unproven) until StaleAfter, then a stale verdict.
-	ErrStreamUnproven = errors.New("snp07: no heartbeat within the tip-age bound since the stream opened")
+	// ErrStreamUnproven: no heartbeat within the tip-age bound nor a template on a new tip within StaleAfter of the
+	// stream's first Full while unproven — a rank (Freshness.Unproven) until then, then a stale verdict.
+	ErrStreamUnproven = errors.New("snp07: no heartbeat within the tip-age bound nor a template on a new tip for 30 s")
 )
 
 // Heartbeat is a decoded SNP-07 Heartbeat: the template the stream serves and the NSP's parent tip, with its age on
@@ -140,14 +143,22 @@ func TipAgeBound(interval time.Duration) time.Duration {
 	return max(TipAgeIntervals*interval, TipAgeFloor)
 }
 
+// FailbackHold is how long a source that was stream-owed must owe nothing before the client returns to it:
+// max(interval, FailbackFloor). A block comes about once an interval, so a builder late on every block owes again
+// before the hold ends and the group stays on its failover source instead of moving back and forth on every block.
+func FailbackHold(interval time.Duration) time.Duration {
+	return max(interval, FailbackFloor)
+}
+
 // Freshness applies SNP-07 §Heartbeat's stale rules to one source (an endpoint): one per source, kept across the
 // source's reopens (Reopen). Feed it every Full (Template) and Heartbeat of the source's stream in arrival order; ask
 // Stale (leave the source), Unproven (the failover rank: fresh, then unproven, then stale) and Clean (return to it).
-// It is pure: every time is the caller's. An AuxDelta needs no call. Cross-source detection is not in v1 (SPEC-2): a
-// source whose own heartbeats and templates lie consistently is caught only by tip-age.
+// It is pure: every time is the caller's. An AuxDelta needs no call. v1 checks the source's own stream only: a source
+// whose heartbeats and templates lie consistently is not caught (a source sending only Fulls on one tip, never a
+// heartbeat, is stream-unproven); the independent tip check is SPEC-2's header follower in the family drivers.
 type Freshness struct {
 	chain     types.Chain
-	opened    time.Time // the stream's (re)open
+	since     time.Time // the unproven clock: the first Full while unproven, kept across an unproven reopen; zero: not started
 	live      time.Time // the stream's open, or its last Full or Heartbeat
 	served    uint64    // the served template's height; 0 before the first Full
 	prev      [32]byte  // the served template's prev_block
@@ -157,18 +168,24 @@ type Freshness struct {
 	aged      bool   // the last heartbeat's tip_age passed the bound
 	agedAt    uint64 // that heartbeat's tip height
 	owedSince time.Time
+	held      time.Time // the end of a debt that reached StaleAfter: failback waits FailbackHold from it
 }
 
 // NewFreshness starts the rules for a source whose stream opened at opened, on the parent chain c (its target
-// interval). The stream is unproven until a heartbeat within the tip-age bound, or a template on a new tip.
+// interval). The stream is unproven until a heartbeat within the tip-age bound, or a template on a new tip; the
+// unproven clock starts at its first Full (an honest NSP's heartbeat is due HeartbeatEvery after it).
 func NewFreshness(c types.Chain, opened time.Time) *Freshness {
-	return &Freshness{chain: c, opened: opened, live: opened}
+	return &Freshness{chain: c, live: opened}
 }
 
-// Reopen records a new stream to the same source at at: it is unproven again and silent from at; every debt and tip
-// age is kept — a reopen cures neither (SNP-07 §Heartbeat: a client reopens only a silent stream).
+// Reopen records a new stream to the same source at at: it is unproven again and silent from at; every debt, tip age
+// and failback hold is kept — a reopen cures none. The unproven clock restarts (at the next Full) only when the stream
+// was proven: a source still unproven keeps its clock, so reopening it never postpones stream-unproven.
 func (f *Freshness) Reopen(at time.Time) {
-	f.opened, f.live, f.proven = at, at, false
+	if f.proven {
+		f.since = time.Time{}
+	}
+	f.live, f.proven = at, false
 }
 
 // owes reports whether the stream's own heartbeat, speaking for the served template, names another tip than its
@@ -181,6 +198,9 @@ func (f *Freshness) owes() bool {
 func (f *Freshness) update(at time.Time) {
 	switch {
 	case !f.owes():
+		if !f.owedSince.IsZero() && at.Sub(f.owedSince) >= StaleAfter {
+			f.held = at
+		}
 		f.owedSince = time.Time{}
 	case f.owedSince.IsZero():
 		f.owedSince = at
@@ -196,6 +216,9 @@ func (f *Freshness) Template(height uint64, prev [32]byte, at time.Time) {
 			f.proven = true
 		}
 		f.ownFresh = false
+	}
+	if !f.proven && f.since.IsZero() {
+		f.since = at
 	}
 	f.live, f.served, f.prev = at, height, prev
 	if f.aged && height > f.agedAt+1 {
@@ -218,7 +241,7 @@ func (f *Freshness) Heartbeat(h *Heartbeat, at time.Time) {
 }
 
 // Stale returns why the client leaves the source at now — ErrStreamSilent, ErrStreamOwed, ErrTipAge,
-// ErrStreamUnproven (unproven for StaleAfter since the stream opened: never a steady state), the first that holds —
+// ErrStreamUnproven (unproven for StaleAfter since its first Full: never a steady state), the first that holds —
 // or nil.
 func (f *Freshness) Stale(now time.Time) error {
 	switch {
@@ -228,15 +251,15 @@ func (f *Freshness) Stale(now time.Time) error {
 		return ErrStreamOwed
 	case f.aged:
 		return ErrTipAge
-	case !f.proven && now.Sub(f.opened) >= StaleAfter:
+	case !f.proven && !f.since.IsZero() && now.Sub(f.since) >= StaleAfter:
 		return ErrStreamUnproven
 	}
 	return nil
 }
 
-// Unproven returns ErrStreamUnproven while the stream has no proof since it opened, else nil. For failover an
-// unproven source ranks below a fresh one and above a stale one; it blocks the return to it (Clean), and after
-// StaleAfter it is stale.
+// Unproven returns ErrStreamUnproven while the stream has no proof since it (re)opened, else nil. For failover an
+// unproven source ranks below a fresh one and above a stale one; it blocks the return to it (Clean), and StaleAfter
+// after its first Full it is stale.
 func (f *Freshness) Unproven() error {
 	if f.proven {
 		return nil
@@ -244,9 +267,11 @@ func (f *Freshness) Unproven() error {
 	return ErrStreamUnproven
 }
 
-// Clean reports whether the client may return to the source at now (the failback rule): not stale, proven, and
-// owing nothing at all. The proof needs a heartbeat (10 s after the stream's first Full at the earliest) or a template
-// on a new tip, so a recovered source is out for a while and a group never flaps between two sources.
+// Clean reports whether the client may return to the source at now (the failback rule): not stale, proven, owing
+// nothing at all, and — after a debt that reached stream-owed — owing nothing for FailbackHold. The proof needs a
+// heartbeat (10 s after the stream's first Full at the earliest) or a template on a new tip; the hold keeps a builder
+// late on every block from moving the group back and forth on every block (it moves once and stays).
 func (f *Freshness) Clean(now time.Time) bool {
-	return f.Stale(now) == nil && f.proven && f.owedSince.IsZero()
+	return f.Stale(now) == nil && f.proven && f.owedSince.IsZero() &&
+		(f.held.IsZero() || now.Sub(f.held) >= FailbackHold(f.chain.TargetInterval))
 }
