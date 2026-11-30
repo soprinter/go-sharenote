@@ -282,7 +282,7 @@ func TestAdjustmentDelta(t *testing.T) {
 	mk := func(until, prev uint64, s int64, reason string) error {
 		_, err := snp07.AdjustmentBytes(&snp07v1.AdjustmentBody{AdjustId: "a", Key: make([]byte, 32), Group: "g",
 			Entitlement: &snp07v1.AdjustmentBody_Prepaid{Prepaid: &snp07v1.Prepaid{Announcement: "x", PaidUntil: until}},
-			CreditSeq:   9, Reason: reason, PreviousPaidUntil: prev, Seconds: s})
+			CreditSeq:   9, Reason: reason, PreviousPaidUntil: prev, Seconds: s, Counterpart: counterpartFor(reason)})
 		return err
 	}
 	const top = ^uint64(0)
@@ -367,3 +367,33 @@ func BenchmarkEntryHash(b *testing.B) {
 
 // anOrder is the order id of the tests' access payments: every access payment has one (SPEC1-15).
 var anOrder = [snp07.OrderIDSize]byte{0x0f}
+
+// counterpartFor is a counterpart that fits reason: a transfer names another key, a decrease none (V1-XFER).
+func counterpartFor(reason string) []byte {
+	if reason == "transfer" {
+		return bytes.Repeat([]byte{7}, 32)
+	}
+	return nil
+}
+
+// TestAdjustmentCounterpart (V1-XFER): a transfer body names a 32-byte key other than its own; a decrease none.
+func TestAdjustmentCounterpart(t *testing.T) {
+	mk := func(reason string, key, cp []byte) error {
+		until, prev, s := uint64(5), uint64(10), int64(-5)
+		_, err := snp07.AdjustmentBytes(&snp07v1.AdjustmentBody{AdjustId: "a", Key: key, Group: "g",
+			Entitlement: &snp07v1.AdjustmentBody_Prepaid{Prepaid: &snp07v1.Prepaid{Announcement: "x", PaidUntil: until}},
+			CreditSeq:   9, Reason: reason, PreviousPaidUntil: prev, Seconds: s, Counterpart: cp})
+		return err
+	}
+	k, o := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	for _, c := range []struct {
+		reason string
+		cp     []byte
+		ok     bool
+	}{{"transfer", o, true}, {"transfer", nil, false}, {"transfer", k, false}, {"transfer", o[:31], false},
+		{"decrease", nil, true}, {"decrease", o, false}} {
+		if err := mk(c.reason, k, c.cp); (err == nil) != c.ok || (err != nil && !errors.Is(err, snp07.ErrAdjustCounterpart)) {
+			t.Errorf("%s %x: %v", c.reason, c.cp, err)
+		}
+	}
+}
