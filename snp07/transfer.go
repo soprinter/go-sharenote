@@ -77,6 +77,7 @@ func VerifyTransferRequest(ev *nip01.Event, announcer string, now time.Time) (*T
 		return nil, ErrTransferRequest
 	}
 	at := time.Unix(int64(ev.CreatedAt), 0)
+	now = time.Unix(now.Unix(), 0) // whole seconds, as created_at is (and as the js and py SDKs compare)
 	if at.Before(now.Add(-TransferMaxAge)) || at.After(now.Add(TransferMaxAhead)) {
 		return nil, ErrTransferTime
 	}
