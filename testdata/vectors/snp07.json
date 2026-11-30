@@ -53394,6 +53394,30 @@
     "digest": null,
     "error": "jcs-json"
    }
+  },
+  {
+   "case": "trailing data after the value",
+   "input": {
+    "json": "{\"x\":1}}",
+    "tag": "hashub-bundle-v2"
+   },
+   "expect": {
+    "canonical": null,
+    "digest": null,
+    "error": "jcs-json"
+   }
+  },
+  {
+   "case": "a second value",
+   "input": {
+    "json": "{\"x\":1} {\"y\":2}",
+    "tag": "hashub-bundle-v2"
+   },
+   "expect": {
+    "canonical": null,
+    "digest": null,
+    "error": "jcs-json"
+   }
   }
  ]
 }

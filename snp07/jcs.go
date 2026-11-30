@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"unicode/utf16"
@@ -22,7 +23,7 @@ func JCS(raw []byte) ([]byte, error) {
 	if err := d.Decode(&x); err != nil {
 		return nil, err
 	}
-	if d.More() {
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("snp07: JCS: trailing data after the JSON value")
 	}
 	var out bytes.Buffer

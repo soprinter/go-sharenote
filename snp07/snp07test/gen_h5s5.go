@@ -67,6 +67,8 @@ func genJCS(b *builder) {
 	bad("an exponent: refused", `{"x":1e3}`, "jcs-number")
 	bad("an integer past 2^53: refused", `{"x":9007199254740993}`, "jcs-number")
 	bad("not JSON", `{"x":`, "jcs-json")
+	bad("trailing data after the value", `{"x":1}}`, "jcs-json")
+	bad("a second value", `{"x":1} {"y":2}`, "jcs-json")
 }
 
 // ---------------------------------------------------------------------------------------------------- JSON shapes
