@@ -2,8 +2,11 @@ package snp07test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
 
 	"github.com/soprinter/go-sharenote/v3/snp07"
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
@@ -15,6 +18,55 @@ func genH5S5(b *builder) {
 	genCanMove(b)
 	genProven(b)
 	genBlockRows(b)
+	genJCS(b)
+}
+
+// JCSInput is a "jcs" input: a JSON text and the domain tag a signature over it opens with.
+type JCSInput struct {
+	JSON string `json:"json"`
+	Tag  string `json:"tag"`
+}
+
+func evalJCS(raw json.RawMessage) (any, error) {
+	in, err := decode[JCSInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	c, err := snp07.JCS([]byte(in.JSON))
+	if err != nil {
+		code := ErrName(err)
+		if code == "other" {
+			code = "jcs-json"
+		}
+		return obj{"canonical": nil, "digest": nil, "error": code}, nil
+	}
+	d := sha256.Sum256(append([]byte(in.Tag), c...))
+	return obj{"canonical": string(c), "digest": hx(d[:]), "error": nil}, nil
+}
+
+// genJCS: RFC 8785 on the shapes a signed export holds (H5S5-14, H5S5R1-ATT-08: hashub's evidence bundle hub_sig is
+// SHA-256("hashub-bundle-v2" ‖ JCS of the bundle with hub_sig ""), so a js/py verifier has the same bytes to match).
+func genJCS(b *builder) {
+	const tag = "hashub-bundle-v2"
+	add := func(name, in, canonical string) {
+		w := map[string]any{"canonical": canonical, "error": nil}
+		b.add("jcs", name, JCSInput{JSON: in, Tag: tag}, w)
+	}
+	bad := func(name, in, code string) {
+		b.add("jcs", name, JCSInput{JSON: in, Tag: tag}, map[string]any{"canonical": nil, "error": code})
+	}
+	add("members sorted, whitespace dropped", ` { "b" : 1 , "a" : [ true , null , "x" ] } `, `{"a":[true,null,"x"],"b":1}`)
+	add("names sorted by UTF-16 code units: U+E000 after U+1F600's surrogates", `{"\ue000":1,"\ud83d\ude00":2,"z":3}`, "{\"z\":3,\"😀\":2,\"\ue000\":1}")
+	add("strings: only quote, backslash and controls escaped (controls as b f n r t or u00xx lowercase), the rest literal",
+		`"<&>\u2028\"\\\n\u0001\u001F\u00e9\/"`, "\"<&>\u2028\\\"\\\\\\n\\u0001\\u001f\u00e9/\"")
+	add("integers as written, at ±2^53", `{"n":-9007199254740992,"p":9007199254740992,"z":0}`, `{"n":-9007199254740992,"p":9007199254740992,"z":0}`)
+	add("nested objects sorted at every depth", `{"rows":[{"z":"1","a":{"y":2,"x":1}}],"format":"hashub.export.v2"}`,
+		`{"format":"hashub.export.v2","rows":[{"a":{"x":1,"y":2},"z":"1"}]}`)
+	add("empty containers", `{"a":[],"b":{}}`, `{"a":[],"b":{}}`)
+	bad("a fraction: refused, never rounded", `{"x":1.5}`, "jcs-number")
+	bad("an exponent: refused", `{"x":1e3}`, "jcs-number")
+	bad("an integer past 2^53: refused", `{"x":9007199254740993}`, "jcs-number")
+	bad("not JSON", `{"x":`, "jcs-json")
 }
 
 // ---------------------------------------------------------------------------------------------------- JSON shapes
@@ -25,11 +77,11 @@ type MoveInput struct {
 	To   int32 `json:"to"`
 }
 
-// VerdictJSON is a Verdict.
+// VerdictJSON is a Verdict (at as a decimal string: the vectors reach 2^64 − 1).
 type VerdictJSON struct {
 	State  int32  `json:"state"`
 	Reason string `json:"reason"`
-	At     uint64 `json:"at"`
+	At     string `json:"at"`
 }
 
 // ProvenInput is a "proven" input: the verdicts in the order received.
@@ -62,7 +114,7 @@ type BlockRowJSON struct {
 type BlockRowInput struct {
 	Row        BlockRowJSON    `json:"row"`
 	Versions   []AnnouncedJSON `json:"versions"`
-	ExportedAt uint64          `json:"exported_at"`
+	ExportedAt string          `json:"exported_at"` // a decimal string: the vectors reach 2^64 − 1
 }
 
 func provenToJSON(p snp07.ProvenState) obj {
@@ -70,7 +122,7 @@ func provenToJSON(p snp07.ProvenState) obj {
 	for _, c := range p.Conflicts {
 		cs = append(cs, obj{"index": c.Index, "from": int32(c.From), "to": int32(c.To)})
 	}
-	return obj{"signed": p.Signed, "state": int32(p.State), "reason": p.Reason, "at": p.At, "index": p.Index,
+	return obj{"signed": p.Signed, "state": int32(p.State), "reason": p.Reason, "at": strconv.FormatUint(p.At, 10), "index": p.Index,
 		"refused": p.Refused, "ignored": p.Ignored, "conflicts": cs}
 }
 
@@ -89,7 +141,11 @@ func evalProven(raw json.RawMessage) (any, error) {
 	}
 	vs := []snp07.Verdict{}
 	for _, v := range in.Verdicts {
-		vs = append(vs, snp07.Verdict{State: snp07v1.State(v.State), Reason: v.Reason, At: v.At})
+		at, err := strconv.ParseUint(v.At, 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		vs = append(vs, snp07.Verdict{State: snp07v1.State(v.State), Reason: v.Reason, At: at})
 	}
 	return provenToJSON(snp07.Proven(vs)), nil
 }
@@ -120,7 +176,11 @@ func evalBlockRow(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, verr := snp07.VerifyBlockRow(BlockRowFromJSON(in.Row), AnnouncedFromJSON(in.Versions), in.ExportedAt)
+	exp, err := strconv.ParseUint(in.ExportedAt, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	p, verr := snp07.VerifyBlockRow(BlockRowFromJSON(in.Row), AnnouncedFromJSON(in.Versions), exp)
 	o := obj{"error": nullable(ErrName(verr)), "index": nil, "proven": nil}
 	if re, ok := verr.(*snp07.RowError); ok {
 		o["index"] = re.Index
@@ -169,7 +229,7 @@ func genCanMove(b *builder) {
 func genProven(b *builder) {
 	const t = uint64(1_800_000_000_000)
 	v := func(s int32, reason string, at uint64) VerdictJSON {
-		return VerdictJSON{State: s, Reason: reason, At: at}
+		return VerdictJSON{State: s, Reason: reason, At: strconv.FormatUint(at, 10)}
 	}
 	add := func(name string, vs []VerdictJSON, signed bool, state int32, reason string, index int, refused, ignored []int, conflicts []obj) {
 		w := map[string]any{"signed": signed, "state": state, "reason": reason, "index": index, "refused": refused, "ignored": ignored,
@@ -214,6 +274,13 @@ func genProven(b *builder) {
 		true, sRejected, snp07.ReasonNodeRejected, 1, none, none, noc)
 	add("the same receipt twice: one verdict, index of the latest", []VerdictJSON{v(sAccepted, "", t), v(sAccepted, "", t)},
 		true, sAccepted, "", 1, none, none, noc)
+	const m = uint64(math.MaxUint64)
+	add("near 2^64: accepted@max−100, pending 1.9 s earlier — ignored (times saturate, never wrap)",
+		[]VerdictJSON{v(sAccepted, "", m-100), v(sPending, "", m-2000)}, true, sAccepted, "", 0, none, []int{1}, noc)
+	add("near 2^64: accepted@max−3000, pending@max — a conflict (signed 3 s later)",
+		[]VerdictJSON{v(sAccepted, "", m-3000), v(sPending, "", m)}, true, sAccepted, "", 0, none, none,
+		[]obj{{"index": 1, "from": sAccepted, "to": sPending}})
+	add("at 2^64 − 1 both: an allowed move stands", []VerdictJSON{v(sAccepted, "", m), v(sMatured, "", m)}, true, sMatured, "", 1, none, none, noc)
 }
 
 // rowFixture is a row with its submit receipt and a status-receipt signer for it.
@@ -264,7 +331,7 @@ func genBlockRows(b *builder) {
 	add := func(name string, receipts []RowReceiptJSON, claimSigned bool, claimState int32, claimReason string, exp uint64, want map[string]any) {
 		row := f.row
 		row.Receipts, row.ClaimSigned, row.ClaimState, row.ClaimReason = receipts, claimSigned, claimState, claimReason
-		b.add("block_rows", name, BlockRowInput{Row: row, Versions: keys, ExportedAt: exp}, want)
+		b.add("block_rows", name, BlockRowInput{Row: row, Versions: keys, ExportedAt: strconv.FormatUint(exp, 10)}, want)
 	}
 	ok := func(state int32) map[string]any {
 		return map[string]any{"error": nil, "index": nil, "proven": map[string]any{"signed": true, "state": state}}
@@ -324,14 +391,14 @@ func genBlockRows(b *builder) {
 		row := f.row
 		row.SubmissionDigest = hx(make([]byte, 32))
 		row.Receipts, row.ClaimSigned, row.ClaimState = []RowReceiptJSON{subJ(f.submit)}, true, sAccepted
-		b.add("block_rows", "a row naming another submission: receipt-other", BlockRowInput{Row: row, Versions: keys, ExportedAt: exported},
+		b.add("block_rows", "a row naming another submission: receipt-other", BlockRowInput{Row: row, Versions: keys, ExportedAt: strconv.FormatUint(exported, 10)},
 			fail("receipt-other", 0))
 	}
 	{
 		row := f.row
 		row.Height++
 		row.Receipts, row.ClaimSigned, row.ClaimState = []RowReceiptJSON{subJ(f.submit)}, true, sAccepted
-		b.add("block_rows", "a row at another height than its receipt signs: receipt-other", BlockRowInput{Row: row, Versions: keys, ExportedAt: exported},
+		b.add("block_rows", "a row at another height than its receipt signs: receipt-other", BlockRowInput{Row: row, Versions: keys, ExportedAt: strconv.FormatUint(exported, 10)},
 			fail("receipt-other", 0))
 	}
 	{
@@ -350,4 +417,37 @@ func genBlockRows(b *builder) {
 		[]RowReceiptJSON{subJ(f.submit), statJ(st1), statJ(back)}, true, sAccepted, "", exported,
 		map[string]any{"error": nil, "proven": map[string]any{"signed": true, "state": sAccepted, "conflicts": []obj{{"index": 2, "from": sAccepted, "to": sPending}}}})
 	add("neither kind in a row receipt: receipt-shape", []RowReceiptJSON{{}}, true, sAccepted, "", exported, fail("receipt-shape", 0))
+	add("exported at 2^64 − 1: the upper bound saturates, the receipts count", []RowReceiptJSON{subJ(f.submit), statJ(st1)}, true, sAccepted, "",
+		math.MaxUint64, ok(sAccepted))
+	add("exported at 2^64 − 1000: the upper bound saturates, the receipts count", []RowReceiptJSON{subJ(f.submit), statJ(st1)}, true, sAccepted, "",
+		math.MaxUint64-1000, ok(sAccepted))
+	{
+		// H5S5R1-SEC-01/ATT-03: a status receipt under another announcer — signed by a key that announcer's own version
+		// lists, that version given to the verifier too — names another announcer than the row's: status-other.
+		oa, ok2 := XOnly(OtherAnnoun), XOnly(OtherKey)
+		fake, err := snp07.SignStatus(&snp07v1.StatusBody{ReceiptPubkey: ok2[:], Announcer: oa[:], Group: Group, Submitter: st1.Body.Submitter,
+			Chain: st1.Body.Chain, Block: st1.Body.Block, Height: st1.Body.Height, State: mat, RecordedAt: ReceivedAt + 60_000}, OtherKey)
+		if err != nil {
+			panic(err)
+		}
+		row := f.row
+		row.Receipts, row.ClaimSigned, row.ClaimState = []RowReceiptJSON{subJ(f.submit), statJ(fake)}, true, sMatured
+		vs := append(append([]AnnouncedJSON{}, keys...), version(&oa, Service, "fake-version", 1_799_999_000, ok2))
+		b.add("block_rows", "a status receipt under another announcer's own version (a forged \"signed by the NSP\"): status-other",
+			BlockRowInput{Row: row, Versions: vs, ExportedAt: strconv.FormatUint(exported, 10)}, fail("status-other", 1))
+		row.Announcer = hx(oa[:])
+		row.Receipts = []RowReceiptJSON{statJ(fake)}
+		b.add("block_rows", "the same receipt with the row's announcer swapped to the forger's: counts (the caller must bind the announcer)",
+			BlockRowInput{Row: row, Versions: vs, ExportedAt: strconv.FormatUint(exported, 10)}, ok(sMatured))
+	}
+	otherSub := f.status(mat, "", ReceivedAt+60_000, func(x *snp07v1.StatusBody) { x.Submitter = append([]byte(nil), x.Submitter...); x.Submitter[0] ^= 1 })
+	add("a status receipt of another submitter: status-other", []RowReceiptJSON{subJ(f.submit), statJ(otherSub)}, true, sMatured, "", exported,
+		fail("status-other", 1))
+	{
+		row := f.row
+		row.Announcer = hx(make([]byte, 32))
+		row.Receipts, row.ClaimSigned, row.ClaimState = []RowReceiptJSON{subJ(f.submit)}, true, sAccepted
+		b.add("block_rows", "a row naming no announcer: receipt-key", BlockRowInput{Row: row, Versions: keys, ExportedAt: strconv.FormatUint(exported, 10)},
+			fail("receipt-key", 0))
+	}
 }

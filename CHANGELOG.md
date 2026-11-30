@@ -8,6 +8,14 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Fixed — sdk/h5s5 H5S5F1 (2026-11-30, H5 S5 R1)
+
+- `Proven` / `VerifyBlockRow` times saturate at 2^64 − 1 (ATT-02; js/py parity); `FirstReceived` — the one start of a
+  status receipt's window for a write path and a verifier (ATT-06); a row naming no announcer verifies no receipt
+  (SEC-01: the caller binds the announcer to the row's NSP); `JCS` (RFC 8785, `jcs-number`) moved here from hashub
+  (ATT-08). Vectors: proven `at` / block_rows `exported_at` are decimal strings; new block_rows cases (another
+  announcer's own version, another submitter, no announcer, export at 2^64 − 1); section `jcs`.
+
 ### Added — sdk/h5s5 (2026-11-29, H5-EV-1: snps sdk/h5s5 §Block states)
 
 - `snp07.CanMove` (the SNP-07 move table), `snp07.Proven` (a block's signed verdicts → the state a client shows as

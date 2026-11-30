@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
 )
@@ -108,11 +109,11 @@ func Proven(vs []Verdict) ProvenState {
 			continue
 		}
 		switch {
-		case v.At+ReceiptSlack < p.At:
+		case satAdd(v.At, ReceiptSlack) < p.At:
 			p.Ignored = append(p.Ignored, i)
 		case CanMove(p.State, v.State):
 			p.State, p.Reason, p.At, p.Index = v.State, v.Reason, v.At, i
-		case v.At > p.At+ReceiptSlack:
+		case v.At > satAdd(p.At, ReceiptSlack):
 			p.Conflicts = append(p.Conflicts, Conflict{Index: i, From: p.State, To: v.State})
 		default:
 			p.Ignored = append(p.Ignored, i)
@@ -125,6 +126,30 @@ func Proven(vs []Verdict) ProvenState {
 	return p
 }
 
+// satAdd is a + b, at most 2^64 − 1 (never wrapping: every SDK reads the same times the same way).
+func satAdd(a, b uint64) uint64 {
+	if a > math.MaxUint64-b {
+		return math.MaxUint64
+	}
+	return a + b
+}
+
+// FirstReceived is the earliest received_at of a block row's submit receipts (false when it holds none): the start
+// of every status receipt's window, recorded_at ≥ FirstReceived − ReceiptSlack (SNP-07 §Block states). A client's
+// write path and a verifier of its export take this one bound (VerifyBlockRow; StatusAsked.SentAt).
+func FirstReceived(rs []RowReceipt) (uint64, bool) {
+	var lo uint64
+	have := false
+	for _, r := range rs {
+		if r.Submit != nil {
+			if at := r.Submit.GetBody().GetReceivedAt(); !have || at < lo {
+				lo, have = at, true
+			}
+		}
+	}
+	return lo, have
+}
+
 // RowReceipt is one signed answer a client kept of a block, exactly one of Submit (a SubmitBlock answer) or Status
 // (a BlockState's status receipt).
 type RowReceipt struct {
@@ -133,7 +158,9 @@ type RowReceipt struct {
 }
 
 // BlockRow is one chain's block of a submission as a client records it: the block (raw byte order) and height, the
-// submission's announcer, group, submitter (the client key) and SubmissionDigest (SHA-256 of the bytes sent), the
+// submission's announcer — the author of the version the submission names, bound by the caller to the NSP the row
+// says it was sent to (never taken from a receipt or a version the receipts name: a client could pin a version of
+// its own) — group, submitter (the client key) and SubmissionDigest (SHA-256 of the bytes sent), the
 // signed answers kept, in the order received, and the state the row claims — ClaimSigned true: the NSP's signed
 // verdict ClaimState / ClaimReason; false: the client's own word (no signed verdict).
 type BlockRow struct {
@@ -172,29 +199,27 @@ func (e *RowError) Unwrap() error { return e.Err }
 //     row's (ErrReceiptOther); it holds a chain result for the row's chain with the row's block and height
 //     (ErrReceiptOther); received_at ≤ exportedAt + ReceiptSlack (ErrReceiptTime);
 //   - a status receipt: VerifyStatus under versions; it names the row's submitter, announcer, group, chain, block and
-//     height (ErrStatusOther); recorded_at within [the earliest submit receipt's received_at − ReceiptSlack (no
-//     lower bound without one), exportedAt + ReceiptSlack] (ErrStatusTime).
+//     height (ErrStatusOther); recorded_at within [FirstReceived − ReceiptSlack (no lower bound without a submit
+//     receipt), exportedAt + ReceiptSlack] (ErrStatusTime).
+//
+// A zero Announcer verifies no receipt (ErrReceiptKey): the caller binds it. Times saturate at 2^64 − 1.
 //
 // Then Proven over the verdicts in the row's order, and the claim (ErrRowClaim, Index -1): with a signed verdict the
 // row must claim it signed, state and reason exactly; without one, it must not claim a signed state. exportedAt is
 // unix ms (the client's export time). versions are every announcement version the client pinned.
 func VerifyBlockRow(row *BlockRow, versions []AnnouncedVersion, exportedAt uint64) (ProvenState, error) {
-	hi := exportedAt + ReceiptSlack
-	lo, haveLo := uint64(0), false
-	for _, r := range row.Receipts {
-		if r.Submit != nil {
-			if at := r.Submit.GetBody().GetReceivedAt(); !haveLo || at < lo {
-				lo, haveLo = at, true
-			}
-		}
-	}
-	if haveLo && lo > ReceiptSlack {
+	hi := satAdd(exportedAt, ReceiptSlack)
+	lo, _ := FirstReceived(row.Receipts)
+	if lo > ReceiptSlack {
 		lo -= ReceiptSlack
 	} else {
 		lo = 0
 	}
 	vs := make([]Verdict, 0, len(row.Receipts))
 	for i, r := range row.Receipts {
+		if row.Announcer == ([32]byte{}) {
+			return ProvenState{}, &RowError{Index: i, Err: fmt.Errorf("%w: the row names no announcer", ErrReceiptKey)}
+		}
 		v, err := rowVerdict(row, r, versions, lo, hi)
 		if err != nil {
 			return ProvenState{}, &RowError{Index: i, Err: err}

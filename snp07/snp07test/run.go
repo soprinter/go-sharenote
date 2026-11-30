@@ -75,13 +75,14 @@ var evals = map[string]func(json.RawMessage) (any, error){
 	"can_move":         evalCanMove,
 	"proven":           evalProven,
 	"block_rows":       evalBlockRow,
+	"jcs":              evalJCS,
 }
 
 // Sections returns the section names in file order.
 func Sections() []string {
 	return []string{"job", "checks", "decode", "outputs", "fee_of", "tips", "negotiation", "auth", "block_checks",
 		"receipts", "reports", "order_fit", "credits", "adjust", "adjust_check", "fold", "digest", "zap", "refusals",
-		"heartbeat", "freshness", "status_receipts", "payment_receipts", "can_move", "proven", "block_rows"}
+		"heartbeat", "freshness", "status_receipts", "payment_receipts", "can_move", "proven", "block_rows", "jcs"}
 }
 
 // Eval computes the outcome of one case of section.

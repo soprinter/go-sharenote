@@ -52,6 +52,8 @@ var errorCodes = []struct {
 	{"status-other", ErrStatusOther}, {"status-time", ErrStatusTime}, {"payment-other", ErrPaymentOther},
 	// A block row's claim (VerifyBlockRow).
 	{"row-claim", ErrRowClaim},
+	// JCS (signed exports).
+	{"jcs-number", ErrJCSNumber},
 	// Block reports.
 	{"claim-version", ErrClaimVersion}, {"report-claim", ErrReportClaim}, {"report", ErrReport},
 	// Auth replay memory.
