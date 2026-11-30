@@ -111,7 +111,8 @@ func ver(id string, created, eff, price U64) VersionJSON {
 
 func pay(msat, settled U64, v string, now U64) CreditStep {
 	h := fmt.Sprintf("%064x", msat^settled)
-	return CreditStep{Payment: PaymentJSON{Hash: h, Msat: msat, ReceivedMsat: msat, SettledAt: settled, Version: v}, Now: now, Cap: cap1}
+	// every access payment has an order (SPEC1-15): one per payment here, never all zero
+	return CreditStep{Payment: PaymentJSON{Hash: h, Msat: msat, ReceivedMsat: msat, SettledAt: settled, Version: v, Order: "0f" + h[34:]}, Now: now, Cap: cap1}
 }
 
 func ent(v string, pu U64, next *CreditNextJSON) *EntJSON {
@@ -528,20 +529,31 @@ func genDigest(b *builder) {
 func genZap(b *builder) {
 	an := XOnly(Announcer)
 	ann := hx(an[:])
-	base := ZapInput{Announcer: ann, Version: Version1, Group: Group, Msat: 24 * p1, ZapRelays: []string{"wss://zap.example.com"},
+	const order = "0123456789abcdef0123456789abcdef"
+	base := ZapInput{Announcer: ann, Version: Version1, Group: Group, Order: order, Msat: 24 * p1, ZapRelays: []string{"wss://zap.example.com"},
 		Own: []string{"wss://zap.example.com", "wss://r1", "wss://r2", "wss://r3", "wss://r4", "wss://r5", "wss://r6", "wss://r7", "wss://r8", "wss://r9"}}
-	b.add("zap", "access zap request: p, amount, relays (the Zap's first, then at most 8 of the payer's), e, group", base,
-		map[string]any{"e": Version1, "group": Group, "error": nil})
+	b.add("zap", "access zap request: p, amount, relays (the Zap's first, then at most 8 of the payer's), e, group, order", base,
+		map[string]any{"e": Version1, "group": Group, "order": order, "error": nil})
 	read := func(name string, tags [][]string, err string) {
 		in := base
 		in.Read = tags
 		w := map[string]any{"error": err}
+		if err == "" {
+			w = map[string]any{"error": nil, "order": order}
+		}
 		b.add("zap", name, in, w)
 	}
-	read("two p tags", [][]string{{"p", ann}, {"p", ann}, {"e", Version1}, {"group", Group}}, "access-zap")
-	read("p not the announcer", [][]string{{"p", v0}, {"e", Version1}, {"group", Group}}, "access-zap")
-	read("no group", [][]string{{"p", ann}, {"e", Version1}}, "access-zap")
-	read("two e tags", [][]string{{"p", ann}, {"e", Version1}, {"e", Version2}, {"group", Group}}, "access-zap")
+	o := []string{"order", order}
+	read("two p tags", [][]string{{"p", ann}, {"p", ann}, {"e", Version1}, {"group", Group}, o}, "access-zap")
+	read("p not the announcer", [][]string{{"p", v0}, {"e", Version1}, {"group", Group}, o}, "access-zap")
+	read("no group", [][]string{{"p", ann}, {"e", Version1}, o}, "access-zap")
+	read("two e tags", [][]string{{"p", ann}, {"e", Version1}, {"e", Version2}, {"group", Group}, o}, "access-zap")
+	read("no order", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}}, "access-zap")
+	read("two order tags", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, o, {"order", "fedcba9876543210fedcba9876543210"}}, "access-zap")
+	read("an order of 31 hex characters", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, {"order", order[:31]}}, "access-zap")
+	read("an all-zero order (no order)", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, {"order", "00000000000000000000000000000000"}}, "access-zap")
+	read("an order in uppercase hex", [][]string{{"p", ann}, {"e", Version1}, {"group", Group}, {"order", "0123456789ABCDEF0123456789ABCDEF"}}, "access-zap")
+	read("an order of 32 hex characters, the tags in another order: read", [][]string{o, {"group", Group}, {"e", Version1}, {"p", ann}}, "")
 }
 
 func genRefusals(b *builder) {

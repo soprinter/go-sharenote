@@ -8,6 +8,37 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Added — sdk/spec1 (2026-11-29, SPEC-1: snps spec/snp07-hb-ev-ord)
+
+- `snp07` Heartbeat: `Stream.Read` (a template or a heartbeat; a heartbeat never changes work), `AppendHeartbeat`
+  (canonical, zero-alloc), `Freshness` (stream-silent / stream-owed / tip-age), `TipAgeBound`; delivery errors
+  `repeat` and `heartbeat`.
+- Status receipts (`snp07-status-v1`): `AppendStatusBytes`, `ReceiptSigner.SignStatus`, `VerifyStatus`,
+  `StatusNames`, `StateSigned`. Payment receipts (`snp07-payment-v1`): `PaymentBytes`, `SignPayment`,
+  `VerifyPayment`, `PaymentNames`, `PaymentCounts`, `PaymentBodyOf`.
+- Orders: `Payment.Order`, `Account.Orders`, `CreditOutcome.Surplus`, `NewOrderID`, `OrderIDHex`, `ParseOrderID`.
+- Vectors: sections heartbeat, freshness, status_receipts, payment_receipts; orders, the order tag, the auth start
+  bound (GO-SHARENOTE-0028).
+
+### Changed — sdk/spec1 (breaking)
+
+- `AccessZapTags` takes the order id; `AccessZapTarget` returns `ZapTarget{Version, Group, Order}` and refuses a
+  request without exactly one order. `Stream.Apply` answers `ErrNotTemplate` on a heartbeat and `ErrRepeat` on a
+  template repeating the last id.
+
+### Changed — sdk/0026-2004 (2026-11-25, GO-SHARENOTE-0026, HASHUB-2004)
+
+- (GO-SHARENOTE-0026) `snp07.Backs`, `snp07.LaterOf` and the new `snp07.StillHeld` are exported: the backing,
+  later_receipt and still-held rules of SNP-07's block report, so a client judging its own kept receipts calls them
+  instead of mirroring them (`TestPairRulesAreTheVectors` walks them through the block-report vectors).
+- (HASHUB-2004) `AuthCheck` compares `created_at` with `Started` rounded **up** to a whole second: an event of the
+  second the NSP started in, the start past that second's first instant, is `auth-replayed` (it may have been accepted
+  before a restart). Before, the floored start accepted it a second time.
+- (HASHUB-2004 M1) `AuthCheck.Accepted` is called with each accepted event's `created_at` before the call is
+  answered (an error refuses it `rate-limited`, retry_after 1), and `snp07.StartAfter(start, highest)` is the later of
+  the start and highest + 1 s: an NSP keeping the highest accepted `created_at` across a restart refuses
+  `auth-replayed` an event dated ahead of its clock and accepted before the restart (`TestR1FutureDatedReplayAcrossRestart`).
+
 ### Changed — N2 SDK fix 6 (n2/sdk-fix6, 2026-11-19, N2SF-41…44)
 
 - (SNPS-0074) `PlanSettles` / `PlanLnPeriods` check the ledger payee / guest form before the books: the error order is

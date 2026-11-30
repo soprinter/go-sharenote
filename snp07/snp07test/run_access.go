@@ -83,6 +83,13 @@ type AccountJSON struct {
 	Zaps      []ZapJSON           `json:"zaps"`
 	GraceUsed map[string]U64      `json:"grace_used"`
 	Payments  []PaymentRecordJSON `json:"payments"`
+	Orders    []OrderRecordJSON   `json:"orders,omitempty"` // absent when none
+}
+
+// OrderRecordJSON is an OrderRecord: an order the account booked.
+type OrderRecordJSON struct {
+	Order     string `json:"order"`
+	SettledAt U64    `json:"settled_at"`
 }
 
 // PaymentRecordJSON is a PaymentRecord: a payment hash the account took.
@@ -104,6 +111,11 @@ func accountFromJSON(j AccountJSON) snp07.Account {
 		copy(pr.Hash[:], MustHex(r.Hash))
 		a.Payments = append(a.Payments, pr)
 	}
+	for _, r := range j.Orders {
+		or := snp07.OrderRecord{SettledAt: uint64(r.SettledAt)}
+		copy(or.Order[:], MustHex(r.Order))
+		a.Orders = append(a.Orders, or)
+	}
 	if j.Ent != nil {
 		a.Ent = &snp07.Entitlement{Announcement: j.Ent.Announcement, PaidUntil: uint64(j.Ent.PaidUntil)}
 		if j.Ent.Next != nil {
@@ -120,6 +132,9 @@ func accountToJSON(a snp07.Account) AccountJSON {
 	}
 	for _, z := range a.Zaps {
 		j.Zaps = append(j.Zaps, ZapJSON{SettledAt: U64(z.SettledAt), Seconds: U64(z.Seconds)})
+	}
+	for _, r := range a.Orders {
+		j.Orders = append(j.Orders, OrderRecordJSON{Order: hx(r.Order[:]), SettledAt: U64(r.SettledAt)})
 	}
 	for k, v := range a.GraceUsed {
 		j.GraceUsed[k] = U64(v)
@@ -140,6 +155,7 @@ type PaymentJSON struct {
 	ReceivedMsat U64    `json:"received_msat"`
 	SettledAt    U64    `json:"settled_at"`
 	Version      string `json:"version"`
+	Order        string `json:"order,omitempty"` // 32 hex; absent: none
 }
 
 // CreditStep is one payment credited at now under cap.
@@ -185,8 +201,9 @@ func evalCredits(raw json.RawMessage) (any, error) {
 	for _, s := range in.Steps {
 		p := snp07.Payment{Msat: uint64(s.Payment.Msat), ReceivedMsat: uint64(s.Payment.ReceivedMsat), SettledAt: uint64(s.Payment.SettledAt), Version: s.Payment.Version}
 		copy(p.Hash[:], MustHex(s.Payment.Hash))
+		copy(p.Order[:], MustHex(s.Payment.Order))
 		r, err := snp07.Credit(acc, p, book, uint64(s.Now), uint64(s.Cap))
-		o := obj{"credited": r.Credited, "seconds": U64(r.Seconds), "uncredited_msat": U64(r.UncreditedMsat),
+		o := obj{"credited": r.Credited, "seconds": U64(r.Seconds), "uncredited_msat": U64(r.UncreditedMsat), "surplus": r.Surplus,
 			"error": nullable(ErrName(err)), "held": nil, "excess": nil, "account": accountToJSON(r.Account)}
 		if x := r.Excess; x != nil {
 			o["excess"] = obj{"reason": HeldName(x.Reason), "msat": U64(x.Msat), "listed": x.Listed}
@@ -418,6 +435,7 @@ type ZapInput struct {
 	Announcer string     `json:"announcer"`
 	Version   string     `json:"version"`
 	Group     string     `json:"group"`
+	Order     string     `json:"order"`
 	Msat      uint64     `json:"msat"`
 	ZapRelays []string   `json:"zap_relays"`
 	Own       []string   `json:"own_relays"`
@@ -429,13 +447,17 @@ func evalZap(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags := snp07.AccessZapTags(in.Announcer, in.Version, in.Group, in.Msat, in.ZapRelays, in.Own)
+	tags := snp07.AccessZapTags(in.Announcer, in.Version, in.Group, in.Order, in.Msat, in.ZapRelays, in.Own)
 	read := in.Read
 	if read == nil {
 		read = tags
 	}
-	e, g, err := snp07.AccessZapTarget(read, in.Announcer)
-	return obj{"tags": tags, "e": nullable(e), "group": nullable(g), "error": nullable(ErrName(err))}, nil
+	zt, err := snp07.AccessZapTarget(read, in.Announcer)
+	o := obj{"tags": tags, "e": nil, "group": nil, "order": nil, "error": nullable(ErrName(err))}
+	if err == nil {
+		o["e"], o["group"], o["order"] = zt.Version, zt.Group, snp07.OrderIDHex(zt.Order)
+	}
+	return o, nil
 }
 
 // ---------------------------------------------------------------------------------------------------- refusals

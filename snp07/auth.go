@@ -82,9 +82,33 @@ const (
 // AuthCheck is the NSP's view of the auth of calls to one endpoint.
 type AuthCheck struct {
 	EndpointURL string           // the endpoint's url, exactly as announced
-	Started     time.Time        // the NSP's last start: an event created before it is auth-replayed
+	Started     time.Time        // the NSP's last start: an event created before it — any created_at not wholly after it, the start's own second included when the start has a fraction — is auth-replayed (HASHUB-2004)
 	Replay      *ReplayGuard     // accepted event ids, quota per key; nil checks no replay (tests only)
 	Now         func() time.Time // nil: time.Now
+	// Accepted, when set, is called with the key and created_at of each event accepted, after its id is recorded and
+	// before the call is answered: the NSP keeps, across a restart, each key's highest created_at that lies after its
+	// stop (only keys that signed ahead of its clock), and serves it back through HighestBefore (SNP-07 §Auth,
+	// SPEC1-16). An error
+	// refuses the call rate-limited, retry_after 1: an accept the NSP could not keep is never answered.
+	Accepted func(key string, createdAt int64) error
+	// HighestBefore, when set, gives the highest created_at the NSP accepted from key before its last start (0: none):
+	// that key's start bound is StartAfter(Started, it), so a key that sent an event dated ahead locks out only
+	// itself, never another client.
+	HighestBefore func(key string) int64
+}
+
+// StartAfter is a key's start bound: the later of the NSP's start and one second past the highest created_at it
+// accepted from that key before the start (SNP-07 §Auth). An event dated ahead of the NSP's clock — inside
+// AuthWindow — and accepted before a restart is then auth-replayed after it, though its created_at is past the new
+// start and the replay memory is gone. highest <= 0 is none kept.
+func StartAfter(start time.Time, highest int64) time.Time {
+	if highest <= 0 || highest >= int64(1)<<62 {
+		return start
+	}
+	if h := time.Unix(highest+1, 0); h.After(start) {
+		return h
+	}
+	return start
 }
 
 func (a *AuthCheck) now() time.Time {
@@ -124,8 +148,14 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 	if !evt.IsHex64(ev.ID) || !evt.IsHex64(ev.PubKey) || !evt.IsHex128(ev.Sig) {
 		return "", a.refusal(CodeAuthInvalid, WhyBadSig, now)
 	}
-	if !a.Started.IsZero() && int64(ev.CreatedAt) < a.Started.Unix() && ev.CreatedAt <= uint64(1)<<62 {
-		return "", a.refusal(CodeAuthReplayed, "", now)
+	if !a.Started.IsZero() && ev.CreatedAt <= uint64(1)<<62 {
+		bound := a.Started
+		if a.HighestBefore != nil {
+			bound = StartAfter(bound, a.HighestBefore(ev.PubKey))
+		}
+		if int64(ev.CreatedAt) < startSecond(bound) {
+			return "", a.refusal(CodeAuthReplayed, "", now)
+		}
 	}
 	// nmilat checks the kind, signature, window, url and method; the payload is payloadExact's alone, after them
 	// (P3R8-LAT-01): the body is hashed once, and payload-mismatch stays the last why.
@@ -138,6 +168,9 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 	if err == nil && a.Replay != nil {
 		// Recorded only once every other check passed: a forged event never takes a place (ReplayGuard).
 		err = a.Replay.Use(pk, ev.ID, now.Add(ReplayMemory), now)
+	}
+	if err == nil && a.Accepted != nil && a.Accepted(pk, int64(ev.CreatedAt)) != nil {
+		return "", NewRefusal(CodeRateLimited, "auth accept not kept", "retry_after", "1")
 	}
 	switch {
 	case err == nil:
@@ -160,6 +193,18 @@ func (a *AuthCheck) Verify(ev *nip01.Event, fullMethod string, received []byte) 
 		return "", a.refusal(CodeAuthInvalid, WhyMethod, now)
 	}
 	return "", a.refusal(CodeAuthInvalid, WhyBadSig, now)
+}
+
+// startSecond is Started rounded up to a whole second: the earliest created_at the NSP accepts (HASHUB-2004).
+// created_at counts whole seconds, so an event of the second the NSP started in, when the start is past that second's
+// first instant, may have been signed — and accepted — before the start, whose replay memory is gone: it is
+// auth-replayed, and the client re-signs at a later created_at (SNP-07 §Auth, §Identical calls).
+func startSecond(t time.Time) int64 {
+	s := t.Unix()
+	if t.Nanosecond() != 0 {
+		s++
+	}
+	return s
 }
 
 // authShape reports whether a readable event has the shape of a call's NIP-98 event (SNP-07 §Auth, P3F6-6, the

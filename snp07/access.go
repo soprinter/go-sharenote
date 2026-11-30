@@ -2,6 +2,8 @@ package snp07
 
 import (
 	"cmp"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"math/big"
 	"math/bits"
@@ -216,6 +218,14 @@ type Account struct {
 	Zaps      []ZapRecord
 	GraceUsed map[string]uint64 // seconds credited in the grace of each superseding version
 	Payments  []PaymentRecord   // the hashes taken, over the cap horizon (P3F2-5)
+	Orders    []OrderRecord     // the orders booked, over the same horizon (SNP-07 §Crediting, Orders)
+}
+
+// OrderRecord is an order an account booked a payment of, kept as long as a PaymentRecord: a later payment of it is
+// a surplus.
+type OrderRecord struct {
+	Order     [OrderIDSize]byte `json:"order"`
+	SettledAt uint64            `json:"settled_at"`
 }
 
 func (a Account) clone() Account {
@@ -229,6 +239,7 @@ func (a Account) clone() Account {
 	}
 	a.Zaps = slices.Clone(a.Zaps)
 	a.Payments = slices.Clone(a.Payments)
+	a.Orders = slices.Clone(a.Orders)
 	g := make(map[string]uint64, len(a.GraceUsed))
 	for k, v := range a.GraceUsed {
 		g[k] = v
@@ -252,6 +263,7 @@ func (e *Entitlement) Fold(now uint64) bool {
 // HELD_REASON_OVERPAID), the wallet's settlement time and the version its zap request's e names.
 type Payment struct {
 	Hash         [32]byte
+	Order        [OrderIDSize]byte // the zap request's order; all zero is no order: Credit refuses it (ErrAccessZap)
 	Msat         uint64
 	ReceivedMsat uint64
 	SettledAt    uint64
@@ -275,6 +287,7 @@ type CreditOutcome struct {
 	UncreditedMsat uint64 // the held part of a credited payment
 	Held           *Held  // nil when all of it is credited
 	Excess         *Held  // the part received above the zap request's amount, HELD_REASON_OVERPAID; nil when none
+	Surplus        bool   // a later payment of an order the account booked before (SNP-07 §Crediting, Orders)
 	Account        Account
 }
 
@@ -304,7 +317,7 @@ var (
 // Credit applies the crediting rule of SNP-07 §Crediting to one payment for (key, group) at the time of crediting
 // now, under the cap capSeconds. It is a pure function of its inputs; acc is not modified.
 //
-// The refusals come in one order, SNP-07 §Crediting's (P3F5-7): cap-range (a cap outside MinCapSeconds…MaxCapSeconds),
+// The refusals come in one order, SNP-07 §Crediting's (P3F5-7): access-zap (no order, SPEC1-15), cap-range (a cap outside MinCapSeconds…MaxCapSeconds),
 // overflow (an input outside 0…2^64−1, which a Go caller cannot pass), duplicate, payment-horizon, unmappable, then
 // received. A payment is taken once, by payment hash (P3F2-5): a hash the account holds is ErrDuplicate, whatever its
 // age (P3F4-4), then a payment settled a cap or more before now is ErrPaymentHorizon, each with the account
@@ -339,6 +352,11 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 	if p.ReceivedMsat == 0 {
 		p.ReceivedMsat = p.Msat
 	}
+	// No access payment without an order (SNP-07 §Paying: the callback refuses such a zap request, so none settles);
+	// one that reaches crediting anyway is refused first, the account unchanged, left for the operator.
+	if p.Order == ([OrderIDSize]byte{}) {
+		return refuse(ErrAccessZap)
+	}
 	if capSeconds < MinCapSeconds || capSeconds > MaxCapSeconds {
 		return refuse(ErrCapRange)
 	}
@@ -364,8 +382,22 @@ func Credit(acc Account, p Payment, book Book, now, capSeconds uint64) (CreditOu
 		return ok && h <= now
 	})
 	acc.Payments = append(acc.Payments, PaymentRecord{Hash: p.Hash, SettledAt: p.SettledAt})
+	// An order is fulfilled once: a later payment of a booked order is a surplus, booked by the same steps. Only a
+	// mappable payment books its order (an unmappable one has no version and no receipt: the client's retry on a
+	// valid version is its first real payment, SPEC1R1-DOD-02).
+	surplus := false
+	if mappable {
+		acc.Orders = slices.DeleteFunc(acc.Orders, func(r OrderRecord) bool {
+			h, ok := add64(r.SettledAt, keep)
+			return ok && h <= now
+		})
+		surplus = slices.ContainsFunc(acc.Orders, func(r OrderRecord) bool { return r.Order == p.Order })
+		if !surplus {
+			acc.Orders = append(acc.Orders, OrderRecord{Order: p.Order, SettledAt: p.SettledAt})
+		}
+	}
 	acc.Ent.Fold(now)
-	out := CreditOutcome{Account: acc}
+	out := CreditOutcome{Account: acc, Surplus: surplus}
 	if p.ReceivedMsat > p.Msat { // an unmappable payment may arrive short: never a wrapped excess
 		out.Excess = &Held{Reason: snp07v1.HeldReason_HELD_REASON_OVERPAID, Msat: p.ReceivedMsat - p.Msat}
 	}
@@ -553,8 +585,9 @@ func CreditPlausible(seconds int64, priceMsat, msat, uncredited, prevPriceMsat u
 // ---------------------------------------------------------------------------------------------------- access zaps
 
 // AccessZapTags returns the tags of an access zap request (SNP-07 §Paying, SNP-05 §Zaps): p = the announcer, amount,
-// relays (the Zap's relays first, then the payer's, at most 8 of those), e = the accepted version, group.
-func AccessZapTags(announcer, version, group string, msat uint64, zapRelays, own []string) [][]string {
+// relays (the Zap's relays first, then the payer's, at most 8 of those), e = the accepted version, group, order (the
+// order id, OrderIDHex).
+func AccessZapTags(announcer, version, group, order string, msat uint64, zapRelays, own []string) [][]string {
 	relays := append([]string{"relays"}, zapRelays...)
 	n := 0
 	for _, r := range own {
@@ -570,17 +603,55 @@ func AccessZapTags(announcer, version, group string, msat uint64, zapRelays, own
 		relays,
 		{"e", version},
 		{"group", group},
+		{"order", order},
 	}
 }
 
-// ErrAccessZap is returned for a zap request that does not pay for access: not exactly one p (the announcer), one e
-// and one group.
-var ErrAccessZap = errors.New("snp07: an access zap request has exactly one p (the announcer), e and group")
+// NewOrderID draws an order id: 16 random bytes, not all zero (SNP-07 §Paying), once per purchase.
+func NewOrderID() ([OrderIDSize]byte, error) {
+	var o [OrderIDSize]byte
+	for o == ([OrderIDSize]byte{}) {
+		if _, err := rand.Read(o[:]); err != nil {
+			return o, err
+		}
+	}
+	return o, nil
+}
 
-// AccessZapTarget reads what an access zap request pays for: its e and group, when it has exactly one p equal to
-// announcer and exactly one e and one group.
-func AccessZapTarget(tags [][]string, announcer string) (version, group string, err error) {
-	var p, e, g []string
+// OrderIDHex is an order id as its zap request tag carries it: 32 lowercase hex characters.
+func OrderIDHex(o [OrderIDSize]byte) string { return hex.EncodeToString(o[:]) }
+
+// ParseOrderID reads an order tag's value: exactly 32 lowercase hex characters, not all zero (an all-zero id is no
+// order).
+func ParseOrderID(s string) ([OrderIDSize]byte, bool) {
+	var o [OrderIDSize]byte
+	if len(s) != 2*OrderIDSize {
+		return o, false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return o, false
+		}
+	}
+	_, err := hex.Decode(o[:], []byte(s))
+	return o, err == nil && o != ([OrderIDSize]byte{})
+}
+
+// ZapTarget is what an access zap request pays for: the version (e), the group and the order.
+type ZapTarget struct {
+	Version string
+	Group   string
+	Order   [OrderIDSize]byte
+}
+
+// ErrAccessZap is returned for a zap request that does not pay for access: not exactly one p (the announcer), one e,
+// one group and one order (32 lowercase hex characters).
+var ErrAccessZap = errors.New("snp07: an access zap request has exactly one p (the announcer), e, group and order")
+
+// AccessZapTarget reads what an access zap request pays for: its e, group and order, when it has exactly one p
+// equal to announcer and exactly one e, one group and one order of 32 lowercase hex characters.
+func AccessZapTarget(tags [][]string, announcer string) (ZapTarget, error) {
+	var p, e, g, o []string
 	for _, t := range tags {
 		if len(t) < 2 {
 			continue
@@ -592,12 +663,18 @@ func AccessZapTarget(tags [][]string, announcer string) (version, group string, 
 			e = append(e, t[1])
 		case "group":
 			g = append(g, t[1])
+		case "order":
+			o = append(o, t[1])
 		}
 	}
-	if len(p) != 1 || p[0] != announcer || len(e) != 1 || len(g) != 1 {
-		return "", "", ErrAccessZap
+	if len(p) != 1 || p[0] != announcer || len(e) != 1 || len(g) != 1 || len(o) != 1 {
+		return ZapTarget{}, ErrAccessZap
 	}
-	return e[0], g[0], nil
+	order, ok := ParseOrderID(o[0])
+	if !ok {
+		return ZapTarget{}, ErrAccessZap
+	}
+	return ZapTarget{Version: e[0], Group: g[0], Order: order}, nil
 }
 
 // add64 is a + b, and false when it would pass 2^64 − 1.

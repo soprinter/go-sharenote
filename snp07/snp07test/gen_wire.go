@@ -174,8 +174,8 @@ func genDecode(b *builder) {
 
 	// Negotiation: unknown oneof cases reopen; an unknown field is ignored.
 	plain := wire(&snp07v1.Template{Id: []byte("tpl-x"), Token: []byte("t")})
-	b.addSeq("decode", "unknown Template.body case (field 5): discard and reopen",
-		DecodeInput{Messages: []string{withField(plain, 5, []byte{0x0a, 0x01, 0x41})}}, []map[string]any{fail("unknown-case", true)})
+	b.addSeq("decode", "unknown Template.body case (field 6): discard and reopen",
+		DecodeInput{Messages: []string{withField(plain, 6, []byte{0x0a, 0x01, 0x41})}}, []map[string]any{fail("unknown-case", true)})
 	mf := full(nop, nil)
 	ae := wire(&snp07v1.AuxEntry{})
 	_ = ae
@@ -200,7 +200,7 @@ func genDecode(b *builder) {
 		[]map[string]any{{"error": nil}, {"error": nil}, fail("unknown-base", true)})
 	ref := full(func(f *snp07v1.Full) {
 		f.Aux = append(f.Aux, &snp07v1.AuxEntry{Entry: &snp07v1.AuxEntry_Ref{Ref: &snp07v1.AuxRef{Chain: string(types.PepecoinRegtest)}}})
-	}, nil)
+	}, func(m *snp07v1.Template) { m.Id = []byte("tpl-ref") })
 	b.addSeq("decode", "AuxRef to a chain never written on the stream: reopen",
 		DecodeInput{Messages: []string{wire(m1), wire(ref)}}, []map[string]any{{"error": nil}, fail("unknown-ref", true)})
 	rm := proto.Clone(m4).(*snp07v1.Template)

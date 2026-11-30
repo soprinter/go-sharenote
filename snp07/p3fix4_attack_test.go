@@ -429,7 +429,7 @@ func TestCreditHashBeforeHorizon(t *testing.T) {
 	const day = 86400
 	v := snp07.Version{ID: strings.Repeat("1", 64), CreatedAt: 1, EffectiveAt: 1, Hourly: true, PriceMsat: 3600, MinHours: 1}
 	book := snp07.Book{Versions: []snp07.Version{v}}
-	p := snp07.Payment{Hash: [32]byte{5}, Msat: 3600, SettledAt: 1_000_000, Version: v.ID}
+	p := snp07.Payment{Order: anOrder, Hash: [32]byte{5}, Msat: 3600, SettledAt: 1_000_000, Version: v.ID}
 	out, err := snp07.Credit(snp07.Account{}, p, book, 1_000_000, 31*day)
 	if err != nil {
 		t.Fatal(err)

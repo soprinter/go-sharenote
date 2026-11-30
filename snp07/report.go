@@ -268,12 +268,13 @@ func WillCount(ev *nip01.Event, versions []AnnouncedVersion, reg *types.Registry
 	return Judge([]VerifiedReport{r}, view), nil
 }
 
-// backs reports whether the receipt's answer for one chain backs a claim: withheld and late alike (P3F6-3) only on a
+// Backs reports whether the receipt's answer for one chain backs a claim: withheld and late alike (P3F6-3) only on a
 // chain answered pending (delivered or not) or accepted, with no reason, at the NSP's tip + 1 (P3F3-2) — a stale,
 // rejected, orphaned or matured answer, a reason, or a block already behind the NSP's tip shows the block lost or too
 // late on its own; false-refusal only on a refused chain, whose disproof the caller checks after the signatures
-// (RefusalDisproved).
-func backs(c *snp07v1.ChainResult, claim string) bool {
+// (RefusalDisproved). Exported for a client judging its own kept receipts before it builds a report
+// (GO-SHARENOTE-0026), so it never mirrors the rule.
+func Backs(c *snp07v1.ChainResult, claim string) bool {
 	onTip := c.GetTipHeight() < c.GetHeight() && c.GetHeight() == c.GetTipHeight()+1
 	switch claim {
 	case ClaimWithheld, ClaimLate:
@@ -294,8 +295,8 @@ func backs(c *snp07v1.ChainResult, claim string) bool {
 //     at most one per chain, each on a chain of the receipt; a claim value this reader does not know is of a newer
 //     version (P3F3-9): not counted, its backing not judged, listed in VerifiedReport.Unknown — and a report with no
 //     known claim is ErrClaimVersion (unknown-version);
-//   - the receipt's answer backing each known claim (backs); later_receipt, if set, the same server's receipt of the
-//     same submission received at least LaterReceiptGap later (laterOf); the receipt and later_receipt valid
+//   - the receipt's answer backing each known claim (Backs); later_receipt, if set, the same server's receipt of the
+//     same submission received at least LaterReceiptGap later (LaterOf); the receipt and later_receipt valid
 //     (VerifyReceipt);
 //   - the event signed;
 //   - each false-refusal disproved (RefusalDisproved: the submission and template the receipt binds, the NSP's check
@@ -399,12 +400,12 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 		}
 	}
 	for chain, claim := range claims {
-		if !backs(results[chain], claim) {
+		if !Backs(results[chain], claim) {
 			return out, fmt.Errorf("%w: %s %s", ErrReportClaim, claim, chain)
 		}
 	}
 	later := rep.GetLaterReceipt()
-	if later != nil && !laterOf(b, later.GetBody()) {
+	if later != nil && !LaterOf(b, later.GetBody()) {
 		return out, fmt.Errorf("%w: later_receipt is not the same server's receipt of the submission at least 5 s later", ErrReport)
 	}
 	// The receipts: each key listed, then each signature; then the event's.
@@ -514,7 +515,7 @@ func VerifyBlockReport(ev *nip01.Event, versions []AnnouncedVersion, reg *types.
 	stillHeld := map[string]bool{}
 	for _, c := range later.GetBody().GetChains() {
 		if r, ok := results[c.GetChain()]; ok && bytes.Equal(c.GetBlock(), r.GetBlock()) {
-			stillHeld[c.GetChain()] = c.GetState() == snp07v1.State_STATE_PENDING && !c.GetDelivered() && c.GetReason() == ""
+			stillHeld[c.GetChain()] = StillHeld(c)
 		}
 	}
 	claimOf := func(chain, claim string) ReportClaim {
@@ -665,16 +666,22 @@ func (j *Job) AuxPoW(reg *types.Registry, chain types.ChainID, coinbase []byte, 
 // ReceiptDigestOf is the digest readers count reports by: SHA-256 of the receipt's canonical encoding (ReceiptDigest).
 func ReceiptDigestOf(r *snp07v1.SubmitReceipt) ([32]byte, error) { return ReceiptDigest(r.GetBody()) }
 
-// laterOf reports whether later is the same server's receipt of the same submission as first, received at least
+// LaterOf reports whether later is the same server's receipt of the same submission as first, received at least
 // LaterReceiptGap later (SNP-07 §Block report, P3F5-3, P3F7-7): the same receipt_pubkey — the key of the endpoint
 // called, which a client checks on every receipt (Submitted.ReceiptPubkey), so another endpoint's receipt never
 // counts — and the same announcer, group, submitter, template and submission digests. instance_id is opaque and the
 // server's to write: it is not matched, so a server writing a new one per answer cannot escape an accusation.
-func laterOf(first, later *snp07v1.ReceiptBody) bool {
+func LaterOf(first, later *snp07v1.ReceiptBody) bool {
 	return later != nil && bytes.Equal(first.GetReceiptPubkey(), later.GetReceiptPubkey()) &&
 		bytes.Equal(first.GetAnnouncer(), later.GetAnnouncer()) && first.GetGroup() == later.GetGroup() &&
 		bytes.Equal(first.GetSubmitter(), later.GetSubmitter()) &&
 		bytes.Equal(first.GetTemplateDigest(), later.GetTemplateDigest()) &&
 		bytes.Equal(first.GetSubmissionDigest(), later.GetSubmissionDigest()) &&
 		later.GetReceivedAt() >= first.GetReceivedAt() && later.GetReceivedAt()-first.GetReceivedAt() >= LaterReceiptGap
+}
+
+// StillHeld reports whether a later_receipt's answer for one chain still holds the block: pending, not delivered, no
+// reason (ReportClaim.StillHeld, P3F5-3). Exported with Backs and LaterOf (GO-SHARENOTE-0026).
+func StillHeld(c *snp07v1.ChainResult) bool {
+	return c.GetState() == snp07v1.State_STATE_PENDING && !c.GetDelivered() && c.GetReason() == ""
 }
