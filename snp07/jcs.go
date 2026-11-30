@@ -33,7 +33,7 @@ func JCS(raw []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// ErrJCSNumber: a number JCS does not write here (a fraction, an exponent, or an integer past ±2^53).
+// ErrJCSNumber is returned for a number JCS does not write here (a fraction, an exponent, or an integer past ±2^53).
 var ErrJCSNumber = errors.New("snp07: JCS: a number that is not an integer within ±2^53")
 
 func jcsValue(w *bytes.Buffer, x any) error {
