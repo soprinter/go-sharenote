@@ -442,6 +442,18 @@ func genBlockRows(b *builder) {
 		b.add("block_rows", "the same receipt with the row's announcer swapped to the forger's: counts (the caller must bind the announcer)",
 			BlockRowInput{Row: row, Versions: vs, ExportedAt: strconv.FormatUint(exported, 10)}, ok(sMatured))
 	}
+	{
+		// H5S5R2-03: the window starts at the EARLIEST submit receipt (FirstReceived), whatever their order.
+		lb := proto.Clone(f.submit.GetBody()).(*snp07v1.ReceiptBody) //nolint:forcetypeassert // a clone
+		lb.ReceivedAt = ReceivedAt + 10_000
+		later, err := snp07.SignReceipt(lb, ReceiptKey)
+		if err != nil {
+			panic(err)
+		}
+		mid := f.status(acc, "", ReceivedAt+1000, nil)
+		add("two submit receipts, the later first: a status recorded 1 s after the earlier counts (the window starts at the earliest)",
+			[]RowReceiptJSON{subJ(later), subJ(f.submit), statJ(mid)}, true, sAccepted, "", exported, ok(sAccepted))
+	}
 	otherSub := f.status(mat, "", ReceivedAt+60_000, func(x *snp07v1.StatusBody) { x.Submitter = append([]byte(nil), x.Submitter...); x.Submitter[0] ^= 1 })
 	add("a status receipt of another submitter: status-other", []RowReceiptJSON{subJ(f.submit), statJ(otherSub)}, true, sMatured, "", exported,
 		fail("status-other", 1))
