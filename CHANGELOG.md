@@ -23,6 +23,14 @@ Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
   exported block row checked offline: every submit/status receipt valid and naming the row, the time bounds, the
   claim; `RowError`, `ErrRowClaim` = `row-claim`); vectors `can_move`, `proven`, `block_rows`.
 
+### Added — sdk/xfer (2026-11-30, V1-XFER: snps spec/v1-xfer)
+
+- `snp07` transfer request: `NewTransferRequestEvent`, `VerifyTransferRequest` (`TransferRequest`), errors
+  `transfer-request` / `transfer-time`, `TransferMaxAge` (7 d) and `TransferMaxAhead` (10 min).
+- `AdjustmentBody.counterpart` (10): `AdjustmentBytes` refuses a transfer without a 32-byte counterpart other than its
+  key, and a decrease with one (`ErrAdjustCounterpart`, code `adjust-body`).
+- Vectors: `adjust` counterpart cases, a `transfer_request` section.
+
 ### Added — sdk/spec1 (2026-11-29, SPEC-1: snps spec/snp07-hb-ev-ord)
 
 - `snp07` Heartbeat: `Stream.Read` (a template or a heartbeat; a heartbeat never changes work), `AppendHeartbeat`

@@ -27,6 +27,9 @@ var (
 	ErrAdjustEvent  = errors.New("snp07: adjustment event not a valid kind:27235 over the body")
 	ErrAdjustSigner = errors.New("snp07: adjustment signed by a key that is neither an operator key nor the announcer")
 	ErrAdjustDelta  = errors.New("snp07: adjustment body's seconds is not paid_until − previous_paid_until, or its sign does not fit its reason")
+	// ErrAdjustCounterpart: a transfer body without a 32-byte counterpart other than its own key, or a decrease body
+	// with one (V1-XFER).
+	ErrAdjustCounterpart = errors.New("snp07: adjustment body's counterpart does not fit its reason (a transfer names the other key, a decrease none)")
 )
 
 // Canonical returns m's canonical protobuf: every field in number order at every depth (a oneof case at its own
@@ -93,6 +96,9 @@ func AdjustmentBytes(b *snp07v1.AdjustmentBody) ([]byte, error) {
 	if !deltaFits(p.GetPaidUntil(), b.GetPreviousPaidUntil(), b.GetSeconds(), b.GetReason()) {
 		return nil, fmt.Errorf("%w: %w", ErrAdjustBody, ErrAdjustDelta)
 	}
+	if !counterpartFits(b) {
+		return nil, fmt.Errorf("%w: %w", ErrAdjustBody, ErrAdjustCounterpart)
+	}
 	return Canonical(b)
 }
 
@@ -118,6 +124,16 @@ func deltaFits(until, prev uint64, seconds int64, reason string) bool {
 		return seconds != 0
 	}
 	return false // a reason outside the closed set {decrease, transfer} has no canonical form (P3R2-AUD-07)
+}
+
+// counterpartFits reports whether b's counterpart fits its reason: a transfer names the other side's key (32 bytes,
+// not b's own key), a decrease names none.
+func counterpartFits(b *snp07v1.AdjustmentBody) bool {
+	c := b.GetCounterpart()
+	if b.GetReason() == "transfer" {
+		return len(c) == 32 && string(c) != string(b.GetKey())
+	}
+	return len(c) == 0
 }
 
 // NewAdjustmentEvent returns the unsigned kind:27235 event of an adjustment: u = snp07-adjust:<announcer>, method

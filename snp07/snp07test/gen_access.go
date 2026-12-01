@@ -3,6 +3,7 @@ package snp07test
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
@@ -25,6 +26,7 @@ func genAccess(b *builder) {
 	genOrderFit(b)
 	genCredits(b)
 	genAdjust(b)
+	genTransferRequest(b)
 	genDigest(b)
 	genZap(b)
 	genRefusals(b)
@@ -453,10 +455,28 @@ func genAdjust(b *builder) {
 	delta("seconds one off paid_until − previous_paid_until", func(j *AdjustmentBodyJSON) { j.Seconds = -3599 }, "adjust-body")
 	delta("a decrease that raises the time", func(j *AdjustmentBodyJSON) { j.Previous, j.Seconds = t0+999, 1 }, "adjust-body")
 	delta("a decrease without its previous_paid_until", func(j *AdjustmentBodyJSON) { j.Previous, j.Seconds = 0, 0 }, "adjust-body")
+	other32 := XOnly(Miner)
+	cp := hx(other32[:])
 	delta("a transfer's raise on the new key: positive seconds", func(j *AdjustmentBodyJSON) {
-		j.Reason, j.Previous, j.Seconds = "transfer", t0, 1000
+		j.Reason, j.Previous, j.Seconds, j.Counterpart = "transfer", t0, 1000, cp
 	}, "")
-	delta("a transfer of nothing", func(j *AdjustmentBodyJSON) { j.Reason, j.Previous, j.Seconds = "transfer", t0+1000, 0 }, "adjust-body")
+	delta("a transfer's lowered side: negative seconds, the new key as counterpart", func(j *AdjustmentBodyJSON) {
+		j.Reason, j.Counterpart = "transfer", cp
+	}, "")
+	// V1-XFER: a transfer names the other key; a decrease names none.
+	delta("a transfer without its counterpart: no canonical form", func(j *AdjustmentBodyJSON) {
+		j.Reason, j.Previous, j.Seconds = "transfer", t0, 1000
+	}, "adjust-body")
+	delta("a transfer whose counterpart is its own key: no canonical form", func(j *AdjustmentBodyJSON) {
+		j.Reason, j.Previous, j.Seconds, j.Counterpart = "transfer", t0, 1000, j.Key
+	}, "adjust-body")
+	delta("a transfer with a 31-byte counterpart: no canonical form", func(j *AdjustmentBodyJSON) {
+		j.Reason, j.Previous, j.Seconds, j.Counterpart = "transfer", t0, 1000, cp[:62]
+	}, "adjust-body")
+	delta("a decrease naming a counterpart: no canonical form", func(j *AdjustmentBodyJSON) { j.Counterpart = cp }, "adjust-body")
+	delta("a transfer of nothing", func(j *AdjustmentBodyJSON) {
+		j.Reason, j.Previous, j.Seconds, j.Counterpart = "transfer", t0+1000, 0, cp
+	}, "adjust-body")
 	delta("a reason outside decrease | transfer (\"correction\"), positive seconds: no canonical form", func(j *AdjustmentBodyJSON) {
 		j.Reason, j.Previous, j.Seconds = "correction", t0, 1000
 	}, "adjust-body")
@@ -647,4 +667,66 @@ func strs(v any) any {
 		return fmt.Sprint(x)
 	}
 	return v
+}
+
+// transferEvent is a transfer request to `to` for announcer, signed by signer at created; f edits it before signing.
+func transferEvent(to [32]byte, announcer, signer string, created uint64, f func(*nip01.Event)) json.RawMessage {
+	ev := snp07.NewTransferRequestEvent(to, announcer, time.Unix(int64(created), 0))
+	if f != nil {
+		f(ev)
+	}
+	if err := ev.Sign(signer); err != nil {
+		panic(err)
+	}
+	raw, _ := json.Marshal(ev)
+	return raw
+}
+
+func genTransferRequest(b *builder) {
+	an := XOnly(Announcer)
+	ann := hx(an[:])
+	to := XOnly(Miner)
+	add := func(name string, ev json.RawMessage, now uint64, err string) {
+		w := map[string]any{"error": nil}
+		if err != "" {
+			w["error"] = err
+		}
+		b.add("transfer_request", name, TransferRequestInput{Event: ev, Announcer: ann, Now: now}, w)
+	}
+	setTag := func(k, v string) func(*nip01.Event) {
+		return func(e *nip01.Event) {
+			for _, t := range e.Tags {
+				if t[0] == k {
+					t[1] = v
+				}
+			}
+		}
+	}
+	add("the client's key asks to move its paid time to the new key", transferEvent(to, ann, Hex(Client), t0, nil), t0, "")
+	add("7 days old: still valid", transferEvent(to, ann, Hex(Client), t0, nil), t0+7*86400, "")
+	add("7 days + 1 s old", transferEvent(to, ann, Hex(Client), t0, nil), t0+7*86400+1, "transfer-time")
+	add("10 min ahead: still valid", transferEvent(to, ann, Hex(Client), t0+600, nil), t0, "")
+	add("10 min + 1 s ahead", transferEvent(to, ann, Hex(Client), t0+601, nil), t0, "transfer-time")
+	oa := XOnly(OtherAnnoun)
+	add("u names another announcer", transferEvent(to, hx(oa[:]), Hex(Client), t0, nil), t0, "transfer-request")
+	other := XOnly(Operator)
+	add("p swapped after the payload was hashed", transferEvent(to, ann, Hex(Client), t0, setTag("p", hx(other[:]))), t0, "transfer-request")
+	self := XOnly(Client)
+	add("the new key is the signer", transferEvent(self, ann, Hex(Client), t0, nil), t0, "transfer-request")
+	add("p in upper case", transferEvent(to, ann, Hex(Client), t0, setTag("p", strings.ToUpper(hx(to[:])))), t0, "transfer-request")
+	add("no p tag", transferEvent(to, ann, Hex(Client), t0, func(e *nip01.Event) {
+		var keep [][]string
+		for _, t := range e.Tags {
+			if t[0] != "p" {
+				keep = append(keep, t)
+			}
+		}
+		e.Tags = keep
+	}), t0, "transfer-request")
+	add("two p tags", transferEvent(to, ann, Hex(Client), t0, func(e *nip01.Event) { e.Tags = append(e.Tags, []string{"p", hx(other[:])}) }), t0, "transfer-request")
+	add("method GET", transferEvent(to, ann, Hex(Client), t0, setTag("method", "GET")), t0, "transfer-request")
+	add("kind 1, not 27235", transferEvent(to, ann, Hex(Client), t0, func(e *nip01.Event) { e.Kind = 1 }), t0, "transfer-request")
+	add("an adjustment's u, not a transfer's", transferEvent(to, ann, Hex(Client), t0, setTag("u", snp07.AdjustURLPrefix+ann)), t0, "transfer-request")
+	add("content not empty", transferEvent(to, ann, Hex(Client), t0, func(e *nip01.Event) { e.Content = "x" }), t0, "transfer-request")
+	add("its sig in upper case", UpperSig(transferEvent(to, ann, Hex(Client), t0, nil)), t0, "transfer-request")
 }

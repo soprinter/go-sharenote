@@ -64,6 +64,8 @@ var errorCodes = []struct {
 	// Adjustments and access zaps.
 	{"adjust-body", ErrAdjustBody}, {"adjust-event", ErrAdjustEvent}, {"adjust-signer", ErrAdjustSigner},
 	{"access-zap", ErrAccessZap},
+	// Transfer requests (V1-XFER).
+	{"transfer-request", ErrTransferRequest}, {"transfer-time", ErrTransferTime},
 }
 
 // ErrorCode returns the stable code of an error this package returned ("" for nil or an error it did not return):
