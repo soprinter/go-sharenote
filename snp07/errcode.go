@@ -25,9 +25,9 @@ var errorCodes = []struct {
 	{"unknown-case", ErrUnknownCase}, {"unknown-base", ErrUnknownBase}, {"unknown-ref", ErrUnknownRef},
 	{"first-not-full", ErrFirstNotFull}, {"delta-chain", ErrDeltaChain}, {"stream-chains", ErrStreamChains},
 	{"features", ErrFeatures}, {"repeat", ErrRepeat}, {"heartbeat", ErrHeartbeat},
-	// Stale streams (Freshness).
+	// Stale streams (Freshness, Lateness).
 	{"stream-silent", ErrStreamSilent}, {"stream-owed", ErrStreamOwed}, {"tip-age", ErrTipAge},
-	{"stream-unproven", ErrStreamUnproven},
+	{"stream-unproven", ErrStreamUnproven}, {"template-late", ErrTemplateLate},
 	// Client check 2 (one tree).
 	{"marker", ErrMarker}, {"marker-edge", ErrMarkerEdge}, {"tree-size", ErrTreeSize}, {"slot", ErrSlot},
 	{"aux-slot", ErrAuxSlot}, {"aux-branch", ErrAuxBranch},
