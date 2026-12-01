@@ -8,6 +8,12 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
+### Added — sdk/noidle (2026-12-01, V1-NOIDLE: snps spec/v1-noidle SNP-07 §Late)
+
+- `Lateness` (a source that named a parent tip and has served no template on it, from its own ChainEvents and Fulls
+  alone; kept across reopens and resyncs), the late grace (1 s doubling per flap, at most 30 s) and the stale code
+  `template-late`. Vectors: section `late` (22 cases).
+
 ### Fixed — sdk/h5s5 H5S5F1 (2026-11-30, H5 S5 R1)
 
 - `Proven` / `VerifyBlockRow` times saturate at 2^64 − 1 (ATT-02; js/py parity); `FirstReceived` — the one start of a
