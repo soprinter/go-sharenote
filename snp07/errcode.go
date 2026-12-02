@@ -25,9 +25,9 @@ var errorCodes = []struct {
 	{"unknown-case", ErrUnknownCase}, {"unknown-base", ErrUnknownBase}, {"unknown-ref", ErrUnknownRef},
 	{"first-not-full", ErrFirstNotFull}, {"delta-chain", ErrDeltaChain}, {"stream-chains", ErrStreamChains},
 	{"features", ErrFeatures}, {"repeat", ErrRepeat}, {"heartbeat", ErrHeartbeat},
-	// Stale streams (Freshness).
+	// Stale streams (Freshness, Lateness).
 	{"stream-silent", ErrStreamSilent}, {"stream-owed", ErrStreamOwed}, {"tip-age", ErrTipAge},
-	{"stream-unproven", ErrStreamUnproven},
+	{"stream-unproven", ErrStreamUnproven}, {"template-late", ErrTemplateLate},
 	// Client check 2 (one tree).
 	{"marker", ErrMarker}, {"marker-edge", ErrMarkerEdge}, {"tree-size", ErrTreeSize}, {"slot", ErrSlot},
 	{"aux-slot", ErrAuxSlot}, {"aux-branch", ErrAuxBranch},
@@ -64,6 +64,8 @@ var errorCodes = []struct {
 	// Adjustments and access zaps.
 	{"adjust-body", ErrAdjustBody}, {"adjust-event", ErrAdjustEvent}, {"adjust-signer", ErrAdjustSigner},
 	{"access-zap", ErrAccessZap},
+	// Transfer requests (V1-XFER).
+	{"transfer-request", ErrTransferRequest}, {"transfer-time", ErrTransferTime},
 }
 
 // ErrorCode returns the stable code of an error this package returned ("" for nil or an error it did not return):

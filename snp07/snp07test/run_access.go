@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/soprinter/go-sharenote/v3/snp07"
@@ -302,13 +303,40 @@ type AdjustmentBodyJSON struct {
 	CreatedAt uint64      `json:"created_at"`
 	Previous  uint64      `json:"previous_paid_until"`
 	Seconds   int64       `json:"seconds"`
+	// Counterpart is a transfer's other key, 64 hex ("" for a decrease; omitted then).
+	Counterpart string `json:"counterpart,omitempty"`
 }
 
 // BodyFromJSON converts an AdjustmentBody.
 func BodyFromJSON(j AdjustmentBodyJSON) *snp07v1.AdjustmentBody {
 	return &snp07v1.AdjustmentBody{AdjustId: j.AdjustID, Key: MustHex(j.Key), Group: j.Group,
 		Entitlement: &snp07v1.AdjustmentBody_Prepaid{Prepaid: PrepaidFromJSON(j.Prepaid)},
-		CreditSeq:   j.CreditSeq, Reason: j.Reason, CreatedAt: j.CreatedAt, PreviousPaidUntil: j.Previous, Seconds: j.Seconds}
+		CreditSeq:   j.CreditSeq, Reason: j.Reason, CreatedAt: j.CreatedAt, PreviousPaidUntil: j.Previous, Seconds: j.Seconds,
+		Counterpart: MustHex(j.Counterpart)}
+}
+
+// TransferRequestInput is a "transfer_request" input: the event, the announcer and the operator's now (unix s).
+type TransferRequestInput struct {
+	Event     json.RawMessage `json:"event"`
+	Announcer string          `json:"announcer"`
+	Now       uint64          `json:"now"`
+}
+
+func evalTransferRequest(raw json.RawMessage) (any, error) {
+	in, err := decode[TransferRequestInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	var ev nip01.Event
+	if err := json.Unmarshal(in.Event, &ev); err != nil {
+		return nil, err
+	}
+	r, err := snp07.VerifyTransferRequest(&ev, in.Announcer, time.Unix(int64(in.Now), 0))
+	o := obj{"error": nullable(ErrName(err)), "from": nil, "to": nil, "id": nil}
+	if err == nil {
+		o["from"], o["to"], o["id"] = hex.EncodeToString(r.From[:]), hex.EncodeToString(r.To[:]), r.ID
+	}
+	return o, nil
 }
 
 func evalAdjust(raw json.RawMessage) (any, error) {

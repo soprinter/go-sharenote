@@ -16,6 +16,7 @@ import (
 func genSpec1(b *builder) {
 	genHeartbeat(b)
 	genFreshness(b)
+	genLate(b)
 	genStatusReceipts(b)
 	genPaymentReceipts(b)
 	genOrders(b)
