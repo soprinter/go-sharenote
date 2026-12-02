@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/soprinter/go-sharenote/v3/types"
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/types"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 // types.json (sharenote.types.v1, SNP-03 §Shared types): every input computed against the SDK's built-in registry,

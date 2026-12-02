@@ -12,11 +12,11 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp03"
-	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp05"
 )
 
 type step struct {

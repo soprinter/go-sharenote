@@ -7,8 +7,8 @@ import (
 	"hash"
 	"sync"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // The SNP-02 registry ids.

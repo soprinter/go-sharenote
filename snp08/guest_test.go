@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 var (

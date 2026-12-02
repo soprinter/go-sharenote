@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // ErrNoVersion is returned by Current when the events hold no version of the address.

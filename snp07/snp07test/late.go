@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/snp07"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // LateEvent is one timed event of a "late" input (at: unix ms), exactly one of: a parent ChainEvent (its own at is not

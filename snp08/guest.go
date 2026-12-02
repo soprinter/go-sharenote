@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // GuestFunc reports whether key is a guest of the rig: it has a live connection on a stratum listed under the rig's

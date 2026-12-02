@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // tenTo is 10^n.

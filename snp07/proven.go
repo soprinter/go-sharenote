@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // A block's signed states (SNP-07 §Verdicts, §Status receipts, H5-EV-1): the move table, the one rule that turns a

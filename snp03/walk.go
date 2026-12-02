@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pjson"
-	"github.com/soprinter/go-sharenote/v3/internal/strictjson"
+	"github.com/soprinter/go-sharenote/v2/internal/pjson"
+	"github.com/soprinter/go-sharenote/v2/internal/strictjson"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"

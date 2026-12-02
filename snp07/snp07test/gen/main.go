@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07test"
 )
 
 func main() {

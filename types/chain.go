@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 // The enums of sharenote.types.v1, as generated. UNSPECIFIED (0) and any value a reader does not know mean "not

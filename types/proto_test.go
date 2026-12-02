@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"

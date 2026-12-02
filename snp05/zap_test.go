@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp03"
 )
 
 func zapReq(t testing.TB, tags [][]string, content string) nip01.Event {

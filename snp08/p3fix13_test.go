@@ -6,7 +6,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // P3R13-COR-02, UX-L03: the report builder has one list of bounds, the reader's: Check writes the report and reads it

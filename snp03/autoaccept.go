@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // AskError is why a new version is not auto-acceptable for a client's group: the user is asked (SNP-03

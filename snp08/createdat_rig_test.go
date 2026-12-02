@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // P3 R1 PAR-03, P3 R2 PAR-02: an ask created after 2^53 − 1 is refused created-at-range by the rig, naming its owner

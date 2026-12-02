@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
 )
 
 // TestP3UpToDate: the committed P3 vector files are what the generator writes, byte for byte.

@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp04"
 )
 
 const created = 1731000000

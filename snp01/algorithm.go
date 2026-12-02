@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
 )
 
 // Registry ids of SNP-01 version 1.

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 func FuzzUnpackProof(f *testing.F) {

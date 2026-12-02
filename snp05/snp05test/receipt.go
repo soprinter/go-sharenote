@@ -13,8 +13,8 @@ import (
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip57"
 	"github.com/ohstr/nmilat/nip57/bolt11"
-	"github.com/soprinter/go-sharenote/v3/internal/bech32"
-	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v2/internal/bech32"
+	"github.com/soprinter/go-sharenote/v2/snp05"
 )
 
 // NodeKey is the Lightning node key that signs every invoice built here, unless a Receipt names another.

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp05/snp05test"
 )
 
 // Keys of the P3 R9 attack tests: the issuer, the payee, the payee's LNURL server (and a second one, after an address

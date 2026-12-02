@@ -10,8 +10,8 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip57"
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp05/snp05test"
 )
 
 // withE replaces the receipt's e tags by es.

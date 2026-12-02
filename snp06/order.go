@@ -8,9 +8,9 @@ import (
 	"strconv"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp03"
 )
 
 // The SNP-06 rumor kinds, each sent gift-wrapped (NIP-59) to the recipient's kind:10050 inbox relays.

@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/snp07"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07test"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // lateEv is one input of the model: kind 0 connected, 1 disconnected, 2 full, 3 resync, 4 reopen.

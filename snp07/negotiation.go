@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // Reaction is what a reader does with a value outside the v1 set it meets (SNP-07 §Negotiation).

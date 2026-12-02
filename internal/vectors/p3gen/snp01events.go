@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // snp01EventsFile: NIP-01 event ids over the characters SDKs serialize differently (SNP-01 §Event ids, P3 R1

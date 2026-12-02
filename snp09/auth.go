@@ -9,7 +9,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip98"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // ErrAuthSharenote is a caller proof whose sharenote tag is not the hash of this payment's records.

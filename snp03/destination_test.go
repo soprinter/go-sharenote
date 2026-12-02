@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/internal/bech32"
+	"github.com/soprinter/go-sharenote/v2/internal/bech32"
 )
 
 // P3F5-10 (P3R5-PAR-01): a Pay announcement's lightning destination is a Lightning address whose domain is a DNS

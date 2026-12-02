@@ -12,12 +12,12 @@ import (
 
 	"github.com/flokiorg/go-flokicoin/crypto"
 	"github.com/flokiorg/go-flokicoin/crypto/schnorr"
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp02"
-	"github.com/soprinter/go-sharenote/v3/snp07"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // The fixture's chains, group and algorithm.

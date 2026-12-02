@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // P3 R2 ATT-05: one form per value; a lowerCamel key is an unknown handed to the policy.

@@ -3,7 +3,7 @@ package snp07
 import (
 	"errors"
 
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // errorCodes maps every error this package returns to its stable code (SNP-07 §Error codes, P3F3-8), in the order

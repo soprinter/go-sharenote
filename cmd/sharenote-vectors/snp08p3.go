@@ -8,9 +8,9 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp08"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp08"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // p3SNP08 computes the kinds of snp08-reports.json and snp08-asks.json; ok is false for another kind.

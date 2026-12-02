@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // Phase is where one order stands for its customer: before any status (placed, quoted — a quote it decided to

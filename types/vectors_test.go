@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp02"
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 // The cross-SDK vectors of sharenote.types.v1 (plan-nspd P3.5): chain-id grammar, payout addresses and scripts,

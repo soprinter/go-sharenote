@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ohstr/nmilat/nip19"
-	"github.com/soprinter/go-sharenote/v3/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp03"
 )
 
 // The refusal codes of a guest connection (SNP-04 §Username, §Options), sent to a stratum client as the error of its

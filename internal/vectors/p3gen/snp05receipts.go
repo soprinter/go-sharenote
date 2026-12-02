@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp05/snp05test"
 )
 
 // zapReceiptCases writes the zap_receipt cases (P3F9-1, P3R9-AUD-02, EXT-03, P3F10): a kind:9735 as a reader of

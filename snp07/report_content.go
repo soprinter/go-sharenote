@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pjson"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/internal/pjson"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 

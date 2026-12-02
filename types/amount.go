@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 // MaxAmountDigits is the most decimal digits an Amount's value has.

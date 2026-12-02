@@ -11,8 +11,8 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip98"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
 )
 
 // TestReadAuthSpellings (P3F5-1, P3R5-COR-01/ATT-02): every non-canonical Sharenote-Auth spelling in the vectors is

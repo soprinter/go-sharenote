@@ -15,7 +15,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 
-	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
+	"github.com/soprinter/go-sharenote/v2/internal/hostrule"
 )
 
 // Errors of CheckSigned.

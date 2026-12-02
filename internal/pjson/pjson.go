@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/soprinter/go-sharenote/v3/internal/strictjson"
+	"github.com/soprinter/go-sharenote/v2/internal/strictjson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // Late timing (SNP-07 §Late).

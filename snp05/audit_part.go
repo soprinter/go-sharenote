@@ -5,8 +5,8 @@ import (
 	"math/big"
 	"sort"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp04"
 )
 
 // AmountsFollowWeights reports, for part r of per_note offer o, whether the cap binds and, when it does not, whether

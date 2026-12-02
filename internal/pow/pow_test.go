@@ -7,7 +7,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/internal/race"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 	"golang.org/x/crypto/scrypt"
 )
 

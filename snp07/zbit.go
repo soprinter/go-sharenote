@@ -4,8 +4,8 @@ import (
 	"errors"
 	"math/big"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp02"
 )
 
 // ErrBitsTarget is returned for compact bits whose target no Z-bit reaches: zero, negative or overflowing, or above

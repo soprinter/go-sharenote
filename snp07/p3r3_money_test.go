@@ -5,8 +5,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp07"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // TestCreditOnceAcrossCapChanges (P3R3-MON-02, P3F3-6): with the NSP's cap changing between 31 and 400 days at random

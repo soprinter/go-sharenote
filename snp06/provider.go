@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp03"
-	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp05"
 )
 
 // Keep is how long a provider keeps a quoted or queued order after it is done or failed, at least.

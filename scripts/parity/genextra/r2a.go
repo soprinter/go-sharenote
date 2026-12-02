@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // signedAt is signed at created_at at.

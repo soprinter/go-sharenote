@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/snp07"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07test"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 var r2t0 = time.UnixMilli(1_800_000_000_000)

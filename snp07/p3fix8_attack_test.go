@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp07"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07test"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // P3R8-LAT-01 / UX-L01 / COR-06: the payload is checked once, by the exact lowercase hex SHA-256 of the received

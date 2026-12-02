@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // State is an order's state (SNP-06 §Statuses).

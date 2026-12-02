@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // The snps vector file's offer predates the pricing tag, so no receipt of it is well-formed now (SNP-05: a receipt

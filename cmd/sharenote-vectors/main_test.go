@@ -13,7 +13,7 @@ import (
 
 	"github.com/ohstr/nmilat/nip57"
 	"github.com/ohstr/nmilat/nip57/bolt11"
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
 )
 
 // outcomes runs the CLI over a file and decodes its canonical output.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp05/snp05test"
 )
 
 // P3F10-2: the bolt11 grammar of SNP-05 §Settling and each boundary; the grammar is the only bolt11 reading

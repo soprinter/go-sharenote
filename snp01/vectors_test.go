@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
 )
 
 type vecFile struct {

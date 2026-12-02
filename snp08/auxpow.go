@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
-	"github.com/soprinter/go-sharenote/v3/snp02"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // AuxPoW is a block's proof in the AuxPoW merge scheme (types.MergeAuxPoW), serialized as its nodes do: the parent

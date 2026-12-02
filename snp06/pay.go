@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp03"
-	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp05"
 )
 
 // capMsat is the decision's cap in msat, when the service prices the order's algorithm in sat or msat.

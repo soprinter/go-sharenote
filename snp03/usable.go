@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // Reader is what a reader of NSP terms knows: its chain registry and the capabilities it understands. v1 defines

@@ -8,9 +8,9 @@ package descriptors
 import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 // Files are the shared proto files, in the order the vector lists them.

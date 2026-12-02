@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
-	"github.com/soprinter/go-sharenote/v3/snp08"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/snp08"
 )
 
 // snp08AsksFile ports the ask side of the snps SNP-08 vectors (decision INT-2): a rig's statuses over a scripted

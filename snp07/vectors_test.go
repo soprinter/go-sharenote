@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07test"
 )
 
 func vectorFile(t *testing.T) []byte {

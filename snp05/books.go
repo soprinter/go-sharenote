@@ -8,7 +8,7 @@ import (
 	"math/big"
 	"slices"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // SentState is what the issuer's own wallet shows of a payout payment it made (SNP-05 §Settling, P3F8-1).

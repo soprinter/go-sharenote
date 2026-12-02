@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // JS-1: a rumor whose created_at is above 2^53 − 1 is refused (created-at-range); an order is dropped unanswered.

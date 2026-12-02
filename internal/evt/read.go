@@ -8,7 +8,7 @@ import (
 	"strconv"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/strictjson"
+	"github.com/soprinter/go-sharenote/v2/internal/strictjson"
 )
 
 // Malformed is the stable name of an event text Read refuses for any reason but the created_at bound.

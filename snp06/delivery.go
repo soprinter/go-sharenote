@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // DeliveryError is a delivered note failing check Check (1–4) of SNP-06 §Checking a delivery.

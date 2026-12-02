@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
 )
 
 // TestHelpTextsAreTheSpecs (P3R5-UX-L02): the SHOULD texts are SNP-04's, word for word, in the snps checkout at

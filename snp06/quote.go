@@ -6,8 +6,8 @@ import (
 	"strconv"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp05"
 )
 
 // Quote is a kind:1725 rumor: the provider's one quote for an order — its price in millisatoshis and the quote's

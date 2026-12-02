@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/internal/vectors"
+	"github.com/soprinter/go-sharenote/v2/internal/vectors"
 )
 
 // TestErrorCodeTable: the codes ErrorCode returns are exactly SNP-07 §Error codes (P3F3REP-4; P3R4-PAR-04/05,

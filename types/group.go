@@ -6,7 +6,7 @@ import (
 	"math/bits"
 	"slices"
 
-	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp02"
 )
 
 // Group is a validated group of merged chains: one parent and the aux chains its coinbase commits, with the z-chain

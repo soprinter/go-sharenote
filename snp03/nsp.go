@@ -9,9 +9,9 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/hostrule"
+	"github.com/soprinter/go-sharenote/v2/snp03/snp03v1"
 )
 
 // MaxFeePPM is one million parts per million: the whole coinbase value.

@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip98"
-	"github.com/soprinter/go-sharenote/v3/internal/race"
-	"github.com/soprinter/go-sharenote/v3/snp02"
-	"github.com/soprinter/go-sharenote/v3/snp07"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07test"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/types"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/urlprobes"
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/internal/urlprobes"
+	"github.com/soprinter/go-sharenote/v2/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 // p2pkh is a P2PKH script paying hash h (20 bytes of h).

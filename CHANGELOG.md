@@ -6,6 +6,16 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.0-rc.1] - 2026-12-02
+
+Pre-release. The first release since 1.0.0 (2026-04-07, the old SNIP protocol): the SNP-01…09 SDK. The module
+path is now `github.com/soprinter/go-sharenote/v2` (it was `/v3` in development; nothing above v1.0.0 was ever
+published). This release contains everything listed below — the entries that follow here, and the internal rounds
+2.0.0 … 3.6.0 further down, which were never tagged. Depends on `github.com/ohstr/nmilat v0.5.0-rc.55`.
+
+Aligned releases: sharenotejs 2.0.0-rc.1, sharenotelib 2.0.0rc1.
+
+
 Follows plan-nspd P3 / N0 (§17 upstream work found by the nspd lab, E5).
 
 ### Added — sdk/noidle (2026-12-01, V1-NOIDLE: snps spec/v1-noidle SNP-07 §Late)

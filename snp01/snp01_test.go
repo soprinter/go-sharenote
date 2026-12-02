@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/race"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 )
 
 var gen = func() (k [32]byte) { // the secp256k1 generator's x: a valid identity

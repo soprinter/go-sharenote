@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp03"
-	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp04"
 )
 
 // MaxSettles is the most settles tags one payout zap carries.

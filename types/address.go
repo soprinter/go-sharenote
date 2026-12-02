@@ -7,8 +7,8 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
-	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/snp02"
 )
 
 // Payout script types (N-11): single-key hashes anyone can read.

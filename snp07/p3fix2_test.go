@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // P3 R2 EXT-02 (attack): a signed WorkRequest.features element holding a comma, padding or a repeat never grants a

@@ -11,7 +11,7 @@ import (
 	"github.com/ohstr/nmilat/nip44"
 	"github.com/ohstr/nmilat/nip59"
 	"github.com/ohstr/nmilat/utils"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // sealText seals plaintext as given (no re-encoding) by sealer to recipient and gift-wraps the seal.

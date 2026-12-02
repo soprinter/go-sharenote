@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // Access constants (SNP-07 §Access).

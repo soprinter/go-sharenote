@@ -4,8 +4,8 @@ import (
 	"encoding/hex"
 	"math/big"
 
-	"github.com/soprinter/go-sharenote/v3/internal/bech32"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/bech32"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // MaxBolt11 is the most characters of a bolt11 a reader reads (SNP-05 §Settling, Reading the bolt11).

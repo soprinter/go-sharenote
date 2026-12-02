@@ -8,11 +8,11 @@ import (
 
 	"github.com/ohstr/nmilat/nip01"
 
-	"github.com/soprinter/go-sharenote/v3/internal/bech32"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	_ "github.com/soprinter/go-sharenote/v3/snp02" // registers the -aux ids in the SNP-01 registry
+	"github.com/soprinter/go-sharenote/v2/internal/bech32"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/hostrule"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	_ "github.com/soprinter/go-sharenote/v2/snp02" // registers the -aux ids in the SNP-01 registry
 )
 
 // The announcement kinds.

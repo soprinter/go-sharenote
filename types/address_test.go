@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp02"
 )
 
 func TestAddressKnown(t *testing.T) {

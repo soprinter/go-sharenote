@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // TestR5D13AddNote: AddNote counts a note Answer already checked, without verifying it again, to the same

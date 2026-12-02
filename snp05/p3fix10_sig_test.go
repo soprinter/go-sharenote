@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp05/snp05test"
 )
 
 // P3F10-3 (P3R10-COR-03, AUD-01, PAR-02): sig is 128 lowercase hex at every entry point. sig is outside the event id,

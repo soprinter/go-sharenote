@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 func fuzzEvent(f *testing.F, kind int, seeds [][][]string, check func(t *testing.T, ev *nip01.Event)) {

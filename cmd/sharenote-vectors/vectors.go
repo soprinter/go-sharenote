@@ -11,14 +11,14 @@ import (
 	"time"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp02"
-	"github.com/soprinter/go-sharenote/v3/snp03"
-	"github.com/soprinter/go-sharenote/v3/snp04"
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07test"
-	"github.com/soprinter/go-sharenote/v3/snp08"
-	"github.com/soprinter/go-sharenote/v3/snp09"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp04"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07test"
+	"github.com/soprinter/go-sharenote/v2/snp08"
+	"github.com/soprinter/go-sharenote/v2/snp09"
 )
 
 func unhex(s string) ([]byte, error) { return hex.DecodeString(s) }

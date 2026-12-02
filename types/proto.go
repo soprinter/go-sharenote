@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 // Proto encodes c as its registry record message, P2SH versions (recognised only to be refused) included.

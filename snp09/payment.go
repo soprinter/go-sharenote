@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/internal/uts46"
+	"github.com/soprinter/go-sharenote/v2/internal/uts46"
 )
 
 // BindingSize is the size of a payment note's binding: SHA-256(origin) then the epoch.

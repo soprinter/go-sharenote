@@ -4,7 +4,7 @@ import (
 	"encoding/hex"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // KindNote is the kind of the unsigned event a note travels in.

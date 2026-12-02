@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // The snps vector file's quotes predate SNP-06's zap payment: they carry a BOLT11 invoice where a quote now states

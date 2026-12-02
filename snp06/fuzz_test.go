@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // FuzzParse: parsing and deciding never panic; a parsed order, quote or status rebuilds to a rumor that parses to

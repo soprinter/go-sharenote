@@ -5,8 +5,8 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp02"
 )
 
 func TestMaxZBitForBits(t *testing.T) {

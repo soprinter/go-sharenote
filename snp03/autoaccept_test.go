@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v2/snp03/snp03v1"
 )
 
 // acceptBase is the accepted version: the client's group scrypt-main (hourly), another group (fee-only), one zap.

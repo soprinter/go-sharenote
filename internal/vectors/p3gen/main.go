@@ -28,18 +28,18 @@ import (
 	"github.com/ohstr/nmilat/nip01"
 	"github.com/ohstr/nmilat/nip19"
 
-	lnbech32 "github.com/soprinter/go-sharenote/v3/internal/bech32"
+	lnbech32 "github.com/soprinter/go-sharenote/v2/internal/bech32"
 
-	"github.com/soprinter/go-sharenote/v3/internal/descriptors"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/urlprobes"
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	"github.com/soprinter/go-sharenote/v3/snp03"
-	"github.com/soprinter/go-sharenote/v3/snp03/snp03v1"
-	"github.com/soprinter/go-sharenote/v3/snp04"
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp06"
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/internal/descriptors"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/urlprobes"
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp03"
+	"github.com/soprinter/go-sharenote/v2/snp03/snp03v1"
+	"github.com/soprinter/go-sharenote/v2/snp04"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp06"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 )
 
 type obj = map[string]any

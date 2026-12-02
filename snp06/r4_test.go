@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
 )
 
 // TestR4B04ProviderDeltas: a status after a note lists only that note, From its index; the done status and the

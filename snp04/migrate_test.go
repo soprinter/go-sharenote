@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ohstr/nmilat/nip01"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // The snps vector file's offers predate the pricing tag (SNP-04 §Test vectors: "its offers with a reward predate the

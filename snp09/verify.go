@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // Refusal reasons: the Sharenote-Error values.

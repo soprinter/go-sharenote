@@ -135,7 +135,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.changelog.outputs.version }}
-        run: gh release create "v$VERSION" --title "v$VERSION" --notes-file /tmp/release-notes.md
+        run: gh release create "v$VERSION" $( [[ "$VERSION" == *-* ]] && echo --prerelease ) --title "v$VERSION" --notes-file /tmp/release-notes.md
 
       - name: Warm the Go module proxy (best-effort)
         env:
@@ -145,4 +145,4 @@ jobs:
           cd "$tmp"
           go mod init scratch >/dev/null 2>&1 || true
           GOPROXY=proxy.golang.org GONOSUMCHECK=0 \
-            go list -m "github.com/soprinter/go-sharenote/v3@v${VERSION}" || true
+            go list -m "github.com/soprinter/go-sharenote/v2@v${VERSION}" || true

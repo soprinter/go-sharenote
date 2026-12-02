@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp05"
 )
 
 // N2SF-2 (SNPS-0039): an unpriced service whose price callback answers more than one zap carries. The provider

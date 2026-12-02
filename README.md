@@ -5,14 +5,14 @@ built from the SNP specs alone and checked against their shared conformance vect
 TypeScript (`sharenotejs`) and Python (`sharenotelib`) SDKs pass.
 
 ```bash
-go get github.com/soprinter/go-sharenote/v3
+go get github.com/soprinter/go-sharenote/v2
 ```
 
 ## Packages
 
 One package per SNP, the same names in every SDK:
 
-| Import (`github.com/soprinter/go-sharenote/v3/…`) | SNP | What it does |
+| Import (`github.com/soprinter/go-sharenote/v2/…`) | SNP | What it does |
 |---|---|---|
 | `snp01` | Proof of Energy | the SN4U record (encode, parse, verify — verdicts ATTRIBUTED / REJECT / SKIP, checks 1–6), the algorithm registry (`sha256d`, `scrypt`), exact Z-bit arithmetic (scale table, target, weight, read-back, `Tally`, `Split`), the unsigned `kind:1723` note event and relay acceptance |
 | `snp02` | Z-Chain | `sha256d-aux` / `scrypt-aux` (registered into `snp01` on import), the z-chain header and hash, slot of chain id `0x534E`, aux trees and branches, the 44-byte commitment, coinbase parsing, the proof layout, merged-note build and verify, hashrate from shares |
@@ -40,8 +40,8 @@ object no strict text gives (a kind outside 0…65535, a string that is not UTF-
 
 ```go
 import (
-	"github.com/soprinter/go-sharenote/v3/snp01"
-	_ "github.com/soprinter/go-sharenote/v3/snp02" // also verify merged (-aux) notes
+	"github.com/soprinter/go-sharenote/v2/snp01"
+	_ "github.com/soprinter/go-sharenote/v2/snp02" // also verify merged (-aux) notes
 )
 
 n, err := snp01.Verify(record) // record checks 1–5

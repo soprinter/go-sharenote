@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp02"
-	"github.com/soprinter/go-sharenote/v3/types/typesv1"
+	"github.com/soprinter/go-sharenote/v2/snp02"
+	"github.com/soprinter/go-sharenote/v2/types/typesv1"
 	"google.golang.org/protobuf/proto"
 )
 

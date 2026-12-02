@@ -8,7 +8,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
 )
 
 // ChainID is the z-chain's chain id, ASCII "SN".

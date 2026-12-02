@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/internal/evt"
-	"github.com/soprinter/go-sharenote/v3/internal/hostrule"
-	"github.com/soprinter/go-sharenote/v3/snp01"
+	"github.com/soprinter/go-sharenote/v2/internal/evt"
+	"github.com/soprinter/go-sharenote/v2/internal/hostrule"
+	"github.com/soprinter/go-sharenote/v2/snp01"
 )
 
 // The pricing cases SNP-04 defines (§Pricing).

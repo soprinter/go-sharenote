@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/soprinter/go-sharenote/v3/internal/pow"
+	"github.com/soprinter/go-sharenote/v2/internal/pow"
 )
 
 // looksLikePoolUsername reports an <identity> a pool miner would type (SNP-04 §Username, pool-username): a

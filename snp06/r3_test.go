@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/internal/race"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 )
 
 // P3R3-COR-01 / UX-01 (P3F3-3): the Customer's limit of 0 is a limit no quote meets — never "no limit" — for a priced

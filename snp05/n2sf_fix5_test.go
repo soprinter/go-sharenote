@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/soprinter/go-sharenote/v3/snp04"
+	"github.com/soprinter/go-sharenote/v2/snp04"
 )
 
 // lnTagged is z with its payee tag value replaced by v.

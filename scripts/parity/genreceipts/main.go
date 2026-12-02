@@ -17,8 +17,8 @@ import (
 	"strings"
 
 	"github.com/ohstr/nmilat/utils"
-	"github.com/soprinter/go-sharenote/v3/snp05"
-	"github.com/soprinter/go-sharenote/v3/snp05/snp05test"
+	"github.com/soprinter/go-sharenote/v2/snp05"
+	"github.com/soprinter/go-sharenote/v2/snp05/snp05test"
 )
 
 type obj = map[string]any

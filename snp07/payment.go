@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	"github.com/flokiorg/go-flokicoin/crypto"
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
 )
 
 // PaymentTag opens a payment receipt's canonical encoding (SNP-07 §Payment receipts).

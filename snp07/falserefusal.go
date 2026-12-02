@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/soprinter/go-sharenote/v3/snp07/snp07v1"
-	"github.com/soprinter/go-sharenote/v3/types"
+	"github.com/soprinter/go-sharenote/v2/snp07/snp07v1"
+	"github.com/soprinter/go-sharenote/v2/types"
 )
 
 // A false refusal (P3F2-4, SNP-07 §Blocks): every check of steps 3–4 is a function of the template and the

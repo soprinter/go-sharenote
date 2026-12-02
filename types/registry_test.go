@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/soprinter/go-sharenote/v3/snp02"
+	"github.com/soprinter/go-sharenote/v2/snp02"
 )
 
 var mainSix = []ChainID{Flokicoin, Dogecoin, Pepecoin, Bellscoin, Trumpow, Litecoin}

@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/soprinter/go-sharenote/v3/internal/race"
+	"github.com/soprinter/go-sharenote/v2/internal/race"
 )
 
 func TestParse(t *testing.T) {

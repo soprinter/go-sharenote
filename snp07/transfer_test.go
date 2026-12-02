@@ -8,7 +8,7 @@ import (
 
 	"github.com/flokiorg/go-flokicoin/crypto"
 	"github.com/flokiorg/go-flokicoin/crypto/schnorr"
-	"github.com/soprinter/go-sharenote/v3/snp07"
+	"github.com/soprinter/go-sharenote/v2/snp07"
 )
 
 // TestTransferRequestRoundTrip: a request signed by the old key verifies to (old, new, id); a re-pointed p fails.
