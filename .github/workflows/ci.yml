@@ -37,11 +37,13 @@ jobs:
       - name: Test
         run: go test -race ./...
 
+      # Bounded by runs, not by the clock: with -fuzztime 10s a new input being minimized at the deadline made
+      # the run fail with "context deadline exceeded" though nothing failed (FuzzEntryHashFast, 2026-12-02).
       - name: Fuzz (short)
         run: |
           for pkg in $(go list ./...); do
             for f in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz' || true); do
-              go test -run '^$' -fuzz "^$f\$" -fuzztime 10s "$pkg"
+              go test -run '^$' -fuzz "^$f\$" -fuzztime 100000x -fuzzminimizetime 100x "$pkg"
             done
           done
 
