@@ -21,3 +21,6 @@ require (
 	github.com/rs/zerolog v1.34.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 )
+
+// v2.0.0-rc.1 shipped snp02/aux.go, a name Windows reserves: the Go proxy cannot zip it.
+retract v2.0.0-rc.1

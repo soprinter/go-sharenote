@@ -6,7 +6,16 @@ to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [2.0.0-rc.1] - 2026-12-02
+## [2.0.0-rc.2] - 2026-12-02
+
+Pre-release. Fixes v2.0.0-rc.1, which the Go module proxy could not serve (`go get` failed): `snp02/aux.go` used a
+name Windows reserves ("aux" disallowed as path element component on Windows). The file is now `snp02/auxpow.go`
+(no API change), `go.mod` retracts v2.0.0-rc.1, and a test refuses any Windows-reserved file name. Everything else
+is as in 2.0.0-rc.1 below.
+
+Aligned releases: sharenotejs 2.0.0-rc.2, sharenotelib 2.0.0rc2.
+
+## [2.0.0-rc.1] - 2026-12-02 [RETRACTED]
 
 Pre-release. The first release since 1.0.0 (2026-04-07, the old SNIP protocol): the SNP-01…09 SDK. The module
 path is now `github.com/soprinter/go-sharenote/v2` (it was `/v3` in development; nothing above v1.0.0 was ever
