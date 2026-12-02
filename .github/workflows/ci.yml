@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: soprinter/snps
+          ssh-key: ${{ secrets.SNPS_DEPLOY_KEY }}  # snps is private: a read-only deploy key (repo secret)
           path: .snps
 
       - name: Vectors and proto in sync with snps
