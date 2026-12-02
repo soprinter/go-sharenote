@@ -1,6 +1,6 @@
 package snp07_test
 
-// SPEC1F2, SPEC1F6: the kept SPEC-1 reviewer tests (cross-source tests removed with the rule, SPEC1-21). The R2 (.ai/loop-tools/reports/spec1-r1/r2-cor-dod, spec1-r2/att-perf-ux), each
+// SPEC1F2, SPEC1F6: the kept SPEC-1 reviewer tests (cross-source tests removed with the rule, SPEC1-21). The R2 (sharenote-e2e/gates/spec1-r1/r2-cor-dod, spec1-r2/att-perf-ux), each
 // scenario and assertion kept. COR-01, COR-03 and UX-01 are verbatim (they fail on f90b5bc); COR-02, ATT-01 and the
 // tip flood are ported to the quorum view (Tips: two distinct NSPs, the served bits, cached work) that replaces
 // Freshness.Tip.

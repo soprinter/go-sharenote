@@ -1,6 +1,6 @@
 package snp07_test
 
-// SPEC1F1: the SPEC-1 R1 reviewer tests (.ai/loop-tools/reports/spec1-r1: cor_dod_spec1r1_test.go,
+// SPEC1F1: the SPEC-1 R1 reviewer tests (sharenote-e2e/gates/spec1-r1: cor_dod_spec1r1_test.go,
 // att-perf-ux/spec1r1_attperfux_test.go), their scenarios and assertions kept, ported to the API the fix pass gives
 // (Freshness on a chain record; Template with prev_block and bits; Tip by header; Reopen; StatusAsked without a key;
 // the start bound per key). Each failed on sdk/spec1 9941278.
