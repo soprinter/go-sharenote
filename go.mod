@@ -1,11 +1,11 @@
 module github.com/soprinter/go-sharenote/v3
 
-go 1.26.10
+go 1.26.11
 
 require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.0
 	github.com/flokiorg/go-flokicoin v0.25.12-alpha
-	github.com/ohstr/nmilat v0.5.0-rc.54
+	github.com/ohstr/nmilat v0.5.0-rc.55
 	golang.org/x/crypto v0.58.0
 	golang.org/x/net v0.62.0
 	golang.org/x/text v0.43.0
@@ -21,6 +21,3 @@ require (
 	github.com/rs/zerolog v1.34.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 )
-
-// Local nmilat (feat/sharenote-gaps) until it is tagged.
-replace github.com/ohstr/nmilat => /u/flzpace/xgit/orgs/ohstr/nmilat/.claude/worktrees/sharenote-pin
